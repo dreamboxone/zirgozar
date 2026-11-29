@@ -83,84 +83,7 @@ jobs:
         run: python3 test/test-build-xray-version.py
 
       - name: Install firewall and DNS test tools
-        run: |
-          set -euo pipefail
-          # Avoid the Azure-first mirror list when its DNS is unavailable.
-          sudo --preserve-env=http_proxy,https_proxy,HTTP_PROXY,HTTPS_PROXY,all_proxy,ALL_PROXY,no_proxy,NO_PROXY python3 - <<'PY'
-          import ipaddress
-          import json
-          import socket
-          from urllib.request import getproxies, urlopen
-          from pathlib import Path
-          sources = [Path('/etc/apt/sources.list')]
-          sources += list(Path('/etc/apt/sources.list.d').glob('*.sources'))
-          sources += list(Path('/etc/apt/sources.list.d').glob('*.list'))
-          for source in sources:
-              if not source.exists():
-                  continue
-              text = source.read_text()
-              for old, new in (
-                  ('mirror+file:///etc/apt/apt-mirrors.txt', 'https://archive.ubuntu.com/ubuntu'),
-                  ('mirror+file:///etc/apt/apt-mirrors-security.txt', 'https://security.ubuntu.com/ubuntu'),
-                  ('mirror+file:/etc/apt/apt-mirrors.txt', 'https://archive.ubuntu.com/ubuntu'),
-                  ('mirror+file:/etc/apt/apt-mirrors-security.txt', 'https://security.ubuntu.com/ubuntu'),
-                  ('http://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu'),
-                  ('https://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu'),
-              ):
-                  text = text.replace(old, new)
-              source.write_text(text)
-          # Also cover mirror-list sources provided by future runner images.
-          for name, mirror in (
-              ('apt-mirrors.txt', 'https://archive.ubuntu.com/ubuntu'),
-              ('apt-mirrors-security.txt', 'https://security.ubuntu.com/ubuntu'),
-          ):
-              mirror_list = Path('/etc/apt') / name
-              if mirror_list.exists():
-                  mirror_list.write_text(mirror + '\n')
-          # APT uses its own proxy settings; sudo otherwise drops these variables.
-          proxies = getproxies()
-          proxy_config = []
-          for scheme in ('http', 'https'):
-              proxy = proxies.get(scheme) or proxies.get('all')
-              if proxy:
-                  proxy_config.append('Acquire::' + scheme + '::Proxy ' + json.dumps(proxy) + ';')
-          if proxy_config:
-              config = Path('/etc/apt/apt.conf.d/80-ci-proxy')
-              config.write_text('\n'.join(proxy_config) + '\n')
-              config.chmod(0o600)
-              print('APT proxy configured from runner environment', flush=True)
-          # Recover only repository lookups when the runner's DNS fails.
-          # HTTPS still validates the repository hostname and APT checks signatures.
-          for host in ('archive.ubuntu.com', 'security.ubuntu.com'):
-              if proxies.get('https') or proxies.get('all'):
-                  continue
-              try:
-                  socket.getaddrinfo(host, 443)
-                  continue
-              except socket.gaierror:
-                  pass
-              addresses = []
-              for resolver in ('https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query'):
-                  try:
-                      from urllib.request import Request
-                      request = Request(resolver + '?name=' + host + '&type=A', headers={'Accept': 'application/dns-json'})
-                      with urlopen(request, timeout=15) as response:
-                          answer = json.load(response)
-                      addresses = [str(ipaddress.IPv4Address(record['data']))
-                                   for record in answer.get('Answer', []) if record.get('type') == 1]
-                      if addresses:
-                          break
-                  except (OSError, ValueError, KeyError):
-                      continue
-              if not addresses:
-                  raise SystemExit('Cannot resolve Ubuntu repository: ' + host)
-              with Path('/etc/hosts').open('a') as hosts:
-                  for address in addresses[:1]:
-                      hosts.write('\n' + address + ' ' + host + '\n')
-              print('Resolved repository through HTTPS DNS: ' + host, flush=True)
-          PY
-          sudo timeout -k 10 180 apt-get -o Acquire::Retries=1 -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o APT::Update::Error-Mode=any update
-          sudo timeout -k 10 180 apt-get -o Acquire::Retries=1 -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
+        run: sudo -E bash build/ci-install-apt.sh nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
 
       - name: Check dependency installation outcomes
         run: python3 test/test-deps-install.py
@@ -663,7 +586,7 @@ jobs:
           mkdir -p sdk
           case "$name" in
             *.zst) if ! command -v unzstd >/dev/null 2>&1; then
-                     sudo apt-get update -qq && sudo apt-get install -y zstd
+                     sudo -E bash build/ci-install-apt.sh zstd
                    fi
                    tar --use-compress-program=unzstd -xf sdk.tar -C sdk --strip-components=1 ;;
             *.xz)  tar -xJf sdk.tar -C sdk --strip-components=1 ;;
@@ -804,8 +727,7 @@ jobs:
       - name: Build and test ARM cores without hardware floating point
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y qemu-user libclang-dev
+          sudo -E bash build/ci-install-apt.sh qemu-user libclang-dev
           sh build/build-amnezia.sh arm_cortex-a9
           RIG_AMNEZIA_ARCH=arm_cortex-a9 RIG_AMNEZIA_CPU=cortex-a9,vfp=off,vfp-d32=off,neon=off sh test/test-amnezia.sh
           sh build/build-warp-softfloat.sh warp-plus release
