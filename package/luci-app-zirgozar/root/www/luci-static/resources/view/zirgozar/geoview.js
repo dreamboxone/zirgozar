@@ -70,7 +70,7 @@ function field(label, placeholder, action, out) {
 	                         'style': 'direction:ltr;text-align:left;flex:1 1 260px;min-width:0' });
 	var go = pui.btn(_('Query'), 'primary mk-small', function(ev) {
 		return ask(ev.currentTarget, action, input, out);
-	}, 'globe');
+	}, 'search');
 	input.addEventListener('keydown', function(ev) {
 		if (ev.key == 'Enter') {
 			ev.preventDefault();

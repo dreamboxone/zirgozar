@@ -78,4 +78,57 @@ setImmediate(()=>{
 	assert.deepEqual(visited, [home]);
 	assert.equal(capture, null, 'the temporary navigation listener is removed after saving');
 });
+
+async function customSiteRemoval() {
+	const titleKey = 'connection_check_custom_title';
+	const urlKey = 'connection_check_custom_url';
+	const sitesKey = 'connection_check_sites';
+	const config = { [titleKey]: 'My site', [urlKey]: 'https://example.com/', [sitesKey]: 'youtube custom' };
+	const fields = {};
+	const notices = [];
+	const requests = [];
+	let rejectRemove = true, renders = 0;
+	const widget = { isConnected: true, replaceWith() { renders++; } };
+	const element = (tag, attrs, children) => ({
+		tag, children, disabled: attrs.disabled != null, addEventListener(type, listener) { this[type] = listener; }
+	});
+	const formSection = { option(type, key) {
+		const input = { value: config[key], setValue(value) { this.value = value; } };
+		return fields[key] = { map: { readonly: false }, formvalue: () => input.value, getUIElement: () => input };
+	} };
+	const sites = { cbid: () => 'sites', cfgvalue: () => config[sitesKey], load: () => Promise.resolve(), renderWidget() {} };
+	const end = appearance.indexOf('var led =', start);
+	new Function('s','o','form','_','checksites','uci','ui','callAction','document','queueSiteSave','E', appearance.slice(appearance.indexOf('var titleField =', start), end))(
+		formSection, sites, {}, key => key, catalog, {
+			get: (pkg, sec, key) => config[key], set: (pkg, sec, key, value) => { config[key] = value; },
+			unset: (pkg, sec, key) => { delete config[key]; }
+		}, { addNotification: (where, notice) => { notices.push(notice.children); } },
+		(name, arg) => { requests.push([name, arg]); return Promise.resolve(rejectRemove ? {error: 'Save failed'} : {ok: true, sites: 'youtube'}); },
+		{ getElementById: () => widget }, save => Promise.resolve().then(save).catch(error => { notices.push(error.message); }), element
+	);
+	const [add, slot] = fields._add_check_site.renderWidget('config').children;
+	const remove = slot.children;
+	assert.equal(slot.hidden, false);
+	remove.click();
+	assert.equal(add.disabled, true);
+	assert.equal(widget.inert, true);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(notices, ['Save failed']);
+	assert.equal(config[titleKey], 'My site');
+	assert.equal(slot.hidden, false);
+	assert.equal(remove.disabled, false);
+
+	rejectRemove = false;
+	remove.click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(requests, [['check_site_custom_remove', ''], ['check_site_custom_remove', '']]);
+	assert.deepEqual(config, {[sitesKey]: 'youtube'});
+	assert.equal(fields[titleKey].formvalue(), '');
+	assert.equal(fields[urlKey].formvalue(), '');
+	assert.equal(slot.hidden, true);
+	assert.equal(widget.inert, false);
+	assert.equal(renders, 1);
+	console.log('Custom connection check: removal clears the fields and selection; a failed save preserves the site');
+}
+customSiteRemoval().catch(error => { console.error(error); process.exitCode = 1; });
 console.log('Connection check sites: defaults, URLs, four-site limit, checkbox state and saved choices passed');

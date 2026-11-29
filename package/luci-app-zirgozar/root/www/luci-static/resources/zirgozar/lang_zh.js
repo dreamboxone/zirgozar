@@ -821,6 +821,7 @@ return baseclass.extend({ strings: {
 	"Snapp": "Snapp",
 	"Telewebion": "Telewebion",
 	"Custom site title": "自定义站点名称",
+	"Remove custom site": "移除自定义站点",
 	"Custom site URL": "自定义站点网址",
 	"HTTP proxy version": "HTTP 代理版本",
 	"HTTP/2 and HTTP/3 require official sing-box 1.15 or newer and a compatible HTTPS proxy. UDP uses CONNECT-UDP when supported by the server.": "HTTP/2 和 HTTP/3 需要官方 sing-box 1.15 或更新版本及兼容的 HTTPS 代理。服务器支持时，UDP 使用 CONNECT-UDP。",

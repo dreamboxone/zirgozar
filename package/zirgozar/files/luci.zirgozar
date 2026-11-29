@@ -732,7 +732,14 @@ save_immediate_check_option() {
 	local savedir="$ZGZ_RUN/checksites-uci.$$" assignment result=0
 	mkdir -m 700 "$savedir" || return 1
 	for assignment in "$@"; do
-		uci -t "$savedir" set "zirgozar.config.$assignment" || { result=1; break; }
+		case "$assignment" in
+			*=*) uci -t "$savedir" set "zirgozar.config.$assignment" || { result=1; break; } ;;
+			*)
+				if uci -q -t "$savedir" get "zirgozar.config.$assignment" >/dev/null; then
+					uci -t "$savedir" delete "zirgozar.config.$assignment" || { result=1; break; }
+				fi
+				;;
+		esac
 	done
 	[ "$result" != 0 ] || uci -t "$savedir" commit zirgozar || result=1
 	rm -f "$savedir/zirgozar"
@@ -792,6 +799,24 @@ method_action() {
 			[ -n "$site_title" ] || { fail 'Enter a title for the custom site.'; return; }
 			save_immediate_check_option "connection_check_custom_title=$site_title" "connection_check_custom_url=$site_url" ||
 				{ fail 'Could not save settings.'; return; }
+			;;
+		check_site_custom_remove)
+			local saved_sites site choices=""
+			saved_sites=$(uci -q -t "$ZGZ_RUN/checksites-uci.$$" get zirgozar.config.connection_check_sites) || saved_sites=""
+			set -- connection_check_custom_title connection_check_custom_url
+			if [ -n "$saved_sites" ]; then
+				for site in $saved_sites; do
+					[ "$site" = custom ] || choices="${choices:+$choices }$site"
+				done
+				choices=${choices:-none}
+				[ "$choices" = "$saved_sites" ] || set -- "$@" "connection_check_sites=$choices"
+			fi
+			save_immediate_check_option "$@" || { fail 'Could not save settings.'; return; }
+			json_init
+			json_add_boolean ok 1
+			json_add_string sites "$choices"
+			json_dump
+			return
 			;;
 		connect)
 			uci -q set zirgozar.config.enabled='1' && uci -q commit zirgozar

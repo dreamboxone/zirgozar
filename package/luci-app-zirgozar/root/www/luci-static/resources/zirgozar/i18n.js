@@ -973,6 +973,7 @@ var FA = {
 	'Snapp': 'اسنپ',
 	'Telewebion': 'تلوبیون',
 	'Custom site title': 'عنوان سایت دلخواه',
+	'Remove custom site': 'حذف سایت دلخواه',
 	'Custom site URL': 'آدرس سایت دلخواه (URL)',
 	'HTTP proxy version': 'نسخه HTTP پراکسی',
 	'HTTP/2 and HTTP/3 require official sing-box 1.15 or newer and a compatible HTTPS proxy. UDP uses CONNECT-UDP when supported by the server.': 'HTTP/2 و HTTP/3 به sing-box رسمی 1.15 یا جدیدتر و پراکسی HTTPS سازگار نیاز دارند. اگر سرور پشتیبانی کند، UDP با CONNECT-UDP عبور می‌کند.',

@@ -78,8 +78,41 @@
 .mk-btn:active:not(:disabled){transform:translateY(0)}
 .mk-btn:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
 .mk-btn:disabled{opacity:.55;cursor:not-allowed}
-.mk select.mk-language{box-sizing:border-box;margin:0!important;width:auto;min-width:118px;max-width:100%;min-height:0!important;height:44px;direction:ltr}
-.mk select.mk-language option{background:var(--panel);color:var(--text)}
+.mk .mk-language{
+	display:inline-flex;align-items:center;justify-content:center;gap:8px;
+	min-width:60px;min-height:36px;margin:0;padding:0 10px;appearance:none;
+	border:1px solid transparent;border-radius:8px;background:transparent;
+	color:var(--muted);box-shadow:none;cursor:pointer;
+	font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;
+}
+.mk .mk-language .mk-ico{width:16px;height:16px}
+.mk .mk-language:hover:enabled{background:var(--soft);color:var(--text)}
+.mk .mk-language:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.mk .mk-language:disabled{opacity:.55;cursor:wait}
+.mk select.mk-language{appearance:auto;background:var(--panel);color:var(--text)}
+.mk .mk-language-menu{
+	--language-surface:#fff;--language-border:#dedee3;--language-text:#18181b;
+	--language-hover:#f4f4f5;--language-active:#6d28d9;
+	position:fixed;inset:auto;margin:0;padding:4px 0;overflow:auto;overscroll-behavior:contain;
+	border:1px solid var(--language-border);border-radius:8px;
+	background:var(--language-surface);color:var(--language-text);
+}
+.mk-dark .mk-language-menu{
+	--language-surface:#18181b;--language-border:#3f3f46;--language-text:#fafafa;
+	--language-hover:#27272a;--language-active:#a78bfa;
+}
+.mk .mk-language-option{
+	display:block;width:100%;height:39px;margin:0;padding:0 17px;appearance:none;
+	border:0;border-radius:0;background:transparent;color:inherit;box-shadow:none;cursor:pointer;
+	font:400 18px/1.2 "Segoe UI",Tahoma,Arial,sans-serif;
+	text-align:right;text-transform:none;
+}
+.mk .mk-language-option[aria-current=true]{color:var(--language-active);font-weight:600}
+.mk .mk-language-option:hover,.mk .mk-language-option:focus-visible{background:var(--language-hover)}
+.mk .mk-language-option:focus-visible{outline:2px solid var(--language-active);outline-offset:-2px}
+@media(forced-colors:active){
+	.mk .mk-language-option[aria-current=true]{color:LinkText}
+}
 .mk-btn.mk-running .mk-ico{animation:mk-spin 1s linear infinite}
 /* LuCI's own busy spinner, should anything still put it on one of these: the
    icon turning is the sign here, not a second circle beside the label. */
@@ -221,6 +254,10 @@
 	--sidebar-expanded:232px;
 	--sidebar-column:var(--sidebar-compact);
 	--sidebar-accent:var(--zgz-accent,#4f46e5);
+}
+/* Some LuCI themes make the first child of #view a flex column. */
+#view > div.mk.mk-page-shell,
+.mk.mk-page-shell{
 	display:grid;grid-template-columns:var(--sidebar-column) minmax(0,1fr);
 	align-items:start;gap:16px;
 	transition:grid-template-columns .18s ease;
@@ -287,6 +324,7 @@
 	background:var(--sidebar-accent);animation:mk-pulse .8s ease-in-out infinite;pointer-events:none;
 }
 @media (max-width:960px),(hover:none){
+	#view > div.mk.mk-page-shell,
 	.mk.mk-page-shell{grid-template-columns:minmax(0,1fr);gap:8px;transition:none}
 	.mk-sidebar{top:8px}
 	.mk .mk-sidebar-toggle,.mk .mk-sidebar-close{display:flex}
@@ -307,6 +345,7 @@
 	}
 	.mk-sidebar-open .mk-sidebar-backdrop{opacity:1;visibility:visible}
 }
+#view > div.mk.mk-page-shell.mk-menu-horizontal,
 .mk.mk-page-shell.mk-menu-horizontal{display:block}
 .mk-menu-horizontal .mk-sidebar{margin-block-end:12px}
 .mk.mk-menu-horizontal .mk-sidebar-panel{
@@ -786,7 +825,6 @@ body.pwp-fa #modal_overlay:where(body.pwp-active *)>.modal textarea,body.pwp-fa 
 .mk-follow .mk-seg .mk-btn.glass{color:var(--muted);background:transparent;border-radius:var(--zgz-action-radius)}
 .mk-follow .mk-seg .mk-btn.glass.mk-seg-on{background:var(--zgz-accent);color:var(--zgz-on-accent,#fff);box-shadow:none}
 :is(.mk.mk-follow,body.pwp-follow #modal_overlay:where(body.pwp-active *)>.modal) :is(input:not([type=checkbox]),select,textarea,.cbi-dropdown){border-radius:var(--zgz-field-radius)!important;background:var(--zgz-control-bg)!important;border-color:var(--zgz-control-line)!important;color:var(--text);box-shadow:none}
-.mk.mk-follow select.mk-language{color:var(--text)}
 :is(.mk.mk-follow,body.pwp-follow #modal_overlay:where(body.pwp-active *)>.modal) :is(input,select,textarea):focus{outline:2px solid var(--zgz-accent);outline-offset:1px;box-shadow:none}
 .mk.mk-follow :is(.cbi-button,.cbi-button-neutral,.cbi-button-edit){border-radius:var(--zgz-action-radius)!important;box-shadow:none!important;background:var(--zgz-accent)!important;color:var(--zgz-on-accent,#fff)!important;font-weight:var(--zgz-button-weight,500)!important;transform:none!important}
 .mk.mk-follow :is(.cbi-button-apply,.cbi-button-save,.cbi-button-add,.cbi-button-edit){background:var(--zgz-accent)!important;color:var(--zgz-on-accent,#fff)!important;border-color:transparent!important}
@@ -1224,27 +1262,6 @@ body.pwp-active:where(:not(.pwp-follow)) #modal_overlay>.modal{
 }
 .mk:where(:not(body.pwp-follow *)) .mk-hero .mk-seg{backdrop-filter:none}
 .mk:where(:not(body.pwp-follow *)) .mk-hero :is(.mk-seg,.mk-seg .mk-btn.glass){border-radius:10px!important}
-.mk:where(:not(body.pwp-follow *)) .mk-hero select.mk-language{
-	appearance:none;
-	padding-inline-end:28px;
-	border-radius:10px!important;
-	border-color:transparent!important;
-	background:linear-gradient(45deg,transparent 50%,var(--glass-on-cobalt) 51%) right 14px center / 6px 6px no-repeat,
-		linear-gradient(135deg,var(--glass-on-cobalt) 50%,transparent 51%) right 8px center / 6px 6px no-repeat,
-		var(--glass-cobalt)!important;
-	color:var(--glass-on-cobalt)!important;
-	font-family:inherit!important;
-	font-size:14px;
-	font-weight:700;
-	line-height:1.2;
-	box-shadow:var(--glass-button-shadow)!important;
-	backdrop-filter:none;
-}
-.mk:where(:not(body.pwp-follow *)).mk-dark .mk-hero select.mk-language{color-scheme:dark}
-.mk:where(:not(body.pwp-follow *)) .mk-hero select.mk-language:focus-visible{outline:2px solid var(--glass-focus);outline-offset:2px}
-@media(forced-colors:active){
-	.mk:where(:not(body.pwp-follow *)) .mk-hero select.mk-language{appearance:auto;background:Field!important;color:FieldText!important}
-}
 .mk:where(:not(body.pwp-follow *)) .mk-hero .mk-btn.glass:not(.mk-seg-on){color:var(--glass-muted)}
 .mk:where(:not(body.pwp-follow *)) .mk-hero .mk-btn.glass:hover:not(.mk-seg-on){background:var(--glass-panel)}
 .mk:where(:not(body.pwp-follow *)) .zgz-hero-logo img{filter:drop-shadow(0 2px 2px var(--glass-cast))}
@@ -1365,7 +1382,7 @@ body.pwp-active:where(:not(.pwp-follow)) #modal_overlay>.modal{
 }
 :is(.mk:where(:not(body.pwp-follow *)),body.pwp-active:where(:not(.pwp-follow)) #modal_overlay>.modal)
 	.cbi-value-field :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=button],[type=submit]),
-	select:not(.mk-language),textarea,.cbi-dropdown){
+	select,textarea,.cbi-dropdown){
 	background:var(--glass-finish)!important;
 	color:var(--glass-ink);
 	border-color:var(--glass-line)!important;

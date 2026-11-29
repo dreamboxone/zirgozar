@@ -821,6 +821,7 @@ return baseclass.extend({ strings: {
 	"Snapp": "Snapp",
 	"Telewebion": "Telewebion",
 	"Custom site title": "Название своего сайта",
+	"Remove custom site": "Удалить свой сайт",
 	"Custom site URL": "URL своего сайта",
 	"HTTP proxy version": "Версия HTTP прокси",
 	"HTTP/2 and HTTP/3 require official sing-box 1.15 or newer and a compatible HTTPS proxy. UDP uses CONNECT-UDP when supported by the server.": "Для HTTP/2 и HTTP/3 нужен официальный sing-box 1.15 или новее и совместимый HTTPS-прокси. UDP использует CONNECT-UDP при поддержке сервера.",

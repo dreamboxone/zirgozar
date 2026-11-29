@@ -152,6 +152,24 @@ return view.extend({
 
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Connection check settings'));
 		s.anonymous = true;
+		var savingSites = 0;
+		function waitForSiteSave(event) {
+			var link = event.target.closest && event.target.closest('.mk-sidebar-link[href]');
+			if (!savingSites || !link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+			event.preventDefault();
+			var href = link.href;
+			pendingSiteSave.then(function() { pui.navigate(href).catch(function() {}); });
+		}
+		function queueSiteSave(save, recover) {
+			if (!savingSites++) document.addEventListener('click', waitForSiteSave, true);
+			pendingSiteSave = pendingSiteSave.then(save).catch(function(error) {
+				if (recover) recover();
+				ui.addNotification(null, E('p', {}, error.message || _('Could not save settings.')), 'error');
+			}).finally(function() {
+				if (!--savingSites) document.removeEventListener('click', waitForSiteSave, true);
+			});
+			return pendingSiteSave;
+		}
 		o = s.option(form.MultiValue, 'connection_check_sites', _('Test sites'), _('Select up to four sites. Changes are saved automatically.'));
 		o.widget = 'checkbox'; o.orientation = 'vertical';
 		var loadSites = o.load;
@@ -198,28 +216,17 @@ return view.extend({
 				inputs.forEach(function(input) { input.disabled = readonly || (full && !input.checked); });
 			}
 			widget.addEventListener('change', limit); limit();
-			var saved = control.getValue(), saving = 0;
-			function waitForSiteSave(event) {
-				var link = event.target.closest && event.target.closest('.mk-sidebar-link[href]');
-				if (!saving || !link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-				event.preventDefault();
-				var href = link.href;
-				pendingSiteSave.then(function() { pui.navigate(href).catch(function() {}); });
-			}
+			var saved = control.getValue();
 			widget.addEventListener('change', function() {
 				var choices = control.getValue();
-				if (!saving++) document.addEventListener('click', waitForSiteSave, true);
-				pendingSiteSave = pendingSiteSave.then(function() {
+				queueSiteSave(function() {
 					return callAction('check_sites', choices.join(' ')).then(function(result) {
 						if (!result || !result.ok) throw new Error((result && result.error) || _('Could not save settings.'));
 						saved = choices;
 						uci.set('zirgozar', section, 'connection_check_sites', choices.length ? choices.join(' ') : 'none');
 					});
-				}).catch(function(error) {
+				}, function() {
 					if (control.getValue().join(' ') === choices.join(' ')) { control.setValue(saved); limit(); }
-					ui.addNotification(null, E('p', {}, error.message || _('Could not save settings.')), 'error');
-				}).finally(function() {
-					if (!--saving) document.removeEventListener('click', waitForSiteSave, true);
 				});
 			});
 			return widget;
@@ -243,6 +250,32 @@ return view.extend({
 			var readonly = this.readonly != null ? this.readonly : this.map.readonly;
 			var button = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-add',
 				'disabled': readonly ? '' : null }, _('Add'));
+			var remove = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-remove',
+				'disabled': readonly ? '' : null }, _('Remove custom site'));
+			var removeSlot = E('span', {}, remove);
+			function updateRemove() {
+				removeSlot.hidden = !uci.get('zirgozar', section, 'connection_check_custom_title') &&
+					!uci.get('zirgozar', section, 'connection_check_custom_url');
+			}
+			function saveCustom(action, arg, update) {
+				var widget = document.getElementById(sitesField.cbid(section));
+				button.disabled = remove.disabled = true;
+				if (widget) widget.inert = true;
+				queueSiteSave(function() {
+					return callAction(action, arg).then(function(result) {
+						if (!result || !result.ok) throw new Error((result && result.error) || _('Could not save settings.'));
+						update(result);
+						updateRemove();
+						return sitesField.load(section);
+					}).then(function() {
+						if (widget && widget.isConnected) widget.replaceWith(sitesField.renderWidget(section, 0, sitesField.cfgvalue(section)));
+					});
+				}).finally(function() {
+					if (widget) widget.inert = false;
+					button.disabled = remove.disabled = readonly;
+				});
+			}
+			updateRemove();
 			button.addEventListener('click', function() {
 				var title = String(titleField.formvalue(section) || '').trim();
 				var url = checksites.normalizeUrl(urlField.formvalue(section));
@@ -251,22 +284,22 @@ return view.extend({
 						_('Enter a title for the custom site.')), 'error');
 					return;
 				}
-				button.disabled = true;
-				pendingSiteSave = pendingSiteSave.then(function() {
-					return callAction('check_site_custom', JSON.stringify({ title: title, url: url }));
-				}).then(function(result) {
-					if (!result || !result.ok) throw new Error();
+				saveCustom('check_site_custom', JSON.stringify({ title: title, url: url }), function() {
 					uci.set('zirgozar', section, 'connection_check_custom_title', title);
 					uci.set('zirgozar', section, 'connection_check_custom_url', url);
-					return sitesField.load(section);
-				}).then(function() {
-					var widget = document.getElementById(sitesField.cbid(section));
-					if (widget) widget.replaceWith(sitesField.renderWidget(section, 0, sitesField.cfgvalue(section)));
-				}).catch(function() {
-					ui.addNotification(null, E('p', {}, _('Could not save settings.')), 'error');
-				}).finally(function() { button.disabled = false; });
+				});
 			});
-			return button;
+			remove.addEventListener('click', function() {
+				saveCustom('check_site_custom_remove', '', function(result) {
+					uci.unset('zirgozar', section, 'connection_check_custom_title');
+					uci.unset('zirgozar', section, 'connection_check_custom_url');
+					if (result.sites) uci.set('zirgozar', section, 'connection_check_sites', result.sites);
+					else uci.unset('zirgozar', section, 'connection_check_sites');
+					titleField.getUIElement(section).setValue('');
+					urlField.getUIElement(section).setValue('');
+				});
+			});
+			return E('div', { 'class': 'mk-row' }, [ button, removeSlot ]);
 		};
 
 		var led = ledInfo || {};

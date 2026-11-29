@@ -21,7 +21,7 @@ var _ = i18n.tr;
 
 /* Put on the stylesheet's and the logo's addresses, so a browser holding the
    previous release's copies fetches these. Kept in step with PKG_VERSION. */
-var BUILD = '5.9.7-r2';
+var BUILD = '5.9.8-r1';
 
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
@@ -48,6 +48,7 @@ var ICONS = {
 	power:    '<path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
 	cpu:      '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
 	globe:    '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+	search:   '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
 	send:     '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="M10 13 21 3"/>',
 	sun:      '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 	moon:     '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
@@ -605,9 +606,81 @@ function matchControlHeight(control, reference) {
 		control.style.setProperty('height', height + 'px', 'important');
 }
 
-function hero(root, version) {
-	var fa = i18n.get() === 'fa';
+function languagePicker() {
+	var current = i18n.get();
+	var names = i18n.languages();
+	var codes = Object.keys(names);
+	var label = _('Language');
+	names.zh = '中文';
 
+	function save(code, control) {
+		if (code === current || control.disabled) return;
+		control.disabled = true;
+		return callAction('set_lang', code).then(function(result) {
+			if (result && result.error) throw new Error(result.error);
+			location.reload();
+		}).catch(function(error) {
+			control.disabled = false;
+			if (control.tagName === 'SELECT') control.value = current;
+			ui.addNotification(null, E('p', {}, error.message));
+		});
+	}
+
+	if (!HTMLElement.prototype.showPopover) {
+		var select = E('select', { 'class': 'mk-language', 'aria-label': label,
+			'change': function(ev) { save(ev.currentTarget.value, ev.currentTarget); }
+		}, codes.map(function(code) {
+			return E('option', { 'value': code, 'lang': code, 'selected': current === code ? '' : null }, names[code]);
+		}));
+		return { trigger: select, elements: [ select ] };
+	}
+
+	var abbreviations = { en: 'EN', fa: 'فا', zh: '中', ru: 'РУ' };
+	var id = 'zgz-language-menu';
+	var trigger = E('button', {
+		'type': 'button', 'class': 'mk-language', 'dir': 'ltr', 'popovertarget': id,
+		'aria-label': label + ' (' + names[current] + ')', 'title': label
+	}, [ icon('globe'), E('span', { 'lang': current }, abbreviations[current]) ]);
+	var menu = E('div', { 'id': id, 'class': 'mk-language-menu', 'popover': 'auto',
+		'role': 'group', 'aria-label': label
+	}, codes.map(function(code) {
+		return E('button', { 'type': 'button', 'class': 'mk-language-option', 'lang': code, 'dir': 'auto',
+			'aria-current': current === code ? 'true' : null,
+			'click': function() {
+				menu.hidePopover();
+				save(code, trigger);
+			}
+		}, names[code]);
+	}));
+
+	function position() {
+		var bounds = trigger.getBoundingClientRect();
+		var viewport = document.documentElement;
+		var width = Math.min(250, viewport.clientWidth - 16);
+		var below = viewport.clientHeight - bounds.bottom - 16;
+		var above = bounds.top - 16;
+		var openAbove = below < 166 && above > below;
+		var start = current === 'fa' ? bounds.right - width : bounds.left;
+		menu.style.width = width + 'px';
+		menu.style.left = Math.max(8, Math.min(start, viewport.clientWidth - width - 8)) + 'px';
+		menu.style.top = openAbove ? 'auto' : bounds.bottom + 8 + 'px';
+		menu.style.bottom = openAbove ? viewport.clientHeight - bounds.top + 8 + 'px' : 'auto';
+		menu.style.maxHeight = Math.max(0, openAbove ? above : below) + 'px';
+	}
+	menu.addEventListener('beforetoggle', function(ev) {
+		if (ev.newState === 'open') {
+			position();
+			window.addEventListener('resize', position);
+			document.addEventListener('scroll', position, true);
+		} else {
+			window.removeEventListener('resize', position);
+			document.removeEventListener('scroll', position, true);
+		}
+	});
+	return { trigger: trigger, elements: [ trigger, menu ] };
+}
+
+function hero(root, version) {
 	function themeBtn(mode, text, ico) {
 		return E('button', { 'type': 'button', 'class': 'mk-btn glass', 'aria-label': text, 'title': text, 'click': function() {
 			var dark = mode === 'dark';
@@ -634,24 +707,7 @@ function hero(root, version) {
 	root.zgzPaintTheme = paint;
 	paint();
 
-	var names = i18n.languages();
-	var lang = E('select', {
-		'class': 'mk-btn glass mk-language', 'aria-label': _('Language'),
-		'change': ui.createHandlerFn(null, function(ev) {
-			var select = ev.currentTarget;
-			select.disabled = true;
-			return callAction('set_lang', select.value).then(function(result) {
-				if (result && result.error) throw new Error(result.error);
-				location.reload();
-			}).catch(function(error) {
-				select.disabled = false;
-				select.value = i18n.get();
-				ui.addNotification(null, E('p', {}, error.message));
-			});
-		})
-	}, Object.keys(names).map(function(code) {
-		return E('option', { 'value': code, 'lang': code, 'selected': i18n.get() === code ? '' : null }, names[code]);
-	}));
+	var language = languagePicker();
 
 	var ver = E('span', { 'class': 'mk-version', 'id': 'pwp-version' }, versionText(version || BUILD));
 	var uptime = E('span', { 'class': 'mk-uptime-value', 'id': 'pwp-uptime', 'dir': 'auto' }, '-');
@@ -670,7 +726,7 @@ function hero(root, version) {
 	]);
 
 	var themes = E('div', { 'class': 'mk-seg mk-theme-switch', 'role': 'group', 'aria-label': _('Display mode') }, [ auto, light, dark ]);
-	root.zgzSyncHeader = function() { matchControlHeight(lang, themes); };
+	root.zgzSyncHeader = function() { matchControlHeight(language.trigger, themes); };
 	return E('div', { 'class': 'mk-hero' }, [
 		E('div', { 'class': 'mk-brand' }, [ E('div', {}, [
 			E('h2', { 'aria-label': 'Zirgozar' }, [ heroLogo, ver ]),
@@ -678,9 +734,9 @@ function hero(root, version) {
 		]) ]),
 		E('div', { 'class': 'mk-row mk-hero-controls' }, [
 			themes,
-			E('div', { 'class': 'mk-language-column' }, [ lang,
+			E('div', { 'class': 'mk-language-column' }, language.elements.concat([
 				E('div', { 'class': 'mk-uptime' }, [ E('span', {}, _('Uptime')), uptime ])
-			])
+			]))
 		])
 	]);
 }
