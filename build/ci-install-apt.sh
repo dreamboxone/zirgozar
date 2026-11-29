@@ -8,6 +8,7 @@ set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 chmod 755 "$work"
+mkdir "$work/lists"
 sources="$work/ubuntu.sources"
 apt_options=(
 	-o "Dir::Etc::sourcelist=$sources"
