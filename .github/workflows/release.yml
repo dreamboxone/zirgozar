@@ -83,7 +83,7 @@ jobs:
         run: python3 test/test-build-xray-version.py
 
       - name: Install firewall and DNS test tools
-        run: sudo -E bash build/ci-install-apt.sh nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
+        run: sudo -E sh build/ci-install-apt.sh nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
 
       - name: Check dependency installation outcomes
         run: python3 test/test-deps-install.py
@@ -586,7 +586,7 @@ jobs:
           mkdir -p sdk
           case "$name" in
             *.zst) if ! command -v unzstd >/dev/null 2>&1; then
-                     sudo -E bash build/ci-install-apt.sh zstd
+                     sudo -E sh build/ci-install-apt.sh zstd
                    fi
                    tar --use-compress-program=unzstd -xf sdk.tar -C sdk --strip-components=1 ;;
             *.xz)  tar -xJf sdk.tar -C sdk --strip-components=1 ;;
@@ -727,7 +727,7 @@ jobs:
       - name: Build and test ARM cores without hardware floating point
         run: |
           set -euo pipefail
-          sudo -E bash build/ci-install-apt.sh qemu-user libclang-dev
+          sudo -E sh build/ci-install-apt.sh qemu-user libclang-dev
           sh build/build-amnezia.sh arm_cortex-a9
           RIG_AMNEZIA_ARCH=arm_cortex-a9 RIG_AMNEZIA_CPU=cortex-a9,vfp=off,vfp-d32=off,neon=off sh test/test-amnezia.sh
           sh build/build-warp-softfloat.sh warp-plus release
