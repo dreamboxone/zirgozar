@@ -233,7 +233,7 @@ var T = [
 	[ 'update: The latest release is incomplete.', 'به‌روزرسانی: فایل‌های آخرین انتشار کامل نیستند.' ],
 	[ "update: A downloaded file does not match the release's checksum - nothing was installed.", 'به‌روزرسانی: مجموع بررسی فایل دانلودشده با نسخه منتشرشده نمی‌خواند؛ چیزی نصب نشد.' ],
 	[ 'update: Not enough room.', 'به‌روزرسانی: فضای کافی وجود ندارد.' ],
-	[ 'update: The package manager refused the new version. The Log page has the details.', 'به‌روزرسانی: هنگام نصب نسخه جدید خطایی رخ داد. جزئیات در گزارش اجراست.' ],
+	[ 'update: The package manager refused the new version. The Log page has the details.', 'به‌روزرسانی: هنگام نصب نسخه جدید خطایی رخ داد. جزییات در گزارش اجراست.' ],
 	[ 'update: {}', 'به‌روزرسانی: {1}' ],
 	[ 'nothing missing', 'چیزی کم نیست' ],
 	[ 'installing: {}', 'در حال نصب: {1}' ],

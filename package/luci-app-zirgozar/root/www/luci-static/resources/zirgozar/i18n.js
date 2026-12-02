@@ -1445,7 +1445,7 @@ var FA = {
 	'A downloaded file does not match the release\'s checksum - nothing was installed.':
 		'فایل دانلودشده با چک‌سام انتشار جور نیست - چیزی نصب نشد.',
 	'The package manager refused the new version. The Log page has the details.':
-		'هنگام نصب نسخه جدید خطایی رخ داد. جزئیات در گزارش اجراست.',
+		'هنگام نصب نسخه جدید خطایی رخ داد. جزییات در گزارش اجراست.',
 	'View log': 'مشاهده گزارش',
 	'Updating Zirgozar': 'در حال به‌روزرسانی زیرگذر',
 	'Restarting services…': 'در حال راه‌اندازی مجدد سرویس‌ها…',
