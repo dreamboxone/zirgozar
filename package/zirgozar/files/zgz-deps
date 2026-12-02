@@ -153,7 +153,7 @@ have_ip_full() {
 # with an error most people read as "the site is blocked".
 have_https() {
 	curl -fsS --connect-timeout 10 --max-time 20 -o /dev/null \
-		"$(cfg https_probe 'https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geoip-lite.dat')" 2>/dev/null
+		"$(cfg https_probe 'https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/geoip-lite.dat')" 2>/dev/null
 	return $?
 }
 

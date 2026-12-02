@@ -148,7 +148,7 @@ jobs:
           set -euo pipefail
           # Full country lists are needed to validate Iran, Russia and China.
           mkdir -p geo
-          base=https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release
+          base=https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release
           curl -fsSL --retry 3 -o geo/geoip.dat   "$base/geoip.dat"
           curl -fsSL --retry 3 -o geo/geosite.dat "$base/geosite.dat"
           ls -l geo/

@@ -741,8 +741,8 @@ program's own Iran split, blocks, rebind list and direct names.
 
 | Option | In the file | Default | What it does |
 |---|---|---|---|
-| **GeoIP Update URL** | `geoip_url` | Chocolate4U (IR) | Where `geoip.dat` comes from. The Iranian project first, its lite file, Loyalsoldier, MetaCubeX, runetfreedom |
-| **Geosite Update URL** | `geosite_url` | Chocolate4U (IR) | The same for `geosite.dat` |
+| **GeoIP Update URL** | `geoip_url` | FDeghy (IR) | Where `geoip.dat` comes from. The Iranian project first, its lite file, Loyalsoldier, MetaCubeX, runetfreedom |
+| **Geosite Update URL** | `geosite_url` | FDeghy (IR) | The same for `geosite.dat` |
 | **Location of Geo rule files** | `geo_dir` | `/etc/zirgozar/geo` | Where the two files are kept. The full files are about 17 MB and 8 MB; on a router short of flash, point this at USB storage or choose the lite files |
 | **Auto Update Mode** | `geo_update_week_mode` | Disable | The ticked files are downloaded again every day, one day of the week, or every so many hours, and the tunnel, if running, restarted to read them |
 | **Update Time** | `geo_update_time_mode` | 0:00 | The time |
@@ -1051,6 +1051,7 @@ reads configuration parameters from PattN links thanks to these projects.
 The default subscription uses [Patterniha-F](https://github.com/patterniha/Free-Configs).
 Thanks to [@Raydikalx](https://t.me/raydikalx) for publishing and maintaining
 the public **TOP 100** list bundled in earlier versions. The Iranian routing data is
+[FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), a fork of
 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules).
 The Geoview page uses [Geoview](https://github.com/snowie2000/geoview). WARP configs are
 carried by [warp-plus](https://github.com/bepass-org/warp-plus). This project

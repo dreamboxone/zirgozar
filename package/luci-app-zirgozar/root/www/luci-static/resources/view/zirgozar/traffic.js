@@ -37,15 +37,13 @@ var WEEK = [
 	[ '4', 'Every Thursday' ], [ '5', 'Every Friday' ]
 ];
 
-/* Where the two files can come from: the list, with the Iranian
-   project this program has always used first, and its small editions for a
-   router short of flash. */
+/* List the Iranian defaults and their lite editions first. */
 function sources(what) {
 	var f = what + '.dat', lite = what + '-lite.dat';
 	return [
-		[ 'https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/' + f, 'Chocolate4U/' + what + ' (IR)' ],
-		[ 'https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/' + lite, 'Chocolate4U/' + what + '-lite (IR)' ],
-		[ 'https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/' + f, 'Chocolate4U/' + what + ' (IR, release)' ],
+		[ 'https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/' + f, 'FDeghy/' + what + ' (IR)' ],
+		[ 'https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/' + lite, 'FDeghy/' + what + '-lite (IR)' ],
+		[ 'https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/' + f, 'FDeghy/' + what + ' (IR, release)' ],
 		[ 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/' + f, 'Loyalsoldier/' + what ],
 		[ 'https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/' + f, 'Loyalsoldier/' + what + ' (CDN)' ],
 		[ 'https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/' + f, 'MetaCubeX/' + what ],

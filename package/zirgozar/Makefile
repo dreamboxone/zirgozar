@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.9.8
+PKG_VERSION:=5.9.10
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
@@ -254,6 +254,7 @@ if [ -n "$$(uci -q get zirgozar.config.ir_dns)" ] && [ -z "$$(uci -q get zirgoza
 fi
 uci -q delete zirgozar.config.ir_dns
 uci -q delete zirgozar.config.autostart
+/usr/libexec/zgz-geo migrate-sources
 uci -q commit zirgozar
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
 echo '*/15 * * * * /usr/libexec/zgz-refresh >/dev/null 2>&1' >> /etc/crontabs/root

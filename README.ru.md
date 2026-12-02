@@ -424,7 +424,7 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 
 | Настройка / ключ | Значение и назначение |
 |---|---|
-| GeoIP / Geosite URL | `geoip_url`, `geosite_url`; Chocolate4U (IR), также lite, Loyalsoldier, MetaCubeX, runetfreedom. |
+| GeoIP / Geosite URL | `geoip_url`, `geosite_url`; FDeghy (IR), также lite, Loyalsoldier, MetaCubeX, runetfreedom. |
 | Location / `geo_dir` | `/etc/zirgozar/geo`; полные файлы около 17 MB и 8 MB, можно USB/lite. |
 | Auto Update / `geo_update_week_mode` | Disable; день/неделя/Loop. После загрузки работающий туннель перезапускается. |
 | Time / Interval | `geo_update_time_mode=0:00`, `geo_update_interval_mode=2` часа. |
@@ -563,7 +563,7 @@ GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [L
 
 Благодарим **Tuhin Garai (nightcodex7)** за разработку и публикацию [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Раздел управления пользователями Zirgozar основан на этом проекте с лицензией Apache-2.0.
 
-Спасибо [patterniha](https://github.com/patterniha) за [Xray-core](https://github.com/patterniha/Xray-core) и [PattN](https://github.com/patterniha/PattN), благодаря которым поддерживаются ядро и параметры ссылок. Подписка по умолчанию использует [Patterniha-F](https://github.com/patterniha/Free-Configs). Спасибо [@Raydikalx](https://t.me/raydikalx) за поддержку публичного списка **TOP 100**, который включался в предыдущие версии. Иранские данные — [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
+Спасибо [patterniha](https://github.com/patterniha) за [Xray-core](https://github.com/patterniha/Xray-core) и [PattN](https://github.com/patterniha/PattN), благодаря которым поддерживаются ядро и параметры ссылок. Подписка по умолчанию использует [Patterniha-F](https://github.com/patterniha/Free-Configs). Спасибо [@Raydikalx](https://t.me/raydikalx) за поддержку публичного списка **TOP 100**, который включался в предыдущие версии. Иранские данные — [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), форк проекта [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
 
 ## 💚 11. Поддержать проект
 

@@ -10,7 +10,7 @@
 # VERSION follows the Solar Hijri date: 1405/08/26 becomes 5.8.26.
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
-VERSION=5.9.8
+VERSION=5.9.10
 RELEASE=1
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
@@ -188,6 +188,7 @@ uci -q delete zirgozar.config.ir_dns
 # The main switch now decides what happens after a reboot, so the separate
 # setting for it is gone.
 uci -q delete zirgozar.config.autostart
+/usr/libexec/zgz-geo migrate-sources
 uci -q commit zirgozar
 # one set of crontab entries, however often this package is reinstalled
 touch /etc/crontabs/root

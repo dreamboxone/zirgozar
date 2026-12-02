@@ -40,10 +40,30 @@ set -e
 # tunnel, and where clearing it took away what the card was saying.
 ZGZ_MESSAGE="$ZGZ_RUN/geo-message"
 
-GEOIP_DEFAULT="https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geoip.dat"
-GEOSITE_DEFAULT="https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/geosite.dat"
+RAW_SOURCE="https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release"
+GEOIP_DEFAULT="$RAW_SOURCE/geoip.dat"
+GEOSITE_DEFAULT="$RAW_SOURCE/geosite.dat"
 
 DIR="$(cfg geo_dir "$ZGZ_ETC/geo")"
+
+# Replace the old built-in URLs in saved configurations during package upgrades.
+cmd_migrate_sources() {
+	local raw release kind url source
+	raw='https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release'
+	release='https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download'
+	for kind in geoip geosite; do
+		url="$(cfg "${kind}_url" '')"
+		case "$url" in
+			"$raw/$kind.dat"|"$raw/$kind-lite.dat") source="$RAW_SOURCE" ;;
+			"$release/$kind.dat") source='https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download' ;;
+			*) continue ;;
+		esac
+		uci -q set "zirgozar.config.${kind}_url=$source/${url##*/}"
+	done
+	if [ "$(cfg https_probe '')" = "$raw/geoip-lite.dat" ]; then
+		uci -q set "zirgozar.config.https_probe=$RAW_SOURCE/geoip-lite.dat"
+	fi
+}
 
 # ZGZ_GEOIP_URL and ZGZ_GEOSITE_URL are the addresses the settings page had
 # on screen when Update was pressed, saved or not - see geo_update in
@@ -312,5 +332,6 @@ case "${1:-status}" in
 	status)   cmd_status ;;
 	view)     cmd_view "${2:-}" "${3:-}" ;;
 	extra)    fetch_extra "${2:-}" ;;
+	migrate-sources) cmd_migrate_sources ;;
 	*) echo "usage: $0 update [geoip|geosite|all]|status|view|extra" >&2; exit 1 ;;
 esac

@@ -424,7 +424,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 | 选项 / 键 | 默认及作用 |
 |---|---|
-| GeoIP / Geosite URL | `geoip_url`、`geosite_url`；默认 Chocolate4U 伊朗数据，也有 lite、Loyalsoldier、MetaCubeX、runetfreedom。 |
+| GeoIP / Geosite URL | `geoip_url`、`geosite_url`；默认 FDeghy 伊朗数据，也有 lite、Loyalsoldier、MetaCubeX、runetfreedom。 |
 | Location / `geo_dir` | `/etc/zirgozar/geo`；完整文件约 17 MB 和 8 MB，可改 USB 或 lite。 |
 | Auto Update / `geo_update_week_mode` | Disable；日/周/Loop 更新，运行中会重启隧道载入。 |
 | Time / Interval | `geo_update_time_mode=0:00`、`geo_update_interval_mode=2` 小时。 |
@@ -563,7 +563,7 @@ GNU AGPL v3 或更新版本（AGPL-3.0-or-later），全文见 [LICENSE](LICENSE
 
 感谢 **Tuhin Garai (nightcodex7)** 开发并发布 [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager)。Zirgozar 的用户管理功能是基于该 Apache-2.0 许可项目改编的。
 
-感谢 [patterniha](https://github.com/patterniha) 的 [Xray-core](https://github.com/patterniha/Xray-core) 和 [PattN](https://github.com/patterniha/PattN)，它们使核心及链接参数兼容成为可能。默认订阅使用 [Patterniha-F](https://github.com/patterniha/Free-Configs)。感谢 [@Raydikalx](https://t.me/raydikalx) 维护早期版本提供的公共 **TOP 100** 列表。伊朗路由数据来自 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)，查询使用 [Geoview](https://github.com/snowie2000/geoview)，WARP 使用 [warp-plus](https://github.com/bepass-org/warp-plus)。本项目不运营自己的代理服务器，只测试和选择这些来源在你所在网络可用的配置。
+感谢 [patterniha](https://github.com/patterniha) 的 [Xray-core](https://github.com/patterniha/Xray-core) 和 [PattN](https://github.com/patterniha/PattN)，它们使核心及链接参数兼容成为可能。默认订阅使用 [Patterniha-F](https://github.com/patterniha/Free-Configs)。感谢 [@Raydikalx](https://t.me/raydikalx) 维护早期版本提供的公共 **TOP 100** 列表。伊朗路由数据来自 [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules)，该项目派生自 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)，查询使用 [Geoview](https://github.com/snowie2000/geoview)，WARP 使用 [warp-plus](https://github.com/bepass-org/warp-plus)。本项目不运营自己的代理服务器，只测试和选择这些来源在你所在网络可用的配置。
 
 ## 💚 11. 支持项目
 

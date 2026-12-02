@@ -814,8 +814,8 @@ Rule Manage: داده‌های مسیریابی و قانون‌های شانت 
 
 | گزینه | در فایل | پیش‌فرض | کار آن |
 |---|---|---|---|
-| **آدرس به‌روزرسانی GeoIP** | `geoip_url` | Chocolate4U (IR) | اینکه `geoip.dat` از کجا بیاید. اول پروژه ایرانی و نسخه lite آن، بعد Loyalsoldier، MetaCubeX و runetfreedom |
-| **آدرس به‌روزرسانی Geosite** | `geosite_url` | Chocolate4U (IR) | همین برای `geosite.dat` |
+| **آدرس به‌روزرسانی GeoIP** | `geoip_url` | FDeghy (IR) | اینکه `geoip.dat` از کجا بیاید. اول پروژه ایرانی و نسخه lite آن، بعد Loyalsoldier، MetaCubeX و runetfreedom |
+| **آدرس به‌روزرسانی Geosite** | `geosite_url` | FDeghy (IR) | همین برای `geosite.dat` |
 | **محل فایل‌های قوانین Geo** | `geo_dir` | `/etc/zirgozar/geo` | پوشه‌ای که دو فایل در آن نگه داشته می‌شوند. فایل‌های کامل حدود 17 و 8 مگابایت‌اند؛ روی روتری که حافظه کمی دارد اینجا را به حافظه USB ببرید یا فایل‌های lite را انتخاب کنید |
 | **حالت به‌روزرسانی خودکار** | `geo_update_week_mode` | غیرفعال | فایل‌های تیک‌خورده هر روز، یک روز از هفته، یا هر چند ساعت یک بار دوباره دانلود می‌شوند و اگر تونل روشن باشد برای خواندن آن‌ها دوباره راه‌اندازی می‌شود |
 | **زمان به‌روزرسانی** | `geo_update_time_mode` | 0:00 | ساعت |
@@ -1119,8 +1119,9 @@ GNU AGPL، نسخه ۳ یا هر نسخه بعدی (AGPL-3.0-or-later) — مت�
 
 اشتراک پیش‌فرض از [Patterniha-F](https://github.com/patterniha/Free-Configs) می‌آید.
 از [@Raydikalx](https://t.me/raydikalx) برای انتشار و نگهداری فهرست عمومی **TOP 100** در نسخه‌های پیشین سپاسگزاریم. داده‌های مسیریابی ایران از
-[Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)
-است. موقعیت‌یاب از [Geoview](https://github.com/snowie2000/geoview) استفاده می‌کند.
+[FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules)
+می‌آید که انشعابی از [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) است.
+موقعیت‌یاب از [Geoview](https://github.com/snowie2000/geoview) استفاده می‌کند.
 کانفیگ‌های وارپ را [warp-plus](https://github.com/bepass-org/warp-plus) اجرا می‌کند.
 این پروژه هیچ سروری ندارد: چیزی را که این فهرست‌ها ارایه می‌دهند اندازه می‌گیرد و هر
 کدام را که از جای شما سریع‌تر جواب بدهد انتخاب می‌کند. بدون آن‌ها اینجا چیزی برای
