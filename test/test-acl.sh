@@ -186,7 +186,7 @@ echo "== the router's own traffic"
 rig_set localhost_proxy 1
 sh "$RIG/lib/zgz-rules" dump-local > "$WORK/local.nft" 2>/dev/null
 if grep -qF 'meta l4proto udp meta mark set' "$WORK/local.nft" && ! grep -qF 'meta l4proto { tcp, udp } meta mark set' "$WORK/local.nft" &&
-   grep -qF 'type nat hook output priority dstnat' "$WORK/local.nft" && grep -qF 'meta l4proto tcp counter redirect to :1085' "$WORK/local.nft"; then
+   grep -qF 'type nat hook output priority -100' "$WORK/local.nft" && grep -qF 'meta l4proto tcp counter redirect to :1085' "$WORK/local.nft"; then
 	ok "REDIRECT: TCP redirected on its way out, only UDP routed back in"
 else
 	bad "REDIRECT: TCP redirected on its way out, only UDP routed back in"

@@ -50,7 +50,7 @@ if run_dns success; then ok 'guarded isolated startup succeeds'; else bad "start
 check "$(head -1 "$RIG/run/events")" guard 'guard precedes private startup'
 if grep -q main-restart "$RIG/run/events"; then bad 'normal startup must not restart DHCP'; else ok 'normal startup leaves DHCP running'; fi
 grep -q 'redirect to :1054' "$RIG/run/guard.nft" && ok 'LAN DNS targets isolated port' || bad 'isolated port missing'
-grep -q 'type nat hook output' "$RIG/run/guard.nft" && ok 'router DNS gets output NAT' || bad 'router redirect missing'
+grep -qF 'type nat hook output priority -100' "$RIG/run/guard.nft" && ok 'router DNS gets output NAT at numeric destination-NAT priority' || bad 'router redirect missing or has an incompatible priority'
 grep -q 'oifname "lo" meta l4proto { tcp, udp } th dport 53' "$RIG/run/guard.nft" && ok 'router redirect is confined to local DNS services' || bad 'local-output condition missing'
 grep -q 'meta skuid != { 453 } return' "$RIG/run/guard.nft" && ok 'second guard uses real daemon UID' || bad 'runtime guard missing'
 DNS_UID=0 run_dns success

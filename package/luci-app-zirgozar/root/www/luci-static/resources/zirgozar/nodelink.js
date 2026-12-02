@@ -317,7 +317,7 @@ function recordLink(record) {
 	if (!record) return '';
 	var r = record.split('\t'), p = r[2], c = JSON.parse(r.slice(5).join('\t'));
 	var s = c.settings || {}, stream = c.streamSettings || {}, q = {}, credential = '', scheme = p;
-	var endpoint = (s.vnext || s.servers || [])[0] || {}, user = (endpoint.users || [])[0] || {};
+	var endpoint = (s.vnext || s.servers || [])[0] || s, user = (endpoint.users || [])[0] || endpoint;
 	var encode = encodeURIComponent;
 	function b64(value) { return btoa(unescape(encodeURIComponent(value))); }
 	var security = stream.security || 'none', tls = stream[security + 'Settings'] || {};
@@ -353,6 +353,10 @@ function recordLink(record) {
 		q.insecure = c.insecure || (c.tls || {}).insecure ? '1' : undefined;
 		q.alpn = Array.isArray(c.alpn) ? c.alpn.join(',') : c.alpn;
 		q.obfs = typeof c.obfs == 'object' ? c.obfs.type : c.obfs; q['obfs-password'] = c.obfs_password || (c.obfs || {}).password;
+		if (p == 'hysteria' || p == 'hysteria2') {
+			q.mport = c.ports;
+			q.hop_interval = c.hop_interval;
+		}
 		q.ipsec = c.ipsec == null ? undefined : (c.ipsec ? '1' : '0'); q.psk = c.psk;
 		if (p == 'naive') scheme = 'naive+https';
 	}

@@ -45,6 +45,14 @@ var LANGUAGES = { en: 'English', fa: 'فارسی', zh: '简体中文', ru: 'Ру
 var CATALOGS = { zh: zh.strings, ru: ru.strings };
 
 var FA = {
+	'Default Hysteria port hopping interval': 'فاصله پیش‌فرض تغییر پورت Hysteria',
+	'Seconds or a range such as 20-40. A value set on the config takes priority.': 'زمان بر حسب ثانیه یا بازه‌ای مثل 20-40. مقدار کانفیگ اولویت دارد.',
+	'Enter positive seconds or an ascending range.': 'ثانیه را به صورت عدد مثبت یا یک بازه صعودی وارد کنید.',
+	'TTL dial modes require Xray-patterniha 26.11.30 or later.': 'حالت‌های TTL به Xray-patterniha نسخه 26.11.30 یا بالاتر نیاز دارند.',
+	'XMC data channel': 'کانال داده XMC',
+	'XMC padding channel': 'کانال پدینگ XMC',
+	'Minecraft protocol version': 'نسخه پروتکل ماینکرفت',
+	'XMC channels and protocol version require Xray-patterniha 26.11.30 or later.': 'کانال‌ها و نسخه پروتکل XMC به Xray-patterniha نسخه 26.11.30 یا بالاتر نیاز دارند.',
 	'Enter the Amnezia verification code shown below.': 'کد تایید امنزیا در تصویر زیر را وارد کنید.',
 	'Amnezia verification is required. Import the same link again from Configs to enter the code.': 'امنزیا برای تمدید به کد تایید نیاز دارد. همان لینک را دوباره از صفحه «کانفیگ‌ها» وارد کنید تا بتوانید کد را بزنید.',
 	'The Amnezia configuration could not be loaded. Import the same link again from Configs.': 'کانفیگ امنزیا خوانده نشد. همان لینک را دوباره از صفحه «کانفیگ‌ها» وارد کنید.',

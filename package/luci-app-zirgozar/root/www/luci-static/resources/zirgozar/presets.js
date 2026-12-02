@@ -73,7 +73,8 @@ var maskFields = {
 	merge: [['times','Merge count','number',0], ['delayMs','Merge delay (ms)','number',0], ['maxBytes','Maximum buffered bytes','number',0]],
 	borrow: [['borrowBytesHex','Borrow bytes (hex)','text']],
 	'proxy-protocol': [['version','PROXY protocol version','number',1,2]],
-	xmc: [['noPadding','Disable XMC padding','boolean']],
+	xmc: [['noPadding','Disable XMC padding','boolean'], ['dataChannel','XMC data channel','text'],
+		['paddingChannel','XMC padding channel','text'], ['protocolVersion','Minecraft protocol version','number',0]],
 	salamander: [['password','Password','password']],
 	udphop: [['mode','Hop mode','text'], ['interval','Hop interval (seconds)','text'], ['remoteIPs','Remote IPs','list'], ['remotePorts','Remote ports','text']],
 	xicmp: [['dgram','Datagram socket','boolean'], ['ips','Remote IPs','list']]
@@ -343,19 +344,23 @@ function withDialMode(option) {
 	};
 	option.value('oob.0,_,12', 'oob.0,_,12');
 	option.value('oob4.0,0;oob6.5,_,8', 'oob4.0,0;oob6.5,_,8');
+	option.value('ttl.1,10', 'ttl.1,10');
+	option.value('oob.9,8;ttl.1,10', 'oob.9,8;ttl.1,10');
+	option.description += ' ' + _('TTL dial modes require Xray-patterniha 26.11.30 or later.');
 	return option;
 }
 function validDialMode(value) {
 	if (!value || value.length > 256) return false;
 	var options=value.split(';'), seen={};
 	for (var part of options) {
-		var match=part.match(/^(oob[46]?)\.(.*)$/);
+		var match=part.match(/^((?:oob|ttl)[46]?)\.(.*)$/);
 		if (match) {
 			if (seen[match[1]]) return false;
 			seen[match[1]]=true;
-			if (!match[2].split(',').every(function(step) { return step=='_' || /^\d+$/.test(step) && Number(step)<=255; })) return false;
+			var min = match[1].indexOf('ttl') === 0 ? 1 : 0;
+			if (!match[2].split(',').every(function(step) { return step=='_' || /^\d+$/.test(step) && Number(step)>=min && Number(step)<=255; })) return false;
 		} else if (options.length!=1 || !/^[A-Za-z0-9._-]+$/.test(part)) return false;
 	}
-	return !(seen.oob && (seen.oob4 || seen.oob6));
+	return !(seen.oob && (seen.oob4 || seen.oob6)) && !(seen.ttl && (seen.ttl4 || seen.ttl6));
 }
 return baseclass.extend({ finalMasks: finalMasks, identify: identify, validate: validate, editMask: editMask, coreCheck: coreCheck, withFinalMask: withFinalMask, withDialMode: withDialMode, validDialMode:validDialMode });

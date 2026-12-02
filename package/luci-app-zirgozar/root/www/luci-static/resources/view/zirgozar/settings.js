@@ -488,6 +488,16 @@ return view.extend({
 		nodeChoices(o);
 		subChoices(o);
 
+		o = s.taboption('main', form.Value, 'hysteria_hop_interval', _('Default Hysteria port hopping interval'),
+			_('Seconds or a range such as 20-40. A value set on the config takes priority.'));
+		o.placeholder = '30';
+		o.validate = function(section, value) {
+			if (!value) return true;
+			var range = /^([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?$/.exec(value);
+			return !!range && (!range[2] || Number(range[1]) <= Number(range[2])) ||
+				_('Enter positive seconds or an ascending range.');
+		};
+
 		o = s.taboption('main', form.Flag, 'preproxy_enabled', _('Preproxy'),
 			_('Every node the tunnel may choose dials out through this node first — the pre-proxy. For a node that cannot be reached from here directly, or to hide which nodes are being used. With it on, the first-pass handshake is skipped, because no node is reached directly.') + ' ' +
 			_('The pre-proxy must use a protocol Xray supports directly. L2TP and IKEv2 cannot be pre-proxies; they can be the main connection or balancing members.'));

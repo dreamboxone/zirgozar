@@ -253,7 +253,7 @@ guard_up() {
 					# Queries addressed to a DNS service on this router also
 					# use the isolated resolver. Explicit marked core DNS
 					# and direct bootstrap helpers are left alone.
-					printf '\tchain dns_router {\n\t\ttype nat hook output priority dstnat; policy accept;\n'
+					printf '\tchain dns_router {\n\t\ttype nat hook output priority -100; policy accept;\n'
 					printf '\t\tct direction reply return\n'
 					printf '\t\tmeta mark & 0xff == %s return\n' "$BYPASS"
 					printf '\t\toifname "lo" meta l4proto { tcp, udp } th dport 53 counter redirect to :%s\n\t}\n' "$_g_to"

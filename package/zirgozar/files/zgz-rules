@@ -642,7 +642,7 @@ $(if [ "$tcp_way" = "redirect" ]; then printf '\t\tmeta l4proto udp meta mark se
 $(if [ "$tcp_way" = "redirect" ]; then
 	printf '\n\t# The same, for TCP under REDIRECT: sent to the REDIRECT port as it\n'
 	printf '\t# leaves, rather than routed back in.\n'
-	printf '\tchain output_nat {\n\t\ttype nat hook output priority dstnat; policy accept;\n\n'
+	printf '\tchain output_nat {\n\t\ttype nat hook output priority -100; policy accept;\n\n'
 	printf '\t\tmeta mark & 0xff == %s return\n' "$BYPASS"
 	printf '\t\tmeta mark & 0xff0000 == 0x80000 return\n'
 	printf '\t\tmeta nfproto ipv6 return\n'

@@ -365,7 +365,7 @@ function valid_dial_mode(mode,   n, opts, steps, i, j, m, prefix, seen, key) {
 	if (!length(mode) || length(mode) > 256) return 0
 	n = split(mode, opts, ";")
 	for (i=1; i<=n; i++) {
-		if (opts[i] ~ /^oob[46]?\./) {
+		if (opts[i] ~ /^(oob|ttl)[46]?\./) {
 			prefix=opts[i]; sub(/\..*$/, "", prefix)
 			key="|" prefix "|"
 			if (index(seen,key)) return 0
@@ -373,10 +373,12 @@ function valid_dial_mode(mode,   n, opts, steps, i, j, m, prefix, seen, key) {
 			sub(/^[^.]*\./, "", opts[i]); m=split(opts[i], steps, ",")
 			if (!m) return 0
 			for (j=1; j<=m; j++)
-				if (steps[j] != "_" && (steps[j] !~ /^[0-9]+$/ || steps[j]+0 > 255)) return 0
+				if (steps[j] != "_" && (steps[j] !~ /^[0-9]+$/ || steps[j]+0 > 255 ||
+				    (prefix ~ /^ttl/ && steps[j]+0 < 1))) return 0
 		} else if (n != 1 || opts[i] !~ /^[A-Za-z0-9_.-]+$/) return 0
 	}
-	return !(index(seen,"|oob|") && (index(seen,"|oob4|") || index(seen,"|oob6|")))
+	return !(index(seen,"|oob|") && (index(seen,"|oob4|") || index(seen,"|oob6|"))) &&
+	       !(index(seen,"|ttl|") && (index(seen,"|ttl4|") || index(seen,"|ttl6|")))
 }
 
 function node_extras(p,   ss, sec, t, sock, net, ws, k, v, pem, n, a, i, arr, h) {
@@ -1095,7 +1097,7 @@ function pin_extra(query,   v) {
 
 # Port hopping and bandwidth, as the clients write them: mport (or ports) a
 # list of ports and ranges, hop_interval, up and down in Mbps.
-function hy_extra(query,   o, v) {
+function hy_extra(query,   o, v, hopRange) {
 	o = pin_extra(query)
 	v = qs(query, "mport"); if (v == "") v = qs(query, "ports")
 	gsub(/[ \t]/, "", v)
@@ -1103,6 +1105,8 @@ function hy_extra(query,   o, v) {
 	v = qs(query, "hop_interval"); if (v == "") v = qs(query, "hopInterval")
 	if (v ~ /^[0-9]+$/) v = v "s"
 	if (v ~ /^[0-9]+[smh]$/) o = o ",\"hop_interval\":\"" v "\""
+	else if (v ~ /^[1-9][0-9]*-[1-9][0-9]*$/ && split(v, hopRange, "-") == 2 && hopRange[1]+0 <= hopRange[2]+0)
+		o = o ",\"hop_interval\":\"" v "\""
 	v = qs(query, "upmbps"); if (v == "") v = qs(query, "up")
 	sub(/[^0-9].*$/, "", v)
 	if (v + 0 > 0) o = o ",\"up_mbps\":" (v + 0)
@@ -1110,6 +1114,18 @@ function hy_extra(query,   o, v) {
 	sub(/[^0-9].*$/, "", v)
 	if (v + 0 > 0) o = o ",\"down_mbps\":" (v + 0)
 	return o
+}
+
+function hy_native_hopping(it,   ports, interval, upper, out) {
+	ports = jjoin(jraw(it, "server_ports"))
+	if (ports == "") ports = jstr(it, "server_ports")
+	if (ports !~ /^[0-9]+([-:][0-9]+)?(,[0-9]+([-:][0-9]+)?)*$/) return ""
+	out = ",\"ports\":\"" ports "\""
+	interval = jstr(it, "hop_interval")
+	upper = jstr(it, "hop_interval_max")
+	if (interval != "") out = out ",\"hop_interval\":\"" jesc(interval) "\""
+	if (upper != "") out = out ",\"hop_interval_max\":\"" jesc(upper) "\""
+	return out
 }
 
 # A Shadowsocks server behind a plugin sing-box has: obfs-local (simple-obfs)
@@ -1852,6 +1868,57 @@ function jset(s, key, val,   o) {
 	return substr(o, 1, length(o) - 1) ",\"" key "\":" val "}"
 }
 
+function joverlay(dst, src,   i, end, key, valueEnd) {
+	i = jws(src, 1)
+	if (substr(src, i, 1) != "{") return dst
+	i = jws(src, i + 1)
+	while (substr(src, i, 1) == "\"") {
+		end = jend(src, i)
+		key = substr(src, i + 1, end - i - 2)
+		i = jws(src, end)
+		if (substr(src, i, 1) != ":") break
+		i = jws(src, i + 1)
+		valueEnd = jend(src, i)
+		if (valueEnd <= i) break
+		dst = jset(dst, key, substr(src, i, valueEnd - i))
+		i = jws(src, valueEnd)
+		if (substr(src, i, 1) != ",") break
+		i = jws(src, i + 1)
+	}
+	return dst
+}
+
+function xray_flat_outbound(p,   proto, st, key, entries, server, raw, users, merged) {
+	proto = jstr(p, "protocol")
+	if (proto !~ /^(vless|vmess|trojan|shadowsocks|socks|http)$/) return p
+	st = jraw(p, "settings")
+	key = (proto ~ /^(vless|vmess)$/ ? "vnext" : "servers")
+	raw = jraw(st, key)
+	if (raw == "") return p
+	if (jstr(st, "address") != "") return jset(p, "settings", jdrop(st, key))
+	if (jsplit(raw, entries) != 1 || jstr(entries[1], "address") == "" || jraw(entries[1], "port") == "") return p
+	server = entries[1]
+	raw = jraw(server, "users")
+	if (raw != "" && (substr(jtrim(raw), 1, 1) != "[" || jsplit(raw, users) > 1)) return p
+	merged = joverlay(jdrop(st, key), jdrop(server, "users"))
+	merged = joverlay(merged, users[1])
+	merged = jset(jset(merged, "address", jraw(server, "address")), "port", jraw(server, "port"))
+	return jset(p, "settings", merged)
+}
+
+function xray_config(doc, modern,   arr, n, i, p, out, change) {
+	n = jsplit(jraw(doc, "outbounds"), arr)
+	for (i = 1; i <= n; i++) {
+		p = xray_multiplex(xray_flat_outbound(arr[i]))
+		if (modern && jstr(p, "protocol") ~ /^(vless|vmess)$/ && jraw(p, "mux") != "") p = jdrop(p, "mux")
+		if (p != arr[i]) change = 1
+		out = out (i > 1 ? "," : "[") p
+	}
+	if (!change) return 3
+	print jset(doc, "outbounds", out "]")
+	return 0
+}
+
 # An array with one more element on the end.
 function jappend(a, item) {
 	a = jtrim(a)
@@ -1881,6 +1948,7 @@ function jappend(a, item) {
 # the bridge - a loopback SOCKS port in front of a core that is not Xray.
 function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt) {
 	if (substr(jtrim(p), 1, 1) != "{") return p
+	p = xray_flat_outbound(p)
 	proto = tolower(jstr(p, "protocol"))
 	# A node a helper carries - hysteria2, tuic and the rest - is a description
 	# rather than an outbound: a subscription's interface and Hysteria's
@@ -1956,7 +2024,7 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 	if (sock != "{}") ss = jset(ss, "sockopt", sock)
 	if (ss != "{}") p = jset(p, "streamSettings", ss)
 
-	if (ENVIRON["MUX"] != "" && jraw(p, "mux") == "" &&
+	if (ENVIRON["MUX"] != "" && jraw(p, "mux") == "" && jraw(jraw(p, "settings"), "multiplex") == "" &&
 	    proto ~ /^(vmess|vless|trojan|shadowsocks|socks|http)$/ &&
 	    p !~ /"flow":[ \t]*"[^"]+"/ && net !~ /^(xhttp|splithttp|xdrive)$/)
 		p = jset(p, "mux", ENVIRON["MUX"])
@@ -1965,9 +2033,26 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 
 function xdrive_mux(p) {
 	# XDRIVE requires VLESS Mux even when the global Mux setting is off.
+	p = xray_multiplex(p)
 	if (jstr(p, "protocol") == "vless" && jstr(jraw(p, "streamSettings"), "network") == "xdrive" && jraw(p, "mux") == "")
 		p = jset(p, "mux", "{\"enabled\":true,\"concurrency\":8,\"xudpConcurrency\":8}")
-	return p
+	return xray_multiplex(p)
+}
+
+function xray_multiplex(p,   proto, st, mux, value, key, keys, i) {
+	proto = jstr(p, "protocol")
+	if (proto !~ /^(vless|vmess)$/) return p
+	st = jraw(p, "settings")
+	mux = jraw(p, "mux")
+	value = jraw(st, "multiplex")
+	# Pre-26.11.30 Xray still reads the top-level mux object.
+	if (value ~ /^\{/ && mux == "") return jset(p, "mux", jset(value, "enabled", "true"))
+	if (st == "" || value != "" || !jbool(mux, "enabled")) return p
+	value = "{}"
+	split("concurrency xudpConcurrency xudpProxyUDP443", keys, " ")
+	for (i = 1; i <= 3; i++)
+		if ((key = jraw(mux, keys[i])) != "") value = jset(value, keys[i], key)
+	return jset(p, "settings", jset(st, "multiplex", value))
 }
 
 # --------------------------------------------------------------- builders
@@ -1977,33 +2062,33 @@ function xdrive_mux(p) {
 # would be the one nobody was testing.
 
 function mk_vless(uuid, enc, flow, sset) {
-	return "{\"protocol\":\"vless\",\"settings\":{\"vnext\":[{" \
-	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT ",\"users\":[{" \
+	return "{\"protocol\":\"vless\",\"settings\":{" \
+	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT "," \
 	       "\"id\":\"" jesc(uuid) "\",\"encryption\":\"" jesc(enc != "" ? enc : "none") "\"" \
-	       (flow != "" ? ",\"flow\":\"" jesc(flow) "\"" : "") "}]}]}," \
+	       (flow != "" ? ",\"flow\":\"" jesc(flow) "\"" : "") "}," \
 	       "\"streamSettings\":{" sset "}}"
 }
 
 function mk_vmess(id, aid, scy, sset) {
-	return "{\"protocol\":\"vmess\",\"settings\":{\"vnext\":[{" \
-	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT ",\"users\":[{" \
+	return "{\"protocol\":\"vmess\",\"settings\":{" \
+	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT "," \
 	       "\"id\":\"" jesc(id) "\",\"alterId\":" (aid + 0) \
-	       ",\"security\":\"" jesc(scy != "" ? scy : "auto") "\"}]}]}," \
+	       ",\"security\":\"" jesc(scy != "" ? scy : "auto") "\"}," \
 	       "\"streamSettings\":{" sset "}}"
 }
 
 function mk_trojan(pass, sset) {
-	return "{\"protocol\":\"trojan\",\"settings\":{\"servers\":[{" \
+	return "{\"protocol\":\"trojan\",\"settings\":{" \
 	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT \
-	       ",\"password\":\"" jesc(pass) "\"}]}," \
+	       ",\"password\":\"" jesc(pass) "\"}," \
 	       "\"streamSettings\":{" sset "}}"
 }
 
 function mk_ss(method, pass) {
-	return "{\"protocol\":\"shadowsocks\",\"settings\":{\"servers\":[{" \
+	return "{\"protocol\":\"shadowsocks\",\"settings\":{" \
 	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT \
 	       ",\"method\":\"" jesc(method) "\",\"password\":\"" jesc(pass) "\"" \
-	       ",\"uot\":true}]}," \
+	       ",\"uot\":true}," \
 	       "\"streamSettings\":{\"network\":\"tcp\"}}"
 }
 
@@ -2011,11 +2096,11 @@ function mk_ss(method, pass) {
 # for UDP over TCP, which only sing-box does - see do_proxy.
 function mk_proxy(proto, user, pass, st, uot) {
 	if (st == "") st = "\"network\":\"tcp\""
-	return "{\"protocol\":\"" proto "\",\"settings\":{\"servers\":[{" \
+	return "{\"protocol\":\"" proto "\",\"settings\":{" \
 	       "\"address\":\"" jesc(HOST) "\",\"port\":" PORT \
-	       (user != "" ? ",\"users\":[{\"user\":\"" jesc(user) "\",\"pass\":\"" jesc(pass) "\"}]" : "") \
+	       (user != "" ? ",\"user\":\"" jesc(user) "\",\"pass\":\"" jesc(pass) "\"" : "") \
 	       (uot ? ",\"udpOverTcp\":true" : "") \
-	       "}]},\"streamSettings\":{" st "}}"
+	       "},\"streamSettings\":{" st "}}"
 }
 
 # WireGuard is an Xray outbound like any other, which is what makes it worth
@@ -2143,13 +2228,14 @@ function from_xray(it,   proto, st, srv, lab, payload) {
 	st = jraw(it, "settings")
 	if (proto == "vmess" || proto == "vless") srv = jfirst(jraw(st, "vnext"))
 	else srv = jfirst(jraw(st, "servers"))
+	if (srv == "") srv = st
 	HOST = jstr(srv, "address")
 	if (HOST == "") HOST = jstr(srv, "server")
 	PORT = jnum(srv, "port")
 	if (PORT <= 0) PORT = jnum(srv, "server_port")
 	if (HOST == "" || PORT <= 0 || PORT > 65535) return
 
-	payload = jdrop(it, "tag")
+	payload = xray_flat_outbound(jdrop(it, "tag"))
 	# Flattened first: a record is one line, and the comma repair below has to
 	# be able to see a comma and the brace after it as neighbours, which they
 	# are not while a newline sits between them.
@@ -2262,7 +2348,7 @@ function from_singbox(it,   t, lab, peer, aw, ak, ai, nk, sbp, hyo, derp_servers
 			",\"alpn\":\"" jesc(jjoin(jraw(jraw(it, "tls"), "alpn"))) "\"" \
 			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") \
 			",\"up_mbps\":" (jnum(it, "up_mbps") > 0 ? jnum(it, "up_mbps") : 10) \
-			",\"down_mbps\":" (jnum(it, "down_mbps") > 0 ? jnum(it, "down_mbps") : 50) "}"
+			",\"down_mbps\":" (jnum(it, "down_mbps") > 0 ? jnum(it, "down_mbps") : 50) hy_native_hopping(it) "}"
 		emit(lab, "hysteria", hyo)
 		return
 	}
@@ -2273,7 +2359,7 @@ function from_singbox(it,   t, lab, peer, aw, ak, ai, nk, sbp, hyo, derp_servers
 			",\"sni\":\"" jesc(jstr(jraw(it, "tls"), "server_name")) "\"" \
 			",\"obfs\":\"" jesc(jstr(jraw(it, "obfs"), "type")) "\"" \
 			",\"obfs_password\":\"" jesc(jstr(jraw(it, "obfs"), "password")) "\"" \
-			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") "}")
+			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") hy_native_hopping(it) "}")
 		return
 	}
 	if (t == "tuic") {
@@ -2630,6 +2716,7 @@ BEGIN {
 # that one job rather than duplicating it in shell against a `base64` binary
 # that may not be installed.
 DECODE { blob = blob $0; next }
+XCONFIG { xdoc = xdoc $0 "\n"; next }
 
 # -v DECORATE=1: the input is outbounds already made - records, or bare
 # outbound objects one per line - and each is written back with the Xray tab
@@ -2764,7 +2851,8 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 }
 
 END {
-	if (WARPCONF) warp_conf(wdoc)
+	if (XCONFIG) exit(xray_config(xdoc, XCONFIG == "modern"))
+	else if (WARPCONF) warp_conf(wdoc)
 	else if (OVPNCONF) ovpn_run(wdoc)
 	else if (WARPWG) warp_wg(wdoc)
 	else if (DECODE) printf "%s", b64(blob)

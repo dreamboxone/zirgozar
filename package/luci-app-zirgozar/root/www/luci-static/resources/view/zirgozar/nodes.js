@@ -595,7 +595,8 @@ function nodeRecordForm(record) {
 	var element=E('div', { 'class':'zgz-node-editor' }, [fields(metadata), fields(config)]);
 	return { element:element, read:function() {
 		readers.forEach(function(read) { read(); });
-		var settings=config.settings || {}, endpoint=(settings.vnext || settings.servers || [])[0];
+		var settings=config.settings || {}, endpoint=(settings.vnext || settings.servers || [])[0] ||
+			(settings.address != null ? settings : null);
 		if (metadata.host != r[3] || metadata.port != +r[4]) {
 			if (endpoint) {endpoint.address=metadata.host;endpoint.port=metadata.port;}
 			if (config.server!=null) {config.server=metadata.host; if(config.server_port!=null) config.server_port=metadata.port; else config.port=metadata.port;}

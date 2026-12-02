@@ -66,7 +66,7 @@ prepare() {
 		printf '%s\n' "$slot" > "$work/ready"
 	fi
 	printf '%s\n' "$work" >> "$ZGZ_RUN/balancing.instances"
-	printf '{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":%s}]},"streamSettings":{"sockopt":{"mark":255}}}\n' "$port"
+	printf '{"protocol":"socks","settings":{"address":"127.0.0.1","port":%s},"streamSettings":{"sockopt":{"mark":255}}}\n' "$port"
 }
 
 run_member() {
@@ -122,7 +122,7 @@ run_member() {
 	case "$proto" in
 		openvpn|l2tp|pptp|sstp|ikev2)
 			printf '{"protocol":"freedom","settings":{},"streamSettings":{"sockopt":{"interface":"%s","mark":255,"domainStrategy":"UseIP"}}}\n' "$ZGZ_TUNNEL_DEV" > "$ZGZ_BEST" ;;
-		*) printf '{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":%s}]}}\n' "$((port + 1))" > "$ZGZ_BEST" ;;
+		*) printf '{"protocol":"socks","settings":{"address":"127.0.0.1","port":%s}}\n' "$((port + 1))" > "$ZGZ_BEST" ;;
 	esac
 	"$ZGZ_LIB/zgz-mkconfig" nogeo > "$work/full.json"
 	ucode -e '

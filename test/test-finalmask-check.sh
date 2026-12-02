@@ -55,6 +55,9 @@ check '{"mask":{"udp6":[{"type":"xdns","settings":{"domains":[{"names":["example
 MASK_VERSION=26.11.23; export MASK_VERSION
 check '{"mask":{"tcp":[{"type":"xmc","settings":{"paddings":[],"yggdrasil":{"api":"https://example.test"}}}]},"patterniha":true}' true
 check '{"mask":{"udp":[{"type":"xdns","settings":{"domains":[{"names":["example.test"],"alphabet":"abc"}]}}]},"patterniha":true}' true
+check '{"mask":{"tcp":[{"type":"xmc","settings":{"protocolVersion":777}}]},"patterniha":true}' false '26.11.30'
+MASK_VERSION=26.11.30; export MASK_VERSION
+check '{"mask":{"tcp":[{"type":"xmc","settings":{"dataChannel":"xmc:data","paddingChannel":"xmc:pad","protocolVersion":777}}]},"patterniha":true}' true
 check '{"mask":{"udp":[{"type":"other-mask","settings":{"alphabet":"abc"}}]}}' true
 check '{"mask":[]}' false 'Invalid'
 check 'not JSON' false 'Invalid'

@@ -195,7 +195,7 @@ if [ "$MODE" = test ]; then
 			if [ -d "$REAL_STATE/$ID" ]; then cp -R "$REAL_STATE/$ID/." "$TEST_STATE/"; fi
 			;;
 	esac
-	printf '%s\n' '{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":24920}]}}' > "$ZGZ_ETC/best.json"
+	printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24920}}' > "$ZGZ_ETC/best.json"
 	"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/full.json" 2> "$WORK/build.log" || { echo -2; exit 0; }
 	printf '{"log":{"loglevel":"warning"},"inbounds":[{"tag":"aether-via","listen":"127.0.0.1","port":24922,"protocol":"socks","settings":{"udp":true}}],"outbounds":%s,"dns":%s,"routing":%s}' \
 		"$(jsonfilter -i "$WORK/full.json" -e '@.outbounds')" "$(jsonfilter -i "$WORK/full.json" -e '@.dns')" "$(jsonfilter -i "$WORK/full.json" -e '@.routing')" > "$WORK/upstream.json"

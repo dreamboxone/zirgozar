@@ -1833,7 +1833,12 @@ return view.extend({
 			o.depends('_proto', 'hysteria2');
 			o.depends('_proto', 'hysteria');
 			o = field(form.Value, 'hy_hop', _('Hop interval (s)'));
-			o.datatype = 'uinteger';
+			o.validate = function(section, value) {
+				if (!value || /^[1-9][0-9]{0,8}[mh]$/.test(value)) return true;
+				var range = /^([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?$/.exec(value);
+				return !!range && (!range[2] || Number(range[1]) <= Number(range[2])) ||
+					_('Enter positive seconds or an ascending range.');
+			};
 			o.placeholder = '30';
 			o.depends('_proto', 'hysteria2');
 			o.depends('_proto', 'hysteria');

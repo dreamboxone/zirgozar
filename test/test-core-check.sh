@@ -29,6 +29,20 @@ CHECK_CORES="$RIG/core/rejected $RIG/core/accepted"
 result=$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_RUN/config.json")
 check "$result" "$RIG/core/accepted" 'another compatible core is still tried'
 if [ -e "$ZGZ_RUN/config-check.err" ]; then bad 'successful validation leaves a stale error'; else ok 'successful validation clears stale rejection'; fi
+cat > "$ZGZ_RUN/legacy.json" <<'EOF'
+{"outbounds":[{"protocol":"vless","settings":{"vnext":[{"address":"example.com","port":443,"users":[{"id":"11111111-2222-3333-4444-555555555555","encryption":"none"}]}]},"mux":{"enabled":true,"concurrency":8,"xudpConcurrency":16}},{"protocol":"socks","settings":{"servers":[{"address":"example.com","port":1080,"users":[{"user":"name","pass":"secret"}]}]}}]}
+EOF
+if xray_flatten_config "$ZGZ_RUN/legacy.json" &&
+	ucode -e 'import { readfile } from "fs"; let x = json(readfile(ARGV[0])).outbounds;
+		exit(!(x[0].settings.vnext == null && x[0].settings.address == "example.com" &&
+			x[0].settings.id && x[0].settings.multiplex?.xudpConcurrency == 16 &&
+			x[0].mux?.enabled && x[1].settings.servers == null && x[1].settings.user == "name"));' "$ZGZ_RUN/legacy.json"; then
+	ok 'cached legacy endpoints and Mux are mapped for both Xray generations'
+else
+	bad 'legacy Xray configuration was not normalized'
+fi
+valid_dial_mode 'oob.9,8;ttl4.1,10;ttl6._,12' && ok 'TTL and OOB dial modes can be combined' || bad 'valid TTL mode refused'
+if valid_dial_mode 'ttl.0,12' || valid_dial_mode 'ttl.1;ttl4.2'; then bad 'invalid TTL accepted'; else ok 'invalid TTL is rejected'; fi
 eval "$(sed -n '/^try_compatible_singbox() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 log() { :; }; log_step() { :; }; warn() { :; }; geoview_for_singbox() { :; }
 core_config() { echo '{"native":true}'; }

@@ -53,6 +53,26 @@ function warn(msg) {
 	stderr.write(`warn: ${msg}\n`);
 }
 
+function port_hopping(out, node, range_supported) {
+	out.server_ports = map(split(node.ports, ','), (x) => replace(x, '-', ':'));
+	let interval = node.hop_interval || (node.hop_interval_max ? '' : args.hopping) || '';
+	if (!interval && !node.hop_interval_max) return;
+	let bounds = match(interval, /^([1-9][0-9]*)-([1-9][0-9]*)$/);
+	if (!bounds) {
+		if (match(interval, /^[1-9][0-9]*$/)) out.hop_interval = interval + 's';
+		else if (node.hop_interval) out.hop_interval = interval;
+		if (node.hop_interval_max) {
+			if (range_supported) out.hop_interval_max = node.hop_interval_max;
+			else warn('the selected Hysteria core uses the minimum port hopping interval');
+		}
+		return;
+	}
+	if (int(bounds[1]) > int(bounds[2])) return;
+	out.hop_interval = bounds[1] + 's';
+	if (range_supported) out.hop_interval_max = bounds[2] + 's';
+	else warn('the selected Hysteria core uses the minimum port hopping interval');
+}
+
 function camel2snake(s) {
 	return lc(replace(s, /([A-Z])/g, '_$1'));
 }
@@ -99,6 +119,8 @@ if (length(filter(X.dns?.servers ?? [], server => match(type(server) == 'string'
 	die('Local UDP DNS requires Xray-patterniha 26.11.22 or newer.\n');
 for (let outbound in X.outbounds ?? []) {
 	let stream = outbound.streamSettings ?? {}, sock = stream.sockopt ?? {}, mask = stream.finalmask ?? {};
+	if (match(sock.dialMode ?? '', /(^|;)ttl[46]?\./))
+		die('TTL dial modes require Xray-patterniha 26.11.30 or later.\n');
 	if (length(outbound.settings?.firewall ?? []) || sock.happyEyeballs?.assuranceFirstInterleave ||
 		length(filter([...(mask.tcp ?? []), ...(mask.tcp4 ?? []), ...(mask.tcp6 ?? [])], m => m.type == 'borrow' || m.type == 'proxy-protocol')))
 		die('These advanced settings require a compatible Xray core.\n');
@@ -245,11 +267,9 @@ function bridge_node(b, tag, mark) {
 				r.realm.port_mapping = { enabled: true };
 		}
 		// Port hopping: the server's port and the range it hops over.
-		if (b.ports && !rm) {
-			r.server_ports = map(split(b.ports, ','), (x) => replace(x, '-', ':'));
-			if (b.hop_interval)
-				r.hop_interval = b.hop_interval;
-		}
+		let version = match(args.lxversion ?? '', /^v?([0-9]+)\.([0-9]+)/);
+		if (b.ports && !rm)
+			port_hopping(r, b, version && (int(version[1]) > 1 || (int(version[1]) == 1 && int(version[2]) >= 14)));
 		r.tls = pin({ enabled: true, server_name: sni, insecure: !!b.insecure });
 		break;
 	case 'hysteria':
@@ -259,11 +279,7 @@ function bridge_node(b, tag, mark) {
 		r.down_mbps = int(b.down_mbps) > 0 ? int(b.down_mbps) : 50;
 		if (b.obfs)
 			r.obfs = b.obfs;
-		if (b.ports) {
-			r.server_ports = map(split(b.ports, ','), (x) => replace(x, '-', ':'));
-			if (b.hop_interval)
-				r.hop_interval = b.hop_interval;
-		}
+		if (b.ports) port_hopping(r, b, false);
 		r.tls = { enabled: true, server_name: sni, insecure: !!b.insecure, alpn: b.alpn ? split(b.alpn, ',') : [ 'hysteria' ] };
 		break;
 	case 'tuic':
@@ -721,11 +737,11 @@ function conv_outbound(o) {
 		out_tags[tag] = true;
 		return;
 	} else {
-		let v = (s.vnext ?? s.servers ?? [])[0];
-		if (!v)
+		let v = (s.vnext ?? s.servers ?? [])[0] ?? s;
+		if (!v.address)
 			return fail_out(tag, 'no server in the outbound');
 		r = { type: null, tag, server: v.address, server_port: v.port };
-		let u = (v.users ?? [])[0] ?? {};
+		let u = (v.users ?? [])[0] ?? v;
 		switch (proto) {
 		case 'vless':
 			r.type = 'vless';
@@ -799,7 +815,7 @@ function conv_outbound(o) {
 				r.multiplex.padding = true;
 			if (mx.brutal?.enabled)
 				r.multiplex.brutal = { enabled: true, up_mbps: int(mx.brutal.up_mbps), down_mbps: int(mx.brutal.down_mbps) };
-		} else if (o.mux?.enabled)
+		} else if (o.mux?.enabled || s.multiplex)
 			warn(`outbound ${tag}: mux.cool has no sing-box equivalent and is left off`);
 	}
 

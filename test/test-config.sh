@@ -1314,7 +1314,11 @@ second['outbounds'][0]['settings']['vnext'][0]['address'] = 'second.example'
 records = parse([profile, second])
 assert len(records) == 2
 assert [r[1] for r in records] == ['Custom profile', 'Second profile']
-assert json.loads(records[0][5]) == {k: v for k, v in outbound.items() if k != 'tag'}
+expected = {k: v for k, v in outbound.items() if k not in ('tag', 'settings')}
+server = outbound['settings']['vnext'][0]
+expected['settings'] = {k: v for k, v in server.items() if k != 'users'} | server['users'][0]
+assert json.loads(records[0][5]) == expected
+assert json.loads(parse(expected)[0][5]) == expected
 assert len(parse([profile, second], '-v', 'LIMIT=1')) == 1
 assert len(parse([profile, profile])) == 1
 assert len(parse(profile)) == 1

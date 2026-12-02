@@ -31,7 +31,8 @@ def convert(node, extra=()):
     return payload, next(n for n in out['outbounds'] + out.get('endpoints', []) if n['tag'] == 'proxy'), out
 
 payload, actual, config = convert(node)
-assert payload['settings']['vnext'][0]['users'][0]['encryption'] == node['encryption']
+assert payload['settings']['encryption'] == node['encryption']
+assert 'vnext' not in payload['settings']
 assert actual['encryption'] == node['encryption']
 assert actual['tls']['reality']['key_share'] == 'classical'
 assert actual['transport']['headers'] == node['transport']['headers']
@@ -41,6 +42,21 @@ assert actual['transport']['xmux'] == node['transport']['xmux']
 plain = dict(node, tag='plain', transport={'type':'ws','path':'/ws'}, encryption='none')
 _, plain_out, _ = convert(plain)
 assert plain_out['transport']['type'] == 'ws' and 'xmux' not in plain_out['transport']
+
+with tempfile.TemporaryDirectory() as directory:
+    bridge = Path(directory) / 'bridge.json'
+    for version, explicit, lower, upper in [
+        ('1.14.6', '', '20s', '40s'), ('1.14.6-lx.43', '25s', '25s', None),
+        ('1.13.0', '15-30', '15s', None), ('1.14.6', '15-30', '15s', '30s'),
+    ]:
+        bridge.write_text(json.dumps({'type': 'hysteria2', 'server': 'example.com', 'port': 443,
+                                     'ports': '20000-30000', 'hop_interval': explicit}))
+        result = subprocess.run(['ucode', str(files / 'zgz-sbconfig'), 'mode=bridge', f'bridge={bridge}',
+                                 'bridgeport=10808', 'hopping=20-40', f'lxversion={version}'],
+                                text=True, capture_output=True, check=True)
+        out = next(o for o in json.loads(result.stdout)['outbounds'] if o['type'] == 'hysteria2')
+        assert out['server_ports'] == ['20000:30000']
+        assert out['hop_interval'] == lower and out.get('hop_interval_max') == upper
 
 masque = {'type':'masque', 'tag':'warp', 'server':'162.159.198.2', 'server_port':443,
           'profile':'cloudflare', 'tls':{'server_name':'www.microsoft.com'},

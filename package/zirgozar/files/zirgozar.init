@@ -728,7 +728,9 @@ reload_service() {
 	# refuses one it cannot tell the format of.
 	_next="${ZGZ_CONFIG_JSON%.json}.next.json"
 	_eng="$(active_engine)"
-	if ! core_config "$_eng" > "$_next" 2>"$ZGZ_RUN/config-build.err"; then
+	_prog="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
+	if ! { core_config "$_eng" > "$_next" &&
+		{ [ "$_eng" != xray ] || xray_config_for "$_next" "$_prog"; }; } 2>"$ZGZ_RUN/config-build.err"; then
 		rm -f "$_next"
 		say_message "$(tail -1 "$ZGZ_RUN/config-build.err")"
 		say_status failed
@@ -753,7 +755,6 @@ reload_service() {
 	if [ "$_core" = "changed" ]; then
 		# Checked before anything stops: a configuration the core refuses
 		# leaves the tunnel exactly as it was, still working.
-		_prog="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
 		_geo="$(geo_dir)" || _geo=""
 		if [ "$_eng" = "singbox" ]; then _tcmd="check -c"; else _tcmd="run -test -config"; fi
 		# shellcheck disable=SC2086

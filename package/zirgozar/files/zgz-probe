@@ -658,7 +658,7 @@ select_row() {
 				printf '{"protocol":"freedom","settings":{},"streamSettings":{"sockopt":{"interface":"%s","mark":%s,"domainStrategy":"UseIP"}}}\n' \
 					"$_dev" "$ZGZ_OUT_MARK" > "$_tmp"
 			else
-				printf '{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":%s}]},"streamSettings":{"network":"tcp"}}\n' \
+				printf '{"protocol":"socks","settings":{"address":"127.0.0.1","port":%s},"streamSettings":{"network":"tcp"}}\n' \
 					"$_bport" > "$_tmp"
 			fi
 			;;

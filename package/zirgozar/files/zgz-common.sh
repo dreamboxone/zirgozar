@@ -357,30 +357,56 @@ valid_dial_mode() {
 }
 
 finalmask_pattern_min() {
-	grep -qE '"(paddings|yggdrasil|alphabet)"[[:space:]]*:' "$1" || return 0
+	grep -qE '"(paddings|yggdrasil|alphabet|dataChannel|paddingChannel|protocolVersion)"[[:space:]]*:' "$1" || return 0
 	ucode -e '
 		import { readfile } from "fs";
-		let cfg = json(readfile(ARGV[0])), padding = false;
+		let cfg = json(readfile(ARGV[0])), padding = false, newer = false;
 		for (let direction in ["inbounds", "outbounds"])
 			for (let endpoint in cfg[direction] ?? []) {
 				let mask = endpoint.streamSettings?.finalmask;
 				for (let family in ["tcp", "tcp4", "tcp6", "udp", "udp4", "udp6"])
 					for (let item in mask?.[family] ?? []) {
 						if (item.type == "xmc") {
-							if (item.settings?.yggdrasil != null) { print("26.11.23"); exit(0); }
+								if (item.settings?.dataChannel != null || item.settings?.paddingChannel != null ||
+								    item.settings?.protocolVersion != null) { print("26.11.30"); exit(0); }
+								if (item.settings?.yggdrasil != null) newer = true;
 							if (item.settings?.paddings != null) padding = true;
 						}
 						if (item.type == "xdns")
 							for (let domain in item.settings?.domains ?? [])
-								if (domain.alphabet != null) { print("26.11.23"); exit(0); }
+									if (domain.alphabet != null) newer = true;
 					}
 			}
-		if (padding) print("26.11.22");
+		if (newer) print("26.11.23");
+		else if (padding) print("26.11.22");
 	' "$1"
+}
+
+xray_flatten_config() {
+	local config="$1" mode="${2:-}" flat rc=0
+	grep -qE '"(vnext|servers|mux|multiplex)"[[:space:]]*:' "$config" || return 0
+	flat="$(mktemp "$config.flat.XXXXXX")" || return 1
+	LC_ALL=C awk -v XCONFIG="${mode:-compat}" -f "$ZGZ_LIB/zgz-parse" "$config" > "$flat" || rc=$?
+	if [ "$rc" = 0 ]; then
+		mv -f "$flat" "$config" && return 0
+		rc=1
+	fi
+	rm -f "$flat"
+	[ "$rc" = 3 ]
+}
+
+xray_config_for() {
+	local config="$1" program="$2" mode=""
+	if [ -n "$program" ] && grep -qE '"mux"[[:space:]]*:' "$config" &&
+		core_version_cached "$program" | awk -F. 'NR == 1 { ok = $1 > 26 || ($1 == 26 && ($2 > 11 || ($2 == 11 && $3+0 >= 30))) } END { exit !ok }'; then
+		mode=modern
+	fi
+	xray_flatten_config "$config" "$mode"
 }
 
 find_xray() {
 	_cfg="$1"
+	[ -z "$_cfg" ] || xray_flatten_config "$_cfg" || return 1
 	_pref="$(xray_preferred)"
 	_xpool="$_pref $(xray_by_version)"
 	_pattern_min=''
@@ -393,6 +419,7 @@ find_xray() {
 		local _mask_min
 		_mask_min="$(finalmask_pattern_min "$_cfg")" || return 1
 		_pattern_min="${_mask_min:-$_pattern_min}"
+		if grep -qE '"dialMode"[[:space:]]*:[[:space:]]*"([^"]*;)?ttl[46]?\.' "$_cfg"; then _pattern_min=26.11.30; fi
 	fi
 	if [ -n "$_pattern_min" ]; then
 		_xpool="$(core_dir)/xray-patterniha"
@@ -455,6 +482,7 @@ find_xray() {
 				fi
 				continue
 			fi
+			xray_config_for "$_cfg" "$_x" || return 1
 		else
 			"$_x" version >/dev/null 2>&1 || continue
 		fi
@@ -762,7 +790,7 @@ sbconfig() {
 	ucode "$ZGZ_LIB/zgz-sbconfig" \
 		geoview="$(geoview_path)" geodir="$(geo_dir 2>/dev/null)" \
 		rsdir="$ZGZ_RUN/rs" api="$(cfg api_port 10853)" \
-		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" \
+		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" hopping="$(cfg hysteria_hop_interval '')" \
 		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_pin" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$(engine_singbox_path)")" lx="$_sb_options" "$@"
 }
 

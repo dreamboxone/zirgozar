@@ -70,15 +70,15 @@ xray_out() {
 			printf '{"tag":"out-%s","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}' "$_u"
 			;;
 		_tunnel)
-			printf '{"tag":"out-%s","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":%s}]}}' \
+			printf '{"tag":"out-%s","protocol":"socks","settings":{"address":"127.0.0.1","port":%s}}' \
 				"$_u" "$(cfg node_socks_port 1070)"
 			;;
 		_socks)
 			_a="$(s_get "$_u" outbound_socks_address)"; _p="$(s_get "$_u" outbound_socks_port)"
 			_n="$(s_get "$_u" outbound_socks_username)"; _w="$(s_get "$_u" outbound_socks_password)"
 			_users=""
-			[ -n "$_n" ] && _users=",\"users\":[{\"user\":\"$(j "$_n")\",\"pass\":\"$(j "$_w")\"}]"
-			printf '{"tag":"out-%s","protocol":"socks","settings":{"servers":[{"address":"%s","port":%s%s}]},"streamSettings":{"sockopt":{"mark":255}}}' \
+			[ -n "$_n" ] && _users=",\"user\":\"$(j "$_n")\",\"pass\":\"$(j "$_w")\""
+			printf '{"tag":"out-%s","protocol":"socks","settings":{"address":"%s","port":%s%s},"streamSettings":{"sockopt":{"mark":255}}}' \
 				"$_u" "$(j "${_a:-127.0.0.1}")" "${_p:-1080}" "$_users"
 			;;
 		*)
