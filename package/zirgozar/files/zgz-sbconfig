@@ -635,7 +635,7 @@ function transport_of(ss, tag) {
 function native_bridge(o) {
 	if (o.tag != 'proxy' || o.protocol != 'socks' || !args.bridge)
 		return null;
-	let sv = (o.settings?.servers ?? [])[0];
+	let sv = (o.settings?.servers ?? [])[0] ?? o.settings;
 	if (!sv || sv.address != '127.0.0.1' || sv.port != int(args.bridgeport ?? 10808))
 		return null;
 	let raw = readfile(args.bridge);
