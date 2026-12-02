@@ -40,8 +40,8 @@ mkdir -p "$ZGZ_RUN" "$ZGZ_ETC" 2>/dev/null || true
 # keeps that answer for a while after it is switched on, and the address sits
 # inside 10.0.0.0/8, which the firewall treats as this network and leaves
 # alone - so the site stays dead until the device forgets it. Connections to
-# these go to an inbound of their own instead, which replaces the address with
-# the name found in the connection and sends it on like anything else.
+# these go to an inbound of their own. If the core recovers a name, it can
+# replace the address and route normally. Otherwise the connection is blocked.
 ZGZ_POISON_V4="10.10.34.0/24"
 poison_port() {
 	echo $(( $(cfg tproxy_port 1082) + 2 ))

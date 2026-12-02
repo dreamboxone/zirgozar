@@ -51,12 +51,19 @@ def exact(s, size):
     return result
 
 
+good_ip = socket.inet_aton('203.0.113.88')
+poison_ip = socket.inet_aton('10.10.34.36')
+
+
 def answer(q):
     end = 12
     while q[end]:
         end += q[end] + 1
     end += 5
-    return q[:2] + struct.pack('!HHHHH', 0x8180, 1, 1, 0, 0) + q[12:end] + b'\xc0\x0c' + struct.pack('!HHIH', 1, 1, 0, 4) + socket.inet_aton('203.0.113.88')
+    label = q[13:13 + q[12]]
+    addresses = {b'poisoned': [poison_ip], b'mixed': [poison_ip, good_ip]}.get(label, [good_ip])
+    record = b'\xc0\x0c' + struct.pack('!HHIH', 1, 1, 0, 4)
+    return q[:2] + struct.pack('!HHHHH', 0x8180, 1, len(addresses), 0, 0) + q[12:end] + b''.join(record + ip for ip in addresses)
 
 
 closed = threading.Event()
@@ -96,6 +103,9 @@ def proxy_connection(conn):
                 target = socket.inet_ntop(socket.AF_INET6, exact(conn, 16))
             port = struct.unpack('!H', exact(conn, 2))[0]
             proxy_targets.append((target, port))
+            if target != '127.0.0.1':
+                conn.sendall(b'\x05\x05\x00\x01' + b'\0' * 6)
+                return
             try:
                 upstream = socket.create_connection((target, port), timeout=2)
             except OSError:
@@ -142,13 +152,16 @@ def query(port, label):
         client.settimeout(2)
         client.sendto(packet, ('127.0.0.1', port))
         reply = client.recv(4096)
-    return (reply[3] & 15) == 0 and reply[-4:] == socket.inet_aton('203.0.113.88')
+    assert reply[:2] == packet[:2], 'mismatched DNS transaction'
+    assert poison_ip not in reply[len(packet):], f'{name}: DNS returned a poisoned address'
+    return (reply[3] & 15) == 0 and struct.unpack('!H', reply[6:8])[0] == 1 and reply[-4:] == good_ip
 
 
-def exercise(name, server_name, server_port, expected):
-    c = copy.deepcopy(source)
+def exercise(name, server_name, server_port, expected, udp_source=None):
+    c = copy.deepcopy(source if udp_source is None else udp_source)
     with listener() as probe:
         port = probe.getsockname()[1]
+    recovery_ports = {}
     if native:
         c['inbounds'] = [dict(next(i for i in c['inbounds'] if i['tag'] == 'dns-in'), listen='127.0.0.1', listen_port=port)]
         c['log'] = {'level': 'warn'}
@@ -166,6 +179,17 @@ def exercise(name, server_name, server_port, expected):
         c['log'] = {'loglevel': 'warning'}
         c.pop('api', None)
         c['routing'] = {'domainStrategy': 'AsIs', 'rules': [r for r in c['routing']['rules'] if r.get('inboundTag') in (['dns-in'], ['dns-remote'])]}
+        if name == 'valid':
+            for tag, destination_port in [('poison-in', 853), ('poison-redir', 443)]:
+                with listener() as probe:
+                    inbound_port = probe.getsockname()[1]
+                recovery_ports[tag] = inbound_port
+                inbound = dict(next(i for i in source['inbounds'] if i['tag'] == tag))
+                inbound.update(listen='127.0.0.1', port=inbound_port)
+                inbound['settings'] = {'address': '10.10.34.36', 'port': destination_port, 'network': 'tcp'}
+                inbound.pop('streamSettings')
+                c['inbounds'].append(inbound)
+            c['routing'] = copy.deepcopy(source['routing'])
         c['outbounds'] = [o for o in c['outbounds'] if o['tag'] in ('dns-tls', 'dns-out', 'direct', 'block')]
         c['outbounds'].insert(0, {'tag': 'proxy', 'protocol': 'socks', 'settings': {'servers': [{'address': '127.0.0.1', 'port': proxy_port}]}})
         for o in c['outbounds']:
@@ -176,7 +200,11 @@ def exercise(name, server_name, server_port, expected):
                 o['streamSettings']['tlsSettings']['serverName'] = server_name
                 o['streamSettings']['tlsSettings']['certificates'] = [{'certificateFile': str(cert), 'usage': 'verify'}]
         remote = next(s for s in c['dns']['servers'] if isinstance(s, dict) and s.get('tag') == 'dns-remote')
-        remote['address'] = f'tcp://127.0.0.1:{server_port}'
+        if udp_source is None:
+            remote['address'] = f'tcp://127.0.0.1:{server_port}'
+        else:
+            assert remote['address'] == '1.1.1.2' and remote['port'] == 53
+            remote.update(address='127.0.0.1', port=server_port)
         remote['queryStrategy'] = 'UseIPv4'
         remote['timeoutMs'] = 600
         c['dns']['hosts'] = {}
@@ -208,6 +236,27 @@ def exercise(name, server_name, server_port, expected):
             except OSError:
                 success = False
             assert success == expected, f'{name}: expected success={expected}, got {success}'
+            for tag, inbound_port in recovery_ports.items():
+                for payload, outbound in (
+                    (b'GET / HTTP/1.1\r\nHost: 10.10.34.36\r\n\r\n', 'block'),
+                    (b'no hostname in this payload\n', 'block'),
+                    (b'GET / HTTP/1.1\r\nHost: recovered.example.net\r\n\r\n', 'proxy'),
+                ):
+                    path = root / f'{name}.log'
+                    before = path.stat().st_size
+                    with socket.create_connection(('127.0.0.1', inbound_port), timeout=3) as client:
+                        client.sendall(payload)
+                        client.shutdown(socket.SHUT_WR)
+                        try:
+                            client.recv(4096)
+                        except ConnectionResetError:
+                            pass
+                    entries = path.read_text()[before:]
+                    assert f'[{tag} -> {outbound}]' in entries, entries
+            if recovery_ports:
+                assert {('recovered.example.net', 443), ('recovered.example.net', 853)} <= set(proxy_targets), proxy_targets
+                assert not any(target == '10.10.34.36' for target, _ in proxy_targets)
+                print('  live - both poison inbounds block a literal IP and proxy a recovered hostname')
         finally:
             process.terminate()
             try:
@@ -221,6 +270,10 @@ try:
     exercise('valid', 'resolver.test', tls_port, True)
     assert tls_queries and ('127.0.0.1', tls_port) in proxy_targets, 'TLS DNS bypassed the proxy'
     print('  live - authenticated TLS DNS traverses the proxy and returns a DNS answer')
+    if not native:
+        exercise('poisoned', 'resolver.test', tls_port, False)
+        exercise('mixed', 'resolver.test', tls_port, True)
+        print('  live - Xray drops poisoned answers and retains the clean address from a mixed reply')
     exercise('wrong-certificate', 'wrong.test', tls_port, False)
     print('  live - a certificate for the wrong name is rejected')
     with listener() as unavailable:
@@ -228,6 +281,14 @@ try:
     exercise('unavailable', 'resolver.test', unavailable_port, False)
     assert not plain_queries, 'encrypted DNS fell back to a plain DNS server'
     print('  live - TLS failure and upstream failure never fall back to plain DNS')
+    if not native:
+        udp_source = json.loads(pathlib.Path(sys.argv[4]).read_text())
+        before = len(proxy_targets)
+        for label, good in [('clean', True), ('poisoned', False), ('mixed', True)]:
+            exercise(label, None, plain.getsockname()[1], good, udp_source)
+        assert {b'clean', b'poisoned', b'mixed'} <= {q[13:13 + q[12]] for q in plain_queries}
+        assert len(proxy_targets) == before, 'explicit direct DNS was sent through the proxy'
+        print('  live - explicit direct UDP reaches its own upstream and filters poisoned addresses')
 finally:
     closed.set()
     for sock in (tls_listener, proxy_listener, plain):

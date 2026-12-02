@@ -38,7 +38,15 @@ PY
  [ "$?" = 0 ] && ok 'DoT uses authenticated TLS over the selected tunnel' || bad 'DoT wiring is incorrect'
  if [ -n "$RIG_XRAY" ]; then
   if "$RIG_XRAY" run -test -config "$RIG/work/config.json" > "$RIG/work/core-test" 2>&1; then ok 'real core accepts DoT'; else bad "core rejected DoT: $(tail -2 "$RIG/work/core-test")"; fi
-  RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_XRAY" "$RIG/work/config.json" && ok 'live TLS DNS checks' || bad 'live TLS DNS checks failed'
+  cp "$RIG/work/config.json" "$RIG/work/tunnel-dot.json"
+  rig_set remote_dns_protocol udp
+  rig_set remote_dns 1.1.1.2
+  rig_set remote_dns_detour direct
+  if make_config; then
+   RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_XRAY" "$RIG/work/tunnel-dot.json" xray "$RIG/work/config.json" &&
+    ok 'live DNS poisoning and TLS checks' || bad 'live DNS poisoning or TLS checks failed'
+  else bad 'explicit direct UDP DNS config generation failed'; fi
+  rig_set remote_dns_protocol tls
  else echo '  skip - live TLS DNS checks require RIG_XRAY'; fi
 else bad "DoT generation failed: $(cat "$RIG/work/error")"; fi
 rig_set remote_dns_detour direct

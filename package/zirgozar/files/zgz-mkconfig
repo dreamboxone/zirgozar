@@ -228,6 +228,10 @@ else
 	add_rule '{"type":"field","inboundTag":["dns-remote"],"outboundTag":"proxy"}'
 fi
 
+# Sniffing replaces the destination when it recovers a name. Reject the
+# remaining poisoned IPs before encrypted DNS, private ranges or shunt rules.
+add_rule "{\"type\":\"field\",\"inboundTag\":[\"poison-in\",\"poison-redir\"],\"ip\":[\"$ZGZ_POISON_V4\"],\"outboundTag\":\"block\"}"
+
 # These rules precede address splits and client overrides. Encrypted DNS
 # cannot be redirected to a plain DNS listener: carry the encrypted connection.
 encrypted_dns_policy="$(cfg encrypted_dns_policy proxy)"
@@ -659,9 +663,8 @@ fi
 
 # Connections to the addresses Iran's resolvers give for a blocked name - see
 # zgz-common.sh. The address is useless, so this one always replaces it
-# with the name in the connection, whatever the sniffing setting says. One
-# with no name in it keeps the address, and the private-range rule sends it
-# straight out, which is where it went before.
+# with the name in the connection, whatever the sniffing setting says. The
+# routing guard above rejects connections that retain the poisoned address.
 poison_inbound=",
     {
       \"tag\": \"poison-in\",
@@ -1308,7 +1311,7 @@ case "$remote_proto" in
 		;;
 	*) echo 'پروتکل DNS بالادستی پشتیبانی نمی‌شود.' >&2; exit 1 ;;
 esac
-remote_options="\"queryStrategy\":\"$remote_qs\""
+remote_options="\"queryStrategy\":\"$remote_qs\",\"unexpectedIPs\":[\"$ZGZ_POISON_V4\"]"
 [ -z "$remote_ecs" ] || remote_options="\"clientIp\":\"$(json_escape "$remote_ecs")\",$remote_options"
 remote_server="{\"tag\":\"dns-remote\",$remote_server,$remote_options}"
 
