@@ -88,9 +88,13 @@ manager in 25.12. Take the package that matches your router:
 
 Your architecture is on the `DISTRIB_ARCH` line of `/etc/openwrt_release`.
 
-Packages are built for 29 architectures across ARM, ARM64, MIPS, x86, RISC-V
+Packages are built for 30 architectures across ARM, ARM64, MIPS, x86, RISC-V
 and LoongArch, including `arm_cortex-a7_neon-vfpv4`, `aarch64_cortex-a53`,
 `mipsel_24kc` and `x86_64`. The main package must match the router's architecture.
+
+On GL.iNet Flint 3 (GL-BE9300) with stock QSDK firmware based on OpenWrt 23.05,
+check `opkg print-architecture` and choose the IPK for
+`aarch64_cortex-a53_neon-vfpv4`.
 
 ### The easy way: from LuCI itself
 

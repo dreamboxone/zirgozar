@@ -1322,6 +1322,15 @@ self_fail() {
 	return 1
 }
 
+self_log_failure() {
+	local step="$1" status="$2" line
+	warn "update: $step failed (exit $status)"
+	[ -r "$SELF_DIR/log" ] || return 0
+	while IFS= read -r line || [ -n "$line" ]; do
+		[ -z "$line" ] || log_line "update: $line"
+	done < "$SELF_DIR/log"
+}
+
 self_download_package() {
 	local url="$1" key="$2" name want
 	name="${url##*/}"
@@ -1472,6 +1481,7 @@ $_b/$_n"
 	echo installing > "$ZGZ_RUN/self-update-phase"
 	if ! { case "$_pm" in apk) apk info -e dnsmasq-full ;; *) opkg list-installed dnsmasq-full ;; esac; } 2>/dev/null | grep -q .; then
 		pkg_refresh "$_pm" "$SELF_DIR/log" partial && install_dnsmasq_full "$_pm" >>"$SELF_DIR/log" 2>&1 || {
+			self_log_failure "$_pm dnsmasq-full setup" "$?"
 			self_fail "Could not install dnsmasq-full. See the dependency installation log."; return 1;
 		}
 	fi
@@ -1488,7 +1498,7 @@ $_b/$_n"
 			>"$SELF_DIR/log" 2>&1 || _rc=$?
 	fi
 	if [ "$_rc" != "0" ]; then
-		log "update: $_pm said: $(tail -n 3 "$SELF_DIR/log" | tr '\n' ' ')"
+		self_log_failure "$_pm package installation" "$_rc"
 		if grep -qi 'no space left' "$SELF_DIR/log" 2>/dev/null; then
 			printf '0 %s\n' "$(free_bytes /)" > "$ZGZ_RUN/no-room"
 			self_fail "Not enough room."
@@ -1497,6 +1507,8 @@ $_b/$_n"
 		self_fail "The package manager refused the new version. The Log page has the details."
 		return 1
 	fi
+	grep '^[[:space:]]*zirgozar post-install: ' "$SELF_DIR/log" 2>/dev/null |
+		while IFS= read -r line; do warn "update: $line"; done
 
 	# The version file lives in /etc, and a package manager leaves a file
 	# there that has changed since it was installed and puts the new one

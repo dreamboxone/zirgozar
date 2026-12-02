@@ -141,12 +141,28 @@ method_state() {
 		[ "$(sed -n 's/^identity=//p' "$_ex" 2>/dev/null)" = "$_identity" ] || _ex=""
 	fi
 
+	local isp_cache="$ZGZ_RUN/wan-isp" isp_identity cached_isp_identity wan_isp="" isp_ttl=15
+	if isp_identity="$(wan_isp_identity)"; then
+		if [ -r "$isp_cache" ]; then
+			{
+				IFS= read -r cached_isp_identity
+				IFS= read -r wan_isp
+			} < "$isp_cache"
+		fi
+		[ "$cached_isp_identity" = "$isp_identity" ] || wan_isp=""
+		[ -n "$wan_isp" ] || isp_ttl=1
+		if [ "$cached_isp_identity" != "$isp_identity" ] ||
+		   [ -n "$(find "$isp_cache" -mmin "+$isp_ttl" 2>/dev/null)" ]; then
+			detach "$TEST" wan-isp
+		fi
+	fi
+
 	# A fingerprint of the web pages as they are on the router, for the pages
 	# themselves to notice that the copy the browser kept is not this one -
 	# after an update, and after a file was replaced by hand alike.
 	_ui="$(ls -ln --full-time /www/luci-static/resources/view/zirgozar /www/luci-static/resources/zirgozar 2>/dev/null | md5sum 2>/dev/null | cut -c1-12)"
 
-	uci -q show zirgozar.config 2>/dev/null | LC_ALL=C awk \
+	uci -q show zirgozar.config 2>/dev/null | LC_ALL=C ZGZ_STATE_WAN_ISP="$wan_isp" awk \
 		-v exitf="$_ex" -v uistamp="$_ui" \
 		-v running="$running" -v connected="$connected" -v connectivity="$connectivity" -v autostart="$autostart" \
 		-v xray_missing="$xray_missing" -v backend="$backend" -v geo="$geo" -v pw="$pw" -v bridge_on="$bridge_on" -v cpath="$cpath" \
@@ -199,6 +215,7 @@ method_state() {
 			str("status", whole(sfile)); str("message", whole(mfile)); str("job", whole(jfile))
 			str("server", M["label"]); str("protocol", M["protocol"]); str("host", M["host"]); int_("latency_ms", M["latency_ms"])
 			str("exit_cc", X["cc"]); str("exit_ip", X["ip"]); str("ui", uistamp)
+			str("wan_isp", ENVIRON["ZGZ_STATE_WAN_ISP"])
 			str("phase", P["phase"]); int_("total", P["total"]); int_("done", P["done"]); int_("alive", P["alive"]); int_("tested", P["tested"])
 			str("core_path", ("path" in C && C["path"] != "") ? C["path"] : cpath)
 			bool("xray_missing", xray_missing)
@@ -368,7 +385,7 @@ method_log() {
 CORE_LOG_MARK="$ZGZ_RUN/core-log.mark"
 
 core_log_all() {
-	logread 2>/dev/null | grep -E ' (xray|sing-box|sing-box-lx|hysteria)\[[0-9]+\]:'
+	logread 2>/dev/null | grep -E ' (xray(-patterniha)?|sing-box(-lx)?|hysteria)\[[0-9]+\]:'
 	return 0
 }
 

@@ -334,10 +334,87 @@ function coreName(n) {
 	return n == 'xray' ? 'Xray' : n;
 }
 
+var IRANIAN_ISPS = [
+	[/\b(?:mobile communication company of iran|mci|hamrah[ -]?e?[ -]?aval)\b/i, 'همراه اول'],
+	[/\b(?:mtn[ -]?)?irancell\b/i, 'ایرانسل'],
+	[/\brightel\b|\brigh[ -]?tel\b|\btamin telecom\b/i, 'رایتل'],
+	[/\bshatel[ -]?mobile\b/i, 'شاتل موبایل'],
+	[/\b(?:aptel|amin pardaz mobile)\b/i, 'آپتل'],
+	[/\b(?:saman tel|samantel|kish cell pars)\b/i, 'سامانتل'],
+	[/\bazartel\b/i, 'آذرتل'],
+	[/\b(?:lotus tel|lotustel)\b/i, 'لوتوس‌تل'],
+	[/\biran telecommunication(?:s)? company\b|\btelecommunication(?:s)? company of iran\b|\btci\b/i, 'مخابرات ایران'],
+	[/\biranian net\b|\biranian[ -]?net\b/i, 'ایرانیان‌نت'],
+	[/\b(?:iranian telecommunication infrastructure|telecommunication infrastructure company|iran infrastructure communication)\b/i, 'شرکت ارتباطات زیرساخت'],
+	[/\b(?:mobin[ -]?net|mobin net communication)\b/i, 'مبین‌نت'],
+	[/\b(?:shatel|aria(?:ya)? tadbir resaneh|arya rasaneh tadbir)\b/i, 'شاتل'],
+	[/\b(?:asia[ -]?tech|asia[ -]?tak)\b/i, 'آسیاتک'],
+	[/\b(?:hi[ -]?web|dadeh gostar asr(?:e)? novin)\b/i, 'های‌وب'],
+	[/\bpars[ -]?online\b|\bparsan lin ertebatat\b/i, 'پارس‌آنلاین'],
+	[/\b(?:saba[ -]?net|saba gostar|neda gostar saba)\b/i, 'صبانت'],
+	[/\bpishgaman\b/i, 'پیشگامان'],
+	[/\b(?:fan[ -]?ava|fanava group)\b/i, 'فن‌آوا'],
+	[/\bafra[ -]?net\b/i, 'افرانت'],
+	[/\brespina\b/i, 'رسپینا'],
+	[/\b(?:mabna telecom|gostaresh ertebatat mabna)\b/i, 'گسترش ارتباطات مبنا'],
+	[/\b(?:halma gostar|aria shabakeh)\b/i, 'حلما گستر خاورمیانه'],
+	[/\b(?:resaneh mehr vatan|mehr vatan)\b/i, 'رسانه مهر وطن'],
+	[/\b(?:fanap telecom|pasargad arian|fanap tel)\b/i, 'فناپ تلکام'],
+	[/\b(?:d[ao]tak|d[ao]tec)\b/i, 'داتک'],
+	[/\b(?:l[ai]zer|laser telecommunication)\b/i, 'لایزر'],
+	[/\basr(?:e)? enteqal dadeh\b|\basr(?:e)? entegal dadeh\b/i, 'عصر انتقال داده‌ها'],
+	[/\bkara amin\b/i, 'کارا امین'],
+	[/\b(?:aria samaneh|arya samaneh)\b/i, 'آریا سامانه'],
+	[/\bertebat gostar amin kousha\b/i, 'ارتباط گستر امین کوشا'],
+	[/\b(?:khalij fars online|persian gulf online)\b/i, 'خلیج فارس آنلاین'],
+	[/\b(?:net[ -]?mihan|mihan[ -]?net)\b/i, 'نت میهن'],
+	[/\b(?:parsonline kish|pars kish)\b/i, 'پارس کیش'],
+	[/\b(?:sabanet kish|saba kish)\b/i, 'صبا کیش'],
+	[/\b(?:mehran[ -]?net)\b/i, 'مهران‌نت'],
+	[/\b(?:zitel|farabord dadeh)\b/i, 'زی‌تل'],
+	[/\b(?:arvan[ -]?cloud|abr arvan)\b/i, 'ابر آروان'],
+	[/\b(?:abr[ -]?baran|baran telecom)\b/i, 'باران تلکام'],
+	[/\b(?:abr[ -]?amad|abramad)\b/i, 'ابرامد']
+];
+
+function ispName(name, lang) {
+	if (!name || lang !== 'fa') return name;
+	for (var i = 0; i < IRANIAN_ISPS.length; i++)
+		if (IRANIAN_ISPS[i][0].test(name)) return IRANIAN_ISPS[i][1];
+	return name;
+}
+
+function renderIsp(st) {
+	var button = byId('pwp-isp-toggle');
+	var visible = button && button.getAttribute('aria-expanded') === 'true';
+	setNode('pwp-isp', visible && st && !st.stale ? ispName(st.wan_isp, i18n.get()) || '' : '');
+}
+
+function ispToggle() {
+	var button = E('button', {
+		'id': 'pwp-isp-toggle',
+		'class': 'pwp-isp-toggle',
+		'type': 'button',
+		'aria-label': _('Internet'),
+		'aria-controls': 'pwp-isp',
+		'aria-expanded': 'false',
+		'click': function() {
+			var visible = button.getAttribute('aria-expanded') !== 'true';
+			button.setAttribute('aria-expanded', String(visible));
+			button.textContent = '';
+			button.appendChild(pui.icon(visible ? 'eye-off' : 'eye'));
+			renderIsp(lastState);
+			window.requestAnimationFrame(updateTickers);
+		}
+	}, [pui.icon('eye')]);
+	return button;
+}
+
 function coreTile(id, word, name, version, running) {
 	var t = byId(id + '-t'), v = byId(id + '-v'), box = byId(id);
-	if (t) t.textContent = word + ' ' + name;
-	if (box) box.setAttribute('title', name + (version ? ' ' + version : ''));
+	var title = word + ' ' + name;
+	if (t) t.textContent = title;
+	if (box) box.setAttribute('title', title + (version ? ' (' + version + ')' : ''));
 	if (t && version)
 		t.appendChild(E('div', { 'class': 'pwp-core-version' }, version));
 	if (v) {
@@ -386,6 +463,7 @@ function renderState(st) {
 		}).join(' · '));
 	}
 	setNode('pwp-host', st.host ? st.host : '');
+	renderIsp(st);
 	renderExit(st);
 	setNode('pwp-latency', st.latency_ms > 0 ? pui.ms(st.latency_ms) : '-');
 	setNode('pwp-route', st.route_ir
@@ -396,7 +474,8 @@ function renderState(st) {
 	/* The core: its name beside the word, on
 	   one line, and under it whether it is running, in green or in red. The
 	   version is there when the pointer rests on the tile. */
-	coreTile('pwp-core', _('Core'), st.stale ? '-' : coreName(st.core_name), st.stale ? '' : st.core_version, st.stale ? null : st.core_running);
+	coreTile('pwp-core', _('Core'), st.stale ? '-' : coreName(st.core_name),
+		st.stale ? '' : st.core_version, st.stale ? null : st.core_running);
 
 	/* Anything the user has to act on - and only that. The cross puts it away:
 	   a stored message is cleared, and one worked out fresh each time is
@@ -605,6 +684,7 @@ return baseclass.extend({
 			protoLine(),
 			E('div', { 'id': 'pwp-balancing-members', 'style': 'display:none;font-size:12px;margin:8px 0' }, ''),
 			line(_('Server'), 'pwp-host'),
+			line(_('Internet'), 'pwp-isp', ispToggle()),
 			E('div', { 'class': 'mk-row', 'style': 'margin-top:14px' }, [
 				E('button', {
 					'id': 'pwp-reselect',

@@ -15,7 +15,7 @@ functions = 'self_fail() {' + source.split('self_fail() {', 1)[1].split('\ncmd_r
 with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
     base = Path(directory)
     for manager in ('apk', 'opkg'):
-        for layout in ('unified', 'legacy', 'missing-ui', 'bad-layout', 'bad-package'):
+        for layout in ('unified', 'legacy', 'missing-ui', 'bad-layout', 'bad-package', 'install-error', 'hook-warning'):
             work = base / f'{manager}-{layout}'
             release = work / 'release'
             release.mkdir(parents=True)
@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
             (release / main).write_bytes(b'unified application including UI')
             if layout != 'missing-ui':
                 (release / ui).write_bytes(b'compatibility' if layout != 'legacy' else b'legacy UI')
-            if layout in ('unified', 'bad-layout', 'bad-package'):
+            if layout in ('unified', 'bad-layout', 'bad-package', 'install-error', 'hook-warning'):
                 (release / 'PACKAGE_LAYOUT').write_text('unified-v1\n')
             sums = ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name + '\n'
                            for p in release.iterdir())
@@ -44,7 +44,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
             script = work / 'run.sh'
             prelude = '''set -eu
 log() { :; }
-warn() { :; }
+warn() { log_line "$*"; }
+log_line() { printf '%s\\n' "$*" >> "$WORK/runtime-log"; }
 openwrt_arch() { echo test; }
 latest_tag() { echo v5.8.5-r2; }
 zgz_version() { cat "$ZGZ_ETC/version"; }
@@ -63,6 +64,14 @@ curl() {
 transaction() {
   cat "$ZGZ_RUN/self-update-phase" > "$WORK/install-phase"
   printf '%s\\n' "$@" > "$WORK/transaction"
+  case "$SCENARIO" in
+    install-error)
+      echo 'ERROR: could not write executable: Read-only file system' >&2
+      printf 'installer progress %s\\n' one two three four
+      return 23 ;;
+    hook-warning)
+      echo 'zirgozar post-install: schedule sync failed (exit 4)' >&2 ;;
+  esac
   echo 5.8.5-r2 > "$ZGZ_ETC/version"
 }
 '''
@@ -74,14 +83,14 @@ transaction() {
             safe = functions.replace('/etc/init.d/zirgozar', '/bin/true').replace(
                 '/usr/libexec/zirgozar/.update-cache/', str(work / 'cache') + '/')
             script.write_text(prelude + safe + '\nself_seed_package() { cat "$ZGZ_RUN/self-update-phase" >> "$WORK/cache-phase"; }\ninstall_self\n')
-            env = dict(os.environ, WORK=str(work), RELEASE=str(release), SELF_DIR=str(work / 'download'),
+            env = dict(os.environ, WORK=str(work), RELEASE=str(release), SELF_DIR=str(work / 'download'), SCENARIO=layout,
                        SELF_REPO='test/repo', SELF_RESULT=str(run / 'result'), ZGZ_RUN=str(run),
                        ZGZ_ETC=str(etc), ZGZ_VERSION_FILE=str(etc / 'version'), ZGZ_LIB=str(work / 'no-delta'))
             result = subprocess.run(['sh', str(script)], env=env, capture_output=True, text=True, timeout=30)
-            success = layout in ('unified', 'legacy')
+            success = layout in ('unified', 'legacy', 'hook-warning')
             assert (result.returncode == 0) == success, (manager, layout, result.stdout, result.stderr)
             transaction = work / 'transaction'
-            assert transaction.exists() == success, (manager, layout)
+            assert transaction.exists() == (success or layout == 'install-error'), (manager, layout)
             assert not (run / 'self-update-phase').exists(), 'Completed or failed update must clear its phase'
             if success:
                 assert (work / 'install-phase').read_text().strip() == 'installing'
@@ -90,6 +99,12 @@ transaction() {
                 assert main in args
                 assert (ui in args) == (layout == 'legacy')
                 assert (run / 'result').read_text() == 'ok 5.8.5-r2\n'
+            if layout == 'install-error':
+                report = (work / 'runtime-log').read_text()
+                assert f'{manager} package installation failed (exit 23)' in report
+                assert 'ERROR: could not write executable: Read-only file system' in report
+            if layout == 'hook-warning':
+                assert 'schedule sync failed (exit 4)' in (work / 'runtime-log').read_text()
             assert (etc / 'settings').read_text() == 'keep my configuration\n'
             print(f'PASS: {manager} {layout}, verified transaction and preserved settings')
 

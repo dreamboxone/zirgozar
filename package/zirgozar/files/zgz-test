@@ -11,6 +11,7 @@
 #   zgz-test url  <id>    a whole HTTP request carried by the node
 #   zgz-test current      can the node the tunnel is on carry a request?
 #   zgz-test exit         where the tunnel comes out: address and country
+#   zgz-test wan-isp      the router uplink's internet provider
 #   zgz-test json         every answer collected so far
 #   zgz-test clear        forget them
 #
@@ -439,6 +440,40 @@ cmd_connectivity() {
 	rmdir "$lock" 2>/dev/null || true
 }
 
+# ------------------------------------------------------------------ WAN ISP
+
+wan_isp_lookup() {
+	local family="$1" device="$2" source="$3" url="$4" response
+	response="$(curl -q "$family" -fsS --noproxy '*' --interface "if!$device" \
+		--connect-timeout 4 --max-time 6 --max-filesize 4096 "$url" 2>/dev/null)" || return 1
+	ucode -e '
+		let data = json(ARGV[0]);
+		let name = ARGV[1] == "domestic"
+			? (data?.status == "success" && data.countryCode == "IR" ? data.isp : null)
+			: (data?.success == true ? data.connection?.isp : null);
+		if (type(name) == "string" && length(name) <= 256)
+			print(trim(replace(name, /[[:cntrl:]]+/g, " ")));
+	' "$response" "$source" 2>/dev/null
+}
+
+cmd_wan_isp() {
+	local cache="$ZGZ_RUN/wan-isp" identity family device address gateway name
+	identity="$(wan_isp_identity)" || return 0
+	[ -z "$(find "$cache.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$cache.lock" 2>/dev/null || true
+	mkdir "$cache.lock" 2>/dev/null || return 0
+	read -r family device address gateway <<EOF
+$identity
+EOF
+	name="$(wan_isp_lookup "$family" "$device" domestic 'https://api.ipmyp.ir/json?fields=status,countryCode,isp')" || name=""
+	if [ -z "$name" ]; then
+		name="$(wan_isp_lookup "$family" "$device" international 'https://ipwho.is/?fields=success,connection.isp')" || name=""
+	fi
+	if [ "$(wan_isp_identity)" = "$identity" ]; then
+		printf '%s\n%s\n' "$identity" "$name" > "$cache.$$" && mv -f "$cache.$$" "$cache"
+	fi
+	rmdir "$cache.lock" 2>/dev/null || true
+}
+
 # ------------------------------------------------------------------ exit
 
 # Where the tunnel comes out: the address the rest of the internet sees and
@@ -635,8 +670,9 @@ case "${1:-json}" in
 	current) cmd_current ;;
 	live)    cmd_live ;;
 	connectivity) cmd_connectivity ;;
+	wan-isp) cmd_wan_isp ;;
 	exit)    cmd_exit ;;
 	json)  cmd_json ;;
 	clear) rm -f "$DIR"/* 2>/dev/null || true ;;
-	*) echo "usage: $0 ping|tcp|url <id>|current|exit|json|clear" >&2; exit 1 ;;
+	*) echo "usage: $0 ping|tcp|url <id>|current|exit|wan-isp|json|clear" >&2; exit 1 ;;
 esac

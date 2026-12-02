@@ -96,13 +96,21 @@ function noteFor(key) {
 	/* A download keeps its note while it runs, however long it takes. */
 	if (n && going && n.until) n.until = Date.now() + 15000;
 	if (!n || (n.until && Date.now() > n.until)) return '';
-	return E('div', { 'class': 'pwp-note ' + n.kind, 'style': 'margin:0;display:flex;gap:6px;align-items:center', 'dir': i18n.dir() },
-		going && n.kind == 'info' ? [ E('span', {}, n.text), E('bdi', { 'dir': 'ltr' }, progressPct + '%') ] : n.text);
+	var content = n.text;
+	if (going && n.kind == 'info')
+		content = [ E('span', {}, n.text), E('bdi', { 'dir': 'ltr' }, progressPct + '%') ];
+	else if (n.logLink)
+		content = [ E('span', {}, n.text), E('a', {
+			'href': L.url('admin', 'services', 'zirgozar', 'log'),
+			'style': 'text-decoration:underline'
+		}, _('View log')) ];
+	return E('div', { 'class': 'pwp-note ' + n.kind, 'style': 'margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center', 'dir': i18n.dir() },
+		content);
 }
 
-function say(key, text, kind) {
+function say(key, text, kind, logLink) {
 	kind = kind || 'info';
-	notes[key] = { text: text, kind: kind,
+	notes[key] = { text: text, kind: kind, logLink: logLink,
 	               until: (kind == 'warn' || kind == 'error') ? 0 : Date.now() + 15000 };
 	var box = document.querySelector('[data-note="' + key + '"]');
 	if (box) {
@@ -422,7 +430,7 @@ function render(d, early) {
 	var res = early ? lastSelf : String(d.self || '');
 	if (res.indexOf('error ') == 0 && res != lastSelf) {
 		var room = /^error room (\d+) (\d+)$/.exec(res);
-		say('app', room ? noRoom(room[1], room[2]) : _(res.slice(6)), 'error');
+		say('app', room ? noRoom(room[1], room[2]) : _(res.slice(6)), 'error', true);
 	}
 	/* The release on GitHub is the one installed: the update stopped there. */
 	if (res.trim() == 'same' && res != lastSelf)
@@ -577,10 +585,10 @@ function render(d, early) {
 				}
 				/* The row is drawn afresh every few seconds; the version picked
 				   here stays picked through that. */
-				var sel = E('select', { 'class': 'pwp-vsel', 'change': function(ev) { if (c.name == 'sing-box-lx') lxPicked = ev.target.value; else xrayPicked = ev.target.value; } },
+				var sel = E('select', { 'class': 'pwp-vsel', 'dir': 'ltr', 'change': function(ev) { if (c.name == 'sing-box-lx') lxPicked = ev.target.value; else xrayPicked = ev.target.value; } },
 					versions.map(function(v) {
 						var t = v.tag.replace(/^v/, '');
-						return E('option', { 'value': v.tag }, v.pre ? _('%s (pre-release)').format(t) : t);
+						return E('option', { 'value': v.tag, 'dir': 'ltr' }, v.pre ? _('%s (pre-release)').format(t) : t);
 					}));
 				if (picked && versions.some(function(v) { return v.tag == picked; }))
 					sel.value = picked;

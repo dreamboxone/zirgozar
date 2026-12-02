@@ -99,9 +99,13 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 معماری روتر شما در `/etc/openwrt_release` جلوی `DISTRIB_ARCH` نوشته شده.
 
-بسته برای ۲۹ معماری از خانواده‌های ARM، ARM64، MIPS، x86، RISC-V و LoongArch
+بسته برای ۳۰ معماری از خانواده‌های ARM، ARM64، MIPS، x86، RISC-V و LoongArch
 ساخته می‌شود؛ از جمله `arm_cortex-a7_neon-vfpv4`، `aarch64_cortex-a53`،
 `mipsel_24kc` و `x86_64`. بسته اصلی باید دقیقا با معماری روتر مطابقت داشته باشد.
+
+برای GL.iNet Flint 3 (GL-BE9300) با فریمور کارخانه‌ای QSDK مبتنی بر OpenWrt 23.05،
+معماری را با `opkg print-architecture` بررسی کنید و بستهٔ IPK با معماری
+`aarch64_cortex-a53_neon-vfpv4` را انتخاب کنید.
 
 ### راه ساده: از خود LuCI
 

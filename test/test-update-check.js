@@ -72,13 +72,13 @@ assert.equal(recentLxVersions.length,4,'filter preserves upstream list');
 console.log('LX selector: latest prerelease and stable only, including empty and single-channel lists passed');
 
 const selectorSource = source.slice(source.indexOf("var versions = c.name == 'sing-box-lx'"), source.indexOf("\n\t\t\tif (c.installed && c.ours"));
-function selector(name, versions, picked, installedVersion) {
+function selector(name, versions, picked, installedVersion, prerelease = '%s (pre-release)') {
  const actions = [], calls = [];
  const E = (tag, attrs, children) => ({tag, ...attrs, children, value: children?.[0]?.value});
  const run = new Function('latestXrayVersions','latestLxVersions','c','cores','E','_','actBtn','act','downloadText','actions','d','lxPicked','xrayPicked',
   selectorSource + '; return { actions, lxPicked, xrayPicked };');
  const result = run(latestXrayVersions, latestLxVersions, {name, arch_ok:true, installed:!!installedVersion, version:installedVersion}, {singbox_lx_versions:versions,xray_versions:versions}, E,
-  key => ({format:v => key.replace('%s',v)}),
+  key => ({format:v => (key === '%s (pre-release)' ? prerelease : key).replace('%s',v)}),
   (label, style, key, click) => ({label,key,click}),
   (...args) => calls.push(args), name => name, actions, {}, picked, '');
  return {...result, calls};
@@ -87,7 +87,13 @@ const lxVersions = [{tag:'v1.14.3-lx.24-rc.1',pre:true},{tag:'v1.14.3-lx.23',pre
 assert.equal(selector('sing-box-lx',lxVersions,'').actions[0].value,lxVersions[1].tag);
 assert.equal(selector('sing-box-lx',lxVersions,'','1.14.3-lx.24-rc.1').actions[0].value,lxVersions[0].tag);
 const lx = selector('sing-box-lx', lxVersions, lxVersions[1].tag);
-assert.equal(lx.actions[0].children[0].children, '1.14.3-lx.24-rc.1 (pre-release)');
+for (const label of ['%s (pre-release)', '%s (پ‌.ا.)', '%s (释放前)', '%s (предварительный релиз)']) {
+ const select = selector('sing-box-lx', lxVersions, '', undefined, label).actions[0];
+ assert.equal(select.dir, 'ltr');
+ assert.deepEqual(select.children.map(option => [option.dir, option.children]), [
+  ['ltr', label.replace('%s', '1.14.3-lx.24-rc.1')], ['ltr', '1.14.3-lx.23']
+ ]);
+}
 assert.equal(lx.actions[0].value, lxVersions[1].tag);
 lx.actions[1].click();
 assert.deepEqual(lx.calls[0].slice(0,3), ['core:sing-box-lx','core_install','sing-box-lx@v1.14.3-lx.23']);

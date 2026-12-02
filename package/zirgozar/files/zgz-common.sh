@@ -1878,6 +1878,26 @@ wait_uplink() {
 	done
 }
 
+wan_isp_identity() {
+	local family identity target=1.1.1.1
+	for family in -4 -6; do
+		[ "$family" = -4 ] || target=2606:4700:4700::1111
+		identity="$(ip "$family" route get "$target" mark 255 2>/dev/null |
+			awk -v family="$family" 'NR == 1 {
+				for (i = 1; i < NF; i++) {
+					if ($i == "dev") dev = $(i+1)
+					if ($i == "src") src = $(i+1)
+					if ($i == "via") gateway = $(i+1)
+				}
+				if (dev != "" && dev != "lo" && src != "") print family, dev, src, gateway
+			}')"
+		[ -n "$identity" ] || continue
+		printf '%s\n' "$identity"
+		return 0
+	done
+	return 1
+}
+
 # The section named as the pre-proxy for every node, when it is switched on.
 # The pre-proxy of a shunt node, elsewhere; here the tunnel is that
 # shunt - Iran one way, everything else the other - so it is set once, here,
@@ -2499,7 +2519,7 @@ pkg_unlock() {
 }
 
 pkg_failure() {
-	local file="$1" message
+	local file="$1" operation="${2:-}" status="${3:-}" message details
 	if grep -qiE 'no space left|not enough space|insufficient space' "$file"; then
 		message='Package installation ran out of storage. Free space and try again.'
 	elif grep -qiE 'read.only file system' "$file"; then
@@ -2527,14 +2547,20 @@ pkg_failure() {
 		say_message "$message"
 	fi
 	warn "$message Log: $file"
-	tail -n 8 "$file" 2>/dev/null | while IFS= read -r detail; do warn "packages: $detail"; done
+	[ -z "$operation" ] || warn "packages: $operation failed (exit $status)"
+	# The package manager may list healthy feeds after the failing request.
+	details="$(grep -iE 'error|warning|failed|denied|not permitted|not found|cannot|unable|signature|untrusted|read.only|no space|timed? out|timeout|404' "$file" 2>/dev/null | tail -n 30)"
+	[ -n "$details" ] || details="$(tail -n 8 "$file" 2>/dev/null || true)"
+	printf '%s\n' "$details" | while IFS= read -r detail; do
+		[ -z "$detail" ] || warn "packages: $detail"
+	done
 	return 0
 }
 
 pkg_refresh() {
-	local manager="$1" file="$2" attempt partial="${3:-}"
+	local manager="$1" file="$2" attempt status partial="${3:-}"
 	for attempt in 1 2; do
-		if bounded 180 "$manager" update >>"$file" 2>&1; then return 0; fi
+		if bounded 180 "$manager" update >>"$file" 2>&1; then return 0; else status=$?; fi
 		# A missing optional feed must not block signed packages from healthy
 		# feeds. Only the dependency installer opts in; core updates stay strict.
 		if [ "$manager" = apk ] && [ "$partial" = partial ] &&
@@ -2547,6 +2573,6 @@ pkg_refresh() {
 		[ "$attempt" = 1 ] && grep -qiE 'timed? out|timeout|connection|temporary error|name resolution|DNS|resolve' "$file" || break
 		sleep 1
 	done
-	pkg_failure "$file"
+	pkg_failure "$file" "$manager update" "$status"
 	return 1
 }

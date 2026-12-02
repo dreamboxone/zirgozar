@@ -475,6 +475,8 @@ jobs:
             openwrt_arch: arm_xscale
           - name: aarch64_cortex-a53    # filogic, rockchip, newer ARM64 routers
             openwrt_arch: aarch64_cortex-a53
+          - name: aarch64_cortex-a53_neon-vfpv4    # GL.iNet Flint 3 (QSDK)
+            openwrt_arch: aarch64_cortex-a53_neon-vfpv4
           - name: aarch64_cortex-a72    # bcm27xx, Raspberry Pi 4
             openwrt_arch: aarch64_cortex-a72
           - name: aarch64_cortex-a76    # Raspberry Pi 5
@@ -617,6 +619,8 @@ jobs:
           done
 
           rm -rf verify && mkdir -p verify/apk verify/ipk
+          "$APK_BIN" adbdump dist/zirgozar-*.apk > verify/apk-metadata
+          grep -Fx '  arch: ${{ matrix.openwrt_arch }}' verify/apk-metadata
           "$APK_BIN" extract --destination verify/apk --allow-untrusted --no-chown dist/zirgozar-*.apk
 
           tar -xzf dist/zirgozar_*_${{ matrix.openwrt_arch }}.ipk -C verify/ipk
@@ -781,6 +785,9 @@ jobs:
           | 24.10, 23.05 | `zirgozar_<version>_<arch>.ipk` |
 
           Your architecture is `DISTRIB_ARCH` in `/etc/openwrt_release`.
+          For GL.iNet Flint 3 (GL-BE9300) on the stock QSDK firmware, select
+          the IPK for `aarch64_cortex-a53_neon-vfpv4`. Check the package
+          architecture with `opkg print-architecture`.
 
           Then open LuCI, go to **Services -> Zirgozar**, turn on the Main switch and press **Save & Apply**.
 

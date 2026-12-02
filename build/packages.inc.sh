@@ -11,7 +11,7 @@
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
 VERSION=5.9.10
-RELEASE=1
+RELEASE=2
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -117,6 +117,17 @@ stage_zgz() {
 bounded() {
 	if timeout 5 true >/dev/null 2>&1; then timeout "\$@"; else shift; "\$@"; fi
 }
+postinst_step() {
+	local seconds="\$1" output status=0
+	shift
+	output="\$(bounded "\$seconds" "\$@" 2>&1)" || status=\$?
+	[ "\$status" -ne 0 ] || return 0
+	printf 'zirgozar post-install: %s failed (exit %s)\n' "\$*" "\$status" >&2
+	if [ -n "\$output" ]; then
+		printf '%s\n' "\$output" | sed 's/^/zirgozar post-install: /' >&2
+	fi
+	return 0
+}
 mkdir -p /etc/zirgozar /etc/zirgozar/geo /var/run/zirgozar
 # The version file is not a setting, but it lives in /etc, and a package
 # manager keeps a changed file there and puts the new one beside it.
@@ -129,8 +140,8 @@ done
 # package itself is left for the reader to remove - a package cannot remove
 # another while the package manager is busy installing it.
 if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
-	bounded 30 /etc/init.d/passwall-plus stop >/dev/null 2>&1 || true
-	bounded 15 /etc/init.d/passwall-plus disable >/dev/null 2>&1 || true
+	postinst_step 30 /etc/init.d/passwall-plus stop
+	postinst_step 15 /etc/init.d/passwall-plus disable
 	sed -e 's/^config passwall-plus /config zirgozar /' \
 	    -e 's#/etc/passwall-plus#/etc/zirgozar#g' \
 	    -e 's#/usr/libexec/passwall-plus#/usr/libexec/zirgozar#g' \
@@ -176,7 +187,7 @@ if [ -z "\$(uci -q get zirgozar.config.rebind_seeded)" ]; then
 	uci -q set zirgozar.config.rebind_seeded='1'
 	uci -q commit zirgozar
 fi
-/usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
+postinst_step 15 /usr/libexec/zgz-router rebind
 # The DNS tab replaced the one Iranian resolver of earlier versions with
 # The Direct DNS. A resolver chosen before is carried across as the
 # Direct DNS, so nothing the reader set is lost on the way.
@@ -196,28 +207,28 @@ sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
 sed -i '\|/usr/libexec/pwplus-|d' /etc/crontabs/root
 echo '$CRON_LIST' >> /etc/crontabs/root
 echo '$CRON_STATS' >> /etc/crontabs/root
-bounded 15 /usr/libexec/zgz-nodes retire-default >/dev/null 2>&1 || true
-bounded 15 /usr/libexec/zgz-router schedule sync >/dev/null 2>&1 || true
+postinst_step 15 /usr/libexec/zgz-nodes retire-default
+postinst_step 15 /usr/libexec/zgz-router schedule sync
 # Every one of these takes a procd lock, and a lock held by something that
 # died leaves the call waiting for good - which would strand the install half
 # done and make the package impossible to remove afterwards. Bound them: none
 # of this is worth failing an installation over.
-bounded 15 /etc/init.d/cron reload >/dev/null 2>&1 || true
+postinst_step 15 /etc/init.d/cron reload
 # Verify a real RPC reply and the installed schema; never use SIGHUP reload.
-bounded 40 /usr/libexec/zgz-rpc ensure >/dev/null 2>&1 || true
+postinst_step 40 /usr/libexec/zgz-rpc ensure
 # Always in the boot sequence; the main switch decides whether it runs.
-bounded 15 /etc/init.d/zirgozar enable >/dev/null 2>&1 || true
-bounded 15 /etc/init.d/zirgozar-clients enable >/dev/null 2>&1 || true
-bounded 15 /etc/init.d/zirgozar-clients start >/dev/null 2>&1 || true
-bounded 15 /etc/init.d/zirgozar-led enable >/dev/null 2>&1 || true
-bounded 15 /etc/init.d/zirgozar-led restart >/dev/null 2>&1 || true
-bounded 15 /etc/init.d/zirgozar-server enable >/dev/null 2>&1 || true
+postinst_step 15 /etc/init.d/zirgozar enable
+postinst_step 15 /etc/init.d/zirgozar-clients enable
+postinst_step 15 /etc/init.d/zirgozar-clients start
+postinst_step 15 /etc/init.d/zirgozar-led enable
+postinst_step 15 /etc/init.d/zirgozar-led restart
+postinst_step 15 /etc/init.d/zirgozar-server enable
 # Ahead of the network, so that the Kill switch - when it is on - is in place
 # before the first packet; with the setting off it does nothing.
-bounded 15 /etc/init.d/zirgozar-killswitch enable >/dev/null 2>&1 || true
+postinst_step 15 /etc/init.d/zirgozar-killswitch enable
 # The package manager's remove step took it down for the upgrade; the setting
 # says whether it comes back.
-bounded 15 /usr/libexec/zgz-rules ks apply >/dev/null 2>&1 || true
+postinst_step 15 /usr/libexec/zgz-rules ks apply
 exit 0
 EOF
 
@@ -355,8 +366,8 @@ rm -rf /tmp/luci-modulecache 2>/dev/null
 bounded() {
 	if timeout 5 true >/dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi
 }
-bounded 40 /usr/libexec/zgz-rpc ensure >/dev/null 2>&1 || true
-bounded 15 /etc/init.d/uhttpd restart >/dev/null 2>&1 || true
+postinst_step 40 /usr/libexec/zgz-rpc ensure
+postinst_step 15 /etc/init.d/uhttpd restart
 exit 0
 EOF
 }

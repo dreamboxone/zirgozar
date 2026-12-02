@@ -708,6 +708,9 @@ body.pwp-fa #modal_overlay:where(body.pwp-active *)>.modal textarea,body.pwp-fa 
 .pwp-status-card .pwp-detail-row{gap:8px!important;min-width:0}
 .pwp-status-card .pwp-detail-row>span:first-child{flex:0 0 90px!important}
 .pwp-status-card .pwp-detail-row>.pwp-ticker{min-width:0;white-space:nowrap;overflow-wrap:normal;overflow:hidden}
+.pwp-isp-toggle{flex:none;display:inline-grid;place-items:center;min-width:28px;min-height:28px;padding:3px;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}
+.pwp-isp-toggle:hover,.pwp-isp-toggle:focus-visible{color:var(--ink)}
+.pwp-isp-toggle svg{width:16px;height:16px}
 .pwp-ticker{display:block;padding-block:2px}
 .pwp-ticker-track{display:inline-flex;width:max-content;max-width:none;gap:8px;align-items:center;white-space:nowrap}
 .pwp-host-ticker{padding-block:12px;margin-block:-10px}

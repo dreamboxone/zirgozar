@@ -36,13 +36,11 @@ function box() {
 	return E('pre', { 'dir': 'ltr', 'class': 'mk-log' }, '');
 }
 
-/* Kept at the bottom while the reader is at the bottom, and left alone once
-   they have scrolled up to read something. */
 function fill(el, text, empty) {
-	var atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 10;
-	el.textContent = text || empty;
-	if (atEnd || !el.dataset.drawn) el.scrollTop = el.scrollHeight;
-	el.dataset.drawn = '1';
+	var scrollTop = el.scrollTop;
+	var latestFirst = (text || '').replace(/\n+$/, '').split('\n').reverse().join('\n');
+	el.textContent = latestFirst || empty;
+	el.scrollTop = scrollTop;
 }
 
 return view.extend({
