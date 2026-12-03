@@ -1735,7 +1735,7 @@ function masque_addresses(csv,   list, n, i, value, out) {
 	n = split(csv, list, ",")
 	for (i = 1; i <= n; i++) {
 		value = jtrim(list[i])
-		if (value ~ /^[0-9a-fA-F.:/]+$/ && value ~ /[.:]/)
+		if (value ~ /^[0-9a-fA-F.:\/]+$/ && value ~ /[.:]/)
 			out = out (out != "" ? "," : "") "\"" value "\""
 	}
 	return out

@@ -189,6 +189,14 @@ else
 	bad "a base64 subscription decodes to links"
 fi
 
+if command -v busybox >/dev/null 2>&1; then
+	test_proto="$(LC_ALL=C busybox awk -v LIMIT=1 -f "$RIG/lib/zgz-parse" "$WORK/dec.txt" | cut -f3)"
+	check "$test_proto" vless 'BusyBox imports a VLESS share link'
+	test_proto="$(printf '%s' "$BLOB" | LC_ALL=C busybox awk -v DECODE=1 -f "$RIG/lib/zgz-parse" |
+		LC_ALL=C busybox awk -v LIMIT=1 -f "$RIG/lib/zgz-parse" | cut -f3)"
+	check "$test_proto" vless 'BusyBox imports a base64 VLESS subscription'
+fi
+
 # ------------------------------------------------------ subscriptions in JSON
 
 tailcat_record() {
