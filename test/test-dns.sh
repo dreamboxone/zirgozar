@@ -78,6 +78,10 @@ check "$(grep -c main-restart "$RIG/run/events")" 1 'subsequent starts do not re
 reset_dns
 if run_dns ipt-success; then ok 'iptables startup succeeds'; else bad 'iptables startup failed'; fi
 grep -q -- '-t nat -A ZGZ_DNSROUTER_N -o lo -p tcp --dport 53 -j REDIRECT --to-ports 1054' "$RIG/run/iptables.calls" && ok 'iptables captures local router TCP DNS' || bad 'iptables router capture missing'
+if grep -q . /proc/net/if_inet6 2>/dev/null; then
+ grep -q '^IPv6 .* -A ZGZ_DNSLAN_N -p udp --dport 53 -j REDIRECT --to-ports 1054$' "$RIG/run/iptables.calls" && ok 'legacy IPv6 redirects plain LAN DNS' || bad 'legacy IPv6 LAN redirect missing'
+ grep -q '^IPv6 .* -A ZGZ_DNSOUT_N .* -p tcp --dport 53 -j DROP$' "$RIG/run/iptables.calls" && ok 'legacy IPv6 protects plain router DNS' || bad 'legacy IPv6 router filter missing'
+fi
 DNS_UID='453 65534' run_dns ipt-success
 if grep -q -- '--uid-owner 65534' "$RIG/run/iptables.calls"; then ok 'iptables protects multiple daemon UIDs'; else bad 'second daemon UID missing'; fi
 rig_set dns_hijack 0
@@ -153,6 +157,17 @@ if grep -Eq '^(conf-|resolv-file|dhcp-range|enable-ra|enable-tftp)' "$RIG/run/re
 grep -q '^host-record=printer.lan,192.168.2.9' "$RIG/run/resolver.conf" && ok 'local records survive included files' || bad 'included local records lost'
 grep -q '^192.168.2.30 laptop laptop.lan$' "$RIG/run/resolver.hosts" && ok 'live DHCP names are imported' || bad 'live DHCP name missing'
 if grep -q 'expired\|\*' "$RIG/run/resolver.hosts"; then bad 'expired or invalid hostname imported'; else ok 'expired and invalid DHCP names are excluded'; fi
+cat > "$RIG/system-dns/dnsmasq.conf.guest" <<EOF
+domain=guest
+dhcp-leasefile=$RIG/guest.leases
+EOF
+printf '0 aa:bb:cc:dd:ee:11 198.51.100.20 tablet *\n' > "$RIG/guest.leases"
+sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/resolver.conf"
+sh "$RIG/lib/zgz-dns-local" hosts
+check "$(cat "$RIG/run/resolver.hosts")" '192.168.2.30 laptop laptop.lan
+198.51.100.20 tablet tablet.guest' 'DHCP names keep the domain of their own dnsmasq instance'
+rm -f "$RIG/system-dns/dnsmasq.conf.guest"
+sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/resolver.conf"
 # Exercise private_up with the real renderer and a controlled service boundary.
 mkdir -p "$RIG/private-bin"
 cat > "$RIG/private-bin/dnsmasq" <<'EOF'

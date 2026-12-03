@@ -9,9 +9,9 @@
 #
 # Five things here are not obvious.
 #
-# The DNS inbound listens on 0.0.0.0, not on loopback: a firewall redirect
-# rewrites the destination to the address of the interface the query arrived
-# on and never to 127.0.0.1, so a loopback listener would receive nothing.
+# The DNS inbound uses a wildcard address. A firewall redirect rewrites
+# the destination to the address of the interface the query arrived on.
+# Direct mode uses the dual-stack wildcard when IPv6 is available.
 #
 # Name lookups leave over TCP by default, not UDP. A free server list is
 # mostly vless and vmess over TCP, websocket or reality, and a great many of
@@ -1230,6 +1230,10 @@ remote_ecs="$(cfg remote_dns_client_ip '')"
 remote_qs="$(cfg remote_dns_query_strategy UseIPv4)"
 # IPv6 through the tunnel needs IPv6 addresses to go there with.
 tproxy_listen="0.0.0.0"
+dns_listen="0.0.0.0"
+if [ "$(cfg dns_mode dnsmasq)" = direct ] && grep -q . /proc/net/if_inet6 2>/dev/null; then
+	dns_listen="::"
+fi
 if [ "$(cfg ipv6 off)" = "proxy" ]; then
 	tproxy_listen="::"
 	[ "$remote_qs" = "UseIPv4" ] && remote_qs=UseIP
@@ -1241,13 +1245,17 @@ add_host() {
 	dns_hosts="$dns_hosts\"$(json_escape "$1")\":\"$(json_escape "$2")\""
 }
 
-# "1.2.3.4" or "1.2.3.4:5353" or "1.2.3.4#5353", as address and port.
+# Separate the address and port before building the transport URI.
 remote_ip="${remote_dns%%#*}"; remote_port=53
 case "$remote_dns" in
 	*#*) remote_port="${remote_dns#*#}" ;;
+	\[*\]:*) remote_ip="${remote_dns%:*}"; remote_port="${remote_dns##*:}" ;;
 	*.*.*.*:*) remote_ip="${remote_dns%:*}"; remote_port="${remote_dns##*:}" ;;
 esac
+case "$remote_ip" in \[*\]) remote_ip="${remote_ip#\[}"; remote_ip="${remote_ip%\]}" ;; esac
 case "$remote_port" in ''|*[!0-9]*) remote_port=53 ;; esac
+remote_address="$remote_ip"
+case "$remote_ip" in *:*) remote_address="[$remote_ip]" ;; esac
 
 case "$remote_proto" in
 	udp)
@@ -1309,7 +1317,7 @@ case "$remote_proto" in
 		fi
 		;;
 	tcp)
-		remote_server="\"address\":\"tcp://$remote_ip:$remote_port\""
+		remote_server="\"address\":\"tcp://$remote_address:$remote_port\""
 		;;
 	*) echo 'پروتکل DNS بالادستی پشتیبانی نمی‌شود.' >&2; exit 1 ;;
 esac
@@ -1345,20 +1353,54 @@ if [ -s "$ZGZ_ETC/bridge.json" ]; then
 		awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
 	[ -n "$_ovn" ] && node_names="${node_names:+$node_names,}$_ovn"
 fi
+node_dns_server() {
+	local endpoint="$1" per_node="${2:-0}" scheme=udp authority host port= tail= uri
+	case "$endpoint" in
+		udp://*|tcp://*|https://*) scheme="${endpoint%%://*}"; endpoint="${endpoint#*://}" ;;
+		*://*)
+			[ "$per_node" = 1 ] || return 1
+			printf '"address":"%s"' "$(json_escape "$endpoint")"
+			return 0
+			;;
+	esac
+	authority="${endpoint%%/*}"
+	tail="${endpoint#"$authority"}"
+	[ "$scheme" = https ] || [ -z "$tail" ] || return 1
+	host="$authority"
+	case "$authority" in
+		\[*\]:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
+		*:*:*) ;;
+		*:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
+	esac
+	case "$host" in \[*\]) host="${host#\[}"; host="${host%\]}" ;; esac
+	if ! dns_ip_literal "$host"; then
+		# Keep hostname-based resolvers explicitly configured on a node.
+		[ "$per_node" = 1 ] || return 1
+		case "$host" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+	fi
+	if [ -n "$port" ]; then
+		case "$port" in *[!0-9]*) return 1 ;; esac
+		[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
+		port="$(printf '%s\n' "$port" | sed 's/^0*//')"
+	fi
+	if [ "$scheme" = udp ]; then
+		printf '"address":"%s","port":%s' "$host" "${port:-53}"
+	else
+		uri="$host"
+		case "$host" in *:*) uri="[$host]" ;; esac
+		printf '"address":"%s"' "$(json_escape "$scheme://$uri${port:+:$port}$tail")"
+	fi
+}
+
 # The nodes' own names go to the direct resolver - or to the one the DNS tab
 # names for them, every node's, a subscription's included, straight out.
 direct_names=""
 node_dns="$(cfg node_dns '')"
-# Only an address: a name would have to be looked up first, and before the
-# tunnel is up there is nothing to look it up with.
-_ndh="$(printf '%s' "$node_dns" | sed -e 's#^[a-z]*://##' -e 's#/.*##' -e 's#^\[\(.*\)\].*#\1#' -e 's#:[0-9]*$##')"
-case "$_ndh" in
-	*[g-zG-Z]*)
-		warn "Node address DNS '$node_dns' is not an IP address - the Direct DNS is used instead"
-		node_dns=""
-		;;
-esac
-[ -n "$node_dns" ] || direct_names="$node_names"
+node_dns_options=""
+if [ -n "$node_dns" ] && ! node_dns_options="$(node_dns_server "$node_dns")"; then
+	warn "Invalid node address DNS '$node_dns' - the Direct DNS is used instead"
+fi
+[ -n "$node_dns_options" ] || direct_names="$node_names"
 [ -n "$direct_domains" ] && direct_names="${direct_names:+$direct_names,}$direct_domains"
 [ -n "$shunt_direct_names" ] && direct_names="${direct_names:+$direct_names,}$shunt_direct_names"
 for country in $route_countries; do
@@ -1388,40 +1430,21 @@ dns_servers=""
 # straight out like the direct resolver's. "udp://ip[:port]", "tcp://..." and
 # "https://..." as Xray reads them; a bare address is UDP.
 node_dns_one() {
-	local res host
+	local res host options
 	res="$(uci -q get "zirgozar.$1.dns_resolver" 2>/dev/null)" || res=""
 	[ -n "$res" ] || return 0
 	host="$(section_links "$1" 2>/dev/null | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | head -1 | cut -f4)"
 	case "$host" in *[a-zA-Z]*) : ;; *) return 0 ;; esac
 	case "$host" in *:*) return 0 ;; esac
+	options="$(node_dns_server "$res" 1)" || { warn "Invalid DNS resolver '$res' for node $1"; return 0; }
 	node_dns_n=$((node_dns_n + 1))
-	case "$res" in
-		udp://*)
-			_nr="${res#udp://}"
-			_np=53
-			case "$_nr" in *:*) _np="${_nr##*:}"; _nr="${_nr%:*}" ;; esac
-			_ns="\"address\":\"$(json_escape "$_nr")\",\"port\":$_np"
-			;;
-		*://*) _ns="\"address\":\"$(json_escape "$res")\"" ;;
-		*) _ns="\"address\":\"$(json_escape "$res")\",\"port\":53" ;;
-	esac
-	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-node$node_dns_n\",$_ns,\"domains\":[\"full:$(json_escape "$host")\"],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
+	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-node$node_dns_n\",$options,\"domains\":[\"full:$(json_escape "$host")\"],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
 	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-node$node_dns_n\"],\"outboundTag\":\"direct\"}${rules:+,$rules}"
 	return 0
 }
 node_dns_n=0
-if [ -n "$node_dns" ] && [ -n "$node_names" ]; then
-	case "$node_dns" in
-		udp://*)
-			_nr="${node_dns#udp://}"
-			_np=53
-			case "$_nr" in *:*) _np="${_nr##*:}"; _nr="${_nr%:*}" ;; esac
-			_ns="\"address\":\"$(json_escape "$_nr")\",\"port\":$_np"
-			;;
-		*://*) _ns="\"address\":\"$(json_escape "$node_dns")\"" ;;
-		*) _ns="\"address\":\"$(json_escape "$node_dns")\",\"port\":53" ;;
-	esac
-	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-nodes\",$_ns,\"domains\":[$node_names],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
+if [ -n "$node_dns_options" ] && [ -n "$node_names" ]; then
+	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-nodes\",$node_dns_options,\"domains\":[$node_names],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
 	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-nodes\"],\"outboundTag\":\"direct\"}${rules:+,$rules}"
 fi
 for _nsid in $(uci -q -X show zirgozar 2>/dev/null | sed -n 's/^zirgozar\.\([A-Za-z0-9_]*\)=node$/\1/p'); do
@@ -1458,9 +1481,7 @@ if bridge_is_aether; then
 	# The encrypted bootstrap resolver above remains independent of the exit.
 	if [ "$remote_proto" = udp ] && [ "$(cfg remote_dns_detour remote)" != direct ] &&
 		grep -Eq '"(tor|psiphon)"[[:space:]]*:[[:space:]]*"(only|chain)"' "$ZGZ_ETC/bridge.json"; then
-		_remote_address="$remote_ip"
-		case "$_remote_address" in \[*\]) : ;; *:*) _remote_address="[$_remote_address]" ;; esac
-		remote_server="{\"tag\":\"dns-remote\",\"address\":\"tcp://$(json_escape "$_remote_address"):$remote_port\",$remote_options}"
+		remote_server="{\"tag\":\"dns-remote\",\"address\":\"tcp://$remote_address:$remote_port\",$remote_options}"
 	fi
 fi
 if [ -n "$direct_names" ]; then
@@ -1517,7 +1538,7 @@ cat <<EOF
     }${poison_inbound}${redir_inbound},
     {
       "tag": "dns-in",
-      "listen": "0.0.0.0",
+      "listen": "$dns_listen",
       "port": ${dns_port},
       "protocol": "dokodemo-door",
       "settings": { "address": "${remote_ip}", "port": 53, "network": "tcp,udp" }

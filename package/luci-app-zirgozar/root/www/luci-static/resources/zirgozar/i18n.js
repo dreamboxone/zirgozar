@@ -2010,8 +2010,8 @@ var FA = {
 	'This router has neither opkg nor apk, so OpenVPN cannot be installed automatically.': 'این روتر نه opkg دارد نه apk، پس OpenVPN خودکار نصب نمی‌شود.',
 	'OpenVPN profile': 'پروفایل OpenVPN',
 	'The whole .ovpn profile. Choose the file and its contents are put in the box for you.':
-		'کل پروفایل .ovpn. فایل را انتخاب کنید تا محتوایش خودبه‌خود در کادر قرار بگیرد.',
-	'an .ovpn file': 'یک فایل .ovpn',
+		'کل پروفایل \u2066.ovpn\u2069 را وارد کنید یا فایل را انتخاب کنید تا محتوایش خودبه‌خود در کادر قرار بگیرد.',
+	'an .ovpn file': 'یک فایل \u2066.ovpn\u2069',
 	'That is not an OpenVPN profile.': 'این پروفایل OpenVPN نیست.',
 	'Local Address': 'آدرس محلی',
 	'This side’s address in the tunnel, as the server gave it: 10.0.0.2/32, and an IPv6 one after a comma if there is one.':

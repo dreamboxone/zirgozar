@@ -118,11 +118,30 @@ system_configs() {
 }
 
 system_records() {
-	local file records
+	local file files instance records
+	files="$(system_configs)"
+	# Record each leasefile with its own instance's default domain before merging records.
 	records="$(
-		for file in $(system_configs); do local_records "$file" || exit 1; done
+		if [ -z "$files" ]; then
+			printf '# lease-source=/tmp/dhcp.leases\t\n'
+		fi
+		while IFS= read -r file && [ -n "$file" ]; do
+			instance="$(local_records "$file")" || exit 1
+			printf '%s\n' "$instance" | awk '
+				/^domain=[^,]+$/ && domain == "" { domain = substr($0, 8) }
+				/^# leasefile=/ { leases[++n] = substr($0, 13); next }
+				{ print }
+				END {
+					if (!n) leases[++n] = "/tmp/dhcp.leases"
+					for (i = 1; i <= n; i++) printf "# lease-source=%s\t%s\n", leases[i], domain
+				}
+			' || exit 1
+		done <<EOF
+$files
+EOF
 	)" || return 1
-	printf '%s\n' "$records" | LC_ALL=C sort -u
+	# The isolated resolver can have only one unqualified default domain.
+	printf '%s\n' "$records" | LC_ALL=C sort -u | awk '/^domain=[^,]+$/ && domain++ { next } { print }'
 }
 
 emit_local_config() {
@@ -130,9 +149,6 @@ emit_local_config() {
 	records="$(system_records)" || return 1
 	signature="$(printf '%s\n' "$records" | sha256sum)"
 	printf '# system-records=%s\n%s\n' "${signature%% *}" "$records"
-	# A router without a generated dnsmasq configuration normally uses this
-	# database as well. The isolated resolver only reads it.
-	printf '# leasefile=/tmp/dhcp.leases\n'
 }
 
 cmd_local_config() {
@@ -168,12 +184,18 @@ cmd_config() {
 }
 
 hosts_refresh() {
-	local conf="${1:-$ZGZ_RUN/resolver.conf}" file now domain tmp="$ZGZ_RUN/resolver.hosts.$$"
+	local conf="${1:-$ZGZ_RUN/resolver.conf}" file now domain sources tmp="$ZGZ_RUN/resolver.hosts.$$"
 	[ -r "$conf" ] || return 1
 	now="$(date +%s)"
-	domain="$(sed -n 's/^domain=\([^,]*\)$/\1/p' "$conf" | head -1)"
+	# The watcher may start with a configuration rendered by a previous version.
+	sources="$(awk '
+		/^# lease-source=/ { print substr($0, 16); scoped = 1 }
+		/^# leasefile=/ { legacy[++n] = substr($0, 13) }
+		/^domain=[^,]+$/ && domain == "" { domain = substr($0, 8) }
+		END { if (!scoped) for (i = 1; i <= n; i++) printf "%s\t%s\n", legacy[i], domain }
+	' "$conf")" || return 1
 	: > "$tmp.new"
-	while IFS= read -r file; do
+	while IFS="$(printf '\t')" read -r file domain; do
 		[ -r "$file" ] || continue
 		awk -v now="$now" -v domain="$domain" '
 			NF >= 4 && $1 ~ /^[0-9]+$/ && ($1 == 0 || $1 > now) &&
@@ -182,7 +204,7 @@ hosts_refresh() {
 				else print $3, $4
 			}' "$file" >> "$tmp.new" || return 1
 	done <<EOF
-$(sed -n 's/^# leasefile=//p' "$conf" | sort -u)
+$sources
 EOF
 	sort -u "$tmp.new" > "$tmp.sorted" || return 1
 	rm -f "$tmp.new"

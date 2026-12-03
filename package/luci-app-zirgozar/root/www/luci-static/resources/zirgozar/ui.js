@@ -21,7 +21,7 @@ var _ = i18n.tr;
 
 /* Put on the stylesheet's and the logo's addresses, so a browser holding the
    previous release's copies fetches these. Kept in step with PKG_VERSION. */
-var BUILD = '5.9.12-r6';
+var BUILD = '5.9.12-r7';
 
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
@@ -917,7 +917,7 @@ function optionHelp(root) {
 				toggle.title = label;
 				toggle.setAttribute('aria-label', label);
 				toggle.setAttribute('aria-pressed', String(visible));
-				toggle.replaceChildren(icon(visible ? 'eye-off' : 'eye'));
+				toggle.replaceChildren(icon(visible ? 'eye' : 'eye-off'));
 			}
 			toggle.addEventListener('click', function() {
 				input.type = input.type === 'password' ? 'text' : 'password';

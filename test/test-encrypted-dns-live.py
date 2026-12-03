@@ -61,6 +61,11 @@ def answer(q):
         end += q[end] + 1
     end += 5
     label = q[13:13 + q[12]]
+    if label == b'missing':
+        return q[:2] + struct.pack('!HHHHH', 0x8183, 1, 0, 0, 0) + q[12:end]
+    if label == b'txt':
+        record = b'\xc0\x0c' + struct.pack('!HHIH', 16, 1, 0, 3) + b'\x02ok'
+        return q[:2] + struct.pack('!HHHHH', 0x8180, 1, 1, 0, 0) + q[12:end] + record
     addresses = {b'poisoned': [poison_ip], b'mixed': [poison_ip, good_ip]}.get(label, [good_ip])
     record = b'\xc0\x0c' + struct.pack('!HHIH', 1, 1, 0, 4)
     return q[:2] + struct.pack('!HHHHH', 0x8180, 1, len(addresses), 0, 0) + q[12:end] + b''.join(record + ip for ip in addresses)
@@ -147,12 +152,17 @@ for sock, handler in [(tls_listener, tls_connection), (proxy_listener, proxy_con
 def query(port, label):
     name = f'{label}.encrypted.example.net'
     packet = struct.pack('!HHHHHH', 1234, 0x100, 1, 0, 0, 0)
-    packet += b''.join(bytes([len(x)]) + x.encode() for x in name.split('.')) + b'\0\0\1\0\1'
+    packet += b''.join(bytes([len(x)]) + x.encode() for x in name.split('.')) + b'\0'
+    packet += struct.pack('!HH', 16 if label == 'txt' else 1, 1)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
         client.settimeout(2)
         client.sendto(packet, ('127.0.0.1', port))
         reply = client.recv(4096)
     assert reply[:2] == packet[:2], 'mismatched DNS transaction'
+    if label == 'missing':
+        return (reply[3] & 15) == 3
+    if label == 'txt':
+        return (reply[3] & 15) == 0 and b'\x02ok' in reply[len(packet):]
     assert poison_ip not in reply[len(packet):], f'{name}: DNS returned a poisoned address'
     return (reply[3] & 15) == 0 and struct.unpack('!H', reply[6:8])[0] == 1 and reply[-4:] == good_ip
 
@@ -166,13 +176,13 @@ def exercise(name, server_name, server_port, expected, udp_source=None):
         c['inbounds'] = [dict(next(i for i in c['inbounds'] if i['tag'] == 'dns-in'), listen='127.0.0.1', listen_port=port)]
         c['log'] = {'level': 'warn'}
         c.pop('experimental', None)
-        c['route'] = {'rules': [{'inbound': ['dns-in'], 'action': 'hijack-dns'}], 'final': 'proxy'}
+        c['route'].update(rules=[{'inbound': ['dns-in'], 'action': 'hijack-dns'}], final='proxy')
         c['outbounds'] = [{'type': 'socks', 'tag': 'proxy', 'server': '127.0.0.1', 'server_port': proxy_port}, {'type': 'direct', 'tag': 'direct'}]
         remote = next(s for s in c['dns']['servers'] if s.get('tag') == 'dns-remote')
         remote['server'], remote['server_port'] = '127.0.0.1', server_port
         remote['tls']['server_name'] = server_name
         remote['tls']['certificate_path'] = str(cert)
-        c['dns'] = {'servers': [remote, {'type': 'udp', 'tag': 'plain', 'server': '127.0.0.1', 'server_port': plain.getsockname()[1]}], 'final': 'dns-remote', 'strategy': 'ipv4_only', 'timeout': '600ms'}
+        c['dns']['servers'].append({'type': 'udp', 'tag': 'plain', 'server': '127.0.0.1', 'server_port': plain.getsockname()[1]})
         c['route']['default_domain_resolver'] = {'server': 'dns-remote'}
     else:
         c['inbounds'] = [dict(next(i for i in c['inbounds'] if i['tag'] == 'dns-in'), listen='127.0.0.1', port=port)]
@@ -279,7 +289,15 @@ try:
     exercise('valid', 'resolver.test', tls_port, True)
     assert tls_queries and ('127.0.0.1', tls_port) in proxy_targets, 'TLS DNS bypassed the proxy'
     print('  live - authenticated TLS DNS traverses the proxy and returns a DNS answer')
-    if not native:
+    if native:
+        ecs = struct.pack('!HHHBB', 8, 8, 1, 32, 0) + socket.inet_aton('192.0.2.33')
+        assert any(ecs in request for request in tls_queries), 'configured EDNS client subnet was omitted'
+        exercise('poisoned', 'resolver.test', tls_port, False)
+        exercise('mixed', 'resolver.test', tls_port, False)
+        exercise('txt', 'resolver.test', tls_port, True)
+        exercise('missing', 'resolver.test', tls_port, True)
+        print('  live - sing-box sends ECS and refuses replies containing excluded addresses')
+    else:
         exercise('poisoned', 'resolver.test', tls_port, False)
         exercise('mixed', 'resolver.test', tls_port, True)
         print('  live - Xray drops poisoned answers and retains the clean address from a mixed reply')

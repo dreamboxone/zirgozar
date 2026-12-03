@@ -1166,6 +1166,22 @@ for (let ri, r in xr) {
 // -------------------------------------------------------------------- DNS
 
 let QS = { UseIPv4: 'ipv4_only', UseIPv6: 'ipv6_only', UseIP: null };
+let sb_dns_version = match(args.lxversion ?? '', /^([0-9]+)\.([0-9]+)\.([0-9]+)(-alpha\.([0-9]+))?/);
+let dns_response_rules = sb_dns_version &&
+	(int(sb_dns_version[1]) > 1 || (int(sb_dns_version[1]) == 1 && int(sb_dns_version[2]) >= 14 &&
+	 !(int(sb_dns_version[2]) == 14 && int(sb_dns_version[3]) == 0 && sb_dns_version[5] && int(sb_dns_version[5]) < 10)));
+
+function dns_rule_options(sv, qs) {
+	return {
+		...(qs && !dns_response_rules ? { strategy: qs } : {}),
+		...(sv.clientIp ? { client_subnet: sv.clientIp } : {})
+	};
+}
+
+function restrict_dns_family(rules, rule, qs) {
+	if (dns_response_rules && qs)
+		push(rules, { ...rule, query_type: qs == 'ipv4_only' ? 'AAAA' : 'A', action: 'predefined', rcode: 'NOERROR' });
+}
 
 function dns_server(sv) {
 	let a = sv.address;
@@ -1210,8 +1226,10 @@ function dns_server(sv) {
 
 let dns = { servers: [], rules: [] };
 let dns_final = null;
+let dns_final_source = null;
 let have_direct_dns = false;
 let have_node_dns = false;
+let dns_strategies = {};
 
 let hosts = X.dns?.hosts ?? {};
 if (length(keys(hosts))) {
@@ -1228,22 +1246,41 @@ for (let sv in X.dns?.servers ?? []) {
 		continue;
 	push(dns.servers, s);
 	let qs = QS[sv.queryStrategy];
+	dns_strategies[s.tag] = qs;
 	if (sv.domains) {
 		if (sv.tag == 'dns-direct')
 			have_direct_dns = true;
 		if (sv.tag == 'dns-nodes')
 			have_node_dns = true;
 		for (let g in name_groups(split_names(sv.domains))) {
-			push(dns.rules, { ...g, action: 'route', server: sv.tag });
+			restrict_dns_family(dns.rules, g, qs);
+			push(dns.rules, { ...g, action: 'route', server: s.tag, ...dns_rule_options(sv, qs) });
 		}
 	} else {
 		dns_final = s.tag;
-		if (qs)
-			dns.strategy = qs;
+		dns_final_source = sv;
 	}
 }
-if (dns_final)
+if (dns_final) {
 	dns.final = dns_final;
+	let qs = dns_strategies[dns_final];
+	let options = dns_rule_options(dns_final_source, qs);
+	let excluded = arr(dns_final_source.unexpectedIPs);
+	restrict_dns_family(dns.rules, {}, qs);
+	if (length(excluded) && dns_response_rules) {
+		push(dns.rules, { action: 'evaluate', server: dns_final, ...options });
+		push(dns.rules, { match_response: true, ip_cidr: excluded, action: 'predefined', rcode: 'SERVFAIL' });
+		push(dns.rules, { action: 'respond' });
+	} else if (length(excluded)) {
+		// Legacy address rules check the reply before returning it. A rejected
+		// address response must never reach the same server as an unfiltered fallback.
+		push(dns.rules, { ip_cidr: excluded, invert: true, action: 'route', server: dns_final, ...options });
+		push(dns.rules, { query_type: [ 'A', 'AAAA', 'HTTPS' ], invert: true, action: 'route', server: dns_final, ...options });
+		push(dns.rules, { action: 'predefined', rcode: 'SERVFAIL' });
+	} else if (length(keys(options))) {
+		push(dns.rules, { action: 'route', server: dns_final, ...options });
+	}
+}
 if (X.dns?.disableCache)
 	dns.disable_cache = true;
 
@@ -1276,15 +1313,18 @@ for (let o in [ ...outbounds ]) {
 	delete o._strategy;
 }
 if (have_direct_dns) {
-	route.default_domain_resolver = { server: 'dns-direct', strategy: 'ipv4_only' };
+	route.default_domain_resolver = { server: 'dns-direct' };
 } else if (node_dns) {
 	route.default_domain_resolver = { server: node_dns };
-	if (QS[X.dns?.queryStrategy])
-		route.default_domain_resolver.strategy = QS[X.dns.queryStrategy];
 }
 
 if (!route.default_domain_resolver && dns_final)
 	route.default_domain_resolver = { server: dns_final };
+let resolver_strategy = dns_strategies[route.default_domain_resolver?.server ?? ''];
+if (resolver_strategy)
+	route.default_domain_resolver.strategy = resolver_strategy;
+if (route.default_domain_resolver?.server == dns_final && dns_final_source?.clientIp)
+	route.default_domain_resolver.client_subnet = dns_final_source.clientIp;
 
 let cfg = {
 	log: level ? { level, timestamp: true } : { disabled: true },

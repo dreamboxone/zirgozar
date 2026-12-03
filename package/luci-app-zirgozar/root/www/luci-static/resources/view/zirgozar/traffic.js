@@ -65,7 +65,6 @@ function removableCustom(o, list) {
 		var rm = E('button', {
 			'type': 'button',
 			'class': 'btn cbi-button cbi-button-remove',
-			'style': 'margin:6px 0',
 			'click': function(ev) {
 				ev.preventDefault();
 				var el = self.getUIElement(section_id);
@@ -80,12 +79,12 @@ function removableCustom(o, list) {
 		function show() {
 			var el = self.getUIElement(section_id);
 			var v = el ? el.getValue() : cfgvalue;
-			rm.style.display = (v && !known[v]) ? '' : 'none';
+			rm.hidden = !v || !!known[v];
 		}
 		w.addEventListener('cbi-dropdown-change', function() { window.setTimeout(show, 0); });
 		window.setTimeout(show, 0);
-		rm.style.display = (cfgvalue && !known[cfgvalue]) ? '' : 'none';
-		return E('div', {}, [ w, rm ]);
+		rm.hidden = !cfgvalue || !!known[cfgvalue];
+		return E('div', { 'class': 'zgz-geo-source' }, [ w, rm ]);
 	};
 }
 

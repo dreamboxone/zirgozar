@@ -87,22 +87,23 @@ lan_routed() {
 
 # Detach only the jumps that refer to the chain being removed.
 ipt_remove_chain() {
-	local rules
-	rules="$(iptables -w 2 -t "$1" -S "$3")" || return 1
+	local rules tool="$4"
+	rules="$("$tool" -w 2 -t "$1" -S "$3")" || return 1
 	printf '%s\n' "$rules" | grep -- "-j $2\$" | sed 's/^-A /-D /' |
 		while read -r _r; do
 			# shellcheck disable=SC2086
-			iptables -w 2 -t "$1" $_r || exit 1
+			"$tool" -w 2 -t "$1" $_r || exit 1
 		done || return 1
-	iptables -w 2 -t "$1" -S "$2" >/dev/null 2>&1 || return 0
-	iptables -w 2 -t "$1" -F "$2" && iptables -w 2 -t "$1" -X "$2"
+	"$tool" -w 2 -t "$1" -S "$2" >/dev/null 2>&1 || return 0
+	"$tool" -w 2 -t "$1" -F "$2" && "$tool" -w 2 -t "$1" -X "$2"
 }
 
 # The replacement already has its own jumps, so removing the old chain
 # before renaming the new one does not leave a gap.
 ipt_swap() {
+	local tool="$4"
 	ipt_remove_chain "$@" >/dev/null 2>&1 || return 1
-	iptables -w 2 -t "$1" -E "${2}_N" "$2" >/dev/null 2>&1
+	"$tool" -w 2 -t "$1" -E "${2}_N" "$2" >/dev/null 2>&1
 }
 
 #   guard_up <port> <dnsmasq>
@@ -180,6 +181,76 @@ encrypted_ipt_up() {
    fi
   done
  done
+}
+
+# Install the same DNS redirect and filter in each active address family.
+plain_ipt_up() {
+	local tool="$1" local_address="$2" exceptions="$3" _d _gc_suffix _g_a _g_u _g_p
+	command -v "$tool" >/dev/null 2>&1 || return 1
+	if [ -n "$_g_lan" ]; then
+		"$tool" -w 2 -t nat -N "${LAN_CHAIN}_N" >/dev/null 2>&1 || "$tool" -w 2 -t nat -F "${LAN_CHAIN}_N" >/dev/null 2>&1 || return 1
+		"$tool" -w 2 -t nat -A "${LAN_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1 || return 1
+		"$tool" -w 2 -t nat -A "${LAN_CHAIN}_N" -p udp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
+		"$tool" -w 2 -t nat -A "${LAN_CHAIN}_N" -p tcp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
+		for _d in $_g_lan; do
+			"$tool" -w 2 -t nat -I PREROUTING -i "$_d" -j "${LAN_CHAIN}_N" >/dev/null 2>&1 || return 1
+		done
+		ipt_swap nat "$LAN_CHAIN" PREROUTING "$tool" || return 1
+		for _d in $_g_lan; do
+			"$tool" -w 2 -t nat -C PREROUTING -i "$_d" -j "$LAN_CHAIN" >/dev/null 2>&1 || return 1
+		done
+		# Lookups on connections from before the redirect - see the
+		# nftables side.
+		"$tool" -w 2 -N "${FWD_CHAIN}_N" >/dev/null 2>&1 || "$tool" -w 2 -F "${FWD_CHAIN}_N" >/dev/null 2>&1 || return 1
+		"$tool" -w 2 -A "${FWD_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1 || return 1
+		"$tool" -w 2 -A "${FWD_CHAIN}_N" -p udp --dport 53 -j DROP >/dev/null 2>&1 || return 1
+		"$tool" -w 2 -A "${FWD_CHAIN}_N" -p tcp --dport 53 -j DROP >/dev/null 2>&1 || return 1
+		for _d in $_g_lan; do
+			"$tool" -w 2 -I FORWARD -i "$_d" -j "${FWD_CHAIN}_N" >/dev/null 2>&1 || return 1
+		done
+		ipt_swap filter "$FWD_CHAIN" FORWARD "$tool" || return 1
+		for _d in $_g_lan; do
+			"$tool" -w 2 -C FORWARD -i "$_d" -j "$FWD_CHAIN" >/dev/null 2>&1 || return 1
+		done
+	else
+		for _gc_suffix in '' _N; do
+			ipt_remove_chain nat "$LAN_CHAIN$_gc_suffix" PREROUTING "$tool" || return 1
+			ipt_remove_chain filter "$FWD_CHAIN$_gc_suffix" FORWARD "$tool" || return 1
+		done
+	fi
+	"$tool" -w 2 -t nat -N "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || "$tool" -w 2 -t nat -F "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || return 1
+	"$tool" -w 2 -t nat -A "${ROUTER_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1 || return 1
+	"$tool" -w 2 -t nat -A "${ROUTER_CHAIN}_N" -o lo -p udp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
+	"$tool" -w 2 -t nat -A "${ROUTER_CHAIN}_N" -o lo -p tcp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
+	"$tool" -w 2 -t nat -I OUTPUT -j "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || return 1
+	ipt_swap nat "$ROUTER_CHAIN" OUTPUT "$tool" || return 1
+	"$tool" -w 2 -t nat -C OUTPUT -j "$ROUTER_CHAIN" >/dev/null 2>&1 || return 1
+	# The core mark is the only external DNS exception.
+	if [ "$_g_output" = "1" ]; then
+		"$tool" -w 2 -N "${GUARD_CHAIN}_N" >/dev/null 2>&1 || "$tool" -w 2 -F "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
+		if "$tool" -w 2 -A "${GUARD_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1; then
+
+			"$tool" -w 2 -A "${GUARD_CHAIN}_N" -d "$local_address" -j RETURN >/dev/null 2>&1 || return 1
+			for _g_a in $exceptions; do
+				"$tool" -w 2 -A "${GUARD_CHAIN}_N" -d "$_g_a" -j RETURN >/dev/null 2>&1 || return 1
+			done
+			for _g_u in ${_g_uids:-all}; do
+				set --
+				[ "$_g_u" = all ] || set -- -m owner --uid-owner "$_g_u"
+				for _g_p in $_g_ports; do
+					"$tool" -w 2 -A "${GUARD_CHAIN}_N" "$@" -p udp --dport "$_g_p" -j DROP >/dev/null 2>&1 || return 1
+					"$tool" -w 2 -A "${GUARD_CHAIN}_N" "$@" -p tcp --dport "$_g_p" -j DROP >/dev/null 2>&1 || return 1
+				done
+			done
+			"$tool" -w 2 -I OUTPUT -j "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
+			ipt_swap filter "$GUARD_CHAIN" OUTPUT "$tool" || return 1
+			"$tool" -w 2 -C OUTPUT -j "$GUARD_CHAIN" >/dev/null 2>&1 || return 1
+		else
+			"$tool" -w 2 -F "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
+			"$tool" -w 2 -X "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
+			return 1
+		fi
+	fi
 }
 
 guard_up() {
@@ -311,69 +382,9 @@ guard_up() {
      done
     done
    fi
-			if [ -n "$_g_lan" ]; then
-				iptables -w 2 -t nat -N "${LAN_CHAIN}_N" >/dev/null 2>&1 || iptables -w 2 -t nat -F "${LAN_CHAIN}_N" >/dev/null 2>&1 || return 1
-				iptables -w 2 -t nat -A "${LAN_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1 || return 1
-				iptables -w 2 -t nat -A "${LAN_CHAIN}_N" -p udp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
-				iptables -w 2 -t nat -A "${LAN_CHAIN}_N" -p tcp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
-				for _d in $_g_lan; do
-					iptables -w 2 -t nat -I PREROUTING -i "$_d" -j "${LAN_CHAIN}_N" >/dev/null 2>&1 || return 1
-				done
-				ipt_swap nat "$LAN_CHAIN" PREROUTING || return 1
-				for _d in $_g_lan; do
-					iptables -w 2 -t nat -C PREROUTING -i "$_d" -j "$LAN_CHAIN" >/dev/null 2>&1 || return 1
-				done
-				# Lookups on connections from before the redirect - see the
-				# nftables side.
-				iptables -w 2 -N "${FWD_CHAIN}_N" >/dev/null 2>&1 || iptables -w 2 -F "${FWD_CHAIN}_N" >/dev/null 2>&1 || return 1
-				iptables -w 2 -A "${FWD_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1 || return 1
-				iptables -w 2 -A "${FWD_CHAIN}_N" -p udp --dport 53 -j DROP >/dev/null 2>&1 || return 1
-				iptables -w 2 -A "${FWD_CHAIN}_N" -p tcp --dport 53 -j DROP >/dev/null 2>&1 || return 1
-				for _d in $_g_lan; do
-					iptables -w 2 -I FORWARD -i "$_d" -j "${FWD_CHAIN}_N" >/dev/null 2>&1 || return 1
-				done
-				ipt_swap filter "$FWD_CHAIN" FORWARD || return 1
-				for _d in $_g_lan; do
-					iptables -w 2 -C FORWARD -i "$_d" -j "$FWD_CHAIN" >/dev/null 2>&1 || return 1
-				done
-			else
-				for _gc_suffix in '' _N; do
-					ipt_remove_chain nat "$LAN_CHAIN$_gc_suffix" PREROUTING || return 1
-					ipt_remove_chain filter "$FWD_CHAIN$_gc_suffix" FORWARD || return 1
-				done
-			fi
-			iptables -w 2 -t nat -N "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || iptables -w 2 -t nat -F "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || return 1
-			iptables -w 2 -t nat -A "${ROUTER_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1 || return 1
-			iptables -w 2 -t nat -A "${ROUTER_CHAIN}_N" -o lo -p udp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
-			iptables -w 2 -t nat -A "${ROUTER_CHAIN}_N" -o lo -p tcp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
-			iptables -w 2 -t nat -I OUTPUT -j "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || return 1
-			ipt_swap nat "$ROUTER_CHAIN" OUTPUT || return 1
-			iptables -w 2 -t nat -C OUTPUT -j "$ROUTER_CHAIN" >/dev/null 2>&1 || return 1
-			# The core mark is the only external DNS exception.
-			if [ "$_g_output" = "1" ]; then
-				iptables -w 2 -N "${GUARD_CHAIN}_N" >/dev/null 2>&1 || iptables -w 2 -F "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
-				if iptables -w 2 -A "${GUARD_CHAIN}_N" -m mark --mark "$BYPASS/0xff" -j RETURN >/dev/null 2>&1; then
-
-					iptables -w 2 -A "${GUARD_CHAIN}_N" -d 127.0.0.0/8 -j RETURN >/dev/null 2>&1 || return 1
-					for _g_a in $_g_ex; do
-						iptables -w 2 -A "${GUARD_CHAIN}_N" -d "$_g_a" -j RETURN >/dev/null 2>&1 || return 1
-					done
-					for _g_u in ${_g_uids:-all}; do
-						set --
-						[ "$_g_u" = all ] || set -- -m owner --uid-owner "$_g_u"
-						for _g_p in $_g_ports; do
-							iptables -w 2 -A "${GUARD_CHAIN}_N" "$@" -p udp --dport "$_g_p" -j DROP >/dev/null 2>&1 || return 1
-							iptables -w 2 -A "${GUARD_CHAIN}_N" "$@" -p tcp --dport "$_g_p" -j DROP >/dev/null 2>&1 || return 1
-						done
-					done
-					iptables -w 2 -I OUTPUT -j "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
-					ipt_swap filter "$GUARD_CHAIN" OUTPUT || return 1
-					iptables -w 2 -C OUTPUT -j "$GUARD_CHAIN" >/dev/null 2>&1 || return 1
-				else
-					iptables -w 2 -F "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
-					iptables -w 2 -X "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
-					return 1
-				fi
+			plain_ipt_up iptables 127.0.0.0/8 "$_g_ex" || return 1
+			if grep -q . /proc/net/if_inet6 2>/dev/null; then
+				plain_ipt_up ip6tables ::1/128 "" || return 1
 			fi
 			;;
 		*) return 1 ;;
@@ -392,14 +403,16 @@ guard_down() {
 	if command -v nft >/dev/null 2>&1; then
 		nft delete table inet "$GUARD_TABLE" >/dev/null 2>&1 || true
 	fi
-	if command -v iptables >/dev/null 2>&1; then
-		for _gc_suffix in '' _N; do
-			ipt_remove_chain nat "$ROUTER_CHAIN$_gc_suffix" OUTPUT >/dev/null 2>&1 || true
-			ipt_remove_chain filter "$GUARD_CHAIN$_gc_suffix" OUTPUT >/dev/null 2>&1 || true
-			ipt_remove_chain filter "$FWD_CHAIN$_gc_suffix" FORWARD >/dev/null 2>&1 || true
-			ipt_remove_chain nat "$LAN_CHAIN$_gc_suffix" PREROUTING >/dev/null 2>&1 || true
+	local tool suffix
+	for tool in iptables ip6tables; do
+		command -v "$tool" >/dev/null 2>&1 || continue
+		for suffix in '' _N; do
+			ipt_remove_chain nat "$ROUTER_CHAIN$suffix" OUTPUT "$tool" >/dev/null 2>&1 || true
+			ipt_remove_chain filter "$GUARD_CHAIN$suffix" OUTPUT "$tool" >/dev/null 2>&1 || true
+			ipt_remove_chain filter "$FWD_CHAIN$suffix" FORWARD "$tool" >/dev/null 2>&1 || true
+			ipt_remove_chain nat "$LAN_CHAIN$suffix" PREROUTING "$tool" >/dev/null 2>&1 || true
 		done
-	fi
+	done
 	return 0
 }
 

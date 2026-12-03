@@ -281,11 +281,16 @@ function renderExit(st) {
 }
 
 function line(label, id, link) {
+	var ticker = E('span', { 'class': 'pwp-ticker' + (id === 'pwp-host' ? ' pwp-host-ticker' : ''), 'style': 'flex:1 1 auto;font-weight:600' }, [
+		E('span', { 'class': 'pwp-ticker-track' }, [ E('span', { 'id': id, 'dir': id === 'pwp-node' ? 'auto' : null }, '-') ])
+	]);
+	if (id === 'pwp-node') {
+		ticker = E('span', { 'class': 'pwp-node-value', 'dir': 'ltr' }, [ticker, link]);
+		link = null;
+	}
 	return E('div', { 'class': 'pwp-detail-row', 'style': 'display:flex;gap:10px;padding:4px 0;align-items:baseline' }, [
 		E('span', { 'style': 'flex:0 0 130px;color:var(--muted);font-size:13px' }, label),
-		E('span', { 'class': 'pwp-ticker' + (id === 'pwp-host' ? ' pwp-host-ticker' : ''), 'style': 'flex:1 1 auto;font-weight:600' }, [
-			E('span', { 'class': 'pwp-ticker-track' }, [ E('span', { 'id': id }, '-') ])
-		]),
+		ticker,
 		link || ''
 	]);
 }
@@ -402,11 +407,11 @@ function ispToggle() {
 			var visible = button.getAttribute('aria-expanded') !== 'true';
 			button.setAttribute('aria-expanded', String(visible));
 			button.textContent = '';
-			button.appendChild(pui.icon(visible ? 'eye-off' : 'eye'));
+			button.appendChild(pui.icon(visible ? 'eye' : 'eye-off'));
 			renderIsp(lastState);
 			window.requestAnimationFrame(updateTickers);
 		}
-	}, [pui.icon('eye')]);
+	}, [pui.icon('eye-off')]);
 	return button;
 }
 

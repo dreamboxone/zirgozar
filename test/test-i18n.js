@@ -42,6 +42,9 @@ for (const [language, catalog] of Object.entries({ zh: zh.strings, ru: ru.string
 i18n.setLang('fa');
 assert.equal(i18n.dir(), 'rtl');
 assert.equal(i18n.tr('Import share links'), 'وارد کردن لینک');
+assert.equal(i18n.tr('an .ovpn file'), 'یک فایل \u2066.ovpn\u2069');
+assert.match(i18n.tr('The whole .ovpn profile. Choose the file and its contents are put in the box for you.'),
+	/\u2066\.ovpn\u2069 را وارد کنید/u);
 assert.equal(original._('Save'), 'ذخیره');
 i18n.setLang('en');
 assert.equal(i18n.tr('All configs'), 'All nodes');
