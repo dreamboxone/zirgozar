@@ -9,5 +9,5 @@ publishing. For notes shared by every revision of a version, use
 مشترک نسخه است.
 
 ```sh
-sh build/release-notes.sh v5.9.12-r2
+sh build/release-notes.sh v5.9.12-r3
 ```
