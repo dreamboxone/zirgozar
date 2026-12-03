@@ -1167,7 +1167,9 @@ for (let ri, r in xr) {
 
 let QS = { UseIPv4: 'ipv4_only', UseIPv6: 'ipv6_only', UseIP: null };
 let sb_dns_version = match(args.lxversion ?? '', /^([0-9]+)\.([0-9]+)\.([0-9]+)(-alpha\.([0-9]+))?/);
-let dns_response_rules = sb_dns_version &&
+// Standalone translation targets the current schema. A selected older core
+// passes its version explicitly through sbconfig.
+let dns_response_rules = !sb_dns_version ||
 	(int(sb_dns_version[1]) > 1 || (int(sb_dns_version[1]) == 1 && int(sb_dns_version[2]) >= 14 &&
 	 !(int(sb_dns_version[2]) == 14 && int(sb_dns_version[3]) == 0 && sb_dns_version[5] && int(sb_dns_version[5]) < 10)));
 
