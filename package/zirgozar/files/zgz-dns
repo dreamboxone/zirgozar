@@ -85,19 +85,24 @@ lan_routed() {
 	return 1
 }
 
-# Replace an iptables chain without a moment in which it is missing or empty:
-# the new one is built beside it under another name, jumped to, and only then
-# is the old one taken out and the new one given its name.
-#   ipt_swap <table> <chain> <parent>
-ipt_swap() {
-	iptables -w 2 -t "$1" -S "$3" 2>/dev/null | grep -- "-j $2\$" | sed 's/^-A /-D /' |
+# Detach only the jumps that refer to the chain being removed.
+ipt_remove_chain() {
+	local rules
+	rules="$(iptables -w 2 -t "$1" -S "$3")" || return 1
+	printf '%s\n' "$rules" | grep -- "-j $2\$" | sed 's/^-A /-D /' |
 		while read -r _r; do
 			# shellcheck disable=SC2086
-			iptables -w 2 -t "$1" $_r >/dev/null 2>&1 || true
-		done
-	iptables -w 2 -t "$1" -F "$2" >/dev/null 2>&1 || true
-	iptables -w 2 -t "$1" -X "$2" >/dev/null 2>&1 || true
-	iptables -w 2 -t "$1" -E "${2}_N" "$2" >/dev/null 2>&1 || true
+			iptables -w 2 -t "$1" $_r || exit 1
+		done || return 1
+	iptables -w 2 -t "$1" -S "$2" >/dev/null 2>&1 || return 0
+	iptables -w 2 -t "$1" -F "$2" && iptables -w 2 -t "$1" -X "$2"
+}
+
+# The replacement already has its own jumps, so removing the old chain
+# before renaming the new one does not leave a gap.
+ipt_swap() {
+	ipt_remove_chain "$@" >/dev/null 2>&1 || return 1
+	iptables -w 2 -t "$1" -E "${2}_N" "$2" >/dev/null 2>&1
 }
 
 #   guard_up <port> <dnsmasq>
@@ -314,7 +319,7 @@ guard_up() {
 				for _d in $_g_lan; do
 					iptables -w 2 -t nat -I PREROUTING -i "$_d" -j "${LAN_CHAIN}_N" >/dev/null 2>&1 || return 1
 				done
-				ipt_swap nat "$LAN_CHAIN" PREROUTING
+				ipt_swap nat "$LAN_CHAIN" PREROUTING || return 1
 				for _d in $_g_lan; do
 					iptables -w 2 -t nat -C PREROUTING -i "$_d" -j "$LAN_CHAIN" >/dev/null 2>&1 || return 1
 				done
@@ -327,9 +332,14 @@ guard_up() {
 				for _d in $_g_lan; do
 					iptables -w 2 -I FORWARD -i "$_d" -j "${FWD_CHAIN}_N" >/dev/null 2>&1 || return 1
 				done
-				ipt_swap filter "$FWD_CHAIN" FORWARD
+				ipt_swap filter "$FWD_CHAIN" FORWARD || return 1
 				for _d in $_g_lan; do
 					iptables -w 2 -C FORWARD -i "$_d" -j "$FWD_CHAIN" >/dev/null 2>&1 || return 1
+				done
+			else
+				for _gc_suffix in '' _N; do
+					ipt_remove_chain nat "$LAN_CHAIN$_gc_suffix" PREROUTING || return 1
+					ipt_remove_chain filter "$FWD_CHAIN$_gc_suffix" FORWARD || return 1
 				done
 			fi
 			iptables -w 2 -t nat -N "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || iptables -w 2 -t nat -F "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || return 1
@@ -337,7 +347,7 @@ guard_up() {
 			iptables -w 2 -t nat -A "${ROUTER_CHAIN}_N" -o lo -p udp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
 			iptables -w 2 -t nat -A "${ROUTER_CHAIN}_N" -o lo -p tcp --dport 53 -j REDIRECT --to-ports "$_g_to" >/dev/null 2>&1 || return 1
 			iptables -w 2 -t nat -I OUTPUT -j "${ROUTER_CHAIN}_N" >/dev/null 2>&1 || return 1
-			ipt_swap nat "$ROUTER_CHAIN" OUTPUT
+			ipt_swap nat "$ROUTER_CHAIN" OUTPUT || return 1
 			iptables -w 2 -t nat -C OUTPUT -j "$ROUTER_CHAIN" >/dev/null 2>&1 || return 1
 			# The core mark is the only external DNS exception.
 			if [ "$_g_output" = "1" ]; then
@@ -357,7 +367,7 @@ guard_up() {
 						done
 					done
 					iptables -w 2 -I OUTPUT -j "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
-					ipt_swap filter "$GUARD_CHAIN" OUTPUT
+					ipt_swap filter "$GUARD_CHAIN" OUTPUT || return 1
 					iptables -w 2 -C OUTPUT -j "$GUARD_CHAIN" >/dev/null 2>&1 || return 1
 				else
 					iptables -w 2 -F "${GUARD_CHAIN}_N" >/dev/null 2>&1 || return 1
@@ -383,41 +393,11 @@ guard_down() {
 		nft delete table inet "$GUARD_TABLE" >/dev/null 2>&1 || true
 	fi
 	if command -v iptables >/dev/null 2>&1; then
-		for _gc in "$ROUTER_CHAIN" "${ROUTER_CHAIN}_N"; do
-			iptables -w 2 -t nat -S OUTPUT 2>/dev/null | grep -- "-j $_gc\$" | sed 's/^-A /-D /' |
-				while read -r _r; do
-					# shellcheck disable=SC2086
-					iptables -w 2 -t nat $_r >/dev/null 2>&1 || true
-				done
-			iptables -w 2 -t nat -F "$_gc" >/dev/null 2>&1 || true
-			iptables -w 2 -t nat -X "$_gc" >/dev/null 2>&1 || true
-		 done
-		for _gc in "$GUARD_CHAIN" "${GUARD_CHAIN}_N"; do
-			iptables -w 2 -S OUTPUT 2>/dev/null | grep -- "-j $_gc\$" | sed 's/^-A /-D /' |
-				while read -r _r; do
-					# shellcheck disable=SC2086
-					iptables -w 2 $_r >/dev/null 2>&1 || true
-				done
-			iptables -w 2 -F "$_gc" >/dev/null 2>&1 || true
-			iptables -w 2 -X "$_gc" >/dev/null 2>&1 || true
-		done
-		for _gc in "$FWD_CHAIN" "${FWD_CHAIN}_N"; do
-			iptables -w 2 -S FORWARD 2>/dev/null | grep -- "-j $_gc\$" | sed 's/^-A /-D /' |
-				while read -r _r; do
-					# shellcheck disable=SC2086
-					iptables -w 2 $_r >/dev/null 2>&1 || true
-				done
-			iptables -w 2 -F "$_gc" >/dev/null 2>&1 || true
-			iptables -w 2 -X "$_gc" >/dev/null 2>&1 || true
-		done
-		for _gc in "$LAN_CHAIN" "${LAN_CHAIN}_N"; do
-			iptables -w 2 -t nat -S PREROUTING 2>/dev/null | grep -- "-j $_gc\$" | sed 's/^-A /-D /' |
-				while read -r _r; do
-					# shellcheck disable=SC2086
-					iptables -w 2 -t nat $_r >/dev/null 2>&1 || true
-				done
-			iptables -w 2 -t nat -F "$_gc" >/dev/null 2>&1 || true
-			iptables -w 2 -t nat -X "$_gc" >/dev/null 2>&1 || true
+		for _gc_suffix in '' _N; do
+			ipt_remove_chain nat "$ROUTER_CHAIN$_gc_suffix" OUTPUT >/dev/null 2>&1 || true
+			ipt_remove_chain filter "$GUARD_CHAIN$_gc_suffix" OUTPUT >/dev/null 2>&1 || true
+			ipt_remove_chain filter "$FWD_CHAIN$_gc_suffix" FORWARD >/dev/null 2>&1 || true
+			ipt_remove_chain nat "$LAN_CHAIN$_gc_suffix" PREROUTING >/dev/null 2>&1 || true
 		done
 	fi
 	return 0
@@ -470,10 +450,18 @@ private_stop() {
 }
 
 ir_domains_up() {
-	[ "$(firewall_backend)" = nft ] || return 0
-	if ! ir_dns_target >/dev/null 2>&1; then
+	local target signature previous replace=0
+	if ! target="$(ir_dns_target)"; then
 		nft delete table inet zirgozar_ir >/dev/null 2>&1 || true
+		rm -f "$ZGZ_RUN/ir-domains.applied"
 		return 0
+	fi
+	signature="$(printf '%s\n' 'timeout 10m' "$target" "$(cfg direct_domain '')"; sha256sum < "$ZGZ_ETC/ir-domains.list")" || return 1
+	previous="$(cat "$ZGZ_RUN/ir-domains.applied" 2>/dev/null)" || previous=""
+	if [ "$signature" != "$previous" ] || ! nft -t list set inet zirgozar_ir domains4 >/dev/null 2>&1; then
+		replace=1
+		# Stop the old DNS policy before it can populate the replacement set.
+		if [ -f "$ZGZ_RUN/resolver.enabled" ]; then private_stop || return 1; fi
 	fi
 	local devices ports=53,853 dev first=1
 	devices="$(lan_devices)"
@@ -481,12 +469,14 @@ ir_domains_up() {
 		ports="53,853,$(strict_dns_ports | tr ' ' ',')"
 	fi
 	ports="$(printf '%s' "$ports" | tr ',' '\n' | sort -un | awk '{ printf "%s%s", (NR > 1 ? "," : ""), $0 }')"
-	# Keep learned addresses across core restarts. dnsmasq does not replay
-	# nftset inserts for cached answers, so an independently expiring set would
-	# send still-cached Iranian destinations back into a broken core.
+	# Keep unexpired addresses across ordinary restarts. Replace the set when
+	# the split DNS input changes or when migrating the old permanent set.
 	{
 		printf 'add table inet zirgozar_ir\n'
-		printf 'add set inet zirgozar_ir domains4 { type ipv4_addr; size 65536; }\n'
+		if [ "$replace" = 1 ]; then
+			printf 'delete table inet zirgozar_ir\nadd table inet zirgozar_ir\n'
+		fi
+		printf 'add set inet zirgozar_ir domains4 { type ipv4_addr; flags timeout; timeout 10m; size 65536; }\n'
 		printf 'add chain inet zirgozar_ir prerouting { type filter hook prerouting priority -151; policy accept; }\nflush chain inet zirgozar_ir prerouting\n'
 		printf 'add chain inet zirgozar_ir output { type route hook output priority -151; policy accept; }\nflush chain inet zirgozar_ir output\n'
 		# A learned shared address must not bypass known encrypted DNS routes.
@@ -500,16 +490,17 @@ ir_domains_up() {
 			printf ' } ct direction original ip daddr @domains4 meta l4proto { tcp, udp } th dport != { %s } meta mark set meta mark & 0xffffff00 | 0xff counter\n' "$ports"
 			printf 'add rule inet zirgozar_ir output ct direction original ip daddr @domains4 meta l4proto { tcp, udp } th dport != { %s } meta mark set meta mark & 0xffffff00 | 0xff counter\n' "$ports"
 		fi
-	} | nft -f - 2>"$ZGZ_RUN/ir-domain-guard.err"
+	} | nft -f - 2>"$ZGZ_RUN/ir-domain-guard.err" || return 1
+	printf '%s\n' "$signature" > "$ZGZ_RUN/ir-domains.applied"
 }
 
 private_up() {
-	local target="$1" changed=0 n=0
+	local target="$1" action="${2:-restart}" renderer="${3:-config}" changed=0 n=0
 	: > "$ZGZ_RUN/resolver-check.err"
 	command -v dnsmasq >/dev/null 2>&1 || { echo "dnsmasq is not installed" > "$ZGZ_RUN/resolver-check.err"; return 1; }
-	"$ZGZ_LIB/zgz-dns-local" config > "$ZGZ_RUN/resolver.conf.new" 2>>"$ZGZ_RUN/resolver-check.err" || return 1
-	"$ZGZ_LIB/zgz-dns-local" hosts "$ZGZ_RUN/resolver.conf.new" 2>>"$ZGZ_RUN/resolver-check.err" || return 1
+	"$ZGZ_LIB/zgz-dns-local" "$renderer" > "$ZGZ_RUN/resolver.conf.new" 2>>"$ZGZ_RUN/resolver-check.err" || return 1
 	dnsmasq --test --conf-file="$ZGZ_RUN/resolver.conf.new" > "$ZGZ_RUN/resolver-check.err" 2>&1 || return 1
+	"$ZGZ_LIB/zgz-dns-local" hosts "$ZGZ_RUN/resolver.conf.new" 2>>"$ZGZ_RUN/resolver-check.err" || return 1
 	if ! cmp -s "$ZGZ_RUN/resolver.conf.new" "$ZGZ_RUN/resolver.conf"; then
 		mv -f "$ZGZ_RUN/resolver.conf.new" "$ZGZ_RUN/resolver.conf" || return 1
 		changed=1
@@ -518,7 +509,7 @@ private_up() {
 	fi
 	if [ "$changed" = 0 ] && private_ready "$target"; then return 0; fi
 	touch "$ZGZ_RUN/resolver.enabled"
-	bounded 30 /etc/init.d/zirgozar-dns restart >/dev/null 2>&1 || return 1
+	bounded 30 /etc/init.d/zirgozar-dns "$action" >/dev/null 2>&1 || return 1
 	while [ "$n" -lt 10 ]; do
 		private_ready "$target" && return 0
 		n=$((n + 1)); sleep 1
@@ -567,17 +558,36 @@ dns_failed() {
 	return 1
 }
 
-cmd_up() {
-	local mode target
+valid_dns_port() {
+	case "$1" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$1" -gt 1023 ] && [ "$1" -le 65535 ]
+}
+
+dns_settings() {
 	mode="$(cfg dns_mode dnsmasq)"
+	local core
 	case "$mode" in
-		off) cmd_down; return $? ;;
+		off) return 0 ;;
 		dnsmasq) target="$(cfg dnsmasq_port 1054)" ;;
 		direct) target="$(cfg dns_port 1053)" ;;
-		*) dns_failed "unknown DNS mode"; return 1 ;;
+		*) warn "Invalid DNS mode: $mode"
+		   say_message "حالت DNS نامعتبر است."
+		   return 1 ;;
 	esac
-	case "$target" in ''|*[!0-9]*) dns_failed "invalid DNS port"; return 1 ;; esac
-	[ "$target" -gt 1023 ] && [ "$target" -le 65535 ] || { dns_failed "invalid DNS port"; return 1; }
+	core="$(cfg dns_port 1053)"
+	if ! valid_dns_port "$target" || ! valid_dns_port "$core" ||
+	   { [ "$mode" = dnsmasq ] && [ "$target" -eq "$core" ]; }; then
+		warn "Invalid DNS ports for $mode (resolver: $target, core: $core)"
+		say_message "پورت‌های DNS باید بین ۱۰۲۴ و ۶۵۵۳۵ باشند و پورت ریزالور و هسته یکسان نباشند."
+		return 1
+	fi
+	return 0
+}
+
+cmd_up() {
+	local mode target
+	dns_settings || return 1
+	if [ "$mode" = off ]; then cmd_down; return $?; fi
 	"$ZGZ_LIB/zgz-dns-local" prepare || { dns_failed "could not prepare independent Iranian DNS"; return 1; }
 	guard_up "$target" 1 || { dns_failed "firewall installation or verification failed"; return 1; }
 	DNS_GUARD_VERIFIED=1
@@ -596,6 +606,15 @@ cmd_up() {
 	return 0
 }
 
+cmd_refresh_local() {
+	local target
+	[ -f "$ZGZ_RUN/resolver.enabled" ] || return 0
+	grep -q '^# system-records=' "$ZGZ_RUN/resolver.conf" || return 0
+	target="$(sed -n 's/^port=//p' "$ZGZ_RUN/resolver.conf")"
+	valid_dns_port "$target" || return 1
+	private_up "$target" start local-config
+}
+
 cmd_down() {
 	private_stop || return 1
 	if command -v nft >/dev/null 2>&1; then nft delete table inet zirgozar_ir >/dev/null 2>&1 || true; fi
@@ -606,7 +625,7 @@ cmd_down() {
 	else
 		guard_down
 	fi
-	rm -f "$ZGZ_RUN/resolver.conf" "$ZGZ_RUN/resolver.conf.new" "$ZGZ_RUN/resolver.pid" "$ZGZ_RUN/dns.failed" "$ZGZ_RUN/dns.loaded"
+	rm -f "$ZGZ_RUN/resolver.conf" "$ZGZ_RUN/resolver.conf.new" "$ZGZ_RUN/resolver.pid" "$ZGZ_RUN/dns.failed" "$ZGZ_RUN/dns.loaded" "$ZGZ_RUN/ir-domains.applied"
 	return 0
 }
 
@@ -637,8 +656,10 @@ dns_unlock() {
 }
 
 case "${1:-}" in
-	up) dns_lock; cmd_up ;;
-	down) dns_lock; cmd_down ;;
+	up) dns_lock && cmd_up ;;
+	down) dns_lock && cmd_down ;;
+	refresh-local) dns_lock && cmd_refresh_local ;;
+	validate) dns_settings ;;
 	where) dnsmasq_confdir ;;
-	*) echo "usage: $0 up|down|where" >&2; exit 1 ;;
+	*) echo "usage: $0 up|down|refresh-local|validate|where" >&2; exit 1 ;;
 esac

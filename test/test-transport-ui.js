@@ -37,3 +37,29 @@ assert.equal(fields.fallback_pass_address.dependencies[0][1].test('_none'), fals
 assert.deepEqual(fields.fallback_failed.choices,['','_none','b','c','json']);
 assert.equal(fields.fallback_failed.validate('a','b'),true);
 console.log('Transport form: timeout ranges, native config choices, deleted targets and fallback/proxy cycles passed');
+
+const resources = path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources');
+const nodeSource = fs.readFileSync(path.join(resources, 'view/zirgozar/node.js'), 'utf8');
+const api = new Function('rpc', 'i18n', nodeSource.slice(0, nodeSource.indexOf('\nreturn view.extend(')) +
+ '\nreturn { parseLink, buildLink };')({ declare: () => () => Promise.resolve({}) }, { tr: value => value });
+const nodeLinks = new Function('baseclass', 'i18n', fs.readFileSync(path.join(resources, 'zirgozar/nodelink.js'), 'utf8'))(
+ { extend: value => value }, { tr: value => value });
+const resolver = { tag: 'ech-dns', protocol: 'freedom' };
+const profile = api.parseLink('vless://uuid@example.com:443?security=tls&tcpUserTimeout=15000&cp=X25519%2C+P-256&esr=1&' +
+ new URLSearchParams({ echOutbound: JSON.stringify(resolver, null, 2) }).toString());
+const extended = api.parseLink(api.buildLink(profile, 'PattNG'));
+assert.equal(extended.rest.tut, '15000');
+assert.equal(extended.rest.tcpUserTimeout, undefined);
+assert.equal(extended.rest.cp, 'X25519, P-256');
+assert.equal(extended.rest.esr, '1');
+assert.deepEqual(JSON.parse(extended.rest.echOutbound), resolver);
+const settings = { protocol: 'masque', settings: { address: 'example.com', port: 443, remoteDNS: ['1.1.1.1'] },
+ streamSettings: { network: 'masque', security: 'tls', tlsSettings: { alpn: ['h2'], echOutbound: JSON.stringify(resolver) },
+  sockopt: { tcpUserTimeout: 3000 }, masqueSettings: { path: '/masque', headers: { 'User-Agent': 'test + client' } } } };
+const masque = api.parseLink(nodeLinks.recordLink(['n0', 'MASQUE', 'masque', 'example.com', 443, JSON.stringify(settings)].join('\t')));
+assert.equal(masque.alpn, 'h2');
+assert.equal(masque.masque_dns, '1.1.1.1');
+assert.equal(masque.rest.tut, '3000');
+assert.deepEqual(JSON.parse(masque.rest.echOutbound), resolver);
+assert.deepEqual(JSON.parse(api.parseLink(api.buildLink(masque, 'MASQUE')).masque_headers), settings.streamSettings.masqueSettings.headers);
+console.log('PattNG transport fields survive link editing and MASQUE record export');

@@ -119,6 +119,10 @@ if (length(filter(X.dns?.servers ?? [], server => match(type(server) == 'string'
 	die('Local UDP DNS requires Xray-patterniha 26.11.22 or newer.\n');
 for (let outbound in X.outbounds ?? []) {
 	let stream = outbound.streamSettings ?? {}, sock = stream.sockopt ?? {}, mask = stream.finalmask ?? {};
+	if (sock.tcpUserTimeout != null || (outbound.targetStrategy && outbound.targetStrategy != 'AsIs'))
+		die('TCP user timeout and outbound target strategy require a compatible Xray core.\n');
+	if (stream.tlsSettings?.echOutbound)
+		die('A custom ECH outbound requires Xray.\n');
 	if (match(sock.dialMode ?? '', /(^|;)ttl[46]?\./))
 		die('TTL dial modes require Xray-patterniha 26.11.30 or later.\n');
 	if (length(outbound.settings?.firewall ?? []) || sock.happyEyeballs?.assuranceFirstInterleave ||
@@ -532,6 +536,8 @@ function tls_of(ss) {
 	}
 	if (st.cipherSuites)
 		t.cipher_suites = split(st.cipherSuites, /[:, ]+/);
+	if (st.curvePreferences)
+		t.curve_preferences = st.curvePreferences;
 	for (let c in arr(st.certificates))
 		if (c.usage == 'verify' && c.certificate)
 			t.certificate = [ join('\n', arr(c.certificate)) ];

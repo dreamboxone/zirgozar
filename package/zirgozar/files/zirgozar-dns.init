@@ -9,10 +9,12 @@ ZGZ_LIB=/usr/libexec
 
 start_service() {
 	[ -f "$ZGZ_RUN/resolver.enabled" ] && [ -s "$ZGZ_RUN/resolver.conf" ] || return 1
-	local binary
+	local binary signature
 	binary="$(command -v dnsmasq)" || return 1
+	signature="$(sha256sum < "$ZGZ_RUN/resolver.conf")" || return 1
 	procd_open_instance resolver
 	procd_set_param command "$binary" --keep-in-foreground --conf-file="$ZGZ_RUN/resolver.conf"
+	procd_set_param env ZGZ_RESOLVER_SUM="${signature%% *}"
 	procd_set_param respawn 3600 2 5
 	procd_set_param file "$ZGZ_RUN/resolver.conf"
 	procd_set_param stdout 1

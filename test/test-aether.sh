@@ -99,6 +99,12 @@ rig_set a1.aether_exit_dial_mode custom-core-mode
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/dial-mode.json"
 node -e 'const c=require(process.argv[1]); if(c.outbounds.find(x=>x.tag==="aether-entry")?.streamSettings.sockopt.dialMode!=="custom-core-mode") process.exit(1)' "$WORK/dial-mode.json" && ok 'custom dialMode reaches the Aether entry socket' || bad 'dialMode was lost'
 rig_set a1.aether_exit_dial_mode ''
+rig_set a1.link 'aether://?protocol=masque&transport=h2&tut=3000#tcp-timeout'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" run
+if grep -qx -- '--upstream' "$ZGZ_RUN/aether-argv"; then ok 'Aether uses Xray when its direct entry has a TCP user timeout'; else bad 'Aether bypassed the TCP timeout'; fi
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/tcp-timeout.json"
+node -e 'const c=require(process.argv[1]); if(c.outbounds.find(x=>x.tag==="aether-entry")?.streamSettings.sockopt.tcpUserTimeout!==3000) process.exit(1)' "$WORK/tcp-timeout.json" && ok 'TCP timeout reaches the Aether entry socket' || bad 'TCP timeout was lost'
 rig_set a1.aether_exit_node n1
 for KIND in tor psiphon; do
  rig_set a1.link "aether://?protocol=masque&transport=h2&$KIND=only#exit"
@@ -160,17 +166,24 @@ if "$ZGZ_LIB/zgz-aether" run; then ok 'core without negative switches runs with 
 check "$(cat "$ZGZ_RUN/aether-fragment")" 0 'fragmentation is explicitly disabled through the supported environment'
 rig_set remote_dns 1.1.1.1
 rig_set remote_dns_protocol udp
+rig_set remote_dns_client_ip 203.0.113.24
 for DNS_ROUTE in remote direct; do
  rig_set remote_dns_detour "$DNS_ROUTE"
  "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/psiphon-$DNS_ROUTE.json"
  EXPECTED=1.1.1.1; [ "$DNS_ROUTE" != remote ] || EXPECTED=tcp://1.1.1.1:53
- if node -e 'const cfg=require(process.argv[1]); const s=tag=>cfg.dns.servers.find(s=>s.tag===tag); if(s("dns-remote").address!==process.argv[2] || s("dns-aether-bootstrap").address!=="1.1.1.1") process.exit(1)' "$WORK/psiphon-$DNS_ROUTE.json" "$EXPECTED"; then
-  ok "Psiphon uses a reachable DNS transport for $DNS_ROUTE without changing bootstrap"
+ if node -e 'const cfg=require(process.argv[1]); const s=tag=>cfg.dns.servers.find(s=>s.tag===tag); const boot=s("dns-aether-bootstrap"); if(s("dns-remote").address!==process.argv[2] || boot.address!=="https://1.1.1.1/dns-query" || boot.clientIp || !boot.unexpectedIPs?.length) process.exit(1)' "$WORK/psiphon-$DNS_ROUTE.json" "$EXPECTED"; then
+  ok "Psiphon keeps $DNS_ROUTE DNS policy with encrypted bootstrap"
  else
   bad "wrong DNS transport with Psiphon and $DNS_ROUTE"
  fi
 done
 rig_set remote_dns_detour remote
+rig_set remote_dns_protocol doh
+rig_set remote_dns_doh 'https://8.8.8.8/dns-query'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/custom-bootstrap.json"
+node -e 'const cfg=require(process.argv[1]); const boot=cfg.dns.servers.find(s=>s.tag==="dns-aether-bootstrap"); if(boot.address!=="https://8.8.8.8/dns-query" || boot.clientIp) process.exit(1)' "$WORK/custom-bootstrap.json" &&
+ ok 'bootstrap honors a configured encrypted resolver without forwarding ECS' || bad 'configured encrypted bootstrap was not preserved'
+rig_set remote_dns_client_ip ''
 rig_set remote_dns_protocol tcp
 rig_set a1.link 'aether://?protocol=masque&transport=h2&psiphon_servers=%2Ftmp%2Funsafe#test'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1

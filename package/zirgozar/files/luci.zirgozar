@@ -454,7 +454,7 @@ method_lan() {
 # Xray tab, but without what belongs to this router: the firewall's mark and
 # the way the tunnel resolves a server's name.
 method_nodeconfig() {
-	local input sid rec proto out chains ZGZ_OUT_MARK=""
+	local input sid rec proto out chains config compiled rc=0 ZGZ_OUT_MARK=""
 	read -r input
 	[ -n "$input" ] || input='{}'
 	json_load "$input" 2>/dev/null
@@ -469,15 +469,33 @@ method_nodeconfig() {
 		rec="$(printf '%s\n' "$rec" | warp_natives)"
 	[ -n "$rec" ] || { fail "not xray"; return; }
 	proto="$(printf '%s' "$rec" | cut -f3)"
+	if [ "$proto" = xray-profile ]; then
+		json_init
+		json_add_boolean "ok" 1
+		json_add_string "config" "$(uci -q get "zirgozar.$sid.link")"
+		json_dump
+		return
+	fi
 	case "$proto" in
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|warp|l2tp|pptp|sstp|ikev2) fail "not xray"; return ;;
 	esac
 	out="$(printf '%s\n' "$rec" | DOMSTRAT="" decorate | cut -f6- | sed 's/^{/{"tag":"proxy",/')"
 	chains="$(chain_outbounds "$out")" || { fail 'Fallback and proxy chains must not contain loops or missing configs.'; return; }
 	chains="$(printf '%s\n' "$chains" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)"
+	config="$(printf '{"log":{"loglevel":"warning"},"inbounds":[{"tag":"socks","listen":"127.0.0.1","port":1080,"protocol":"socks","settings":{"udp":true},"sniffing":{"enabled":true,"destOverride":["http","tls","quic"]}},{"tag":"http","listen":"127.0.0.1","port":1081,"protocol":"http"}],"outbounds":[%s%s,{"tag":"direct","protocol":"freedom"},{"tag":"block","protocol":"blackhole"}]}' "$out" "$chains")"
+	case "$config" in
+		*'"echOutbound"'*)
+			compiled="$(printf '%s\n' "$config" | ZGZ_ECH_MARK= LC_ALL=C awk -v XCONFIG=compat -f "$ZGZ_LIB/zgz-parse")" || rc=$?
+			case "$rc" in
+				0) config="$compiled" ;;
+				3) : ;;
+				*) fail 'Invalid ECH outbound or missing ECH configuration.'; return ;;
+			esac
+			;;
+	esac
 	json_init
 	json_add_boolean "ok" 1
-	json_add_string "config" "$(printf '{"log":{"loglevel":"warning"},"inbounds":[{"tag":"socks","listen":"127.0.0.1","port":1080,"protocol":"socks","settings":{"udp":true},"sniffing":{"enabled":true,"destOverride":["http","tls","quic"]}},{"tag":"http","listen":"127.0.0.1","port":1081,"protocol":"http"}],"outbounds":[%s%s,{"tag":"direct","protocol":"freedom"},{"tag":"block","protocol":"blackhole"}]}' "$out" "$chains")"
+	json_add_string "config" "$config"
 	json_dump
 }
 

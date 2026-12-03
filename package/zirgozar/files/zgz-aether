@@ -278,7 +278,9 @@ case "$API_ECH" in ''|auto|0|1) : ;; *) fail 'Invalid Aether account ECH setting
 API_ADDRESS="$(get api_address)"
 TEAM="$(get team)"
 case "$TEAM" in *[!A-Za-z0-9-]*) fail 'Invalid Aether Zero Trust team name.' ;; esac
-API_DNS="$(get api_ech_dns)"; API_DNS="${API_DNS:-udp://8.8.8.8}"
+ECH_DOH='https://1.1.1.1/dns-query'
+API_DNS="$(get api_ech_dns)"; API_DNS="${API_DNS:-$ECH_DOH}"
+export AETHER_ECH_DNS="${AETHER_ECH_DNS:-$ECH_DOH}"
 API_FLAG=--enroll-address
 if printf '%s\n' "$HELP" | grep -q -- '--api-address'; then API_FLAG=--api-address; fi
 set -- "$BIN" --config "$STATE/identity.toml" --bind "127.0.0.1:$PORT" --mark "${ZGZ_OUT_MARK:-255}"
@@ -323,7 +325,7 @@ TOR="$(get tor)"; PSIPHON="$(get psiphon)"
 # address given as a name, which a marked Aether cannot look up.
 case "$API_ADDRESS" in ''|[0-9]*.*.*.*|\[*) UPNAME='' ;; *) UPNAME=1 ;; esac
 if [ -z "$API_ADDRESS" ] && { [ -n "$(get api_host)" ] || [ -n "$(get api_sni)" ]; }; then UPNAME=1; fi
-if [ -z "$VIA" ] && { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ]; }; then UPNAME=1; fi
+if [ -z "$VIA" ] && { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ] || [ -n "$(aether_entry_timeout)" ]; }; then UPNAME=1; fi
 if [ -n "$VIA" ] || [ -n "$UPNAME" ] || { [ -n "$TOR" ] && [ "$TOR" != off ]; } || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; then
 	set -- "$@" --upstream "socks5://127.0.0.1:$UPORT"
 fi

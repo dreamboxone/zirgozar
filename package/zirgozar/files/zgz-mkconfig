@@ -191,10 +191,12 @@ if bridge_is_aether && [ -z "$aether_via" ]; then
 	_ae_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json")"
 	_ae_mask="$(aether_entry_setting fm)" || _ae_mask=''
 	_ae_mode="$(aether_entry_setting dialMode)" || _ae_mode=''
+	_ae_timeout="$(aether_entry_timeout)" || _ae_timeout=''
 	valid_dial_mode "$_ae_mode" || { echo 'Invalid Aether dialMode name.' >&2; exit 1; }
-	if [ -n "$_ae_mask$_ae_mode" ]; then
+	if [ -n "$_ae_mask$_ae_mode$_ae_timeout" ]; then
 		_ae_stream="\"sockopt\":{\"mark\":${ZGZ_OUT_MARK}"
 		if [ -n "$_ae_mode" ]; then _ae_stream="$_ae_stream,\"dialMode\":\"$(json_escape "$_ae_mode")\""; fi
+		if [ -n "$_ae_timeout" ]; then _ae_stream="$_ae_stream,\"tcpUserTimeout\":$_ae_timeout"; fi
 		_ae_stream="$_ae_stream}"
 		if [ -n "$_ae_mask" ]; then
 			printf '%s\n' "$_ae_mask" | ucode -e 'import { readfile } from "fs"; let v=json(readfile("/dev/stdin")); exit(type(v)=="object" ? 0 : 1);' >/dev/null 2>&1 || { echo 'Aether FinalMask must be a JSON object.' >&2; exit 1; }
@@ -1311,7 +1313,9 @@ case "$remote_proto" in
 		;;
 	*) echo 'پروتکل DNS بالادستی پشتیبانی نمی‌شود.' >&2; exit 1 ;;
 esac
-remote_options="\"queryStrategy\":\"$remote_qs\",\"unexpectedIPs\":[\"$ZGZ_POISON_V4\"]"
+remote_query_filters="\"queryStrategy\":\"$remote_qs\",\"unexpectedIPs\":[\"$ZGZ_POISON_V4\"]"
+bootstrap_options="$remote_server,$remote_query_filters"
+remote_options="$remote_query_filters"
 [ -z "$remote_ecs" ] || remote_options="\"clientIp\":\"$(json_escape "$remote_ecs")\",$remote_options"
 remote_server="{\"tag\":\"dns-remote\",$remote_server,$remote_options}"
 
@@ -1433,7 +1437,13 @@ if bridge_is_aether; then
 		grep -E '^[A-Za-z0-9.-]+$' | grep '[a-zA-Z]' | sort -u |
 		awk 'NF { printf ",\"full:%s\"", $0 }')"
 	_ab_names="$_ab_names$_ab_extra"
-	_ab_server="$(printf '%s\n' "$remote_server" | sed 's/"tag":"dns-remote"/"tag":"dns-aether-bootstrap"/' |
+	# Bootstrap leaves by the entry before the tunnel is available. Plain
+	# remote DNS is suitable inside the tunnel, but must not be copied here.
+	case "$remote_proto" in
+		udp|tcp) _ab_source="{\"tag\":\"dns-aether-bootstrap\",\"address\":\"https://1.1.1.1/dns-query\",$remote_query_filters}" ;;
+		*) _ab_source="{\"tag\":\"dns-aether-bootstrap\",$bootstrap_options}" ;;
+	esac
+	_ab_server="$(printf '%s\n' "$_ab_source" |
 		awk -v names="$_ab_names" '{ sub(/}$/, ",\"domains\":[" names "],\"skipFallback\":true,\"finalQuery\":true}"); print }')"
 	dns_servers="${dns_servers:+$dns_servers,}$_ab_server"
 	_ab_via="$_aether_out"
@@ -1445,7 +1455,7 @@ if bridge_is_aether; then
 	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-aether-bootstrap\"],\"outboundTag\":\"$_ab_via\"}${rules:+,$rules}"
 
 	# Tor and Psiphon expose a TCP-only SOCKS exit in only/chain mode.
-	# Keep the direct bootstrap resolver above on its configured transport.
+	# The encrypted bootstrap resolver above remains independent of the exit.
 	if [ "$remote_proto" = udp ] && [ "$(cfg remote_dns_detour remote)" != direct ] &&
 		grep -Eq '"(tor|psiphon)"[[:space:]]*:[[:space:]]*"(only|chain)"' "$ZGZ_ETC/bridge.json"; then
 		_remote_address="$remote_ip"

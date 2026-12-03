@@ -21,7 +21,7 @@ var _ = i18n.tr;
 
 /* Put on the stylesheet's and the logo's addresses, so a browser holding the
    previous release's copies fetches these. Kept in step with PKG_VERSION. */
-var BUILD = '5.9.11-r1';
+var BUILD = '5.9.12-r1';
 
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
@@ -903,6 +903,34 @@ function optionHelp(root) {
 		active = null;
 	}
 	function enhance(scope) {
+		scope.querySelectorAll('input.cbi-input-password, input[type="password"]').forEach(function(input) {
+			if (input.hasAttribute('data-zgz-secret')) return;
+			var button = input.nextElementSibling;
+			if (button && (!button.matches('button.cbi-button-neutral') || !/^[*∗]$/.test(button.textContent.trim())))
+				button = null;
+			input.setAttribute('data-zgz-secret', '');
+			input.type = 'password';
+			var toggle = E('button', { 'class': 'zgz-secret-toggle', 'type': 'button' });
+			function paint() {
+				var visible = input.type === 'text';
+				var label = visible ? _('Hide value') : _('Show value');
+				toggle.title = label;
+				toggle.setAttribute('aria-label', label);
+				toggle.setAttribute('aria-pressed', String(visible));
+				toggle.replaceChildren(icon(visible ? 'eye-off' : 'eye'));
+			}
+			toggle.addEventListener('click', function() {
+				input.type = input.type === 'password' ? 'text' : 'password';
+				paint();
+			});
+			paint();
+			if (button) button.replaceWith(toggle);
+			else {
+				var group = E('span', { 'class': 'zgz-secret-group' });
+				input.replaceWith(group);
+				group.append(input, toggle);
+			}
+		});
 		scope.querySelectorAll('.cbi-value-description').forEach(function(desc) {
 			if (desc.closest('.zgz-help') || !desc.textContent.trim()) return;
 			var row = desc.closest('.cbi-value, .zgz-routing-control');

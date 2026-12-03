@@ -285,17 +285,23 @@ endpoint_url_ms() (
 	work="$(mktemp -d "$DIR/oc-test.XXXXXX")" || { rmdir "$DIR/.oc-lock"; echo -2; exit 1; }
 	trap '[ -z "$pid" ] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }; rm -f "$work"/*; rmdir "$work" "$DIR/.oc-lock" 2>/dev/null || true' EXIT
 	trap 'exit 1' INT TERM
-	[ "${2:-openconnect}" != hysteria2 ] || capability=with_quic
-	for core in "$(singbox_path)" "$(singbox_lx_path)"; do
-		[ -x "$core" ] && "$core" version 2>/dev/null | grep -q "$capability" && break
-		core=''
-	done
-	[ -n "$core" ] && command -v ucode >/dev/null 2>&1 || { echo -2; exit 1; }
 	umask 077
-	printf '%s\n' "$1" > "$work/node.json"
-	ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$work/node.json" bridgeport=24901 mark=255 lib="$ZGZ_LIB" etc="$ZGZ_ETC" > "$work/config.json" 2> "$work/error" &&
-		"$core" check -c "$work/config.json" >> "$work/error" 2>&1 || { echo -2; exit 1; }
-	"$core" run -c "$work/config.json" > "$work/run.log" 2>&1 &
+	if [ "${2:-}" = xray-profile ]; then
+		printf '%s\n' "$1" | ucode "$ZGZ_LIB/zgz-xray-profile" prepare 24901 "${ZGZ_OUT_MARK:-255}" > "$work/config.json" 2> "$work/error" &&
+			core="$(find_xray "$work/config.json" 2>> "$work/error")" || { echo -2; exit 1; }
+		XRAY_LOCATION_ASSET="$(geo_dir)" "$core" run -config "$work/config.json" > "$work/run.log" 2>&1 &
+	else
+		[ "${2:-openconnect}" != hysteria2 ] || capability=with_quic
+		for core in "$(singbox_path)" "$(singbox_lx_path)"; do
+			[ -x "$core" ] && "$core" version 2>/dev/null | grep -q "$capability" && break
+			core=''
+		done
+		[ -n "$core" ] && command -v ucode >/dev/null 2>&1 || { echo -2; exit 1; }
+		printf '%s\n' "$1" > "$work/node.json"
+		ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$work/node.json" bridgeport=24901 mark=255 lib="$ZGZ_LIB" etc="$ZGZ_ETC" > "$work/config.json" 2> "$work/error" &&
+			"$core" check -c "$work/config.json" >> "$work/error" 2>&1 || { echo -2; exit 1; }
+		"$core" run -c "$work/config.json" > "$work/run.log" 2>&1 &
+	fi
 	pid=$!
 	sleep 2
 	target="$(cfg test_url 'http://www.gstatic.com/generate_204')"
@@ -336,7 +342,7 @@ do_url() {
 			_ovpn_ms="$(printf '%s\n' "$_payload2" | ZGZ_TEST_TRACE="$URL_DETAIL" "$ZGZ_LIB/zgz-openvpn" test 2>/dev/null)" || _ovpn_ms="${_ovpn_ms:-0}"
 			printf '%s\n' "$_ovpn_ms" > "$_out"
 			return 0 ;;
-		openconnect|hysteria2)
+		openconnect|hysteria2|xray-profile)
 			endpoint_url_ms "$_payload2" "$_proto" > "$_out" 2>/dev/null || true
 			return 0 ;;
 		l2tp|pptp|sstp|ikev2)

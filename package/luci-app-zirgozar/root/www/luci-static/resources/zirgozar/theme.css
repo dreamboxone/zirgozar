@@ -604,6 +604,17 @@ body.pwp-fa #modal_overlay:where(body.pwp-active *)>.modal textarea,body.pwp-fa 
 :is(.mk,#modal_overlay:where(body.pwp-active *)>.modal,.cbi-page-actions:where(body.pwp-active *)) :is(.cbi-button-neutral,.cbi-button-edit){background:#e8f0ff!important;color:#2458d6!important;box-shadow:none!important;border:1px solid #cddcff!important}
 .mk-dark :is(.cbi-button-neutral,.cbi-button-edit){background:#1e3a8a55!important;color:#93b4ff!important;border-color:#2c4c9c!important}
 .mk .cbi-section-table .cbi-button{padding:6px 11px!important;min-height:32px;font-size:12px}
+body.pwp-active button.zgz-secret-toggle{
+	display:inline-grid;place-items:center;align-self:center;flex:0 0 auto;
+	inline-size:2rem;block-size:2rem;min-width:0!important;min-height:0!important;
+	padding:0!important;margin:0!important;border:0!important;background:transparent!important;
+	box-shadow:none!important;color:inherit;cursor:pointer;line-height:1;
+}
+body.pwp-active button.zgz-secret-toggle .mk-ico{width:1.15rem;height:1.15rem}
+body.pwp-active button.zgz-secret-toggle:hover{color:var(--zgz-accent,#2458d6)}
+body.pwp-active button.zgz-secret-toggle:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+body.pwp-active .zgz-secret-group{display:inline-flex;align-items:center;max-inline-size:100%}
+body.pwp-active .zgz-secret-group>input{min-inline-size:0}
 .mk button.zgz-sub-action,.mk .zgz-sub-actions :is(.cbi-button,.btn){height:40px!important;min-height:40px!important;box-sizing:border-box!important;padding:0 14px!important;margin-block:0!important;line-height:1.2;font-size:13.5px;white-space:nowrap}
 /* Close and Save under a dialog, apart. LuCI separates them with a space,
    which an inline-flex button does not keep. */

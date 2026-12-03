@@ -856,6 +856,7 @@ return view.extend({
 		o.textvalue = function(section_id) {
 			var record = uci.get('zirgozar', section_id, 'record');
 			var format = uci.get('zirgozar', section_id, 'profile_format');
+			if (uci.get('zirgozar', section_id, 'xray_full_profile') === '1') return _('Complete Xray profile');
 			if (format == 'bpf' || format == 'toml') return format.toUpperCase();
 			return record ? record.split('\t')[2] : linkType(uci.get('zirgozar', section_id, 'link'));
 		};

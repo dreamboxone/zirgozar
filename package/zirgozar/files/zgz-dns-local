@@ -8,11 +8,11 @@ set -e
 # Follow includes only to extract local records. An allow-list is deliberate:
 # no server, resolv-file, DHCP, RA, TFTP, DBus or executable directive is copied.
 local_records() {
-	local file="$1" depth="${2:-0}" line key value dir filter item
+	local file="$1" depth="${2:-0}" lines line key value dir filter item
 	[ "$depth" -le 8 ] || return 1
 	[ -r "$file" ] || return 0
+	lines="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$file")" || return 1
 	while IFS= read -r line || [ -n "$line" ]; do
-		line="$(printf '%s\n' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
 		case "$line" in ''|\#*) continue ;; esac
 		key="${line%%=*}"; value="${line#*=}"
 		case "$key" in
@@ -50,7 +50,9 @@ local_records() {
 			no-hosts|expand-hosts|localise-queries|domain-needed|bogus-priv|stop-dns-rebind|rebind-localhost-ok|dnssec-check-unsigned)
 				printf '%s\n' "$line" ;;
 		esac
-	done < "$file"
+	done <<EOF
+$lines
+EOF
 }
 
 cmd_prepare() {
@@ -115,8 +117,33 @@ system_configs() {
 	return 0
 }
 
+system_records() {
+	local file records
+	records="$(
+		for file in $(system_configs); do local_records "$file" || exit 1; done
+	)" || return 1
+	printf '%s\n' "$records" | LC_ALL=C sort -u
+}
+
+emit_local_config() {
+	local records signature
+	records="$(system_records)" || return 1
+	signature="$(printf '%s\n' "$records" | sha256sum)"
+	printf '# system-records=%s\n%s\n' "${signature%% *}" "$records"
+	# A router without a generated dnsmasq configuration normally uses this
+	# database as well. The isolated resolver only reads it.
+	printf '# leasefile=/tmp/dhcp.leases\n'
+}
+
+cmd_local_config() {
+	# Regenerate only the local section. Other settings may still be awaiting
+	# an Apply, including listener ports and the split DNS upstream.
+	sed '/^# system-records=/,$d' "$ZGZ_RUN/resolver.conf" || return 1
+	emit_local_config
+}
+
 cmd_config() {
-	local port core dev file records splitfile
+	local port core dev splitfile
 	port="$(cfg dnsmasq_port 1054)"; core="$(cfg dns_port 1053)"
 	case "$port:$core" in *[!0-9:]*|:*|*:) return 1 ;; esac
 	[ "$port" -gt 1023 ] && [ "$port" -le 65535 ] &&
@@ -128,20 +155,16 @@ cmd_config() {
 	if ir_dns_target >/dev/null 2>&1 && [ -n "$(ir_dns_uid)" ]; then
 		set -- $(ir_dns_target)
 		printf 'user=zirgozar-dns\ngroup=zirgozar-dns\n'
+		# dnsmasq does not replay nftset inserts when serving cached answers.
+		# Keep its cache shorter than the firewall's learned-address lifetime.
+		printf 'max-cache-ttl=300\nmax-ttl=300\n'
 		ir_servers "$2#$3" > "$ZGZ_RUN/ir-dns.servers.new" || return 1
 		chmod 644 "$ZGZ_RUN/ir-dns.servers.new"
 		splitfile="$ZGZ_RUN/ir-dns.$(md5sum "$ZGZ_RUN/ir-dns.servers.new" | cut -d' ' -f1).conf"
 		mv -f "$ZGZ_RUN/ir-dns.servers.new" "$splitfile"
 		printf 'conf-file=%s\n' "$splitfile"
 	fi
-	records="$ZGZ_RUN/resolver.records.new"
-	: > "$records"
-	for file in $(system_configs); do local_records "$file" >> "$records" || { rm -f "$records"; return 1; }; done
-	sort -u "$records"
-	rm -f "$records"
-	# A system without a generated dnsmasq configuration still normally uses
-	# this lease database. It is read, never opened as a DHCP lease writer.
-	printf '# leasefile=/tmp/dhcp.leases\n'
+	emit_local_config
 }
 
 hosts_refresh() {
@@ -190,8 +213,15 @@ EOF
 }
 
 cmd_watch() {
-	local previous="" current pid
+	local previous="" current pid applied records signature
 	while [ -r "$ZGZ_RUN/resolver.conf" ]; do
+		applied="$(sed -n 's/^# system-records=//p' "$ZGZ_RUN/resolver.conf")"
+		if [ -n "$applied" ] && records="$(system_records)"; then
+			signature="$(printf '%s\n' "$records" | sha256sum)"
+			if [ "${signature%% *}" != "$applied" ]; then
+				"$ZGZ_LIB/zgz-dns" refresh-local || warn "could not reload the local DNS configuration"
+			fi
+		fi
 		if hosts_refresh; then
 			current="$(hosts_signature)"
 			if [ "$current" != "$previous" ] || [ "$HOSTS_CHANGED" = 1 ]; then
@@ -212,7 +242,8 @@ cmd_watch() {
 case "${1:-}" in
 	prepare) cmd_prepare ;;
 	config) cmd_config ;;
+	local-config) cmd_local_config ;;
 	hosts) hosts_refresh "${2:-$ZGZ_RUN/resolver.conf}" ;;
 	watch) cmd_watch ;;
-	*) echo 'usage: zgz-dns-local config|hosts|watch' >&2; exit 1 ;;
+	*) echo 'usage: zgz-dns-local prepare|config|local-config|hosts|watch' >&2; exit 1 ;;
 esac

@@ -58,6 +58,13 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v7
 
+      - name: Check Persian and English release notes
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))
+        run: |
+          version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
+          revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
+          sh build/release-notes.sh "v${version}-r${revision}" >/dev/null
+
       - name: Set up Go for the Amnezia importer
         uses: actions/setup-go@v6
         with:
@@ -775,30 +782,7 @@ jobs:
           esac
           test "$tag" = "$expected"
 
-          cat > notes.md <<'NOTES'
-          Pick the package that matches your router. OpenWrt changed package
-          manager in 25.12, so both formats are here.
-
-          | Your OpenWrt | Files |
-          |---|---|
-          | 25.12 and later | `zirgozar-<version>.<arch>.apk` |
-          | 24.10, 23.05 | `zirgozar_<version>_<arch>.ipk` |
-
-          Your architecture is `DISTRIB_ARCH` in `/etc/openwrt_release`.
-          For GL.iNet Flint 3 (GL-BE9300) on the stock QSDK firmware, select
-          the IPK for `aarch64_cortex-a53_neon-vfpv4`. Check the package
-          architecture with `opkg print-architecture`.
-
-          Then open LuCI, go to **Services -> Zirgozar**, turn on the Main switch and press **Save & Apply**.
-
-          راهنمای کامل: README.md · Full guide in English: README.en.md
-          NOTES
-          sed -i 's/^          //' notes.md
-          if [ -f ".github/release-notes/$tag.md" ]; then
-            cp ".github/release-notes/$tag.md" notes.md
-          elif [ -f ".github/release-notes/${tag%-r*}.md" ]; then
-            cp ".github/release-notes/${tag%-r*}.md" notes.md
-          fi
+          sh build/release-notes.sh "$tag" > notes.md
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release/* --clobber

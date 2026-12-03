@@ -384,9 +384,9 @@ finalmask_pattern_min() {
 
 xray_flatten_config() {
 	local config="$1" mode="${2:-}" flat rc=0
-	grep -qE '"(vnext|servers|mux|multiplex)"[[:space:]]*:' "$config" || return 0
+	grep -qE '"(vnext|servers|mux|multiplex|echOutbound)"[[:space:]]*:' "$config" || return 0
 	flat="$(mktemp "$config.flat.XXXXXX")" || return 1
-	LC_ALL=C awk -v XCONFIG="${mode:-compat}" -f "$ZGZ_LIB/zgz-parse" "$config" > "$flat" || rc=$?
+	ZGZ_ECH_MARK="${ZGZ_OUT_MARK:-255}" LC_ALL=C awk -v XCONFIG="${mode:-compat}" -f "$ZGZ_LIB/zgz-parse" "$config" > "$flat" || rc=$?
 	if [ "$rc" = 0 ]; then
 		mv -f "$flat" "$config" && return 0
 		rc=1
@@ -528,10 +528,11 @@ core_engine() {
 # the other: the official client carries it, beside either engine, so that
 # every directive of a profile works - see ovpn_conf in zgz-parse.
 wanted_engine() {
+	if [ "$(bridge_type)" = xray-profile ]; then echo xray; return 0; fi
 	if sb15_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	_we="$(core_engine)"
 	if bridge_is_aether && [ -z "$(aether_via)" ] &&
-	   { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ]; }; then
+	   { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ] || [ -n "$(aether_entry_timeout)" ]; }; then
 		echo xray; return 0
 	fi
 	if [ "$_we" = "xray" ] && [ -s "$ZGZ_ETC/bridge.json" ] && ! bridge_is_warp && ! bridge_is_ovpn && ! bridge_is_aether && ! bridge_is_l2tp && ! bridge_is_ppp && ! bridge_is_ikev2 && ! bridge_is_own &&
@@ -591,7 +592,7 @@ bridge_is_ovpn() {
 # (Mihomo) and Shadowsocks through shadowsocks-rust.
 bridge_is_own() {
 	case "$(bridge_type)" in
-		ssr|ssrust|mieru|shadowquic|trusttunnel) return 0 ;;
+		ssr|ssrust|mieru|shadowquic|trusttunnel|xray-profile) return 0 ;;
 	esac
 	return 1
 }
@@ -659,6 +660,18 @@ aether_entry_setting() {
 	case "$_aes_id" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
 	uci -q get "zirgozar.$_aes_id.$_aes_option" 2>/dev/null && return 0
 	ucode -e 'import { readfile } from "fs"; let x=json(readfile(ARGV[0])); let v=x[ARGV[1]]; if (type(v)=="string") printf("%s",v);' "$ZGZ_ETC/bridge.json" "$1" 2>/dev/null
+}
+
+aether_entry_timeout() {
+	ucode -e 'import { readfile } from "fs";
+		let a = json(readfile(ARGV[0]));
+		let t = a.tut ?? "";
+		if (!match(t, /^[0-9]+$/) || int(t) <= 0 || int(t) > 2147483647) exit(0);
+		let masque = a.protocol in ["masque", "mim", "wg-over-masque"];
+		if (a.tor == "only" || a.psiphon == "only" ||
+		    (masque && (a.transport == "h2" || a.tor == "reverse" || a.psiphon == "reverse")))
+			print(int(t));
+	' "$ZGZ_ETC/bridge.json" 2>/dev/null
 }
 
 # The node an OpenVPN node is reached through, if any: its own pre-proxy,
@@ -1069,7 +1082,7 @@ missing_cores() {
 				esac ;;
 			aether)
 				[ -x "$(aether_path)" ] || echo Aether
-				if printf '%s' "$_mc_j" | grep -qE '"(fm|dialMode)":"[^" ]'; then
+				if printf '%s' "$_mc_j" | grep -qE '"(fm|dialMode|tut)":"[^" ]'; then
 					[ -x "$(core_dir)/xray-patterniha" ] || echo xray-patterniha
 				fi ;;
 			openvpn)
@@ -2082,7 +2095,7 @@ chain_outbound() {
 	[ -n "$_co" ] || return 1
 	case "$(printf '%s' "$_co" | cut -f3)" in
 		# A pre-proxy Xray cannot speak cannot be dialled through by Xray.
-		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether|balancing|shunt) return 1 ;;
+		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether|balancing|shunt|xray-profile) return 1 ;;
 	esac
 	printf '%s\n' "$_co" | cut -f6- | DOMSTRAT="${DOMSTRAT:-}" decorate |
 		sed -e "s/^{/{\"tag\":\"chain-$1\",/"
@@ -2150,7 +2163,7 @@ node_domain_strategy() {
 # as the lines zgz-parse reads them from: "#!zgz-x.<key>=<value>". A
 # certificate keeps its lines with a bar between them, a JSON object loses its
 # line breaks. Nothing at all for a node that has none.
-NODE_EXTRA_KEYS="ech ech_repack tls_pin cert_name tls_pem cipher_suites tls_session_resumption tls_handshake_timeout tcp_handshake_timeout tcp_keepalive_count happy_eyeballs_success happy_eyeballs_interleave happy_eyeballs_assure fallback_failed fallback_no_response fallback_pass_address fallback_no_ip fallback_wait_ms fallback_buffer_size user_agent finalmask dial_mode tcp_fast_open tcp_mptcp domain_strategy happy_eyeballs warpplus ws_heartbeat grpc_idle grpc_health grpc_window grpc_permit kcp_mtu kcp_tti kcp_uplink kcp_downlink kcp_read kcp_write kcp_congestion sb_mux sb_mux_streams sb_mux_padding sb_brutal_up sb_brutal_down wg_system ssrust hy_portmap"
+NODE_EXTRA_KEYS="ech ech_repack tls_pin cert_name tls_pem cipher_suites tls_session_resumption tls_handshake_timeout tcp_handshake_timeout tcp_keepalive_count happy_eyeballs_success happy_eyeballs_interleave happy_eyeballs_assure fallback_failed fallback_no_response fallback_pass_address fallback_no_ip fallback_wait_ms fallback_buffer_size user_agent finalmask dial_mode tcp_fast_open tcp_mptcp domain_strategy target_strategy happy_eyeballs warpplus ws_heartbeat grpc_idle grpc_health grpc_window grpc_permit kcp_mtu kcp_tti kcp_uplink kcp_downlink kcp_read kcp_write kcp_congestion sb_mux sb_mux_streams sb_mux_padding sb_brutal_up sb_brutal_down wg_system ssrust hy_portmap"
 
 node_extras() {
 	for _nk in $NODE_EXTRA_KEYS; do
@@ -2269,6 +2282,12 @@ node_records() {
 	fi
 	_nd_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _nd_link=""
 	_nd_label="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _nd_label="$1"
+	if [ "$(uci -q get "zirgozar.$1.xray_full_profile" 2>/dev/null)" = 1 ]; then
+		[ "${3:-0}" != 1 ] || return 1
+		printf '%s\n' "$_nd_link" | PROFILE_ID="$1" PROFILE_NAME="$_nd_label" \
+			PROFILE_INBOUND="$(uci -q get "zirgozar.$1.xray_profile_entry" 2>/dev/null)" ucode "$ZGZ_LIB/zgz-xray-profile" record
+		return $?
+	fi
 	# Composite members must be real outbound nodes. Reject another virtual
 	# node before resolving it, including references back to this node.
 	case "$_nd_link" in
