@@ -251,8 +251,17 @@ def exercise(name, server_name, server_port, expected, udp_source=None):
                             client.recv(4096)
                         except ConnectionResetError:
                             pass
-                    entries = path.read_text()[before:]
-                    assert f'[{tag} -> {outbound}]' in entries, entries
+                    # The access logger can write after the socket has closed.
+                    expected_route = f'[{tag} -> {outbound}]'.encode()
+                    deadline = time.monotonic() + 3
+                    while True:
+                        with path.open('rb') as access_log:
+                            access_log.seek(before)
+                            entries = access_log.read()
+                        if expected_route in entries:
+                            break
+                        assert time.monotonic() < deadline, (expected_route, entries)
+                        time.sleep(0.05)
             if recovery_ports:
                 assert {('recovered.example.net', 443), ('recovered.example.net', 853)} <= set(proxy_targets), proxy_targets
                 assert not any(target == '10.10.34.36' for target, _ in proxy_targets)
