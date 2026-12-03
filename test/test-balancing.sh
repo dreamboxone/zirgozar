@@ -113,6 +113,7 @@ RULES="$WORK/rules"
 printf '#!/bin/sh\nexit 0\n' > "$RULES"
 chmod +x "$RULES"
 STARTED_FLAG="$WORK/started"
+DNS="$RIG/lib/zgz-dns"
 touch "$STARTED_FLAG"
 cp "$WORK/native.json" "$ZGZ_CONFIG_JSON"
 rig_set enabled 1

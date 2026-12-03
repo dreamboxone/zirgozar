@@ -140,6 +140,7 @@ for helper in zgz-nodes zgz-router; do printf '#!/bin/sh\nexit 0\n' > "$ZGZ_LIB/
 RULES="$WORK/noop"
 printf '#!/bin/sh\nexit 0\n' > "$RULES"; chmod +x "$RULES"
 STARTED_FLAG="$WORK/started"; touch "$STARTED_FLAG"
+DNS="$RIG/lib/zgz-dns"
 rig_set enabled 1
 cp "$WORK/changed.json" "$ZGZ_CONFIG_JSON"
 cp "$WORK/old-instances" "$ZGZ_RUN/acl-tunnels.applied"
