@@ -16,6 +16,7 @@ eval "$(sed -n '/^reload_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zi
 say_status() { :; }
 restart() { :; }
 STARTED_FLAG="$RIG/run/not-started"
+DNS="$RIG/lib/zgz-dns"
 
 for enabled in 0 1; do
 	rig_set enabled "$enabled"
