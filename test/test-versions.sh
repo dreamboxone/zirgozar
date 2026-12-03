@@ -80,6 +80,15 @@ for manager in apk opkg; do
 	cmd_latest force openvpn
 	if [ ! -e "$CORE_RESULT" ] && [ ! -s "$ZGZ_MESSAGE" ]; then ok "$manager successful check clears only the matching legacy warning"; else bad 'legacy package warning survived'; fi
 done
+manager=opkg
+: > "$RIG/run/package-calls"
+pkg_lock
+cmd_latest force openvpn >/dev/null 2>&1
+check "$?" 1 'a manual package check fails while another transaction holds the lock'
+check "$(cat "$RIG/run/package-calls")" '' 'a busy package check does not invoke opkg'
+grep -q 'Another package operation is still running' "$CORE_RESULT" &&
+	ok 'the update page reports a busy package manager' || bad 'missing busy package message'
+pkg_unlock
 XRAY_REPO=XTLS/Xray-core
 LX_REPO=Leadaxe/sing-box-lx
 XRAY_VERSIONS="$RIG/run/xray-versions"

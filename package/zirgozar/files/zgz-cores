@@ -1048,15 +1048,22 @@ cmd_latest() {
 							[ "$(cat "$ZGZ_MESSAGE" 2>/dev/null)" != "$_old_reason" ] || clear_message
 							;;
 					esac
-					: > "$_check_log"
-					local _check_error="$ZGZ_RUN/package-check.error"
-					rm -f "$_check_error"
-					if ! ZGZ_PACKAGE_ERROR_FILE="$_check_error" pkg_refresh "$_manager" "$_check_log"; then
+					local _check_error="$ZGZ_RUN/package-check.error" _check_detail
+					if ! _check_detail="$(
+						pkg_lock 2>&1 || exit 1
+						trap pkg_unlock EXIT
+						trap 'exit 1' INT TERM
+						: > "$_check_log"
+						rm -f "$_check_error"
+						ZGZ_PACKAGE_ERROR_FILE="$_check_error" pkg_refresh "$_manager" "$_check_log" && exit 0
+						head -1 "$_check_error"
+						exit 1
+					)"; then
 						# A failed refresh must not appear as an up-to-date result.
 						awk -F '\t' -v name="$_only" 'name != "" ? $1 != name : ($1 != "openvpn" && $1 != "haproxy")' \
 							"$LATEST_CACHE" > "$LATEST_CACHE.failed" 2>/dev/null || true
 						mv -f "$LATEST_CACHE.failed" "$LATEST_CACHE"
-						printf '%s check-error %s\n' "${_only:-openvpn}" "$(head -1 "$_check_error")" > "$CORE_RESULT"
+						printf '%s check-error %s\n' "${_only:-openvpn}" "$_check_detail" > "$CORE_RESULT"
 						[ -z "$_only" ] || return 1
 						_package_index_failed=1
 					fi

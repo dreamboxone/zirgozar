@@ -72,6 +72,8 @@ if [ "$(cfg_bool dns_skip_hosts_when_fake 0)" = 1 ]; then
 fi
 
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
+best_payload="$(LC_ALL=C awk -v STORED_OUTBOUND=1 -f "$ZGZ_LIB/zgz-parse" "$BEST")" ||
+	config_error "The selected node does not contain a readable outbound."
 
 tproxy_port="$(cfg tproxy_port 1082)"
 dns_port="$(cfg dns_port 1053)"
@@ -1047,9 +1049,10 @@ if [ -n "$preproxy" ]; then
 		head -1 | cut -f4,5 | tr '\t' '|')"
 fi
 proxy_out="$(printf 'best\tbest\tx\t%s\t%s\t%s\n' "$best_host" "$best_port" \
-	"$(sed -e 's/^[[:space:]]*//' "$BEST" | head -1)" |
+	"$best_payload" |
 	decorate "${preproxy:+chain-$preproxy}" "$pre_hp" | cut -f6- |
 	sed -e 's/^{/{"tag":"proxy",/')"
+[ -n "$proxy_out" ] || config_error "The selected node did not produce an outbound."
 
 balancing_outbounds=""
 balancing_entries=""

@@ -620,7 +620,7 @@ cmd_use() {
 select_row() {
 	_row="$1"
 	_ms="${2:-0}"
-	local _selected_section
+	local _selected_section _tmp
 	_selected_section="${3:-}"
 	case "$_selected_section" in ''|*[!A-Za-z0-9_]*) _selected_section='' ;; esac
 	# WARP over MASQUE with no noize, on a router whose Xray speaks MASQUE:
@@ -637,7 +637,9 @@ select_row() {
 	_port="$(printf '%s' "$_row" | cut -f5)"
 	_payload="$(printf '%s' "$_row" | cut -f6-)"
 
-	_tmp="$ZGZ_RUN/best.new"
+	[ -n "$_payload" ] || { warn "The selected node did not produce an outbound."; return 1; }
+	mkdir -p "$ZGZ_ETC" || return 1
+	_tmp="$(mktemp "$ZGZ_BEST.XXXXXX")" || return 1
 	case "$_proto" in
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|warp|aether|l2tp|pptp|sstp|ikev2|xray-profile)
 			# Xray cannot speak these. zgz-bridge runs a core that can and
@@ -668,7 +670,11 @@ select_row() {
 			;;
 	esac
 
-	write_if_changed "$_tmp" "$ZGZ_BEST" || true
+	if [ ! -s "$_tmp" ] || { ! cmp -s "$_tmp" "$ZGZ_BEST" && ! mv -f "$_tmp" "$ZGZ_BEST"; }; then
+		rm -f "$_tmp"
+		warn "Could not save the selected outbound."
+		return 1
+	fi
 	rm -f "$_tmp"
 
 	# The subscription the node came from, when one of them says which core

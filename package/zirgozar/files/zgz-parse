@@ -1802,6 +1802,24 @@ function jtrim(s) {
 	return s
 }
 
+function stored_outbound(s,   i, end, c, out, protocol) {
+	s = jtrim(s)
+	if (substr(s, 1, 1) != "{" || substr(s, length(s), 1) != "}" ||
+	    jend(s, 1) != length(s) + 1) return 1
+	protocol = jraw(s, "protocol")
+	if (protocol !~ /^"[^"]+"$/) return 1
+	for (i = 1; i <= length(s); i++) {
+		c = substr(s, i, 1)
+		if (c == "\"") {
+			end = jend(s, i)
+			out = out substr(s, i, end - i)
+			i = end - 1
+		} else if (index(" \t\r\n", c) == 0) out = out c
+	}
+	print jdrop(out, "tag")
+	return 0
+}
+
 # One past the end of the value starting at i. Strings are walked with their
 # escapes, so a brace inside a string cannot be mistaken for structure - which
 # is the whole reason this is a scanner and not a regular expression.
@@ -2871,6 +2889,7 @@ BEGIN {
 # that may not be installed.
 DECODE { blob = blob $0; next }
 XCONFIG { xdoc = xdoc $0 "\n"; next }
+STORED_OUTBOUND { xdoc = xdoc $0 "\n"; next }
 
 # -v DECORATE=1: the input is outbounds already made - records, or bare
 # outbound objects one per line - and each is written back with the Xray tab
@@ -3006,6 +3025,7 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 
 END {
 	if (XCONFIG) exit(xray_config(xdoc, XCONFIG == "modern"))
+	else if (STORED_OUTBOUND) exit(stored_outbound(xdoc))
 	else if (WARPCONF) warp_conf(wdoc)
 	else if (OVPNCONF) ovpn_run(wdoc)
 	else if (WARPWG) warp_wg(wdoc)

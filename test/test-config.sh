@@ -528,6 +528,28 @@ else
 	ok "AllowedIPs and DNS are left out"
 fi
 
+# The primary outbound is read as one object, even if it is spread over lines.
+{ printf '\n'; printf '%s\n' "$WGOUT" | cut -f6- | sed 's/^{/{\n/'; } > "$RIG/etc/best.json"
+printf 'protocol=wireguard\nhost=192.0.2.24\nport=51820\n' > "$RIG/etc/best.meta"
+if "$RIG/lib/zgz-mkconfig" nogeo > "$WORK/wg-selected.json" &&
+   grep -q '"tag":"proxy","protocol":"wireguard"' "$WORK/wg-selected.json"; then
+	ok 'a stored multiline WireGuard outbound remains the primary proxy'
+	if [ -n "$RIG_XRAY" ]; then
+		"$RIG_XRAY" run -test -config "$WORK/wg-selected.json" >/dev/null 2>&1 &&
+			ok 'Xray accepts the generated WireGuard config' || bad 'Xray refused the generated WireGuard config'
+	fi
+else
+	bad 'the stored WireGuard outbound is missing from the generated config'
+fi
+printf '\n   \n' > "$RIG/etc/best.json"
+if "$RIG/lib/zgz-mkconfig" nogeo > "$WORK/wg-selected.json" 2> "$WORK/wg-selected.err" ||
+   [ -s "$WORK/wg-selected.json" ] || ! grep -q 'does not contain a readable outbound' "$WORK/wg-selected.err"; then
+	bad 'an empty selected outbound should fail before emitting JSON'
+else
+	ok 'an empty selected outbound fails before emitting JSON'
+fi
+rm -f "$RIG/etc/best.json" "$RIG/etc/best.meta"
+
 # Half a file is not half a node.
 printf '[Interface]\nPrivateKey = abc\n' > "$WG"
 if [ -z "$(LC_ALL=C awk -f "$RIG/lib/zgz-parse" < "$WG")" ]; then

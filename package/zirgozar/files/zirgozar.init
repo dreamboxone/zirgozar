@@ -218,6 +218,7 @@ start_service() {
 	# candidate has to accept this exact configuration to be chosen, which is
 	# a question no version number can answer.
 	if [ "$ENGINE" = "xray" ]; then
+		rm -f "$ZGZ_RUN/config-check.err"
 		PROG="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_CONFIG_JSON")" || PROG=""
 	fi
 
@@ -249,6 +250,7 @@ start_service() {
 
 	if [ -z "$PROG" ]; then
 		log "no $ENGINE on this router can run the generated configuration"
+		_reason="$(grep -v '^[[:space:]]*$' "$ZGZ_RUN/config-check.err" 2>/dev/null | tail -1)"
 		if [ -s "$ZGZ_RUN/config-check.err" ]; then
 			tail -8 "$ZGZ_RUN/config-check.err" | while IFS= read -r _reason; do
 				[ -z "$_reason" ] || warn "core rejected configuration: $_reason"
@@ -256,6 +258,9 @@ start_service() {
 		else
 			warn "Install Xray or sing-box on the App Update page, then choose the active core in Basic Settings."
 		fi
+		say_message "${_reason:-پیکربندی تونل توسط هسته پذیرفته نشد.}"
+		say_status failed
+		start_failed
 		return 1
 	fi
 	# Which core, and which version of it, written down once here for the
