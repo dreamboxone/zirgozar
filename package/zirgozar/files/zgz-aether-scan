@@ -99,7 +99,7 @@ case "$EXIT_NODE" in *[!A-Za-z0-9_]*) fail_scan 'Invalid Aether exit-node.' ;; e
 uci set "zirgozar.$SID.aether_exit_node=$EXIT_NODE"
 uci set "zirgozar.$SID.aether_exit_finalmask=$(read_draft fm)"
 uci set "zirgozar.$SID.aether_exit_dial_mode=$(read_draft dialMode)"
-for _pair in bridge_port:24923 aether_upstream_port:24924 aether_aux_port:24925; do uci set "zirgozar.config.${_pair%:*}=${_pair#*:}"; done
+for _pair in bridge_port:24923 aether_upstream_port:24924 aether_aux_port:24925 aether_tor_port:24926 aether_psiphon_port:24927; do uci set "zirgozar.config.${_pair%:*}=${_pair#*:}"; done
 uci commit zirgozar
 node_records "$SID" 1 | cut -f6- > "$WORK/payload.json"
 [ -s "$WORK/payload.json" ] || fail_scan 'The Aether config could not be read.'
@@ -129,7 +129,7 @@ DEADLINE=$(( $(date +%s) + 480 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
 	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then fail_scan 'Aether stopped before a working endpoint was found.'; fi
 	if ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" endpoints > "$DIR/result.new" 2>/dev/null &&
-	   curl -fsS -o /dev/null -x socks5h://127.0.0.1:24923 --connect-timeout 3 --max-time 5 "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null; then
+	   curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$(bridge_ready_port)" --connect-timeout 3 --max-time 5 "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null; then
 		mv -f "$DIR/result.new" "$DIR/result.json"
 		mkdir -p "$ORIGINAL_ETC/aether/$SID"
 		for _key in "$ZGZ_ETC/aether/$SID"/identity*.toml; do

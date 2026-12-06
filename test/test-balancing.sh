@@ -27,7 +27,7 @@ const x = JSON.parse(fs.readFileSync(process.argv[2]));
 const tags = x.routing.balancers[0].selector;
 assert.equal(tags.length, 3);
 const out = tags.map(tag => x.outbounds.find(o => o.tag === tag));
-assert.deepEqual(out.slice(0, 2).map(o => o.settings.servers[0].port), [26004, 26008]);
+assert.deepEqual(out.slice(0, 2).map(o => o.settings.servers[0].port), [26006, 26012]);
 assert.equal(out[2].protocol, 'vless');
 JS
 if [ "$?" = 0 ]; then ok 'native and helper members route through distinct outbounds'; else bad 'mixed group routing'; fi

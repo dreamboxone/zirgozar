@@ -74,6 +74,8 @@ if [ "$MODE" = test ]; then
 	uci set "zirgozar.config.node=$ID"
 	uci set zirgozar.config.bridge_port=24920
 	uci set zirgozar.config.aether_aux_port=24921
+	uci set zirgozar.config.aether_tor_port=24926
+	uci set zirgozar.config.aether_psiphon_port=24927
 	uci set zirgozar.config.aether_upstream_port=24922
 	uci commit zirgozar
 	mkdir -p "$ZGZ_ETC/aether/$ID"
@@ -92,7 +94,7 @@ if [ "$MODE" = test ]; then
 		sleep 2
 		kill -0 "$AP" 2>/dev/null || break
 		awk '$2 ~ /:6158$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp || continue
-		if _time="$(curl -fsS -o /dev/null -x socks5h://127.0.0.1:24920 --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"; then
+		if _time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$(bridge_ready_port)" --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"; then
 			MS="$(awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); if(m<1)m=1; print m }')"
 			break
 		fi
@@ -153,14 +155,25 @@ case "$(get quick_reconnect)" in
 	''|1) set -- "$@" --quick-reconnect ;;
 	*) fail 'Invalid Aether quick reconnect setting.' ;;
 esac
-PROTO="$(get protocol)"
+TOR="$(get tor)"; PSIPHON="$(get psiphon)"
+PROTO="$(get protocol)"; TRANSPORT="$(get transport)"
+# Tor and Psiphon carry TCP only. When either one carries the tunnel (reverse),
+# the WireGuard transports cannot work at all, so instead of refusing the
+# config the tunnel is moved by itself to what does work: MASQUE over HTTP/2.
+if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
+	case "$PROTO" in
+		wg) PROTO=masque; echo 'Aether: Tor/Psiphon reverse carries TCP only - WireGuard was switched to MASQUE.' >&2 ;;
+		gool) PROTO=wg-over-masque; echo 'Aether: Tor/Psiphon reverse carries TCP only - classic Gool was switched to WireGuard over MASQUE.' >&2 ;;
+	esac
+	if [ "$TRANSPORT" != h2 ]; then TRANSPORT=h2; echo 'Aether: Tor/Psiphon reverse needs HTTP/2 - the transport was switched to h2.' >&2; fi
+fi
 case "$PROTO" in
 	wg|masque|mim) set -- "$@" --protocol "$PROTO" ;;
 	wg-over-masque) set -- "$@" --protocol gool ;;
 	gool) set -- "$@" --gool-classic ;;
 	*) fail 'Unsupported Aether protocol.' ;;
 esac
-SCAN="$(get scan)"; IP="$(get ip)"; TRANSPORT="$(get transport)"
+SCAN="$(get scan)"; IP="$(get ip)"
 case "$SCAN" in turbo|balanced|thorough|verified|stealth|ironclad) : ;; *) fail 'Invalid Aether scan mode.' ;; esac
 case "$IP" in v4|v6|both) : ;; *) fail 'Invalid Aether IP version.' ;; esac
 case "$TRANSPORT" in h2|h3) set -- "$@" "--$TRANSPORT" ;; *) fail 'Invalid Aether transport.' ;; esac
@@ -193,9 +206,37 @@ if [ -z "$VIA" ] && { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entr
 if [ -n "$VIA" ] || [ -n "$UPNAME" ] || { [ -n "$TOR" ] && [ "$TOR" != off ]; } || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; then
 	set -- "$@" --upstream "socks5://127.0.0.1:$UPORT"
 fi
+# Tor and Psiphon together: one Aether process runs both, each on a port of its
+# own, and the core of the router balances the exits between them (zgz-mkconfig).
+# Tor chain + Psiphon chain, Tor reverse + Psiphon chain and Tor chain + Psiphon
+# reverse all work. Two reverse carriers cannot: only one thing can carry the tunnel.
+COMBO=''
+case "$TOR:$PSIPHON" in
+	:*|off:*|*:|*:off) : ;;
+	only:*|*:only) fail 'Tor only and Psiphon only run without the tunnel and cannot be combined with each other.' ;;
+	reverse:reverse) fail 'Tor and Psiphon cannot both carry the tunnel (reverse). Use reverse for one and chain for the other.' ;;
+	*) COMBO=1 ;;
+esac
+if [ -n "$COMBO" ]; then
+	TORPORT="$(cfg aether_tor_port 10811)"; PSIPORT="$(cfg aether_psiphon_port 10812)"
+	for _port in "$TORPORT" "$PSIPORT"; do
+		case "$_port" in ''|*[!0-9]*) fail 'Invalid Aether SOCKS port.' ;; esac
+		[ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || fail 'Invalid Aether SOCKS port.'
+	done
+	for _a in "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT"; do
+		_n=0
+		for _b in "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT"; do [ "$_a" != "$_b" ] || _n=$((_n + 1)); done
+		[ "$_n" -le 1 ] || fail 'Aether, its exit-node, Tor and Psiphon need different SOCKS ports.'
+	done
+	case "$TOR" in chain) set -- "$@" --tor ;; reverse) set -- "$@" --tor-reverse ;; *) fail 'Invalid Aether Tor mode.' ;; esac
+	case "$PSIPHON" in chain) set -- "$@" --psiphon ;; reverse) set -- "$@" --psiphon-reverse ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
+	# Aether's own proxy moves to the auxiliary port; the bridge port is taken over
+	# by the balancer in the router's core, which chooses between the exits.
+	set -- "$@" --bind "127.0.0.1:$AUXPORT" --tor-bind "127.0.0.1:$TORPORT" --psiphon-bind "127.0.0.1:$PSIPORT"
+else
 case "$TOR" in ''|off) : ;; chain) set -- "$@" --tor --tor-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --tor-reverse --tor-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --tor-only ;; *) fail 'Invalid Aether Tor mode.' ;; esac
-case "$PSIPHON" in ''|off) : ;; chain) set -- "$@" --psiphon --psiphon-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --psiphon-reverse --psiphon-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --psiphon-only ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
-case "$TOR:$PSIPHON" in :*|off:*|*:|*:off) : ;; *) fail 'Choose Tor or Psiphon for one Aether config.' ;; esac
+	case "$PSIPHON" in ''|off) : ;; chain) set -- "$@" --psiphon --psiphon-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --psiphon-reverse --psiphon-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --psiphon-only ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
+fi
 if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
 	case "$PROTO:$TRANSPORT" in masque:h2|wg-over-masque:h2|mim:h2) : ;; *) fail 'Tor/Psiphon reverse mode requires MASQUE over HTTP/2.' ;; esac
 fi

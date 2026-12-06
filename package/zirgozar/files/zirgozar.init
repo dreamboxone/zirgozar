@@ -427,7 +427,7 @@ start_failed() {
 # tunnel could never come up. rc.common calls this hook after the service is
 # actually running, which is where that wait belongs.
 service_started() {
-	local tproxy_port bridge_port
+	local tproxy_port bridge_port _ready_port
 
 	# start_service decided not to start anything. Without this the wait below
 	# would run its full course and report a failure about a tunnel nobody
@@ -470,8 +470,9 @@ service_started() {
 		if bridge_is_warp || bridge_is_aether; then _bwait=120; fi
 		# A balanced Aether scan alone can take two minutes, after provisioning.
 		if bridge_is_aether; then _bwait=240; fi
-		if ! wait_for_port "$bridge_port" "$_bwait"; then
-			log "the bridge never started listening on $bridge_port"
+		_ready_port="$(bridge_ready_port)"
+		if ! wait_for_port "$_ready_port" "$_bwait"; then
+			log "the bridge never started listening on $_ready_port"
 			say_status failed
 			if bridge_is_warp; then
 				say_message "WARP did not connect. The Runtime Logs page says how far it got. Without an account, press Register on the node's page while another node is connected; without an answer from WARP, turn Scan on or give another endpoint."

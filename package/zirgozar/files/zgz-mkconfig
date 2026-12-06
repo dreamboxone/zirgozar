@@ -471,6 +471,14 @@ if bridge_is_aether; then
 	socks_inbounds="$socks_inbounds,
     { \"tag\": \"aether-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg aether_upstream_port 10809), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
+# The combined Tor + Psiphon tunnel: the bridge port is a door of this core,
+# not of Aether, and the exits behind it are balanced further down.
+aether_combo_on=0
+if aether_combo; then
+	aether_combo_on=1
+	socks_inbounds="$socks_inbounds,
+    { \"tag\": \"aether-combo\", \"listen\": \"127.0.0.1\", \"port\": $(cfg bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+fi
 
 # And the Socks Config: more SOCKS ports, each through a node of its
 # own - or, with no node named, the way the tunnel goes. A node that cannot be
@@ -1063,6 +1071,39 @@ if [ -n "$balancing_rule" ]; then
 	# Loopback traffic has already passed the global rules once. Dispatch it
 	# to its balancer before the catch-all can send it back to loopback.
 	rules="$balancing_rule,$rules"
+fi
+# Tor + Psiphon (+ WARP) in one tunnel. Aether serves each exit on a SOCKS port
+# of its own: WARP always, Tor and Psiphon when they run inside the tunnel (a
+# reverse carrier is the way into the tunnel, not an exit). The balancer picks
+# among the exits that answer - the observatory below probes them - and falls
+# back to WARP, so a blocked Tor or Psiphon costs nothing but their share.
+if [ "$aether_combo_on" = 1 ]; then
+	_co_mode_t="$(aether_field tor)"; _co_mode_p="$(aether_field psiphon)"
+	_co_sel='"combo-warp"'
+	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_aux_port 10810)}]}},"
+	if [ "$_co_mode_t" = chain ]; then
+		_co_sel="$_co_sel,\"combo-tor\""
+		_co_out="$_co_out
+{\"tag\":\"combo-tor\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_tor_port 10811)}]}},"
+	fi
+	if [ "$_co_mode_p" = chain ]; then
+		_co_sel="$_co_sel,\"combo-psiphon\""
+		_co_out="$_co_out
+{\"tag\":\"combo-psiphon\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_psiphon_port 10812)}]}},"
+	fi
+	_co_strategy="$(cfg aether_combo_strategy leastPing)"
+	case "$_co_strategy" in random|roundRobin|leastPing) : ;; *) _co_strategy=leastPing ;; esac
+	_co_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	case "$_co_url" in http://*|https://*) : ;; *) _co_url='https://www.google.com/generate_204' ;; esac
+	socks_outbounds="$socks_outbounds
+$_co_out"
+	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel],\"fallbackTag\":\"combo-warp\",\"strategy\":{\"type\":\"$_co_strategy\"}}"
+	socks_subjects="${socks_subjects:+$socks_subjects,}\"combo-\""
+	[ -n "$socks_probe_url" ] || { socks_probe_url="$_co_url"; socks_probe_min=1; }
+	# Ahead of everything else: this traffic has already been through the global
+	# rules once, on its way in, and must not be sent back to loopback.
+	rules="{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"balancerTag\":\"aether-combo-bal\"},$rules"
+	log_step "Aether: Tor + Psiphon combined tunnel, exits balanced by $_co_strategy"
 fi
 # The SOCKS ports' Auto Switch balancers beside the balancing node's, and
 # their nodes probed by the same observatory - there is only one.

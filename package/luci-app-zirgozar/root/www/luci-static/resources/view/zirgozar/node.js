@@ -1264,6 +1264,7 @@ return view.extend({
 				if (k == 'ironclad_port') x.datatype = 'port';
 				if (k == 'tls_server_padding') x.datatype = 'range(0,65535)';
 				if (k == 'tor_relays') x.value('80', '80');
+				if (k == 'tor' || k == 'psiphon') x.description = _('Tor and Psiphon can be on together: both run in one Aether tunnel and the router balances the exits between WARP, Tor and Psiphon. Only one of them may be reverse; reverse moves WireGuard and HTTP/3 to MASQUE over HTTP/2 by itself.');
 				if (/^(tor_bridge_file|psiphon_config|routes)$/.test(k)) x.description = _('Existing file under /etc/zirgozar; leave empty for the default.');
 				if (k == 'gateway') x.description = _('Send web traffic through the organization gateway, including its filtering and logging.');
 				if (k == 'route_direct') x.description = _('Matching destinations bypass Aether. Router traffic rules still apply before Aether.');

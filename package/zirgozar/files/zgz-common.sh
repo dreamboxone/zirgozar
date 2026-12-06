@@ -510,6 +510,31 @@ aether_via() {
 	echo "$_av_via"
 }
 
+# One string field of the selected Aether config, straight from bridge.json.
+aether_field() {
+	sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$ZGZ_ETC/bridge.json" 2>/dev/null | head -1
+}
+
+# Tor and Psiphon switched on together in one Aether config - the combined
+# tunnel. Aether runs both beside each other on separate local SOCKS ports
+# (one of them may carry the tunnel itself, in reverse mode), and the core
+# of this router balances the exits between them. Two reverse carriers is
+# the one combination Aether refuses, and zgz-aether says so.
+aether_combo() {
+	bridge_is_aether || return 1
+	_ac_t="$(aether_field tor)"; _ac_p="$(aether_field psiphon)"
+	case "$_ac_t" in ''|off|only) return 1 ;; esac
+	case "$_ac_p" in ''|off|only) return 1 ;; esac
+	return 0
+}
+
+# The port the router waits on before it trusts the bridge. Normally that is
+# the bridge port itself; in the combined tunnel the bridge port belongs to
+# the balancer in the core, so what must answer first is Aether's own proxy.
+bridge_ready_port() {
+	if aether_combo; then cfg aether_aux_port 10810; else cfg bridge_port 10808; fi
+}
+
 # Link settings and the older per-node options describe the same entry hop.
 aether_entry_setting() {
 	case "$1" in fm) _aes_option=aether_exit_finalmask ;; dialMode) _aes_option=aether_exit_dial_mode ;; *) return 1 ;; esac
