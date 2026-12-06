@@ -266,6 +266,77 @@ return view.extend({
 		o.datatype = 'uinteger';
 
 		/* ------------------------------------------- Xray noise packets */
+		/* Aether combo guardrails. These are read by zgz-mkconfig and by
+		   zgz-aether when Tor and Psiphon share one tunnel; a single carrier
+		   ignores them, so no existing mode changes. */
+		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Aether combo guardrails'));
+		s.anonymous = true;
+		s.description = _('Used only when Tor and Psiphon run together in one Aether tunnel.');
+
+		o = s.option(form.ListValue, 'aether_combo_strategy', _('Exit selection strategy'));
+		o.value('leastPing', 'leastPing');
+		o.value('random', 'random');
+		o.value('roundRobin', 'roundRobin');
+		o.value('urltest', 'urltest');
+		o.default = 'leastPing';
+		o.rmempty = false;
+		o.description = _('urltest is the sing-box name and becomes leastPing in Xray. combo-warp remains the fallback.');
+
+		o = s.option(form.Flag, 'aether_combo_health_guard', _('Health guard'),
+			_('Random and roundRobin do not rank exits by health; the guard uses leastPing for the combo.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'aether_combo_fallback', _('Fallback after a failed exit'));
+		o.value('combo-warp', _('combo-warp (recommended)'));
+		o.value('none', _('none (fail closed)'));
+		o.default = 'combo-warp';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'aether_combo_probe_url', _('Probe address'));
+		o.default = 'https://www.google.com/generate_204';
+		o.validate = function(section_id, value) {
+			return !value || /^https?:\/\/[^\s"\\]+$/.test(value) ? true : _('Use an http:// or https:// address without spaces.');
+		};
+
+		o = s.option(form.Value, 'aether_combo_probe_interval', _('Probe interval'));
+		o.default = '30s';
+		o.validate = function(section_id, value) {
+			return !value || /^[1-9][0-9]*(s|m|h)$/.test(value) && !/^[1-4]s$/.test(value)
+				? true : _('Use a duration such as 30s, 2m or 1h (at least 5 seconds).');
+		};
+
+		o = s.option(form.ListValue, 'aether_combo_probe_concurrency', _('Probe concurrency'));
+		o.value('1', _('Concurrent'));
+		o.value('0', _('One at a time'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'aether_combo_probe_timeout', _('Probe timeout (seconds)'), _('Used by the aether health command, not emitted into Xray.'));
+		o.default = '5';
+		o.datatype = 'range(1,30)';
+		o.rmempty = false;
+
+		o = s.option(form.Flag, 'aether_combo_restart_guard', _('Restart guard'));
+		o.default = '1';
+		o.rmempty = false;
+		o.description = _('Rapid crashes wait longer before the next start instead of every five seconds.');
+
+		o = s.option(form.Value, 'aether_combo_restart_threshold', _('Rapid restarts before backoff'));
+		o.default = '3';
+		o.datatype = 'range(2,10)';
+		o.depends('aether_combo_restart_guard', '1');
+
+		o = s.option(form.Value, 'aether_combo_restart_window', _('Restart window (seconds)'));
+		o.default = '60';
+		o.datatype = 'range(10,600)';
+		o.depends('aether_combo_restart_guard', '1');
+
+		o = s.option(form.Value, 'aether_combo_restart_max', _('Maximum backoff (seconds)'));
+		o.default = '60';
+		o.datatype = 'range(1,300)';
+		o.depends('aether_combo_restart_guard', '1');
+
 		s = m.section(form.GridSection, 'xray_noise_packets', _('Xray Noise Packets'),
 			E('span', { 'style': 'color:#ef4444' }, _('To send noise packets, select "Noise" in Xray Settings.')));
 		s.addremove = true;

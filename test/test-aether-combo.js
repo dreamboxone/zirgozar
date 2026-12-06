@@ -12,6 +12,16 @@ const rules = c.routing.rules;
 const bal = (c.routing.balancers || []).find(b => b.tag === 'aether-combo-bal');
 const inbound = c.inbounds.find(i => i.tag === 'aether-combo');
 
+if (mode === 'probe') {
+  assert(c.observatory, 'a combination without another owner writes one observatory');
+  assert(!c.burstObservatory, 'no second probe object');
+  assert(c.observatory.subjectSelector.includes('combo-'), 'the combination is a probe subject');
+  assert.equal(new Set(c.observatory.subjectSelector).size, c.observatory.subjectSelector.length, 'subjects are unique');
+  if (opts.interval) assert.equal(c.observatory.probeInterval, opts.interval, 'interval');
+  if (opts.url) assert.equal(c.observatory.probeUrl, opts.url, 'url');
+  assert.strictEqual(typeof c.observatory.enableConcurrency, 'boolean', 'concurrency is a JSON boolean');
+  process.exit(0);
+}
 if (mode === 'absent') {
   assert(!bal, 'no balancer');
   assert(!inbound, 'no combo door');

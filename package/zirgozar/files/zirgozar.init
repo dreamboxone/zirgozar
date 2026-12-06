@@ -473,6 +473,10 @@ service_started() {
 		_ready_port="$(bridge_ready_port)"
 		if ! wait_for_port "$_ready_port" "$_bwait"; then
 			log "the bridge never started listening on $_ready_port"
+			# Every listener and helper, in the log, at the moment it failed.
+			if bridge_is_aether; then
+				"$ZGZ_LIB/zgz-aether" diag 2>&1 | while IFS= read -r _diag_line; do log "aether diag: $_diag_line"; done
+			fi
 			say_status failed
 			if bridge_is_warp; then
 				say_message "WARP did not connect. The Runtime Logs page says how far it got. Without an account, press Register on the node's page while another node is connected; without an answer from WARP, turn Scan on or give another endpoint."
@@ -583,7 +587,7 @@ stop_service() {
 	esac
 	"$RULES" down >/dev/null 2>&1 || true
 	# The Kill switch is not the tunnel's rules and is not taken down with them.
-	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters"
+	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters" "$ZGZ_RUN/aether-restart.state"
 	ks_on && log "Kill switch stays in place: devices have no way out by the uplink until the tunnel is back"
 	log "Clearing and closing related programs complete."
 	return 0

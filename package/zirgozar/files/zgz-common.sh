@@ -524,12 +524,35 @@ json_top_value() {
 	[ -r "$1" ] || return 0
 	awk -v key="$2" '
 	function skipws() { while (i <= n && substr(buf, i, 1) ~ /[ \t\r\n]/) i++ }
-	function readstr(   s, c) {
+	# A string, with JSON escapes checked. \u is decoded only where it cannot
+	# become a control byte, so a mode can never be smuggled in as \u0000.
+	# Raw newlines and tabs are not allowed inside a JSON string, and neither
+	# is an escape JSON does not define: either one makes the document invalid.
+	function readstr(   s, c, e, h, j, v, d) {
 		s = ""; i++
 		while (i <= n) {
 			c = substr(buf, i, 1)
-			if (c == "\\") { s = s c substr(buf, i + 1, 1); i += 2; continue }
-			if (c == "\"") { i++; return s }
+			if (c == "\\") {
+				e = substr(buf, i + 1, 1)
+				if (e == "\"" || e == "\\" || e == "/") { s = s e; i += 2; continue }
+				if (e == "n" || e == "r" || e == "t" || e == "b" || e == "f") { s = s c e; i += 2; continue }
+				if (e == "u") {
+					h = substr(buf, i + 2, 4)
+					if (length(h) != 4 || h !~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) { bad = 1; return s }
+					v = 0
+					for (j = 1; j <= 4; j++) {
+						d = tolower(substr(h, j, 1))
+						v = v * 16 + (d ~ /^[0-9]$/ ? d + 0 : index("abcdef", d) + 9)
+					}
+					if (v >= 32 && v < 127) s = s sprintf("%c", v)
+					else s = s c e h
+					i += 6
+					continue
+				}
+				bad = 1; return s
+			}
+			if (c == "\"" ) { i++; return s }
+			if (c == "\n" || c == "\r" || c == "\t") { bad = 1; return s }
 			s = s c; i++
 		}
 		bad = 1
@@ -542,7 +565,7 @@ json_top_value() {
 			kind = "n"; d = 0
 			while (i <= n) {
 				c = substr(buf, i, 1)
-				if (c == "\"") { readstr(); continue }
+				if (c == "\"") { readstr(); if (bad) return ""; continue }
 				if (c == "{" || c == "[") d++
 				else if (c == "}" || c == "]") { d--; if (d == 0) { i++; return "<nested>" } }
 				i++
@@ -560,7 +583,9 @@ json_top_value() {
 	function literalok(s) {
 		return s ~ /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)$/
 	}
-	{ buf = buf $0 }
+	# Lines are joined with the newline that separated them: dropping it hid a
+	# raw newline inside a string, which is not JSON.
+	{ buf = buf (NR > 1 ? "\n" : "") $0 }
 	END {
 		n = length(buf); i = 1; bad = 0; closed = 0
 		skipws()
@@ -597,12 +622,12 @@ json_top_value() {
 	}' "$1" 2>/dev/null
 	return 0
 }
-
 # One field of the selected Aether config, straight from bridge.json. Only a
 # plain field name is taken, so a name can never turn into a pattern.
 aether_field() {
-	case "$1" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
-	json_top_value "$ZGZ_ETC/bridge.json" "$1"
+	local _af_name="$1"
+	case "$_af_name" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	json_top_value "$ZGZ_ETC/bridge.json" "$_af_name"
 	return 0
 }
 
@@ -628,6 +653,7 @@ aether_mode_of() {
 # The router's core, the bridge and the checks all ask this one question, so
 # that they cannot disagree about what is a combination.
 aether_combo_kind() {
+	local _ck_t _ck_p
 	_ck_t="$(aether_mode_of "$1")"; _ck_p="$(aether_mode_of "$2")"
 	if [ "$_ck_t" = invalid ]; then echo invalid-tor; return 0; fi
 	if [ "$_ck_p" = invalid ]; then echo invalid-psiphon; return 0; fi
@@ -664,6 +690,7 @@ valid_port() {
 # Are all the given ports different? Compared as numbers, so 10810 and 010810 are
 # the same port. Everything given must already be a valid port.
 ports_distinct() {
+	local _pd_a _pd_b
 	while [ "$#" -gt 1 ]; do
 		_pd_a="$1"; shift
 		for _pd_b in "$@"; do
@@ -678,6 +705,7 @@ ports_distinct() {
 # bound to another address only (a management address, say) is not in the way,
 # and is not reported: that would refuse a start that could have worked.
 tcp_port_in_use() {
+	local _pu_hex _pu_f
 	valid_port "$1" || return 1
 	_pu_hex="$(printf '%04X' "$1")"
 	for _pu_f in /proc/net/tcp /proc/net/tcp6; do
@@ -700,6 +728,7 @@ tcp_port_in_use() {
 # the bridge port itself; in the combined tunnel the bridge port belongs to
 # the balancer in the core, so what must answer first is Aether's own proxy.
 bridge_ready_port() {
+	local _brp
 	if aether_combo; then cfg aether_aux_port 10810; else cfg bridge_port 10808; fi
 }
 

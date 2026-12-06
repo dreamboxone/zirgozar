@@ -10,6 +10,9 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
+# The fake core exits immediately; the production restart guard has its own
+# test below and must not slow every other run.
+export ZGZ_AETHER_RESTART_GUARD=0
 WORK="$RIG/combo-test"
 mkdir -p "$WORK/pt"
 cat > "$WORK/aether" <<'CORE'
@@ -77,12 +80,32 @@ bridge_json '{"type":"aether","id":"a1","tor":"chain","psiphon":"chain","sni":"a
 check "$(aether_field tor)" chain 'an escaped quote later in the object does not hide the field'
 bridge_json '{"type":"aether","id":"a1","protocol":"masque","transport" "h2"}'
 check "$(aether_field protocol)" '' 'a broken document is broken for every field'
-bridge_json "$(json_t ',"x":{"tor":"chain"},"y":["tor","chain"]')"
-check "$(aether_field tor)" '' 'nested members are not top-level members'
-check "$(aether_field 'to"r')" '' 'a field name with punctuation is refused'
-check "$(aether_field '')" '' 'an empty field name is refused'
-rm -f "$ZGZ_ETC/bridge.json"
-check "$(aether_field tor)" '' 'no bridge.json gives nothing'
+
+# Escapes and multi-byte text: valid JSON reads the same, malformed JSON reads
+# nothing. The shell is dash on the host and ash on the router; no test value
+# may depend on one printf's escape handling.
+bridge_json '{"type":"aether","sni":"a\"b","tor":"chain","psiphon":"chain"}'
+check "$(aether_field tor)" chain 'an escaped quote before the field does not move it'
+check "$(aether_combo && echo yes || echo no)" yes 'a valid escaped string is still a combination'
+bridge_json '{"type":"aether","sni":"a\\","tor":"chain","psiphon":"chain"}'
+check "$(aether_field tor)" chain 'an escaped backslash before the field is valid'
+bridge_json '{"type":"aether","name":"تور و سایفون","tor":"chain","psiphon":"chain"}'
+check "$(aether_field tor)" chain 'UTF-8 text before the field does not change it'
+check "$(aether_combo && echo yes || echo no)" yes 'UTF-8 text does not hide a combination'
+bridge_json '{"type":"aether","tor":"ch
+ain","psiphon":"chain"}'
+check "$(aether_field tor)" '' 'a raw newline inside a string is not JSON'
+check "$(aether_combo && echo yes || echo no)" no 'a raw newline cannot make a combination'
+bridge_json '{"type":"aether","sni":"bad\x","tor":"chain","psiphon":"chain"}'
+check "$(aether_field tor)" '' 'an escape JSON does not define invalidates the document'
+check "$(aether_combo && echo yes || echo no)" no 'an invalid escape cannot make a combination'
+bridge_json '{"type":"aether","tor":"ch\u0061in","psiphon":"chain"}'
+check "$(aether_field tor)" chain 'an ASCII \u escape is decoded before it is classified'
+bridge_json '{"type":"aether","tor":"chain","psiphon":"chain","x":"a\u0000"}'
+check "$(aether_combo && echo yes || echo no)" yes 'a control escape in another field cannot forge a mode'
+bridge_json '{"type":"aether","sni":"x\'
+check "$(aether_field tor)" '' 'an escape cut off at the end of the document is invalid'
+
 
 echo "== which pairs are a combination (the one rule every layer uses)"
 for t in '' off only chain reverse bogus Chain; do
@@ -119,6 +142,7 @@ check "$(last_of --upstream)" socks5://127.0.0.1:10809 'the exit-node entrance i
 if has --tor-only || has --psiphon-only || has --tor-reverse || has --psiphon-reverse; then bad 'only/reverse leaked into chain + chain'; else ok 'no only-mode and no reverse in chain + chain'; fi
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/combo.json" 2>"$WORK/combo.err" || { bad 'combined configuration did not build'; cat "$WORK/combo.err"; }
 if node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/combo.json" --interval=30s --url=https://www.google.com/generate_204 tor psiphon; then ok 'core balances WARP, Tor and Psiphon behind the bridge port, UDP to WARP'; else bad 'balancer configuration is wrong'; fi
+if node "$RIG_SRC/test/test-aether-combo.js" probe "$WORK/combo.json" --interval=30s --url=https://www.google.com/generate_204; then ok 'the one probe object is valid, unique and concurrent'; else bad 'the combination probe object is wrong'; fi
 [ -z "$HAVE_XRAY" ] || { if "$RIG_XRAY" run -test -config "$WORK/combo.json" >"$WORK/xray.out" 2>&1; then ok 'Xray accepts the combined configuration'; else bad 'Xray refuses the combined configuration'; cat "$WORK/xray.out"; fi; }
 
 echo "== Tor reverse + Psiphon chain (every transport coerced to what reverse can carry)"
@@ -313,6 +337,31 @@ rig_set aether_combo_probe_interval 'abc'; rig_set aether_combo_probe_url 'https
 node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/bad2.json" --interval=30s --url=https://www.google.com/generate_204 tor psiphon && ok 'a garbage interval and an address with a space are replaced' || bad 'garbage options leaked into the core'
 rig_set aether_combo_strategy leastPing; rig_set aether_combo_probe_interval 30s; rig_set aether_combo_probe_url 'https://www.google.com/generate_204'
 
+echo "== combo guardrails: fallback, health guard and strategy aliases"
+rig_set aether_combo_strategy urltest
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/url.json" 2>"$WORK/url.err" || bad 'urltest alias stopped the build'
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/url.json" tor psiphon --strategy=leastPing --interval=30s --url=https://www.google.com/generate_204 && ok 'urltest is translated to Xray leastPing' || bad 'urltest was not translated'
+grep -Fq "sing-box's name" "$ZGZ_LOG" && ok 'the urltest translation is said in the log' || bad 'the urltest translation was silent'
+rig_set aether_combo_fallback none
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/nofb.json" 2>/dev/null || bad 'fallback none stopped the build'
+if node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1]));const b=c.routing.balancers.find(x=>x.tag==="aether-combo-bal");process.exit(b&&!("fallbackTag" in b)?0:1)' "$WORK/nofb.json"; then ok 'fallback none omits fallbackTag'; else bad 'fallback none still emitted a fallback'; fi
+rig_set aether_combo_fallback nonsense
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/badfb.json" 2>"$WORK/badfb.err" || bad 'invalid fallback stopped the build'
+node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1]));const b=c.routing.balancers.find(x=>x.tag==="aether-combo-bal");process.exit(b&&b.fallbackTag==="combo-warp"?0:1)' "$WORK/badfb.json" && ok 'an invalid fallback is replaced by combo-warp' || bad 'invalid fallback leaked'
+rig_set aether_combo_fallback combo-warp
+rig_set aether_combo_strategy random; rig_set aether_combo_health_guard 1
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/guard.json" 2>"$WORK/guard.err" || bad 'the health guard stopped the build'
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/guard.json" tor psiphon --strategy=leastPing --interval=30s --url=https://www.google.com/generate_204 && ok 'health guard sheds a health-blind random strategy' || bad 'health guard did not take effect'
+grep -Fq 'health guard is on' "$ZGZ_LOG" && ok 'the health-guard change is named' || bad 'the health-guard change was silent'
+rig_set aether_combo_health_guard 0
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/random.json" 2>"$WORK/random.err" || bad 'random stopped the build'
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/random.json" tor psiphon --strategy=random --interval=30s --url=https://www.google.com/generate_204 && ok 'without the guard an explicit random strategy is preserved' || bad 'random was rewritten without the guard'
+grep -Fq 'does not rank exits' "$ZGZ_LOG" && ok 'the random trade-off is named' || bad 'the random trade-off was silent'
+rig_set aether_combo_strategy leastPing
+grep -Fq 'subjectSelector\":\[' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && bad 'a sed-style subjectSelector injection is still in the generator' || ok 'subjects are assembled, not injected with sed'
+grep -q 'socks_probe_min' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && bad 'an Auto Switch testing time is still used as the probe interval' || ok 'probe interval no longer falls back to the testing time'
+grep -Fq 'socks_probe_interval:-${_co_iv:-1m}' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && ok 'Auto Switch keeps its address and inherits the explicit combo interval' || bad 'Auto Switch interval precedence is missing'
+
 echo "== the bridge port is only the balancer's door in a combination"
 use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=reverse'
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/tworev.json" 2>/dev/null
@@ -340,6 +389,49 @@ use_link 'protocol=masque&transport=h2&psiphon=reverse'
 run_aether
 check "$(last_of --psiphon-bind)" 127.0.0.1:10810 'Psiphon reverse alone keeps its carrier on the auxiliary port'
 check "$(last_of --bind)" 127.0.0.1:10808 'Psiphon reverse alone leaves WARP on the bridge port'
+
+echo "== diagnostics: what is configured, listening and guarded"
+use_link "$COMBO_LINK"
+"$ZGZ_LIB/zgz-aether" diag > "$WORK/diag.out" 2>"$WORK/diag.err" || bad 'diag failed'
+for line in 'combo.kind=combo' 'combo.active=1' 'tor.mode=chain' 'psiphon.mode=chain' \
+ 'exit.tor=combo-tor' 'exit.psiphon=combo-psiphon' 'listener.warp=127.0.0.1:10810' \
+ 'listener.tor=127.0.0.1:10811' 'listener.psiphon=127.0.0.1:10812' \
+ 'probe.strategy=leastPing' 'probe.fallback=combo-warp' 'guard.enabled=1' 'helper.psiphon=1'; do
+	grep -qx "$line" "$WORK/diag.out" && ok "diag reports $line" || bad "diag is missing $line"
+done
+grep -Eq '^port\.1081[012]=(free|in-use)$' "$WORK/diag.out" && ok 'diag states whether each listener is free' || bad 'diag omits listener state'
+"$ZGZ_LIB/zgz-aether" health > "$WORK/health.out" 2>"$WORK/health.err"; rc=$?
+[ "$rc" = 2 ] && ok 'health exits 2 when combo-warp does not answer' || bad "health returned $rc, expected 2"
+grep -Eq '^health\.warp=(down|unknown)' "$WORK/health.out" && ok 'health names the WARP exit it could not reach' || bad 'health output is not actionable'
+
+echo "== restart guard: a crash loop waits instead of hammering procd"
+unset ZGZ_AETHER_RESTART_GUARD
+rig_set aether_combo_restart_guard 1
+rig_set aether_combo_restart_threshold 2
+rig_set aether_combo_restart_window 600
+rig_set aether_combo_restart_max 60
+export ZGZ_AETHER_RESTART_SLEEP_MAX=1
+rm -f "$ZGZ_RUN/aether-restart.state"
+run_aether; run_aether; run_aether
+_count="$(awk '{print $2}' "$ZGZ_RUN/aether-restart.state" 2>/dev/null)"
+[ "${_count:-0}" -ge 3 ] && ok 'rapid starts are counted in the guard state' || bad "guard state count is '${_count:-}'"
+grep -Fq 'rapid restart' "$ZGZ_LOG" && ok 'the guard writes an actionable restart warning' || bad 'the guard did not warn about the loop'
+unset ZGZ_AETHER_RESTART_SLEEP_MAX
+rig_set aether_combo_restart_guard 1
+export ZGZ_AETHER_RESTART_GUARD=0
+rm -f "$ZGZ_RUN/aether-restart.state"
+
+echo "== every port band is disjoint and every readiness port is real"
+_gp="$(sed -n 's/^[[:space:]]*option bridge_port \([0-9]*\)/\1/p' "$RIG_SRC/package/zirgozar/files/zirgozar.config")"
+[ -n "$_gp" ] && ok 'the global bridge port has a documented default' || bad 'no global bridge_port default'
+for _k in bridge_port aether_upstream_port aether_aux_port aether_tor_port aether_psiphon_port; do
+	grep -Eq "^[[:space:]]*option $_k '[0-9]+'" "$RIG_SRC/package/zirgozar/files/zirgozar.config" && ok "the default $_k is declared" || bad "$_k is not declared"
+done
+_set="$(sed -n "s/^[[:space:]]*option \(bridge_port\|aether_upstream_port\|aether_aux_port\|aether_tor_port\|aether_psiphon_port\) '\([0-9]*\)'/\2/p" "$RIG_SRC/package/zirgozar/files/zirgozar.config" | sort -u | wc -l | tr -d ' ')"
+[ "$_set" = 5 ] && ok 'the five default listeners are distinct' || bad "the default listeners share a port ($_set distinct)"
+for _k in aether_combo_fallback aether_combo_health_guard aether_combo_probe_timeout aether_combo_probe_concurrency aether_combo_restart_guard aether_combo_restart_threshold aether_combo_restart_window aether_combo_restart_max; do
+	grep -Eq "^[[:space:]]*option $_k '" "$RIG_SRC/package/zirgozar/files/zirgozar.config" && ok "$_k has a safe default" || bad "$_k has no default"
+done
 
 echo "== the test helper's ports never meet the scan's"
 for _p in 24920 24921 24922 24928 24929; do

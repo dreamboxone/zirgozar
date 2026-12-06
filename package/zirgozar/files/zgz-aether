@@ -23,6 +23,107 @@ fail() { say_message "$1"; printf '%s\n' "$1" >&2; exit 1; }
 
 BIN="$(aether_path)"
 case "$MODE" in version|--version) "$BIN" --version; exit $? ;; esac
+
+# Diagnostics never start, register or change anything. They answer the
+# questions a person asks when a tunnel will not come up: what is configured,
+# which listener belongs to which role, is that listener there, which probe
+# owns the observatory, and how close is this node to the restart guard?
+#   diag    one key=value per line; always exits 0
+#   health  probes each combo exit through its own loopback SOCKS port;
+#           0 all healthy, 3 degraded (WARP answers), 2 WARP does not answer
+if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
+	_aether_type="$(json_top_value "$NODE" type)"
+	_tor_raw="$(aether_field tor)"; _psi_raw="$(aether_field psiphon)"
+	_tor="$(aether_mode_of "$_tor_raw")"; _psi="$(aether_mode_of "$_psi_raw")"
+	_kind="$(aether_combo_kind "$_tor_raw" "$_psi_raw")"
+	_bridge="$(cfg bridge_port 10808)"; _up="$(cfg aether_upstream_port 10809)"
+	_aux="$(cfg aether_aux_port 10810)"; _torp="$(cfg aether_tor_port 10811)"
+	_psip="$(cfg aether_psiphon_port 10812)"
+	_probe_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	case "$_probe_url" in
+		http://*|https://*) case "$_probe_url" in *[[:space:]\"\\]*) _probe_url='https://www.google.com/generate_204' ;; esac ;;
+		*) _probe_url='https://www.google.com/generate_204' ;;
+	esac
+	_probe_to="$(cfg aether_combo_probe_timeout 5)"
+	case "$_probe_to" in ''|*[!0-9]*) _probe_to=5 ;; esac
+	[ "$_probe_to" -ge 1 ] && [ "$_probe_to" -le 30 ] || _probe_to=5
+	_guard="$(cfg_bool aether_combo_restart_guard 1)"
+	_thr="$(cfg aether_combo_restart_threshold 3)"
+	_win="$(cfg aether_combo_restart_window 60)"
+	_max="$(cfg aether_combo_restart_max 60)"
+	printf 'node.type=%s\n' "${_aether_type:-none}"
+	printf 'node.binary=%s\n' "$BIN"
+	if [ -x "$BIN" ]; then printf 'node.installed=1\n'; else printf 'node.installed=0\n'; fi
+	printf 'node.version=%s\n' "$([ -x "$BIN" ] && "$BIN" --version 2>/dev/null | head -1 || echo '')"
+	printf 'combo.kind=%s\n' "$_kind"
+	if [ "$_kind" = combo ]; then printf 'combo.active=1\n'; else printf 'combo.active=0\n'; fi
+	printf 'tor.mode=%s\n' "$_tor"
+	printf 'psiphon.mode=%s\n' "$_psi"
+	[ "$_kind" = combo ] && printf 'exit.warp=combo-warp\n'
+	[ "$_kind" = combo ] || { printf 'exit.tor=%s\n' "$([ "$_tor" = chain ] && echo 'bridge')"; printf 'exit.psiphon=%s\n' "$([ "$_psi" = chain ] && echo 'bridge')"; }
+	[ "$_kind" = combo ] && { [ "$_tor" = chain ] && printf 'exit.tor=combo-tor\n' || printf 'carrier.tor=%s\n' "$_tor"; [ "$_psi" = chain ] && printf 'exit.psiphon=combo-psiphon\n' || printf 'carrier.psiphon=%s\n' "$_psi"; }
+	printf 'listener.bridge=127.0.0.1:%s\n' "$_bridge"
+	printf 'listener.upstream=127.0.0.1:%s\n' "$_up"
+	printf 'listener.warp=127.0.0.1:%s\n' "$_aux"
+	printf 'listener.tor=127.0.0.1:%s\n' "$_torp"
+	printf 'listener.psiphon=127.0.0.1:%s\n' "$_psip"
+	for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
+		if tcp_port_in_use "$_d_p"; then printf 'port.%s=in-use\n' "$_d_p"; else printf 'port.%s=free\n' "$_d_p"; fi
+	done
+	if [ -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || command -v psiphon-tunnel-core >/dev/null 2>&1; then printf 'helper.psiphon=1\n'; else printf 'helper.psiphon=0\n'; fi
+	if [ -x "${BIN%/*}/pt/lyrebird" ] || command -v lyrebird >/dev/null 2>&1; then printf 'helper.lyrebird=1\n'; else printf 'helper.lyrebird=0\n'; fi
+	printf 'probe.url=%s\n' "$_probe_url"
+	printf 'probe.timeout=%s\n' "$_probe_to"
+	printf 'probe.interval=%s\n' "$(cfg aether_combo_probe_interval 30s)"
+	printf 'probe.strategy=%s\n' "$(cfg aether_combo_strategy leastPing)"
+	printf 'probe.fallback=%s\n' "$(cfg aether_combo_fallback combo-warp)"
+	printf 'guard.enabled=%s\n' "$_guard"
+	printf 'guard.threshold=%s\n' "$_thr"
+	printf 'guard.window=%s\n' "$_win"
+	printf 'guard.max=%s\n' "$_max"
+	if [ -r "$ZGZ_RUN/aether-restart.state" ]; then
+		set -- $(cat "$ZGZ_RUN/aether-restart.state" 2>/dev/null)
+		printf 'guard.state=%s %s\n' "${1:-}" "${2:-}"
+	else
+		printf 'guard.state=none\n'
+	fi
+	for _f in "$ZGZ_CONFIG_JSON" "$(cfg config_path '/var/etc/zirgozar.json')"; do
+		[ -r "$_f" ] || continue
+		if grep -q '"observatory"' "$_f" 2>/dev/null; then printf 'generated.observatory=1\n'; else printf 'generated.observatory=0\n'; fi
+		if grep -q '"burstObservatory"' "$_f" 2>/dev/null; then printf 'generated.burstObservatory=1\n'; else printf 'generated.burstObservatory=0\n'; fi
+		if grep -q '"aether-combo-bal"' "$_f" 2>/dev/null; then printf 'generated.comboBalancer=1\n'; else printf 'generated.comboBalancer=0\n'; fi
+		break
+	done
+	[ "$MODE" = health ] || exit 0
+	# Health is measured through the listener Aether serves, on this router.
+	# curl carries the SOCKS request; a missing curl is unknown, never healthy.
+	_warp_ok=0; _other_bad=0
+	_probe_exit() {
+		local _pe_name="$1" _pe_port="$2" _pe_time
+		if ! valid_port "$_pe_port"; then printf 'health.%s=invalid-port\n' "$_pe_name"; [ "$_pe_name" = warp ] || _other_bad=1; return 0; fi
+		if ! tcp_port_in_use "$_pe_port"; then printf 'health.%s=down absent\n' "$_pe_name"; [ "$_pe_name" = warp ] || _other_bad=1; return 0; fi
+		if ! command -v curl >/dev/null 2>&1; then printf 'health.%s=unknown no-curl\n' "$_pe_name"; return 0; fi
+		if _pe_time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$_pe_port" --connect-timeout "$_probe_to" --max-time "$_probe_to" -w '%{time_total}' "$_probe_url" 2>/dev/null)"; then
+			printf 'health.%s=ok %sms\n' "$_pe_name" "$(awk -v t="$_pe_time" 'BEGIN { printf "%d", t * 1000 + 0.5 }')"
+			[ "$_pe_name" != warp ] || _warp_ok=1
+		else
+			printf 'health.%s=down\n' "$_pe_name"
+			[ "$_pe_name" = warp ] || _other_bad=1
+		fi
+	}
+	_probe_exit warp "$_aux"
+	if [ "$_kind" = combo ]; then
+		[ "$_tor" = chain ] && _probe_exit tor "$_torp"
+		[ "$_psi" = chain ] && _probe_exit psiphon "$_psip"
+	elif [ "$_tor" = chain ] || [ "$_psi" = chain ]; then
+		_probe_exit tunnel "$_bridge"
+	fi
+	if [ "$_warp_ok" = 1 ]; then
+		[ "$_other_bad" = 1 ] && exit 3
+		exit 0
+	fi
+	exit 2
+fi
 if [ "$MODE" = test ]; then
 	[ ! -d "$ZGZ_RUN/aether-scan.lock" ] || { echo -2; exit 0; }
 	SID="${2:-}"
@@ -411,7 +512,7 @@ case "$(get psiphon_bundled)" in
 esac
 [ ! -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || set -- "$@" --psiphon-bin "${BIN%/*}/pt/psiphon-tunnel-core"
 [ ! -x "${BIN%/*}/pt/lyrebird" ] || set -- "$@" --tor-pt "${BIN%/*}/pt/lyrebird"
-case "$MODE" in check) exit 0 ;; run|prepare) : ;; *) fail 'Usage: zgz-aether check|prepare|run' ;; esac
+case "$MODE" in check) exit 0 ;; run|prepare) : ;; *) fail 'Usage: zgz-aether check|prepare|run|diag|health' ;; esac
 umask 077
 mkdir -p "$STATE"
 # Account provisioning has its own TLS settings. In particular, ECH can reach
@@ -446,6 +547,58 @@ fi
 # be going down when procd restarts this one, so it is given a few seconds before
 # the clash is reported - by name, rather than as a bind error from deep inside.
 # ZGZ_AETHER_PORT_WAIT=0 turns the wait off.
+# A crash loop is worse than a slow start. procd respawns every five seconds
+# forever, which for Aether means a Tor/Psiphon failure can look like a broken
+# router. Count rapid restarts, and let each one after the threshold wait
+# longer, up to a ceiling. A process that stayed up for the window starts a
+# fresh count. ZGZ_AETHER_RESTART_GUARD=0 turns it off (scan and tests do).
+aether_restart_guard() {
+	[ "${ZGZ_AETHER_RESTART_GUARD:-1}" = "1" ] || return 0
+	[ "$MODE" = run ] || return 0
+	[ "$(cfg_bool aether_combo_restart_guard 1)" = "1" ] || return 0
+	local _rg_thr _rg_win _rg_max _rg_state _rg_now _rg_last _rg_count _rg_over _rg_delay _rg_cap
+	_rg_thr="$(cfg aether_combo_restart_threshold 3)"
+	_rg_win="$(cfg aether_combo_restart_window 60)"
+	_rg_max="$(cfg aether_combo_restart_max 60)"
+	case "$_rg_thr" in ''|*[!0-9]*) _rg_thr=3 ;; esac
+	case "$_rg_win" in ''|*[!0-9]*) _rg_win=60 ;; esac
+	case "$_rg_max" in ''|*[!0-9]*) _rg_max=60 ;; esac
+	[ "$_rg_thr" -ge 2 ] && [ "$_rg_thr" -le 10 ] || _rg_thr=3
+	[ "$_rg_win" -ge 10 ] && [ "$_rg_win" -le 600 ] || _rg_win=60
+	[ "$_rg_max" -ge 1 ] && [ "$_rg_max" -le 300 ] || _rg_max=60
+	_rg_cap="${ZGZ_AETHER_RESTART_SLEEP_MAX:-$_rg_max}"
+	case "$_rg_cap" in ''|*[!0-9]*) _rg_cap="$_rg_max" ;; esac
+	[ "$_rg_cap" -le "$_rg_max" ] || _rg_cap="$_rg_max"
+	_rg_state="$ZGZ_RUN/aether-restart.state"
+	_rg_now="$(date +%s 2>/dev/null || echo 0)"
+	_rg_last=""; _rg_count=0
+	if [ -r "$_rg_state" ]; then
+		read -r _rg_last _rg_count < "$_rg_state" 2>/dev/null || :
+	fi
+	case "$_rg_last" in ''|*[!0-9]*) _rg_last=0 ;; esac
+	case "$_rg_count" in ''|*[!0-9]*) _rg_count=0 ;; esac
+	if [ "$_rg_last" -gt 0 ] && [ "$_rg_now" -ge "$_rg_last" ] && [ $((_rg_now - _rg_last)) -lt "$_rg_win" ]; then
+		_rg_count=$((_rg_count + 1))
+	else
+		_rg_count=1
+	fi
+	_rg_delay=0
+	if [ "$_rg_count" -ge "$_rg_thr" ]; then
+		_rg_delay=1
+		_rg_over=$((_rg_count - _rg_thr))
+		while [ "$_rg_over" -gt 0 ] && [ "$_rg_delay" -lt "$_rg_cap" ]; do
+			_rg_delay=$((_rg_delay * 2)); _rg_over=$((_rg_over - 1))
+		done
+		[ "$_rg_delay" -le "$_rg_cap" ] || _rg_delay="$_rg_cap"
+	fi
+	{ printf '%s %s\n' "$_rg_now" "$_rg_count" > "$_rg_state.new"; } 2>/dev/null && mv -f "$_rg_state.new" "$_rg_state" 2>/dev/null || :
+	if [ "$_rg_count" -ge "$_rg_thr" ]; then
+		log "Aether: rapid restart $_rg_count inside ${_rg_win}s - waiting ${_rg_delay}s before starting again. Tor or Psiphon may be failing; check Runtime Logs and the combo health output."
+		note "rapid restart guard: waiting ${_rg_delay}s after restart $_rg_count"
+		[ "$_rg_delay" -le 0 ] || sleep "$_rg_delay"
+	fi
+}
+aether_restart_guard
 _waited=0; _wait_max="${ZGZ_AETHER_PORT_WAIT:-6}"
 case "$_wait_max" in ''|*[!0-9]*) _wait_max=6 ;; esac
 while :; do
@@ -466,4 +619,5 @@ done
 [ "$(get ech)" != 1 ] || set -- "$@" --ech auto
 [ -z "$(get ech_config)" ] || set -- "$@" --ech "$(get ech_config)"
 [ -z "$API_ADDRESS" ] || set -- "$@" "$API_FLAG" "$API_ADDRESS"
+log "Aether: start id=$ID kind=$(aether_combo_kind "$TOR" "$PSIPHON") tor=$TOR psiphon=$PSIPHON protocol=$PROTO transport=$TRANSPORT listeners=bridge:$PORT upstream:$UPORT warp:$AUXPORT tor:$TORPORT psiphon:$PSIPORT"
 exec "$@"

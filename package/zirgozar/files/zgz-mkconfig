@@ -567,7 +567,7 @@ $(printf '%s\n' "$_bo" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"socks$so
 		case "$_sre" in ''|*[!0-9]*) _sre=1 ;; esac
 		case "$_sti" in ''|0|*[!0-9]*) _sti=1 ;; esac
 		case "$_surl" in http://*|https://*) : ;; *) _surl="https://www.google.com/generate_204" ;; esac
-		[ -n "$socks_probe_url" ] || { socks_probe_url="$_surl"; socks_probe_min="$_sti"; }
+		[ -n "$socks_probe_url" ] || socks_probe_url="$_surl"
 		printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_bal" "$port" "$_main" "$_sre" "$_sto" "$_sti" "$_srs" "$_surl" >> "$SOCKSW_TSV.new"
 		_own=1
 	elif [ "$_main" != "proxy" ]; then
@@ -583,7 +583,8 @@ SOCKSW_TSV="$ZGZ_RUN/socksw.tsv"
 socks_balancers=""
 socks_subjects=""
 socks_probe_url=""
-socks_probe_min=1
+# The interval is explicit: Auto Switch chooses an address, not a cadence.
+# Leaving it empty used to fall back to the testing time as if it were minutes.
 socks_probe_interval=""
 : > "$SOCKSW_TSV.new" 2>/dev/null || true
 if [ "$(cfg_bool socks_enabled 0)" = "1" ] && [ -r /lib/functions.sh ]; then
@@ -986,6 +987,17 @@ balancing_rule=""
 balancing_fallback="direct"
 observatory=""
 burst_observatory=""
+# One probe object, whatever asks for it. Ownership is decided once, after the
+# balancing node and the combination have both been read, and the object is
+# built from state - never by editing JSON with sed.
+probe_owner=""
+probe_kind=""
+probe_url=""
+probe_interval=""
+probe_concurrency=true
+probe_subjects=""
+probe_burst_sampling=3
+probe_burst_timeout="5s"
 active_balancing=""
 if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 	: > "$ZGZ_RUN/balancing.instances"
@@ -1054,18 +1066,26 @@ $(printf '%s\n' "$_bal_fb" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$bal
 				;;
 		esac
 		_bal_probe="$(uci -q get "zirgozar.$active_balancing.probeInterval" 2>/dev/null)" || _bal_probe="1m"
-		printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$' || _bal_probe="1m"
+		if ! printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+			warn "balancing node '$active_balancing': probe interval '$_bal_probe' is not like 30s, 2m or 1h - 1m is used"
+			_bal_probe=1m
+		else
+			case "$_bal_probe" in [1-4]s) warn "balancing node '$active_balancing': probing every $_bal_probe would load its members - 1m is used"; _bal_probe=1m ;; esac
+		fi
 		_bal_url="$(uci -q get "zirgozar.$active_balancing.probeUrl" 2>/dev/null)" || _bal_url="https://www.google.com/generate_204"
-		case "$_bal_strategy" in
-			# random and roundRobin also require an observatory when a
-			# fallbackTag is set; otherwise Xray refuses to start.
-			random|roundRobin|leastPing)
-				observatory="\"observatory\":{\"subjectSelector\":[\"bal-$active_balancing-\"],\"probeUrl\":\"$(json_escape "$_bal_url")\",\"probeInterval\":\"$_bal_probe\",\"enableConcurrency\":true},"
-				;;
-			leastLoad)
-				burst_observatory="\"burstObservatory\":{\"subjectSelector\":[\"bal-$active_balancing-\"],\"pingConfig\":{\"destination\":\"$(json_escape "$_bal_url")\",\"interval\":\"$_bal_probe\",\"sampling\":3,\"timeout\":\"5s\"}},"
-				;;
+		case "$_bal_url" in
+			http://*|https://*) case "$_bal_url" in *[[:space:]\"\\]*) warn "balancing node '$active_balancing': the probe address has characters that cannot be in an address - the default is used"; _bal_url="https://www.google.com/generate_204" ;; esac ;;
+			*) warn "balancing node '$active_balancing': the probe address is not http(s) - the default is used"; _bal_url="https://www.google.com/generate_204" ;;
 		esac
+		probe_owner=balancing
+		probe_url="$_bal_url"
+		probe_interval="$_bal_probe"
+		probe_concurrency=true
+		case "$_bal_strategy" in
+			leastLoad) probe_kind=burst ;;
+			*) probe_kind=observatory ;;
+		esac
+		probe_subjects="\"bal-$active_balancing-\""
 		balancing_entries="{\"tag\":\"balancer-$active_balancing\",\"selector\":[$balancing_selector],\"fallbackTag\":\"$balancing_fallback\",\"strategy\":{\"type\":\"$_bal_strategy\"}}"
 		balancing_rule="{\"type\":\"field\",\"inboundTag\":[\"balance-$active_balancing\"],\"balancerTag\":\"balancer-$active_balancing\"}"
 	else
@@ -1114,7 +1134,35 @@ if [ "$aether_combo_on" = 1 ]; then
 	# Strategy, probe address and probe interval are the user's to set, and a
 	# value that cannot work is said to be wrong - not silently replaced.
 	_co_strategy="$(cfg aether_combo_strategy leastPing)"
-	case "$_co_strategy" in random|roundRobin|leastPing) : ;; *) warn "Aether combo: strategy '$_co_strategy' is not leastPing, random or roundRobin - leastPing is used"; _co_strategy=leastPing ;; esac
+	case "$_co_strategy" in
+		urltest)
+			# sing-box calls the latency test urltest; Xray's name is leastPing.
+			warn "Aether combo: 'urltest' is sing-box's name for the latency strategy - leastPing is used in the Xray core"
+			_co_strategy=leastPing ;;
+		leastPing|random|roundRobin) : ;;
+		*)
+			warn "Aether combo: strategy '$_co_strategy' is not leastPing, random, roundRobin or urltest - leastPing is used"
+			_co_strategy=leastPing ;;
+	esac
+	# random and roundRobin do not rank by observed health. A guard can make the
+	# combination use leastPing instead; it is opt-in so an explicit choice is
+	# never silently rewritten.
+	if [ "$(cfg_bool aether_combo_health_guard 0)" = "1" ]; then
+		case "$_co_strategy" in
+			random|roundRobin)
+				warn "Aether combo: health guard is on - '$_co_strategy' would not shed a failed exit; leastPing is used for the combo"
+				_co_strategy=leastPing ;;
+		esac
+	else
+		case "$_co_strategy" in
+			random|roundRobin) log_step "Aether combo: $_co_strategy does not rank exits by observed health; combo-warp is the fallback and Aether combo health guard can be enabled if needed" ;;
+		esac
+	fi
+	_co_fallback="$(cfg aether_combo_fallback combo-warp)"
+	case "$_co_fallback" in
+		combo-warp|none) : ;;
+		*) warn "Aether combo: fallback '$_co_fallback' is not combo-warp or none - combo-warp is used"; _co_fallback=combo-warp ;;
+	esac
 	_co_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
 	case "$_co_url" in
 		http://*|https://*) case "$_co_url" in *[[:space:]\"\\]*) warn "Aether combo: the probe address has characters that cannot be in an address - the default is used"; _co_url='https://www.google.com/generate_204' ;; esac ;;
@@ -1128,7 +1176,9 @@ if [ "$aether_combo_on" = 1 ]; then
 	fi
 	socks_outbounds="$socks_outbounds
 $_co_out"
-	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel],\"fallbackTag\":\"combo-warp\",\"strategy\":{\"type\":\"$_co_strategy\"}}"
+	_co_fb_json=''
+	[ "$_co_fallback" = none ] || _co_fb_json=',"fallbackTag":"combo-warp"'
+	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel]$_co_fb_json,\"strategy\":{\"type\":\"$_co_strategy\"}}"
 	socks_subjects="${socks_subjects:+$socks_subjects,}\"combo-\""
 	_co_conc="$(cfg aether_combo_probe_concurrency 1)"
 	case "$_co_conc" in
@@ -1136,21 +1186,6 @@ $_co_out"
 		0|false) _co_conc=false ;;
 		*) warn "Aether combo: probe concurrency '$_co_conc' is not 0 or 1 - the exits are probed one at a time"; _co_conc=false ;;
 	esac
-	# There is one probe, whatever uses it. If a SOCKS port's Auto Switch or
-	# the balancing node already chose its address and interval, those stay
-	# exactly as the user set them and the combination is probed with them;
-	# only when nothing else is probing does the combination bring its own.
-	# The object itself may be an observatory or a burstObservatory; which one
-	# is only known below, so its interval is not set here.
-	if [ -n "$observatory" ] || [ -n "$burst_observatory" ]; then
-		_co_owner='the balancing node'
-		[ -z "$socks_probe_url" ] || _co_owner="$socks_probe_url"
-		log_step "Aether combo: the existing probe of $_co_owner stays in charge; aether_combo_probe_url, aether_combo_probe_interval and aether_combo_probe_concurrency apply only when nothing else probes"
-	elif [ -n "$socks_probe_url" ]; then
-		log_step "Aether combo: probed with the SOCKS port's Auto Switch address ($socks_probe_url); aether_combo_probe_url, aether_combo_probe_interval and aether_combo_probe_concurrency do not override it"
-	else
-		socks_probe_url="$_co_url"; socks_probe_interval="$_co_iv"; socks_probe_concurrency="$_co_conc"
-	fi
 	# Ahead of everything else: this traffic has already been through the global
 	# rules once, on its way in, and must not be sent back to loopback. UDP goes
 	# first and always to WARP - Tor and Psiphon carry TCP only, so a datagram
@@ -1158,22 +1193,64 @@ $_co_out"
 	rules="{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"network\":\"udp\",\"outboundTag\":\"combo-warp\"},{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"balancerTag\":\"aether-combo-bal\"},$rules"
 	log_step "Aether: Tor + Psiphon combined tunnel, exits balanced by $_co_strategy"
 fi
-# The SOCKS ports' Auto Switch balancers beside the balancing node's, and
-# their nodes probed by the same observatory - there is only one.
+# The SOCKS ports' Auto Switch balancers beside the balancing node's.
 _all_bal="$balancing_entries"
 [ -n "$socks_balancers" ] && _all_bal="${_all_bal:+$_all_bal,}$socks_balancers"
 [ -n "$_all_bal" ] && balancers_block=",\"balancers\":[$_all_bal]"
-if [ -n "$socks_subjects" ]; then
-	# Add the subjects to whichever probe object already exists. leastLoad
-	# uses burstObservatory; a combination there must not create a second
-	# observatory beside it - nor be left with no probe at all.
-	if [ -n "$observatory" ]; then
-		observatory="$(printf '%s' "$observatory" | sed "s/\"subjectSelector\":\[/\"subjectSelector\":[$socks_subjects,/")"
-	elif [ -n "$burst_observatory" ]; then
-		burst_observatory="$(printf '%s' "$burst_observatory" | sed "s/\"subjectSelector\":\[/\"subjectSelector\":[$socks_subjects,/")"
+
+# There is exactly one probe object. Ownership, in order: the balancing node
+# (it already chose an address and interval), a SOCKS port's Auto Switch, then
+# the combination itself. A later owner never rewrites an earlier one; it only
+# adds the combo subjects to the one probe that exists.
+probe_add_subject() {
+	local _pas_quote _pas_escaped
+	_pas_escaped="$(json_escape "$1")"
+	_pas_quote="\"$_pas_escaped\""
+	case ",$probe_subjects," in *",$_pas_quote,"*) return 0 ;; esac
+	probe_subjects="${probe_subjects:+$probe_subjects,}$_pas_quote"
+}
+if [ "$probe_owner" = balancing ]; then
+	[ -z "$socks_subjects" ] || probe_subjects="$probe_subjects,$socks_subjects"
+elif [ -n "$socks_probe_url" ]; then
+	probe_owner=auto
+	probe_kind=observatory
+	probe_url="$socks_probe_url"
+	# Auto Switch chooses an address, not an interval. The combination's
+	# interval is the only explicit one in this case; 1m remains the fallback.
+	probe_interval="${socks_probe_interval:-${_co_iv:-1m}}"
+	probe_concurrency="${socks_probe_concurrency:-true}"
+	probe_subjects="$socks_subjects"
+elif [ "$aether_combo_on" = 1 ]; then
+	probe_owner=combo
+	probe_kind=observatory
+	probe_url="$_co_url"
+	probe_interval="$_co_iv"
+	probe_concurrency="$_co_conc"
+fi
+[ "$aether_combo_on" = 1 ] && probe_add_subject 'combo-'
+if [ -n "$probe_owner" ]; then
+	case "$probe_url" in
+		http://*|https://*) case "$probe_url" in *[[:space:]\"\\]*) warn "Aether combo: the one probe address has characters that cannot be in an address - the default is used"; probe_url="https://www.google.com/generate_204" ;; esac ;;
+		*) warn "Aether combo: the one probe address is not http(s) - the default is used"; probe_url="https://www.google.com/generate_204" ;;
+	esac
+	if ! printf '%s\n' "$probe_interval" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+		warn "Aether combo: probe interval '$probe_interval' is invalid - 1m is used"
+		probe_interval=1m
 	else
-		observatory="\"observatory\":{\"subjectSelector\":[$socks_subjects],\"probeUrl\":\"$(json_escape "$socks_probe_url")\",\"probeInterval\":\"${socks_probe_interval:-${socks_probe_min}m}\",\"enableConcurrency\":${socks_probe_concurrency:-true}},"
+		case "$probe_interval" in [1-4]s) warn "Aether combo: probing every $probe_interval would load the exits - 5s is used"; probe_interval=5s ;; esac
 	fi
+	case "$probe_kind" in
+		burst)
+			burst_observatory="\"burstObservatory\":{\"subjectSelector\":[$probe_subjects],\"pingConfig\":{\"destination\":\"$(json_escape "$probe_url")\",\"interval\":\"$probe_interval\",\"sampling\":$probe_burst_sampling,\"timeout\":\"$probe_burst_timeout\"}},"
+			;;
+		*)
+			observatory="\"observatory\":{\"subjectSelector\":[$probe_subjects],\"probeUrl\":\"$(json_escape "$probe_url")\",\"probeInterval\":\"$probe_interval\",\"enableConcurrency\":$probe_concurrency},"
+			;;
+	esac
+	log_step "Aether: one probe owner=$probe_owner object=$probe_kind url=$probe_url interval=$probe_interval"
+fi
+if [ "$aether_combo_on" = 1 ]; then
+	log_step "Aether combo: selector=[${_co_sel}] fallback=$_co_fallback strategy=$_co_strategy"
 fi
 
 # Every node something here dials through, as outbounds of their own.

@@ -3,6 +3,9 @@
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 set -eu
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+# A scan starts and stops Aether by design; it must never trip the restart guard
+# that protects a real tunnel. The service run keeps the configured default.
+export ZGZ_AETHER_RESTART_GUARD=0
 MODE="${1:-}"; SID="${2:-}"
 case "$SID" in ''|*[!A-Za-z0-9_]*) printf '{"ok":false,"error":"Invalid Aether account identifier."}\n'; exit 1 ;; esac
 [ "${#SID}" -le 64 ] || { printf '{"ok":false,"error":"Invalid Aether account identifier."}\n'; exit 1; }

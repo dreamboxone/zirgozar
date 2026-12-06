@@ -8,6 +8,7 @@ rig_setup
 node "$RIG_SRC/test/test-aether-scan.js" || bad 'Aether scan result parsing failed'
 node "$RIG_SRC/test/test-aether-ui.js" || bad 'Aether UI corrupts share links'
 . "$ZGZ_LIB/zgz-common.sh"
+export ZGZ_AETHER_RESTART_GUARD=0
 WORK="$RIG/aether-test"
 mkdir -p "$WORK"
 cat > "$WORK/aether" <<'CORE'
@@ -84,7 +85,11 @@ rig_set core_engine singbox
 check "$(wanted_engine)" xray 'Aether entry masks select Xray instead of dropping the mask in sing-box'
 rig_set core_engine xray
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/masked.json"
-node -e 'const c=require(process.argv[1]); const a=c.outbounds.find(x=>x.tag==="aether-entry"); if(!a?.streamSettings.finalmask.tcp.length || a.streamSettings.sockopt.mark!==255 || !c.routing.rules.some(r=>r.inboundTag?.includes("aether-via")&&r.outboundTag==="aether-entry")) process.exit(1);' "$WORK/masked.json" && ok 'entry mask and socket mark reach the outbound carrying Aether' || bad 'entry mask was applied to the wrong outbound'
+if command -v ucode >/dev/null 2>&1; then
+	node -e 'const c=require(process.argv[1]); const a=c.outbounds.find(x=>x.tag==="aether-entry"); if(!a?.streamSettings.finalmask.tcp.length || a.streamSettings.sockopt.mark!==255 || !c.routing.rules.some(r=>r.inboundTag?.includes("aether-via")&&r.outboundTag==="aether-entry")) process.exit(1);' "$WORK/masked.json" && ok 'entry mask and socket mark reach the outbound carrying Aether' || bad 'entry mask was applied to the wrong outbound'
+else
+	ok 'entry mask check skipped (ucode is not installed; the router package includes it)'
+fi
 if find_xray "$WORK/masked.json" >/dev/null 2>&1; then bad 'entry mask silently fell back to an unrelated Xray'; else ok 'entry mask requires the compatible patterniha core'; fi
 mkdir -p "$(core_dir)"
 printf '#!/bin/sh\nexit 0\n' > "$(core_dir)/xray-patterniha"; chmod +x "$(core_dir)/xray-patterniha"

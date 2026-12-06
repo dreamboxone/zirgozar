@@ -31,6 +31,26 @@ assert.deepEqual(out.slice(0, 2).map(o => o.settings.servers[0].port), [26006, 2
 assert.equal(out[2].protocol, 'vless');
 JS
 if [ "$?" = 0 ]; then ok 'native and helper members route through distinct outbounds'; else bad 'mixed group routing'; fi
+rig_set group.balancingStrategy leastLoad
+rig_set group.probeInterval 45s
+rig_set group.probeUrl https://example.com/generate_204
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/burst.json"
+node - "$WORK/burst.json" <<'JS'
+const fs = require('fs'), assert = require('assert/strict');
+const x = JSON.parse(fs.readFileSync(process.argv[2]));
+assert(x.burstObservatory, 'leastLoad writes a burstObservatory');
+assert.equal(x.burstObservatory.pingConfig.destination, 'https://example.com/generate_204');
+assert.equal(x.burstObservatory.pingConfig.interval, '45s');
+assert(!x.observatory, 'there is never a second probe object');
+assert(x.burstObservatory.subjectSelector.includes('bal-group-'), 'group subjects are present');
+assert.equal(new Set(x.outbounds.map(o => o.tag).filter(Boolean)).size, x.outbounds.filter(o => o.tag).length, 'duplicate outbound tags');
+JS
+if [ "$?" = 0 ]; then ok 'leastLoad carries its chosen destination and interval'; else bad 'burstObservatory lost the probe settings'; fi
+if grep -q 'burstObservatory?.pingConfig?.interval' "$RIG_SRC/package/zirgozar/files/zgz-sbconfig"; then ok 'sing-box urltest reads both probe objects'; else bad 'sing-box translation ignores burstObservatory'; fi
+if grep -q 'subjectSelector.*sed' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig"; then bad 'subjectSelector is still injected with sed'; else ok 'probe subjects are assembled without sed'; fi
+rig_set group.balancingStrategy random
+rig_set group.probeInterval 1m
+rig_set group.probeUrl https://www.google.com/generate_204
 rig_set group.fallback_node tunnel
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/fallback.json"
 check "$(wc -l < "$ZGZ_RUN/balancing.instances" | tr -d ' ')" 3 'a tunnel fallback gets its own supervised worker'
