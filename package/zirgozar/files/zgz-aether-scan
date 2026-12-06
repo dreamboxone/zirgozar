@@ -29,7 +29,7 @@ case "$MODE" in
 	start)
 		if [ -d "$ZGZ_RUN/aether-url.lock" ]; then printf '{"ok":false,"error":"Another Aether test is running."}\n'; exit 1; fi
 		if bridge_is_aether && tunnel_running; then
-			_live="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json" | head -1)"
+			_live="$(bridge_id)" || _live=""
 			if [ "$_live" = "$SID" ]; then printf '{"ok":false,"error":"Stop this Aether connection before scanning its account."}\n'; exit 1; fi
 		fi
 		if ! mkdir "$LOCK" 2>/dev/null; then
@@ -84,6 +84,11 @@ for _sockets in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
 		fail_scan 'An Aether scan port is already in use.'
 	fi
 done
+# The scan's five ports (24923-24927) are fixed, so the router's own listeners
+# must not be on any of them: the scan would start, and its core would fail to
+# bind. Said before anything starts, by name.
+_scan_clash="$(router_port_clashes 24923 24924 24925 24926 24927)"
+[ -z "$_scan_clash" ] || fail_scan "An Aether scan port is already a port of the router ($_scan_clash)."
 UCI_BIN="$(command -v uci)"
 uci export zirgozar > "$WORK/config/zirgozar"
 printf '#!/bin/sh\nexec "%s" -c "%s/config" "$@"\n' "$UCI_BIN" "$WORK" > "$WORK/bin/uci"

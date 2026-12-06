@@ -29,6 +29,22 @@ prepare() {
 	row="$(cat)"
 	proto="$(printf '%s' "$row" | cut -f3)"
 	case "$proto" in ''|balancing|shunt) return 1 ;; esac
+	# A slot owns six consecutive ports from 26000 + slot * 6. They are derived,
+	# not chosen, so the only way to keep them from meeting a port somebody set
+	# is to look before the member exists: the router's own listeners and the
+	# main tunnel's Aether ports. A member that would collide is left out, said
+	# by name in the log, instead of failing later on a bind error.
+	_slot_ports="$((26000 + slot * 6)) $((26000 + slot * 6 + 1)) $((26000 + slot * 6 + 2)) $((26000 + slot * 6 + 3)) $((26000 + slot * 6 + 4)) $((26000 + slot * 6 + 5))"
+	_slot_clash="$(router_port_clashes $_slot_ports)"
+	for _slot_opt in bridge_port aether_upstream_port aether_aux_port aether_tor_port aether_psiphon_port; do
+		_slot_v="$(cfg "$_slot_opt" '')"
+		valid_port "$_slot_v" || continue
+		ports_distinct "$(port_num "$_slot_v")" $_slot_ports || _slot_clash="${_slot_clash:+$_slot_clash }$_slot_opt=$_slot_v"
+	done
+	if [ -n "$_slot_clash" ]; then
+		warn "Balancing member $slot is left out: its ports $((26000 + slot * 6))-$((26000 + slot * 6 + 5)) are already set for the router ($_slot_clash)"
+		return 1
+	fi
 	root="$ZGZ_RUN/balancing"
 	umask 077
 	mkdir -p "$root"

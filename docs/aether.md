@@ -216,3 +216,16 @@ aether://?protocol=masque&transport=h2&scan=verified&ip=v4&sni=www.cloudflare.co
 ### آزمون‌ها
 
 `test/test-aether-hardening.sh` (همراه `test/test-aether-diag.js`) همهٔ موارد بالا را می‌آزماید و در `test/run.sh` است.
+
+## دور ششم ممیزی: یک خواننده، یک فهرست درگاه، یک مالک probe
+
+* **فقط یک خواندن‌گر JSON:** شناسهٔ حساب (`id`) و تنظیمات ورودی (`dialMode`، `fm`) و نام‌های راه‌اندازی DNS (`endpoint`، `outer`، `inner`، `api_host` …) پیش‌تر با `sed` / `grep -o` / `ucode` از `bridge.json` خوانده می‌شدند؛ یک `id` تو در تو می‌توانست «آخرین `"id":"…"` روی خط» را ببرد. اکنون همه از `json_top_value` (تابع‌های `bridge_id` و `aether_entry_setting`) می‌آیند، و حالت `zgz-aether test` دیگر `jsonfilter` ندارد. `zgz-aether check` برای سندی که خواندن‌گر سخت‌گیر رد می‌کند پیام روشن می‌دهد و `preflight.config=fail` می‌گذارد.
+* **درگاه‌های SOCKS/HTTP خود روتر:** الگوی `sed` قبلی (`^.zirgozar\.socks…`) هیچ‌گاه با خروجی واقعی `uci show` (`zirgozar.socks1.port=` یا `zirgozar.@socks[0].port=`) جور نمی‌شد، پس برخورد با آن‌ها هرگز دیده نمی‌شد. `router_socks_ports` اکنون نوع بخش را از خط `=socks` می‌خواند (نام نامحدود، ناشناس هم) و `router_listener_ports` / `router_port_clashes` یک فهرست مشترک برای `zgz-aether` (check، preflight، diag)، `zgz-aether-scan` (۲۴۹۲۳–۲۴۹۲۷)، تست URL (۲۴۹۲۰–۲۴۹۲۲ و ۲۴۹۲۸–۲۴۹۲۹) و اسلات‌های `zgz-balancing` (`26000 + slot * 6` تا `+5`، و نیز درگاه‌های Aether اصلی) است. عضوی که با درگاه تنظیم‌شده برخورد کند کنار گذاشته می‌شود و نام درگاه در لاگ می‌آید.
+* **مالک probe و راهبرد:** `probe.strategy.*` همیشه راهبرد مالک probe است (`balancing`، `auto` یا `combo`). راهبرد توازن‌گر خود ترکیب در کلیدهای جدا `combo.strategy.requested` / `combo.strategy.effective` (و در فایل state: `combo_strategy.*`، `combo_fallback`) می‌آید؛ پیش‌تر کنار مالک `balancing` یا `auto` راهبرد ترکیب روی راهبرد مالک می‌نشست. بدون ترکیب، هر دو `n/a` هستند.
+* **`diag`:** `remediation.port.*` فقط برای درگاه‌هایی است که Aether در همان حالت می‌بندد (درگاه Tor/Psiphon بیرون از ترکیب نه) و هر عدد مشترک یک‌بار شمرده می‌شود؛ کلید `ports.router_clash` و `remediation.ports.router` برخورد با درگاه خود روتر را نشان می‌دهد. خروجی `--json` هر بایت کنترلی را به `\u00XX` درمی‌آورد تا سند همیشه JSON معتبر بماند.
+* **`health`:** Aether ساده (بدون Tor و Psiphon) هم یک تونل است و روی درگاه bridge اندازه‌گیری می‌شود (`health.tunnel.*`، کد ۰ یا ۲)؛ فقط پیکربندی غیر-Aether «قابل‌اجرا نیست» می‌ماند. جملهٔ `fallback.impact` برای تک‌انتقال دقیقاً می‌گوید ترافیک از دست می‌رود، نه «منتقل می‌شود».
+* **`preflight`:** خط `preflight.config` (سازگاری نوع/سند)، `preflight.listeners` (درگاه اشغال‌شده = هشدار، نه رد) و برخورد با روتر از همان فهرست مشترک.
+
+### آزمون‌ها (دور ششم)
+
+`test/test-aether-audit.sh` (۹۷ بررسی) و `test/test-aether-json-fuzz.sh` (مقایسهٔ `json_top_value` زیر mawk و BusyBox awk با `JSON.parse` روی ۴۰۰ سند جهش‌یافته) در `test/run.sh` هستند.

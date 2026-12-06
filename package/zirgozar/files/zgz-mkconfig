@@ -161,7 +161,6 @@ aether_via="$(aether_via)" || aether_via=""
 _aether_out=direct
 _aether_entry=''
 if bridge_is_aether && [ -z "$aether_via" ]; then
-	_ae_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json")"
 	_ae_mask="$(aether_entry_setting fm)" || _ae_mask=''
 	_ae_mode="$(aether_entry_setting dialMode)" || _ae_mode=''
 	case "$_ae_mode" in *[!A-Za-z0-9_.-]*) echo 'Invalid Aether dialMode name.' >&2; exit 1 ;; esac
@@ -1002,6 +1001,13 @@ probe_strategy_requested=""
 probe_strategy_effective=""
 probe_health_guard="$(cfg_bool aether_combo_health_guard 0)"
 probe_fallback="n/a"
+# What the combination's own balancer was given. These are kept apart from the
+# probe's: the probe has one owner (the balancing node, an Auto Switch port, or
+# the combination), and the strategy of the owner is not the strategy of a
+# balancer that merely adds its exits to that owner's probe.
+combo_strategy_requested="n/a"
+combo_strategy_effective="n/a"
+combo_fallback="n/a"
 active_balancing=""
 if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 	: > "$ZGZ_RUN/balancing.instances"
@@ -1145,7 +1151,7 @@ if [ "$aether_combo_on" = 1 ]; then
 	# Strategy, probe address and probe interval are the user's to set, and a
 	# value that cannot work is said to be wrong - not silently replaced.
 	_co_strategy_raw="$(cfg aether_combo_strategy leastPing)"
-	probe_strategy_requested="$_co_strategy_raw"
+	combo_strategy_requested="$_co_strategy_raw"
 	_co_strategy="$_co_strategy_raw"
 	case "$_co_strategy" in
 		urltest)
@@ -1171,13 +1177,13 @@ if [ "$aether_combo_on" = 1 ]; then
 			random|roundRobin) log_step "Aether combo: $_co_strategy does not rank exits by observed health; combo-warp is the fallback and Aether combo health guard can be enabled if needed" ;;
 		esac
 	fi
-	probe_strategy_effective="$_co_strategy"
+	combo_strategy_effective="$_co_strategy"
 	_co_fallback="$(cfg aether_combo_fallback combo-warp)"
 	case "$_co_fallback" in
 		combo-warp|none) : ;;
 		*) warn "Aether combo: fallback '$_co_fallback' is not combo-warp or none - combo-warp is used"; _co_fallback=combo-warp ;;
 	esac
-	probe_fallback="$_co_fallback"
+	combo_fallback="$_co_fallback"
 	_co_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
 	case "$_co_url" in
 		http://*|https://*) case "$_co_url" in *[[:space:]\"\\]*) warn "Aether combo: the probe address has characters that cannot be in an address - the default is used"; _co_url='https://www.google.com/generate_204' ;; esac ;;
@@ -1267,6 +1273,10 @@ if [ "$probe_owner" = balancing ]; then
 elif [ -n "$socks_probe_url" ]; then
 	probe_owner=auto
 	probe_kind=observatory
+	# Auto Switch balancers are always leastPing (see socks_one).
+	probe_strategy_requested=leastPing
+	probe_strategy_effective=leastPing
+	probe_fallback=n/a
 	probe_url="$socks_probe_url"
 	# Auto Switch chooses an address, not an interval. The combination's
 	# interval is the only explicit one in this case; 1m remains the fallback.
@@ -1277,6 +1287,9 @@ elif [ -n "$socks_probe_url" ]; then
 elif [ "$aether_combo_on" = 1 ]; then
 	probe_owner=combo
 	probe_kind=observatory
+	probe_strategy_requested="$combo_strategy_requested"
+	probe_strategy_effective="$combo_strategy_effective"
+	probe_fallback="$combo_fallback"
 	probe_url="$_co_url"
 	probe_interval="$_co_iv"
 	probe_concurrency="$_co_conc"
@@ -1320,6 +1333,9 @@ _probe_state="$ZGZ_RUN/aether-probe.state"
 	printf 'strategy.effective=%s\n' "${probe_strategy_effective:-}"
 	printf 'health_guard=%s\n' "${probe_health_guard:-0}"
 	printf 'fallback=%s\n' "${probe_fallback:-n/a}"
+	printf 'combo_strategy.requested=%s\n' "${combo_strategy_requested:-n/a}"
+	printf 'combo_strategy.effective=%s\n' "${combo_strategy_effective:-n/a}"
+	printf 'combo_fallback=%s\n' "${combo_fallback:-n/a}"
 	printf 'subjects=%s\n' "$(printf '%s' "$probe_subjects" | tr -d '"')"
 	printf 'combo=%s\n' "${aether_combo_on:-0}"
 	printf 'end=1\n'
@@ -1553,8 +1569,12 @@ if bridge_is_aether; then
 	# Enrollment, ECH and Tor bridge discovery run before Aether's SOCKS
 	# listener opens. Their DNS must leave by its entry node as well.
 	_ab_names='"domain:cloudflareclient.com","full:api.devices.cloudflare.com","domain:cloudflareaccess.com","domain:torproject.org","full:cloudflare-ech.com","full:www.cloudflare.com","full:s3.amazonaws.com"'
-	_ab_extra="$(grep -oE '"(endpoint|outer|inner|h2_peer|ech_domain|ech_dns|api_address|api_host|api_sni|api_ech_dns)":"[^"]*"' "$ZGZ_ETC/bridge.json" |
-		sed 's/^"[a-z_]*":"//; s/"$//; s|^https://||; s|/.*||; s|@.*||; s/:[0-9]*$//' |
+	# Read one named member at a time by the strict scanner: a raw grep over
+	# the document also found these names inside nested objects and inside
+	# other strings, so a name the helper never uses could be let past the
+	# router's DNS rules.
+	_ab_extra="$(for _ab_key in endpoint outer inner h2_peer ech_domain ech_dns api_address api_host api_sni api_ech_dns; do json_top_value "$ZGZ_ETC/bridge.json" "$_ab_key"; done |
+		sed 's|^https://||; s|/.*||; s|@.*||; s/:[0-9]*$//' |
 		grep -E '^[A-Za-z0-9.-]+$' | grep '[a-zA-Z]' | sort -u |
 		awk 'NF { printf ",\"full:%s\"", $0 }')"
 	_ab_names="$_ab_names$_ab_extra"

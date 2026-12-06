@@ -71,10 +71,13 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 					c = substr(s, k, 1)
 					if (c == "\\") o = o "\\\\"
 					else if (c == "\"") o = o "\\\""
+					# A control byte inside a string makes the document invalid JSON.
+					else if (c in ORD) o = o sprintf("\\u%04x", ORD[c])
 					else o = o c
 				}
 				return o
 			}
+			BEGIN { for (j = 1; j < 32; j++) ORD[sprintf("%c", j)] = j; ORD[sprintf("%c", 127)] = 127 }
 			# Small whole numbers are numbers; everything else is text.
 			function val(v) {
 				if (length(v) <= 9 && v ~ /^(0|[1-9][0-9]*)$/) return v
@@ -145,7 +148,7 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 	# Run-state files: each one is judged by the same validator the writer and
 	# the guard use, and the answer is printed - never guessed from a half file.
 	_probe_state="$ZGZ_RUN/aether-probe.state"
-	_st_probe=missing; _po=unknown; _pk=unknown; _pu=''; _pi=''; _pc=''; _psr=''; _pse=''; _phg=''; _pfb=''; _pcombo=''
+	_st_probe=missing; _po=unknown; _pk=unknown; _pu=''; _pi=''; _pc=''; _psr=''; _pse=''; _phg=''; _pfb=''; _pcombo=''; _pcsr=''; _pcse=''; _pcfb=''
 	if [ -e "$_probe_state" ] || [ -L "$_probe_state" ]; then
 		if aether_probe_state_valid "$_probe_state"; then
 			_st_probe=valid
@@ -161,13 +164,16 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 					strategy.effective) _pse="$_pval" ;;
 					health_guard) _phg="$_pval" ;;
 					fallback) _pfb="$_pval" ;;
+					combo_strategy.requested) _pcsr="$_pval" ;;
+					combo_strategy.effective) _pcse="$_pval" ;;
+					combo_fallback) _pcfb="$_pval" ;;
 					combo) _pcombo="$_pval" ;;
 				esac
 			done < "$_probe_state"
 			# Written for a combination that is no longer configured (or the
 			# other way round): it describes a tunnel that is not this one.
 			if { [ "$_pcombo" = 1 ] && [ "$_kind" != combo ]; } || { [ "$_pcombo" = 0 ] && [ "$_kind" = combo ]; }; then
-				_st_probe=stale; _po=unknown; _pk=unknown; _pu=''; _pi=''; _pc=''; _psr=''; _pse=''; _phg=''; _pfb=''
+				_st_probe=stale; _po=unknown; _pk=unknown; _pu=''; _pi=''; _pc=''; _psr=''; _pse=''; _phg=''; _pfb=''; _pcsr=''; _pcse=''; _pcfb=''
 			fi
 		else
 			_st_probe=corrupt
@@ -185,6 +191,10 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 		fi
 		_e preflight.applicable 1
 		[ -x "$BIN" ] && _pf binary ok || _pf binary "fail: Aether is not installed at $BIN"
+		# bridge_is_aether looks at the first member only; the fields are read by
+		# the strict scanner. They must agree before anything starts.
+		if [ "$_aether_type" = aether ]; then _pf config ok
+		else _pf config 'fail: bridge.json is not a JSON object the strict reader accepts, so its fields would read as empty'; fi
 		case "$_kind" in
 			invalid-tor|invalid-psiphon) _pf modes "fail: $_kind - the mode is not off, chain, reverse or only" ;;
 			only-conflict) _pf modes 'fail: only runs without the tunnel and cannot be paired with another carrier' ;;
@@ -200,18 +210,18 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 		elif ! ports_distinct $_pf_ports; then
 			_pf ports "fail: two listeners share a port ($_pf_ports)"
 		else
-			_pf_clash=''
-			for _opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_port node_http_port; do
-				_other="$(cfg "$_opt" '')"
-				valid_port "$_other" || continue
-				ports_distinct "$_other" $_pf_ports || _pf_clash="$_pf_clash $_opt=$_other"
-			done
-			for _other in $(uci -q show zirgozar 2>/dev/null | sed -n "s/^.zirgozar\.socks[^.]*\.\(port\|http_port\)='\{0,1\}\([0-9][0-9]*\)'\{0,1\}$/\2/p"); do
-				valid_port "$_other" || continue
-				ports_distinct "$_other" $_pf_ports || _pf_clash="$_pf_clash socks=$_other"
-			done
-			if [ -n "$_pf_clash" ]; then _pf ports "fail: an Aether port is already the router's${_pf_clash}"
+			_pf_clash="$(router_port_clashes $_pf_ports)"
+			if [ -n "$_pf_clash" ]; then _pf ports "fail: an Aether port is already the router's ${_pf_clash}"
 			else _pf ports "ok: $_pf_ports are valid, distinct and not the router's own"; fi
+		fi
+		# Held by another process? Only a warning: the previous instance may
+		# still be going down, and the start waits a few seconds for it.
+		if tunnel_running; then _pf listeners 'ok: the tunnel is running; its own listeners are expected'
+		else
+			_pf_held=''
+			for _pp in $_pf_ports; do tcp_port_in_use "$_pp" && _pf_held="$_pf_held $_pp"; done
+			if [ -z "$_pf_held" ]; then _pf listeners 'ok: every port is free'
+			else _pf listeners "warn: already in use by another process:${_pf_held}"; fi
 		fi
 		if [ "$_psi" != off ] && [ "$_hint_ps" = 1 ]; then
 			if [ "$_kind" = combo ]; then _pf helper.psiphon 'fail: pt/psiphon-tunnel-core is missing and Psiphon is part of the combination'
@@ -320,12 +330,30 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 		_e probe.url "${_pu:-$_probe_url}"
 		_e probe.interval "${_pi:-n/a}"
 	else
-		_e probe.strategy.requested "$_cfg_strategy"
-		_e probe.strategy.effective "$_pred"
+		# No whole state to read. In a combination the generator's rules
+		# predict the strategy (the combination is the probe owner unless a
+		# balancing node or an Auto Switch port took it first, which only the
+		# state can say); with no combination there is nothing to predict.
+		if [ "$_kind" = combo ]; then
+			_e probe.strategy.requested "$_cfg_strategy"
+			_e probe.strategy.effective "$_pred"
+		else
+			_e probe.strategy.requested n/a
+			_e probe.strategy.effective n/a
+		fi
 		_e probe.health_guard "$_cfg_guard"
 		_e probe.concurrency "$_cfg_conc"
 		_e probe.url "$_probe_url"
 		_e probe.interval "$_cfg_iv"
+	fi
+	# The combination's own balancer, whoever owns the probe: what was asked
+	# for, and what the generator made of it.
+	if [ "$_kind" != combo ]; then
+		_e combo.strategy.requested n/a; _e combo.strategy.effective n/a
+	elif [ "$_st_probe" = valid ] && [ -n "$_pcse" ] && [ "$_pcse" != n/a ]; then
+		_e combo.strategy.requested "$_pcsr"; _e combo.strategy.effective "$_pcse"
+	else
+		_e combo.strategy.requested "$_cfg_strategy"; _e combo.strategy.effective "$_pred"
 	fi
 	_e probe.generated_url "$_pu"
 	_e probe.generated_interval "$_pi"
@@ -386,13 +414,28 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 		_e ports.distinct 0
 		_e remediation.ports "two Aether listeners share a port ($_dp_all) - give each its own"; _hint_n=$((_hint_n + 1))
 	fi
+	# A port that is also one of the router's own (its transparent proxy, DNS,
+	# API or a SOCKS/HTTP port) cannot be bound by both.
+	_dp_clash=''
+	[ -n "$_dp_bad" ] || _dp_clash="$(router_port_clashes $_dp_all)"
+	if [ -n "$_dp_clash" ]; then
+		_e ports.router_clash "$_dp_clash"
+		_e remediation.ports.router "an Aether port is also a port of the router ($_dp_clash) - give Aether ports of their own"; _hint_n=$((_hint_n + 1))
+	else _e ports.router_clash none; fi
 	# A port in use is a problem only while the tunnel is not the one holding
 	# it: with the core running, the balancer door and Aether's own listeners
 	# are supposed to be there.
 	if tunnel_running; then _running=1; else _running=0; fi
 	_e tunnel.running "$_running"
 	if [ "$_running" = 0 ]; then
+		_dp_seen=' '
 		for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
+			# Only a port Aether is about to bind in this mode, once: the Tor and
+			# Psiphon ports are not Aether's outside a combination, and a number
+			# given twice is one stranger, not two.
+			case " $_dp_all " in *" $_d_p "*) : ;; *) continue ;; esac
+			case "$_dp_seen" in *" $_d_p "*) continue ;; esac
+			_dp_seen="$_dp_seen$_d_p "
 			if tcp_port_in_use "$_d_p"; then
 				_e "remediation.port.$_d_p" 'another process holds this port; free it or choose a different Aether port'
 				_hint_n=$((_hint_n + 1))
@@ -445,9 +488,14 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 	# curl carries the SOCKS request; a missing curl is not "healthy".
 	case "$_kind" in
 		none)
-			_e health.applicable 0; _e health.reason 'no carrier is enabled'
-			_e fallback.impact 'none: no tunnel is configured'
-			_status=n/a; _finish 0 ;;
+			# Neither Tor nor Psiphon: a plain Aether is still a tunnel, with
+			# one exit and nothing to balance, and it is measured as one. Only a
+			# router with some other kind of config has nothing to measure.
+			if ! bridge_is_aether; then
+				_e health.applicable 0; _e health.reason 'the selected config is not an Aether config'
+				_e fallback.impact 'none: no tunnel is configured'
+				_status=n/a; _finish 0
+			fi ;;
 		invalid-tor|invalid-psiphon|only-conflict|reverse-conflict)
 			_e health.applicable 0; _e health.reason "mode pair is refused: $_kind"
 			_e fallback.impact 'none: nothing runs until the modes are fixed'
@@ -561,6 +609,8 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 	# would call a healthy tunnel dead.
 	_pri_name=warp; _pri_port="$_aux"
 	if [ "$_kind" != combo ] && [ "$_rev" = 1 ]; then _pri_name=tunnel; _pri_port="$_bridge"; fi
+	# A plain Aether serves its one proxy on the bridge port.
+	if [ "$_kind" = none ]; then _pri_name=tunnel; _pri_port="$_bridge"; fi
 	_probe_exit "$_pri_name" "$_pri_port" primary
 	if [ "$_kind" = combo ]; then
 		if [ "$_tor" = chain ]; then _probe_exit tor "$_torp" secondary; fi
@@ -603,7 +653,7 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 			_e fallback.impact 'degraded: traffic is shed to combo-warp'
 			_status=degraded; _finish 3
 		fi
-		_e fallback.impact 'degraded: the single transport has no balancer fallback'
+		_e fallback.impact 'degraded: the single transport did not answer and there is no balancer to shed to - traffic that uses it is lost until it recovers'
 		_status=degraded; _finish 3
 	fi
 	_e fallback.impact 'none: every active exit answers'
@@ -652,12 +702,17 @@ if [ "$MODE" = test ]; then
 	for _p in 24920 24921 24922 24928 24929; do
 		if tcp_port_in_use "$_p"; then echo -2; exit 0; fi
 	done
+	# They are fixed, so a router listener on one of them would make the test
+	# core fail to bind: refuse before anything starts.
+	[ -z "$(router_port_clashes 24920 24921 24922 24928 24929)" ] || { echo -2; exit 0; }
 	umask 077
 	: > "$TEST_RUN/aether-url-$SID.log"
 	mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run"
 	cat > "$WORK/etc/bridge.json"
-	jsonfilter -i "$WORK/etc/bridge.json" -e '@.type' | grep -qx aether || { echo -2; exit 0; }
-	ID="$(jsonfilter -i "$WORK/etc/bridge.json" -e '@.id')"
+	# The same strict reader as every other Aether field: a document it refuses
+	# is not tested, and cannot be read differently here than by the tunnel.
+	[ "$(json_top_value "$WORK/etc/bridge.json" type)" = aether ] || { echo -2; exit 0; }
+	ID="$(json_top_value "$WORK/etc/bridge.json" id)"
 	case "$ID" in ''|*[!A-Za-z0-9_]*) echo -2; exit 0 ;; esac
 	UCI_BIN="$(command -v uci)"
 	uci export zirgozar > "$WORK/config/zirgozar"
@@ -722,6 +777,11 @@ if [ "$MODE" = clear-psiphon ]; then
 	exit 0
 fi
 bridge_is_aether || fail 'No Aether config is selected.'
+# bridge_type is a quick look at the first member; every other field is read by
+# the strict scanner. A document the scanner refuses is not an Aether config,
+# whatever its first member says, and is named so rather than failing later on
+# a field that reads as empty.
+[ "$(json_top_value "$NODE" type)" = aether ] || fail 'The selected Aether config is not a valid JSON object (bridge.json was refused by the strict reader).'
 [ -x "$BIN" ] || fail 'An Aether config needs Aether. Install it on the App Update page.'
 HELP="$("$BIN" --help 2>/dev/null)" || fail 'Aether cannot run on this router.'
 printf '%s\n' "$HELP" | grep -q -- '--gool-peer' || fail 'Aether 2.3.0 or later is required for WireGuard-over-MASQUE.'
@@ -847,7 +907,7 @@ for _opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_por
 	valid_port "$_other" || continue
 	ports_distinct "$_other" $_AETHER_LISTEN_PORTS || fail "An Aether port is already the router's $_opt ($_other); give Aether ports of their own."
 done
-for _other in $(uci -q show zirgozar 2>/dev/null | sed -n "s/^.zirgozar\.socks[^.]*\.\(port\|http_port\)='\{0,1\}\([0-9][0-9]*\)'\{0,1\}$/\2/p"); do
+for _other in $(router_socks_ports); do
 	valid_port "$_other" || continue
 	ports_distinct "$_other" $_AETHER_LISTEN_PORTS || fail "An Aether port is already a SOCKS or HTTP port of the router ($_other); give Aether ports of their own."
 done

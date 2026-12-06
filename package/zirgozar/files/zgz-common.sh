@@ -503,7 +503,7 @@ aether_path() {
 
 aether_via() {
 	bridge_is_aether || return 1
-	_av_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json" | head -1)"
+	_av_id="$(bridge_id)" || return 1
 	_av_via="$(uci -q get "zirgozar.$_av_id.aether_exit_node" 2>/dev/null)" || _av_via=""
 	[ -n "$_av_via" ] && [ "$_av_via" != "_direct" ] || return 1
 	case "$_av_via" in *[!A-Za-z0-9_]*) return 1 ;; esac
@@ -696,6 +696,79 @@ aether_field() {
 	local _af_name="$1"
 	case "$_af_name" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
 	json_top_value "$ZGZ_ETC/bridge.json" "$_af_name"
+	return 0
+}
+
+# The account identifier of the selected config, read by the same strict
+# scanner as every other field. It used to be taken by a one-line sed that kept
+# the last "id":"..." anywhere on the line - a nested object holding an "id" of
+# its own could win - so the helper, the core and the scan could name different
+# accounts. A value that is not a plain identifier is refused (status 1).
+bridge_id() {
+	local _bi_id
+	_bi_id="$(json_top_value "$ZGZ_ETC/bridge.json" id)"
+	case "$_bi_id" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+	printf '%s\n' "$_bi_id"
+	return 0
+}
+
+# The port and http_port of every `config socks` section, one number per line.
+# `uci show` writes a section as zirgozar.<name>=socks (a named one) or
+# zirgozar.@socks[N]=socks (an anonymous one) and its options as
+# zirgozar.<name>.port='1080'; the type is read from the section line, so any
+# name works. The sed this replaces expected the name to start with "socks"
+# after one stray character, which no real `uci show` ever printed, so the
+# SOCKS ports were never in any clash check.
+router_socks_ports() {
+	uci -q show zirgozar 2>/dev/null | LC_ALL=C awk '
+		BEGIN { q = sprintf("%c", 39) }
+		{
+			eq = index($0, "=")
+			if (!eq) next
+			key = substr($0, 1, eq - 1); val = substr($0, eq + 1)
+			if (substr(val, 1, 1) == q) val = substr(val, 2)
+			if (substr(val, length(val), 1) == q) val = substr(val, 1, length(val) - 1)
+			n = split(key, a, ".")
+			if (a[1] != "zirgozar") next
+			if (n == 2) { if (val == "socks") sec[a[2]] = 1; next }
+			if (n == 3 && (a[3] == "port" || a[3] == "http_port") && (a[2] in sec) && val ~ /^[0-9]+$/) print val
+		}'
+	return 0
+}
+
+# Every port the router itself is set to listen on, one "<name> <port>" per
+# line, ports as plain decimal numbers. Aether's listeners, the scan, the URL
+# test and the balancing slots all have to stay clear of these; they used to
+# each carry their own copy of this list, and the balancing slots had none.
+router_listener_ports() {
+	local _rl_opt _rl_v _rl_line
+	for _rl_opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_port node_http_port; do
+		_rl_v="$(cfg "$_rl_opt" '')"
+		valid_port "$_rl_v" || continue
+		printf '%s %s\n' "$_rl_opt" "$(port_num "$_rl_v")"
+	done
+	router_socks_ports | while IFS= read -r _rl_line; do
+		valid_port "$_rl_line" || continue
+		printf 'socks %s\n' "$(port_num "$_rl_line")"
+	done
+	return 0
+}
+
+# Which of the given ports is also a port of the router's own? Prints each clash
+# as "<name>=<port>" (space separated, nothing when there is none). The ports
+# given must already be valid.
+router_port_clashes() {
+	local _rc_name _rc_port _rc_mine _rc_out=''
+	[ "$#" -gt 0 ] || return 0
+	router_listener_ports > "${ZGZ_RUN:-/tmp}/router-ports.$$" 2>/dev/null || { rm -f "${ZGZ_RUN:-/tmp}/router-ports.$$"; return 0; }
+	while read -r _rc_name _rc_port; do
+		valid_port "$_rc_port" || continue
+		for _rc_mine in "$@"; do
+			[ "$_rc_mine" -ne "$_rc_port" ] 2>/dev/null || { _rc_out="${_rc_out:+$_rc_out }$_rc_name=$_rc_port"; break; }
+		done
+	done < "${ZGZ_RUN:-/tmp}/router-ports.$$"
+	rm -f "${ZGZ_RUN:-/tmp}/router-ports.$$"
+	[ -z "$_rc_out" ] || printf '%s\n' "$_rc_out"
 	return 0
 }
 
@@ -897,10 +970,12 @@ bridge_ready_port() {
 # Link settings and the older per-node options describe the same entry hop.
 aether_entry_setting() {
 	case "$1" in fm) _aes_option=aether_exit_finalmask ;; dialMode) _aes_option=aether_exit_dial_mode ;; *) return 1 ;; esac
-	_aes_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json" | head -1)"
-	case "$_aes_id" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+	_aes_id="$(bridge_id)" || return 1
 	uci -q get "zirgozar.$_aes_id.$_aes_option" 2>/dev/null && return 0
-	ucode -e 'import { readfile } from "fs"; let x=json(readfile(ARGV[0])); let v=x[ARGV[1]]; if (type(v)=="string") printf("%s",v);' "$ZGZ_ETC/bridge.json" "$1" 2>/dev/null
+	# The link's own setting, from the same strict reader as everything else
+	# (a second parser here could accept a document the helper refuses).
+	json_top_value "$ZGZ_ETC/bridge.json" "$1"
+	return 0
 }
 
 # The node an OpenVPN node is reached through, if any: its own pre-proxy,
