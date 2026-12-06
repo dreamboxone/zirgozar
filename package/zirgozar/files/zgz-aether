@@ -11,9 +11,12 @@ get() {
 	if command -v jsonfilter >/dev/null 2>&1; then
 		jsonfilter -i "$NODE" -e "@.$1" 2>/dev/null || true
 	else
-		sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$NODE" | head -1
+		json_top_value "$NODE" "$1"
 	fi
 }
+note() { echo "Aether: $*" >&2; }
+# Does this Aether list the flag? Whole flag only: --tor must not be found in --tor-only.
+help_has() { printf '%s\n' "$HELP" | grep -Eq -- "(^|[^A-Za-z0-9-])$1([^A-Za-z0-9-]|$)"; }
 fail() { say_message "$1"; printf '%s\n' "$1" >&2; exit 1; }
 
 BIN="$(aether_path)"
@@ -57,7 +60,10 @@ if [ "$MODE" = test ]; then
 	}
 	trap cleanup_test EXIT
 	trap 'exit 1' INT TERM
-	if awk '$2 ~ /:615[89A]$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp; then echo -2; exit 0; fi
+	# 24920-24922 and 24928-24929 are this test's own; 24923-24927 belong to the scan.
+	for _p in 24920 24921 24922 24928 24929; do
+		if tcp_port_in_use "$_p"; then echo -2; exit 0; fi
+	done
 	umask 077
 	: > "$TEST_RUN/aether-url-$SID.log"
 	mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run"
@@ -74,8 +80,8 @@ if [ "$MODE" = test ]; then
 	uci set "zirgozar.config.node=$ID"
 	uci set zirgozar.config.bridge_port=24920
 	uci set zirgozar.config.aether_aux_port=24921
-	uci set zirgozar.config.aether_tor_port=24926
-	uci set zirgozar.config.aether_psiphon_port=24927
+	uci set zirgozar.config.aether_tor_port=24928
+	uci set zirgozar.config.aether_psiphon_port=24929
 	uci set zirgozar.config.aether_upstream_port=24922
 	uci commit zirgozar
 	mkdir -p "$ZGZ_ETC/aether/$ID"
@@ -93,7 +99,10 @@ if [ "$MODE" = test ]; then
 	for _try in $(seq 1 60); do
 		sleep 2
 		kill -0 "$AP" 2>/dev/null || break
-		awk '$2 ~ /:6158$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp || continue
+		# A combined tunnel has no listener on the bridge port here (the balancer
+		# that owns it belongs to the full core, not to this test): Aether's own
+		# proxy is what answers, so that is the port to wait for.
+		tcp_port_in_use "$(bridge_ready_port)" || continue
 		if _time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$(bridge_ready_port)" --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"; then
 			MS="$(awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); if(m<1)m=1; print m }')"
 			break
@@ -135,11 +144,10 @@ PORT="$(cfg bridge_port 10808)"
 UPORT="$(cfg aether_upstream_port 10809)"
 AUXPORT="$(cfg aether_aux_port 10810)"
 for _port in "$PORT" "$UPORT" "$AUXPORT"; do
-	case "$_port" in ''|*[!0-9]*) fail 'Invalid Aether SOCKS port.' ;; esac
-	[ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || fail 'Invalid Aether SOCKS port.'
+	valid_port "$_port" || fail 'Invalid Aether SOCKS port.'
 done
-[ "$PORT" != "$UPORT" ] || fail 'Aether and its exit-node need different SOCKS ports.'
-[ "$AUXPORT" != "$PORT" ] && [ "$AUXPORT" != "$UPORT" ] || fail 'Aether auxiliary and exit-node SOCKS ports must be different.'
+[ "$PORT" -ne "$UPORT" ] || fail 'Aether and its exit-node need different SOCKS ports.'
+[ "$AUXPORT" -ne "$PORT" ] && [ "$AUXPORT" -ne "$UPORT" ] || fail 'Aether auxiliary and exit-node SOCKS ports must be different.'
 STATE="$ZGZ_ETC/aether/$ID"
 API_ECH="$(get api_ech)"
 case "$API_ECH" in ''|auto|0|1) : ;; *) fail 'Invalid Aether account ECH setting.' ;; esac
@@ -155,17 +163,33 @@ case "$(get quick_reconnect)" in
 	''|1) set -- "$@" --quick-reconnect ;;
 	*) fail 'Invalid Aether quick reconnect setting.' ;;
 esac
-TOR="$(get tor)"; PSIPHON="$(get psiphon)"
+# The same reader as the router's core uses, so that both always see the same
+# modes. What the pair of them is - and whether it is allowed - is decided once,
+# by aether_combo_kind, before anything else is built from it.
+TOR="$(aether_field tor)"; PSIPHON="$(aether_field psiphon)"
+COMBO=''
+case "$(aether_combo_kind "$TOR" "$PSIPHON")" in
+	invalid-tor) fail 'Invalid Aether Tor mode.' ;;
+	invalid-psiphon) fail 'Invalid Aether Psiphon mode.' ;;
+	only-conflict) fail 'Tor only and Psiphon only run without the tunnel and cannot be combined with each other.' ;;
+	reverse-conflict) fail 'Tor and Psiphon cannot both carry the tunnel (reverse). Use reverse for one and chain for the other.' ;;
+	combo) COMBO=1 ;;
+esac
 PROTO="$(get protocol)"; TRANSPORT="$(get transport)"
 # Tor and Psiphon carry TCP only. When either one carries the tunnel (reverse),
-# the WireGuard transports cannot work at all, so instead of refusing the
-# config the tunnel is moved by itself to what does work: MASQUE over HTTP/2.
+# Aether 2.4 refuses WireGuard and classic Gool outright (they need UDP to
+# reach WARP) and runs MASQUE over HTTP/2. Instead of refusing the config the
+# tunnel is moved by itself to what does work. Only a transport that is really
+# HTTP/3 is moved; a value that is neither h2 nor h3 is still refused below.
+COERCED=''
 if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
 	case "$PROTO" in
-		wg) PROTO=masque; echo 'Aether: Tor/Psiphon reverse carries TCP only - WireGuard was switched to MASQUE.' >&2 ;;
-		gool) PROTO=wg-over-masque; echo 'Aether: Tor/Psiphon reverse carries TCP only - classic Gool was switched to WireGuard over MASQUE.' >&2 ;;
+		wg) PROTO=masque; COERCED=wg; note 'Tor/Psiphon reverse carries TCP only - WireGuard was switched to MASQUE.' ;;
+		gool) PROTO=wg-over-masque; COERCED=gool; note 'Tor/Psiphon reverse carries TCP only - classic Gool was switched to WireGuard over MASQUE.' ;;
 	esac
-	if [ "$TRANSPORT" != h2 ]; then TRANSPORT=h2; echo 'Aether: Tor/Psiphon reverse needs HTTP/2 - the transport was switched to h2.' >&2; fi
+	case "$TRANSPORT" in
+		h3) TRANSPORT=h2; note 'Tor/Psiphon reverse needs HTTP/2 - the transport was switched to h2.' ;;
+	esac
 fi
 case "$PROTO" in
 	wg|masque|mim) set -- "$@" --protocol "$PROTO" ;;
@@ -179,6 +203,16 @@ case "$IP" in v4|v6|both) : ;; *) fail 'Invalid Aether IP version.' ;; esac
 case "$TRANSPORT" in h2|h3) set -- "$@" "--$TRANSPORT" ;; *) fail 'Invalid Aether transport.' ;; esac
 set -- "$@" --scan "$SCAN" --ip "$IP"
 OUTER="$(get outer)"; INNER="$(get inner)"; ENDPOINT="$(get endpoint)"
+# What was written for the old protocol must not be handed to the new one. A
+# WireGuard endpoint (UDP, port 2408 and the like) is no MASQUE gateway, and the
+# outer hop of classic Gool is a WireGuard endpoint too: given as --peer they
+# would point the tunnel at an address that cannot speak MASQUE. The scan finds
+# the gateway instead. The inner address of classic Gool is a WireGuard endpoint
+# in both forms, so it stays.
+case "$COERCED" in
+	wg) [ -z "$ENDPOINT" ] || note 'the WireGuard endpoint was dropped; the scan finds a MASQUE gateway.'; ENDPOINT='' ;;
+	gool) [ -z "$OUTER" ] || note 'the outer WireGuard endpoint was dropped; the scan finds a MASQUE gateway.'; OUTER='' ;;
+esac
 case "$PROTO" in
 	wg-over-masque)
 		[ -z "$OUTER" ] || set -- "$@" --peer "$OUTER"
@@ -193,7 +227,6 @@ VIA="$(aether_via)" || VIA=""
 if [ -n "$VIA" ]; then
 	chain_outbound "$VIA" >/dev/null 2>&1 || fail 'The selected Aether exit-node is missing or unsupported.'
 fi
-TOR="$(get tor)"; PSIPHON="$(get psiphon)"
 # Straight out, the way Aether is meant to run: its own sockets carry the
 # core's mark and the firewall lets them past. Sent through the core instead,
 # a QUIC tunnel is relayed packet by packet through a SOCKS port, at a
@@ -209,29 +242,53 @@ fi
 # Tor and Psiphon together: one Aether process runs both, each on a port of its
 # own, and the core of the router balances the exits between them (zgz-mkconfig).
 # Tor chain + Psiphon chain, Tor reverse + Psiphon chain and Tor chain + Psiphon
-# reverse all work. Two reverse carriers cannot: only one thing can carry the tunnel.
-COMBO=''
-case "$TOR:$PSIPHON" in
-	:*|off:*|*:|*:off) : ;;
-	only:*|*:only) fail 'Tor only and Psiphon only run without the tunnel and cannot be combined with each other.' ;;
-	reverse:reverse) fail 'Tor and Psiphon cannot both carry the tunnel (reverse). Use reverse for one and chain for the other.' ;;
-	*) COMBO=1 ;;
-esac
+# reverse all work (real Aether 2.4: only two reverse carriers are refused, and
+# "only" runs without the tunnel). COMBO was decided above.
 if [ -n "$COMBO" ]; then
 	TORPORT="$(cfg aether_tor_port 10811)"; PSIPORT="$(cfg aether_psiphon_port 10812)"
 	for _port in "$TORPORT" "$PSIPORT"; do
-		case "$_port" in ''|*[!0-9]*) fail 'Invalid Aether SOCKS port.' ;; esac
-		[ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || fail 'Invalid Aether SOCKS port.'
+		valid_port "$_port" || fail 'Invalid Aether SOCKS port.'
 	done
-	for _a in "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT"; do
-		_n=0
-		for _b in "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT"; do [ "$_a" != "$_b" ] || _n=$((_n + 1)); done
-		[ "$_n" -le 1 ] || fail 'Aether, its exit-node, Tor and Psiphon need different SOCKS ports.'
+	# Five listeners are in play: the balancer's door (the bridge port, held by
+	# the router's core), the exit-node entrance, and Aether's three proxies.
+	ports_distinct "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT" || fail 'Aether, its exit-node, Tor and Psiphon need different SOCKS ports.'
+	# None of them may be a port the router uses for something else either.
+	for _opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_port node_http_port; do
+		_other="$(cfg "$_opt" '')"
+		valid_port "$_other" || continue
+		ports_distinct "$_other" "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT" || fail "An Aether port is already the router's $_opt ($_other); give Tor and Psiphon ports of their own."
 	done
-	case "$TOR" in chain) set -- "$@" --tor ;; reverse) set -- "$@" --tor-reverse ;; *) fail 'Invalid Aether Tor mode.' ;; esac
-	case "$PSIPHON" in chain) set -- "$@" --psiphon ;; reverse) set -- "$@" --psiphon-reverse ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
+	# What this Aether can do, said before it is started and not after it fails.
+	if [ "$TOR" != off ]; then
+		help_has --tor-bind || fail 'This Aether build cannot give Tor a port of its own (--tor-bind); Aether 2.4.0 or later is needed.'
+		help_has --tor || [ "$TOR" != chain ] || fail 'This Aether build has no Tor (it was built without the tor feature).'
+		[ "$TOR" != reverse ] || help_has --tor-reverse || fail 'This Aether build has no Tor reverse mode.'
+	fi
+	if [ "$PSIPHON" != off ]; then
+		help_has --psiphon-bind || fail 'This Aether build cannot give Psiphon a port of its own (--psiphon-bind); Aether 2.4.0 or later is needed.'
+		help_has --psiphon || [ "$PSIPHON" != chain ] || fail 'This Aether build has no Psiphon.'
+		[ "$PSIPHON" != reverse ] || help_has --psiphon-reverse || fail 'This Aether build has no Psiphon reverse mode.'
+		if [ ! -x "${BIN%/*}/pt/psiphon-tunnel-core" ] && ! command -v psiphon-tunnel-core >/dev/null 2>&1; then
+			fail 'Psiphon needs pt/psiphon-tunnel-core beside Aether. Install the Aether release that carries it on the App Update page.'
+		fi
+	fi
+	if [ "$TOR" = reverse ] && [ ! -x "${BIN%/*}/pt/lyrebird" ] && ! command -v lyrebird >/dev/null 2>&1; then
+		note 'pt/lyrebird was not found; Tor reverse cannot use bridges, so it works only where Tor is not blocked.'
+	fi
+	case "$("$BIN" --version 2>/dev/null)" in
+		*[!0-9.]2.[0-3].*|*\ 2.[0-3].*|*\ 1.*) note 'a combined tunnel is made for Aether 2.4.0; this older one holds its ports late and may drop one exit.' ;;
+	esac
+	# A reverse carrier replaces --upstream inside Aether, so the exit-node and
+	# FinalMask entry hop reach everything except the carrier's own traffic.
+	if { [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; } && { [ -n "$VIA" ] || [ -n "$UPNAME" ]; }; then
+		note 'a reverse carrier takes the place of --upstream: the exit-node / entry settings do not apply to the tunnel itself.'
+	fi
+	case "$TOR" in chain) set -- "$@" --tor ;; reverse) set -- "$@" --tor-reverse ;; esac
+	case "$PSIPHON" in chain) set -- "$@" --psiphon ;; reverse) set -- "$@" --psiphon-reverse ;; esac
 	# Aether's own proxy moves to the auxiliary port; the bridge port is taken over
-	# by the balancer in the router's core, which chooses between the exits.
+	# by the balancer in the router's core, which chooses between the exits. In
+	# reverse the carrier's port is not an exit (it is the way in to the tunnel);
+	# the router does not balance it.
 	set -- "$@" --bind "127.0.0.1:$AUXPORT" --tor-bind "127.0.0.1:$TORPORT" --psiphon-bind "127.0.0.1:$PSIPORT"
 else
 case "$TOR" in ''|off) : ;; chain) set -- "$@" --tor --tor-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --tor-reverse --tor-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --tor-only ;; *) fail 'Invalid Aether Tor mode.' ;; esac
@@ -374,6 +431,27 @@ if [ -n "$REGISTER" ]; then
 	esac
 fi
 [ "$MODE" != prepare ] || exit 0
+# Every port Aether is about to hold must be free. A previous instance can still
+# be going down when procd restarts this one, so it is given a few seconds before
+# the clash is reported - by name, rather than as a bind error from deep inside.
+# ZGZ_AETHER_PORT_WAIT=0 turns the wait off.
+_waited=0; _wait_max="${ZGZ_AETHER_PORT_WAIT:-6}"
+case "$_wait_max" in ''|*[!0-9]*) _wait_max=6 ;; esac
+while :; do
+	_busy=''
+	_prev=''
+	for _arg in "$@"; do
+		case "$_prev" in
+			--bind|--tor-bind|--psiphon-bind)
+				_bp="${_arg##*:}"
+				if tcp_port_in_use "$_bp"; then _busy="$_busy ${_prev#--} $_bp"; fi ;;
+		esac
+		_prev="$_arg"
+	done
+	[ -n "$_busy" ] || break
+	[ "$_waited" -lt "$_wait_max" ] || fail "Aether cannot start: a port is already in use by something else (${_busy# }). Change the SOCKS ports in Other Settings."
+	sleep 1; _waited=$((_waited + 1))
+done
 [ "$(get ech)" != 1 ] || set -- "$@" --ech auto
 [ -z "$(get ech_config)" ] || set -- "$@" --ech "$(get ech_config)"
 [ -z "$API_ADDRESS" ] || set -- "$@" "$API_FLAG" "$API_ADDRESS"

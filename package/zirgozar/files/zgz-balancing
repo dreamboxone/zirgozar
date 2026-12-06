@@ -6,6 +6,10 @@
 # Helpers belonging to a balancer have private config/state directories,
 # loopback ports, tunnel devices and routing tables. No global UCI writes or
 # firewall changes are made here. procd owns the worker and its children.
+# A slot owns six consecutive loopback ports from 26000 + slot * 6:
+#   +0 node SOCKS   +1 bridge   +2 Aether exit-node entrance   +3 Aether proxy (WARP)
+#   +4 Aether Tor   +5 Aether Psiphon
+# 1000 slots end at 32005, below the range the system hands out for itself.
 set -e
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
@@ -102,9 +106,9 @@ run_member() {
 	ucode -e '
 		import { readfile } from "fs";
 		let x = json(readfile(ARGV[0]));
-		x.inbounds = filter(x.inbounds, i => i.tag == "socks-in" || i.tag == "aether-via" || i.tag == "ovpn-via");
+		x.inbounds = filter(x.inbounds, i => i.tag == "socks-in" || i.tag == "aether-via" || i.tag == "aether-combo" || i.tag == "ovpn-via");
 		x.routing.rules = filter(x.routing.rules, r => length(r.inboundTag ?? []) &&
-			length(filter(r.inboundTag, t => t == "aether-via" || t == "ovpn-via" || substr(t, 0, 4) == "dns-")) && r.outboundTag != "dns-out");
+			length(filter(r.inboundTag, t => t == "aether-via" || t == "aether-combo" || t == "ovpn-via" || substr(t, 0, 4) == "dns-")) && r.outboundTag != "dns-out");
 		push(x.routing.rules, { type: "field", inboundTag: ["socks-in"], outboundTag: "proxy" });
 		delete x.api;
 		printf("%J\n", x);

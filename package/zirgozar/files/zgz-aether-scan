@@ -77,7 +77,7 @@ umask 077
 mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run"
 for _sockets in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
 	[ -r "$_sockets" ] || continue
-	if awk '$2 ~ /:615[BCD]$/ && ($4=="0A" || $4=="07") { found=1 } END { exit !found }' "$_sockets"; then
+	if awk '$2 ~ /:615[B-F]$/ && ($4=="0A" || $4=="07") { found=1 } END { exit !found }' "$_sockets"; then
 		fail_scan 'An Aether scan port is already in use.'
 	fi
 done

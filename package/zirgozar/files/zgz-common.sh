@@ -510,22 +510,170 @@ aether_via() {
 	echo "$_av_via"
 }
 
-# One string field of the selected Aether config, straight from bridge.json.
+# One top-level member of a JSON object file, read by an actual scanner and not
+# by a pattern. The old one-line sed took the last "key":"..." that appeared
+# anywhere on the line, so a repeated key, a nested object, a different spacing
+# or a value holding a quote could all change the answer. This one walks the
+# object: only a member of the outermost object counts, a key must match whole,
+# the last repeat wins (as in every JSON parser), and a document that does not
+# parse as an object gives nothing at all. A string is printed as it is written
+# (escapes untouched); any other value is printed as its bare text - true, 7 -
+# so that it can never be mistaken for a valid word; null and a missing key give
+# nothing.
+json_top_value() {
+	[ -r "$1" ] || return 0
+	awk -v key="$2" '
+	function skipws() { while (i <= n && substr(buf, i, 1) ~ /[ \t\r\n]/) i++ }
+	function readstr(   s, c) {
+		s = ""; i++
+		while (i <= n) {
+			c = substr(buf, i, 1)
+			if (c == "\\") { s = s c substr(buf, i + 1, 1); i += 2; continue }
+			if (c == "\"") { i++; return s }
+			s = s c; i++
+		}
+		bad = 1
+		return s
+	}
+	function readvalue(   c, d, s) {
+		skipws(); c = substr(buf, i, 1)
+		if (c == "\"") { kind = "s"; return readstr() }
+		if (c == "{" || c == "[") {
+			kind = "n"; d = 0
+			while (i <= n) {
+				c = substr(buf, i, 1)
+				if (c == "\"") { readstr(); continue }
+				if (c == "{" || c == "[") d++
+				else if (c == "}" || c == "]") { d--; if (d == 0) { i++; return "<nested>" } }
+				i++
+			}
+			bad = 1
+			return ""
+		}
+		kind = "x"; s = ""
+		while (i <= n && substr(buf, i, 1) !~ /[],} \t\r\n]/) { s = s substr(buf, i, 1); i++ }
+		if (s == "") bad = 1
+		return s
+	}
+	{ buf = buf $0 }
+	END {
+		n = length(buf); i = 1; bad = 0; closed = 0
+		skipws()
+		if (substr(buf, i, 1) != "{") exit
+		i++
+		while (i <= n && !bad) {
+			skipws(); c = substr(buf, i, 1)
+			if (c == "}") { closed = 1; break }
+			if (c == ",") { i++; continue }
+			if (c != "\"") { bad = 1; break }
+			k = readstr(); skipws()
+			if (substr(buf, i, 1) != ":") { bad = 1; break }
+			i++
+			v = readvalue()
+			if (k == key) { val = v; vk = kind; hit = 1 }
+		}
+		if (bad || !closed || !hit || (vk == "x" && val == "null")) exit
+		print val
+	}' "$1" 2>/dev/null
+	return 0
+}
+
+# One field of the selected Aether config, straight from bridge.json. Only a
+# plain field name is taken, so a name can never turn into a pattern.
 aether_field() {
-	sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$ZGZ_ETC/bridge.json" 2>/dev/null | head -1
+	case "$1" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	json_top_value "$ZGZ_ETC/bridge.json" "$1"
+	return 0
+}
+
+# Tor and Psiphon are each one of: off (or not set), chain, reverse, only.
+# Anything else - another word, another case, a number, an object - is invalid
+# and is never taken for one of them.
+aether_mode_of() {
+	case "$1" in
+		''|off) echo off ;;
+		chain|reverse|only) echo "$1" ;;
+		*) echo invalid ;;
+	esac
+	return 0
+}
+
+# What a pair of modes is, as one word:
+#   none              neither is on
+#   single            exactly one is on (any of chain, reverse, only)
+#   combo             both are on, as chain+chain, reverse+chain or chain+reverse
+#   only-conflict     both are on and one is "only", which runs without a tunnel
+#   reverse-conflict  both are on and both want to carry the tunnel
+#   invalid-tor, invalid-psiphon   a mode that is not one of the four
+# The router's core, the bridge and the checks all ask this one question, so
+# that they cannot disagree about what is a combination.
+aether_combo_kind() {
+	_ck_t="$(aether_mode_of "$1")"; _ck_p="$(aether_mode_of "$2")"
+	if [ "$_ck_t" = invalid ]; then echo invalid-tor; return 0; fi
+	if [ "$_ck_p" = invalid ]; then echo invalid-psiphon; return 0; fi
+	if [ "$_ck_t" = off ] && [ "$_ck_p" = off ]; then echo none; return 0; fi
+	if [ "$_ck_t" = off ] || [ "$_ck_p" = off ]; then echo single; return 0; fi
+	if [ "$_ck_t" = only ] || [ "$_ck_p" = only ]; then echo only-conflict; return 0; fi
+	if [ "$_ck_t" = reverse ] && [ "$_ck_p" = reverse ]; then echo reverse-conflict; return 0; fi
+	echo combo
+	return 0
 }
 
 # Tor and Psiphon switched on together in one Aether config - the combined
 # tunnel. Aether runs both beside each other on separate local SOCKS ports
 # (one of them may carry the tunnel itself, in reverse mode), and the core
-# of this router balances the exits between them. Two reverse carriers is
-# the one combination Aether refuses, and zgz-aether says so.
+# of this router balances the exits between them. True only for a combination
+# Aether accepts: both on, as chain or reverse, and not both reverse. Off, only,
+# empty, invalid, and the two combinations Aether refuses are all false; zgz-aether
+# reports the refused ones by name.
 aether_combo() {
 	bridge_is_aether || return 1
-	_ac_t="$(aether_field tor)"; _ac_p="$(aether_field psiphon)"
-	case "$_ac_t" in ''|off|only) return 1 ;; esac
-	case "$_ac_p" in ''|off|only) return 1 ;; esac
+	[ "$(aether_combo_kind "$(aether_field tor)" "$(aether_field psiphon)")" = combo ]
+}
+
+# A TCP port number: digits only, 1 to 65535. Leading zeros are allowed (they
+# are decimal here) but the text may not be absurdly long.
+valid_port() {
+	case "$1" in ''|*[!0-9]*) return 1 ;; esac
+	[ "${#1}" -le 8 ] || return 1
+	[ "$1" -ge 1 ] || return 1
+	[ "$1" -le 65535 ] || return 1
 	return 0
+}
+
+# Are all the given ports different? Compared as numbers, so 10810 and 010810 are
+# the same port. Everything given must already be a valid port.
+ports_distinct() {
+	while [ "$#" -gt 1 ]; do
+		_pd_a="$1"; shift
+		for _pd_b in "$@"; do
+			[ "$_pd_a" -ne "$_pd_b" ] || return 1
+		done
+	done
+	return 0
+}
+
+# Is something already listening on this TCP port where Aether would bind - on
+# the loopback address or on every address, IPv4 or IPv6? A listener that is
+# bound to another address only (a management address, say) is not in the way,
+# and is not reported: that would refuse a start that could have worked.
+tcp_port_in_use() {
+	valid_port "$1" || return 1
+	_pu_hex="$(printf '%04X' "$1")"
+	for _pu_f in /proc/net/tcp /proc/net/tcp6; do
+		[ -r "$_pu_f" ] || continue
+		awk -v p="$_pu_hex" '
+			$4 == "0A" {
+				n = split($2, a, ":")
+				if (a[n] != p) next
+				h = a[1]
+				if (h == "00000000" || h == "0100007F" ||
+				    h == "00000000000000000000000000000000" || h == "00000000000000000000000001000000" ||
+				    h == "0000000000000000FFFF00000100007F" || h == "0000000000000000FFFF000000000000") f = 1
+			}
+			END { exit !f }' "$_pu_f" && return 0
+	done
+	return 1
 }
 
 # The port the router waits on before it trusts the bridge. Normally that is

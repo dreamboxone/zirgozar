@@ -46,6 +46,41 @@ ZGZ_TUNNEL_DEV=zgzb7
 check "$(ppp_dev l2tp)" zgzb7 'the core and PPP helper agree on the member device'
 unset ZGZ_TUNNEL_DEV
 
+# Every slot owns six consecutive loopback ports, and no two slots touch.
+BAL="$RIG_SRC/package/zirgozar/files/zgz-balancing"
+check "$(grep -c 'port=\$((26000 + slot \* 6))' "$BAL")" 2 'both places that derive a slot port use the stride of six'
+if grep -q 'slot \* 4' "$BAL"; then bad 'a stride of four is left'; else ok 'no stride of four is left'; fi
+for off in 1:bridge_port 2:aether_upstream_port 3:aether_aux_port 4:aether_tor_port 5:aether_psiphon_port; do
+	grep -q "zirgozar.config.${off#*:}=\$((port + ${off%%:*}))" "$BAL" && ok "slot offset +${off%%:*} is ${off#*:}" || bad "slot offset +${off%%:*} (${off#*:}) is missing"
+done
+_prev_end=0; _clash=0; _slot=1
+while [ "$_slot" -le 1000 ]; do
+	_base=$((26000 + _slot * 6))
+	[ "$_base" -gt "$_prev_end" ] || _clash=1
+	_prev_end=$((_base + 5))
+	_slot=$((_slot + 1))
+done
+check "$_clash" 0 'the ports of 1000 slots never overlap'
+[ "$_prev_end" -lt 32768 ] && ok "the last slot ends at $_prev_end, below the system's own port range" || bad 'a slot reaches into the ephemeral port range'
+[ "$_prev_end" -le 65535 ] && [ "$((26000 + 6 + 5))" -gt 24929 ] && ok 'slots start above the scan and URL test ports' || bad 'slots overlap the scan or test ports'
+
+# A member that is a combined Tor + Psiphon Aether config is its own core with
+# its own balancer; the member's cut-down config must keep the door, or nothing
+# listens on the member's bridge port and the whole member is dead.
+if command -v ucode >/dev/null 2>&1 && [ -n "$RIG_XRAY" ] && [ -x "$RIG_XRAY" ]; then
+	rig_set combo.link 'aether://?protocol=masque&transport=h2&tor=chain&psiphon=chain#combo'
+	node_records combo 1 | "$ZGZ_LIB/zgz-balancing" prepare 5 combo > "$WORK/combo-out.json"
+	_work="$(tail -1 "$ZGZ_RUN/balancing.instances")"
+	_member="$("$ZGZ_LIB/zgz-balancing" build "$_work" 2>"$WORK/combo-build.err")"
+	if [ -s "$_member" ] && node "$RIG_SRC/test/test-aether-combo.js" member "$_member" tor psiphon; then ok 'a combined Aether member keeps its balancer door, exits and probes'; else bad 'a combined Aether member lost its balancer'; cat "$WORK/combo-build.err"; fi
+	"$RIG_XRAY" run -test -config "$_member" >"$WORK/combo-xray.out" 2>&1 && ok 'Xray accepts the combined member' || { bad 'Xray refuses the combined member'; cat "$WORK/combo-xray.out"; }
+	rig_set single.link 'aether://?protocol=masque&transport=h2&tor=chain#single'
+	node_records single 1 | "$ZGZ_LIB/zgz-balancing" prepare 6 single > "$WORK/single-out.json"
+	_work="$(tail -1 "$ZGZ_RUN/balancing.instances")"
+	_member="$("$ZGZ_LIB/zgz-balancing" build "$_work" 2>/dev/null)"
+	node "$RIG_SRC/test/test-aether-combo.js" absent "$_member" && ok 'a single-transport member gets no balancer' || bad 'a single-transport member got a balancer'
+fi
+
 # Updating credentials changes a worker snapshot, not its parent's SOCKS
 # outbound. Reload must still ask procd to replace the changed instance.
 for helper in zgz-nodes zgz-probe zgz-router; do

@@ -579,6 +579,7 @@ socks_balancers=""
 socks_subjects=""
 socks_probe_url=""
 socks_probe_min=1
+socks_probe_interval=""
 : > "$SOCKSW_TSV.new" 2>/dev/null || true
 if [ "$(cfg_bool socks_enabled 0)" = "1" ] && [ -r /lib/functions.sh ]; then
 	. /lib/functions.sh
@@ -1074,11 +1075,12 @@ if [ -n "$balancing_rule" ]; then
 fi
 # Tor + Psiphon (+ WARP) in one tunnel. Aether serves each exit on a SOCKS port
 # of its own: WARP always, Tor and Psiphon when they run inside the tunnel (a
-# reverse carrier is the way into the tunnel, not an exit). The balancer picks
-# among the exits that answer - the observatory below probes them - and falls
-# back to WARP, so a blocked Tor or Psiphon costs nothing but their share.
+# reverse carrier is the way into the tunnel, not an exit: its port is never
+# given to the balancer). The balancer picks among the exits that answer - the
+# observatory below probes them - and falls back to WARP, so a blocked Tor or
+# Psiphon costs nothing but their share.
 if [ "$aether_combo_on" = 1 ]; then
-	_co_mode_t="$(aether_field tor)"; _co_mode_p="$(aether_field psiphon)"
+	_co_mode_t="$(aether_mode_of "$(aether_field tor)")"; _co_mode_p="$(aether_mode_of "$(aether_field psiphon)")"
 	_co_sel='"combo-warp"'
 	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_aux_port 10810)}]}},"
 	if [ "$_co_mode_t" = chain ]; then
@@ -1091,18 +1093,39 @@ if [ "$aether_combo_on" = 1 ]; then
 		_co_out="$_co_out
 {\"tag\":\"combo-psiphon\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_psiphon_port 10812)}]}},"
 	fi
+	# Strategy, probe address and probe interval are the user's to set, and a
+	# value that cannot work is said to be wrong - not silently replaced.
 	_co_strategy="$(cfg aether_combo_strategy leastPing)"
-	case "$_co_strategy" in random|roundRobin|leastPing) : ;; *) _co_strategy=leastPing ;; esac
+	case "$_co_strategy" in random|roundRobin|leastPing) : ;; *) warn "Aether combo: strategy '$_co_strategy' is not leastPing, random or roundRobin - leastPing is used"; _co_strategy=leastPing ;; esac
 	_co_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
-	case "$_co_url" in http://*|https://*) : ;; *) _co_url='https://www.google.com/generate_204' ;; esac
+	case "$_co_url" in
+		http://*|https://*) case "$_co_url" in *[[:space:]\"\\]*) warn "Aether combo: the probe address has characters that cannot be in an address - the default is used"; _co_url='https://www.google.com/generate_204' ;; esac ;;
+		*) warn "Aether combo: the probe address '$_co_url' is not an http:// or https:// address - the default is used"; _co_url='https://www.google.com/generate_204' ;;
+	esac
+	_co_iv="$(cfg aether_combo_probe_interval 30s)"
+	if ! printf '%s\n' "$_co_iv" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+		warn "Aether combo: the probe interval '$_co_iv' is not like 30s, 2m or 1h - 30s is used"; _co_iv=30s
+	else
+		case "$_co_iv" in [1-4]s) warn "Aether combo: probing every $_co_iv would load Tor and Psiphon - 5s is used"; _co_iv=5s ;; esac
+	fi
 	socks_outbounds="$socks_outbounds
 $_co_out"
 	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel],\"fallbackTag\":\"combo-warp\",\"strategy\":{\"type\":\"$_co_strategy\"}}"
 	socks_subjects="${socks_subjects:+$socks_subjects,}\"combo-\""
-	[ -n "$socks_probe_url" ] || { socks_probe_url="$_co_url"; socks_probe_min=1; }
+	# There is one observatory, whatever uses it. If a SOCKS port's Auto Switch
+	# or the balancing node already chose its address and interval, those stay
+	# exactly as the user set them and the combination is probed with them;
+	# only when nothing else is probing does the combination bring its own.
+	if [ -n "$socks_probe_url" ]; then
+		[ "$socks_probe_url" = "$_co_url" ] || log_step "Aether combo: probed with the SOCKS port's Auto Switch address ($socks_probe_url), which is already the one probe"
+	else
+		socks_probe_url="$_co_url"; socks_probe_interval="$_co_iv"
+	fi
 	# Ahead of everything else: this traffic has already been through the global
-	# rules once, on its way in, and must not be sent back to loopback.
-	rules="{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"balancerTag\":\"aether-combo-bal\"},$rules"
+	# rules once, on its way in, and must not be sent back to loopback. UDP goes
+	# first and always to WARP - Tor and Psiphon carry TCP only, so a datagram
+	# the balancer sent to either would simply be lost.
+	rules="{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"network\":\"udp\",\"outboundTag\":\"combo-warp\"},{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"balancerTag\":\"aether-combo-bal\"},$rules"
 	log_step "Aether: Tor + Psiphon combined tunnel, exits balanced by $_co_strategy"
 fi
 # The SOCKS ports' Auto Switch balancers beside the balancing node's, and
@@ -1114,7 +1137,7 @@ if [ -n "$socks_subjects" ]; then
 	if [ -n "$observatory" ]; then
 		observatory="$(printf '%s' "$observatory" | sed "s/\"subjectSelector\":\[/\"subjectSelector\":[$socks_subjects,/")"
 	else
-		observatory="\"observatory\":{\"subjectSelector\":[$socks_subjects],\"probeUrl\":\"$(json_escape "$socks_probe_url")\",\"probeInterval\":\"${socks_probe_min}m\",\"enableConcurrency\":true},"
+		observatory="\"observatory\":{\"subjectSelector\":[$socks_subjects],\"probeUrl\":\"$(json_escape "$socks_probe_url")\",\"probeInterval\":\"${socks_probe_interval:-${socks_probe_min}m}\",\"enableConcurrency\":true},"
 	fi
 fi
 

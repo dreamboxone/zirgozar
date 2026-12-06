@@ -3,24 +3,30 @@
 # Part of Zirgozar - https://github.com/dreamboxone/zirgozar
 #
 # Tor and Psiphon in one Aether config: one process, one port each, and a
-# balancer in the router's core in front of the exits.
+# balancer in the router's core in front of the exits. Also: how bridge.json is
+# read, which pairs of modes are a combination, how the protocol is coerced for
+# a reverse carrier, and every way the ports can clash.
 
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
 WORK="$RIG/combo-test"
-mkdir -p "$WORK"
+mkdir -p "$WORK/pt"
 cat > "$WORK/aether" <<'CORE'
 #!/bin/sh
 case "$1" in
- --help) printf '%s\n' '--gool-peer --upstream --h2 --tor-only --psiphon-only --masque-sni --tls-ciphers --disable-grease'; exit 0 ;;
- --version) echo 'aether 2.4.0'; exit 0 ;;
+ --help) printf '%s\n' "${FAKE_AETHER_HELP:---gool-peer --upstream --h2 --tor --tor-reverse --tor-only --tor-bind --psiphon --psiphon-reverse --psiphon-only --psiphon-bind --masque-sni --tls-ciphers --disable-grease}"; exit 0 ;;
+ --version) echo "${FAKE_AETHER_VERSION:-aether 2.4.0}"; exit 0 ;;
 esac
 printf '%s\n' "$@" > "$ZGZ_RUN/aether-argv"
 CORE
 chmod +x "$WORK/aether"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/pt/psiphon-tunnel-core"; cp "$WORK/pt/psiphon-tunnel-core" "$WORK/pt/lyrebird"
+chmod +x "$WORK/pt/psiphon-tunnel-core" "$WORK/pt/lyrebird"
 rig_set core_aether "$WORK/aether"
 rig_set node a1
+export ZGZ_AETHER_PORT_WAIT=0
+HAVE_XRAY=''; [ -n "$RIG_XRAY" ] && [ -x "$RIG_XRAY" ] && HAVE_XRAY=1
 
 use_link() {
 	rig_set a1.link "aether://?$1#combo"
@@ -28,58 +34,276 @@ use_link() {
 }
 has() { grep -qx -- "$1" "$ZGZ_RUN/aether-argv"; }
 last_of() { awk -v k="$1" '$0 == k { getline v; last = v } END { print last }' "$ZGZ_RUN/aether-argv"; }
+run_aether() { rm -f "$ZGZ_RUN/aether-argv"; "$ZGZ_LIB/zgz-aether" run >"$WORK/run.out" 2>"$WORK/run.err"; }
+refuses() { # refuses 'description' 'message fragment'
+	if "$ZGZ_LIB/zgz-aether" check >"$WORK/chk.out" 2>"$WORK/chk.err"; then bad "$1 was accepted"; else
+		if [ -z "$2" ] || grep -Fq -- "$2" "$WORK/chk.err"; then ok "$1 is refused"; else bad "$1 is refused with the wrong message: $(cat "$WORK/chk.err")"; fi
+	fi
+}
+bridge_json() { printf '%s\n' "$1" > "$ZGZ_ETC/bridge.json"; }
+json_t() { printf '{"type":"aether","id":"a1","protocol":"masque","transport":"h2","scan":"balanced","ip":"v4"%s}' "$1"; }
+
+echo "== reading bridge.json: whole keys, top level only, nothing guessed"
+bridge_json "$(json_t ',"tor_mode":"chain","psiphon_config":"/etc/zirgozar/p.json"')"
+check "$(aether_field tor)" '' 'tor_mode is not tor'
+check "$(aether_field psiphon)" '' 'psiphon_config is not psiphon'
+bridge_json "$(json_t ',"tor":"chain","tor_bridges":"x","psiphon" : "reverse"')"
+check "$(aether_field tor)" chain 'the tor key itself is read'
+check "$(aether_field psiphon)" reverse 'spacing around the colon does not matter'
+bridge_json "$(json_t ',"sni":"x\",\"tor\":\"chain","psiphon":"off"')"
+check "$(aether_field tor)" '' 'a value that holds the text "tor":"chain" is not a field'
+bridge_json "$(json_t ',"tor":"off","tor":"chain"')"
+check "$(aether_field tor)" chain 'the last repeat of a key wins, as in a JSON parser'
+bridge_json "$(json_t ',"tor":true')"
+check "$(aether_field tor)" true 'a non-string value is not turned into a mode'
+bridge_json "$(json_t ',"tor":null')"
+check "$(aether_field tor)" '' 'null is nothing'
+bridge_json '{"type":"aether","id":"a1","tor":"chain"'
+check "$(aether_field tor)" '' 'a truncated document gives nothing'
+bridge_json 'not json'
+check "$(aether_field tor)" '' 'text that is not JSON gives nothing'
+bridge_json "$(json_t ',"x":{"tor":"chain"},"y":["tor","chain"]')"
+check "$(aether_field tor)" '' 'nested members are not top-level members'
+check "$(aether_field 'to"r')" '' 'a field name with punctuation is refused'
+check "$(aether_field '')" '' 'an empty field name is refused'
+rm -f "$ZGZ_ETC/bridge.json"
+check "$(aether_field tor)" '' 'no bridge.json gives nothing'
+
+echo "== which pairs are a combination (the one rule every layer uses)"
+for t in '' off only chain reverse bogus Chain; do
+	for p in '' off only chain reverse bogus; do
+		bridge_json "$(json_t "${t:+,\"tor\":\"$t\"}${p:+,\"psiphon\":\"$p\"}")"
+		want=no
+		case "$t:$p" in chain:chain|chain:reverse|reverse:chain) want=yes ;; esac
+		check "$(aether_combo && echo yes || echo no)" "$want" "aether_combo for tor='$t' psiphon='$p'"
+	done
+done
+bridge_json '{"type":"warp","tor":"chain","psiphon":"chain"}'
+check "$(aether_combo && echo yes || echo no)" no 'only an Aether config can be a combination'
+check "$(aether_combo_kind chain chain)" combo 'chain + chain'
+check "$(aether_combo_kind reverse reverse)" reverse-conflict 'two carriers'
+check "$(aether_combo_kind only chain)" only-conflict 'only with chain'
+check "$(aether_combo_kind chain only)" only-conflict 'chain with only'
+check "$(aether_combo_kind only only)" only-conflict 'only with only'
+check "$(aether_combo_kind chain off)" single 'one transport'
+check "$(aether_combo_kind only '')" single 'only alone'
+check "$(aether_combo_kind '' '')" none 'neither'
+check "$(aether_combo_kind bogus chain)" invalid-tor 'a bad tor mode'
+check "$(aether_combo_kind chain bogus)" invalid-psiphon 'a bad psiphon mode'
 
 echo "== Tor chain + Psiphon chain"
 use_link 'protocol=masque&transport=h2&tor=chain&psiphon=chain'
 check "$(aether_combo && echo yes || echo no)" yes 'both modes on is a combined tunnel'
 check "$(bridge_ready_port)" 10810 'the combined tunnel waits for Aether itself, not for the balancer door'
-rm -f "$ZGZ_RUN/aether-argv"
-"$ZGZ_LIB/zgz-aether" run 2>/dev/null
+run_aether
 has --tor && has --psiphon && ok 'both transports are started in one process' || bad 'a transport is missing from the command'
 check "$(last_of --bind)" 127.0.0.1:10810 'WARP keeps the auxiliary port'
 check "$(last_of --tor-bind)" 127.0.0.1:10811 'Tor has a port of its own'
 check "$(last_of --psiphon-bind)" 127.0.0.1:10812 'Psiphon has a port of its own'
-has --tor-only || has --psiphon-only && bad 'only-mode leaked into the combination' || ok 'no only-mode in the combination'
-
+check "$(last_of --upstream)" socks5://127.0.0.1:10809 'the exit-node entrance is still given'
+if has --tor-only || has --psiphon-only || has --tor-reverse || has --psiphon-reverse; then bad 'only/reverse leaked into chain + chain'; else ok 'no only-mode and no reverse in chain + chain'; fi
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/combo.json" 2>"$WORK/combo.err" || { bad 'combined configuration did not build'; cat "$WORK/combo.err"; }
-if node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/combo.json" tor psiphon; then ok 'core balances WARP, Tor and Psiphon behind the bridge port'; else bad 'balancer configuration is wrong'; fi
+if node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/combo.json" --interval=30s --url=https://www.google.com/generate_204 tor psiphon; then ok 'core balances WARP, Tor and Psiphon behind the bridge port, UDP to WARP'; else bad 'balancer configuration is wrong'; fi
+[ -z "$HAVE_XRAY" ] || { if "$RIG_XRAY" run -test -config "$WORK/combo.json" >"$WORK/xray.out" 2>&1; then ok 'Xray accepts the combined configuration'; else bad 'Xray refuses the combined configuration'; cat "$WORK/xray.out"; fi; }
 
 echo "== Tor reverse + Psiphon chain (every transport coerced to what reverse can carry)"
 use_link 'protocol=wg&transport=h3&tor=reverse&psiphon=chain'
-rm -f "$ZGZ_RUN/aether-argv"
-"$ZGZ_LIB/zgz-aether" run 2>/dev/null
+run_aether
 has --tor-reverse && has --psiphon && ok 'Tor carries the tunnel, Psiphon runs inside it' || bad 'reverse + chain command is wrong'
 check "$(last_of --protocol)" masque 'WireGuard is moved to MASQUE by itself'
-has --h2 && ok 'HTTP/3 is moved to HTTP/2 by itself' || bad 'transport was not moved to h2'
+has --h2 && ! has --h3 && ok 'HTTP/3 is moved to HTTP/2 by itself' || bad 'transport was not moved to h2'
+has --tor && bad 'Tor was also started in chain' || ok 'the carrier is not also started as an exit'
+check "$(last_of --tor-bind)" 127.0.0.1:10811 'the carrier has its own port'
+grep -Fq 'WireGuard was switched to MASQUE' "$WORK/run.err" && ok 'the move is said in the log' || bad 'the protocol move was silent'
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/rev.json" 2>/dev/null || bad 'reverse + chain configuration did not build'
 if node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/rev.json" psiphon; then ok 'a reverse carrier is not an exit: only WARP and Psiphon are balanced'; else bad 'carrier leaked into the balancer'; fi
+[ -z "$HAVE_XRAY" ] || { "$RIG_XRAY" run -test -config "$WORK/rev.json" >"$WORK/xray.out" 2>&1 && ok 'Xray accepts reverse + chain' || bad 'Xray refuses reverse + chain'; }
 
 echo "== Tor chain + Psiphon reverse"
 use_link 'protocol=gool&transport=h2&tor=chain&psiphon=reverse'
-rm -f "$ZGZ_RUN/aether-argv"
-"$ZGZ_LIB/zgz-aether" run 2>/dev/null
+run_aether
 has --tor && has --psiphon-reverse && ok 'Psiphon carries the tunnel, Tor runs inside it' || bad 'chain + reverse command is wrong'
 check "$(last_of --protocol)" gool 'classic Gool becomes WireGuard over MASQUE (core name gool)'
+has --gool-classic && bad 'classic Gool survived reverse' || ok 'no --gool-classic with a reverse carrier'
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/rev2.json" 2>/dev/null || bad 'chain + reverse configuration did not build'
 if node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/rev2.json" tor; then ok 'balancer holds WARP and Tor'; else bad 'balancer is wrong for chain + reverse'; fi
 
+echo "== protocol coercion: nothing written for the old protocol reaches the new one"
+use_link 'protocol=wg&transport=h2&tor=reverse&psiphon=chain&endpoint=162.159.192.1:2408'
+rig_set a1.link 'aether://162.159.192.1:2408?protocol=wg&transport=h3&tor=reverse&psiphon=chain#combo'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+run_aether
+has --peer && bad 'a WireGuard endpoint became a MASQUE --peer' || ok 'the WireGuard endpoint is not used as a MASQUE gateway'
+use_link 'protocol=gool&transport=h2&tor=chain&psiphon=reverse&outer=162.159.192.1:2408&inner=188.114.96.1:2408'
+run_aether
+has --peer && bad 'the outer WireGuard hop became a MASQUE --peer' || ok 'the outer WireGuard hop is not used as a MASQUE gateway'
+has --wiw-outer && bad 'a classic Gool flag survived' || ok 'no classic Gool endpoint flag survives'
+check "$(last_of --gool-peer)" 188.114.96.1:2408 'the inner WireGuard endpoint is kept for WireGuard over MASQUE'
+use_link 'protocol=wg-over-masque&transport=h2&tor=reverse&psiphon=chain&outer=162.159.192.1:443&inner=188.114.96.1:2408'
+run_aether
+check "$(last_of --peer)" 162.159.192.1:443 'a MASQUE gateway given for WireGuard over MASQUE is untouched'
+check "$(last_of --protocol)" gool 'wg-over-masque keeps its core name'
+use_link 'protocol=mim&transport=h3&tor=chain&psiphon=reverse'
+run_aether
+check "$(last_of --protocol)" mim 'MASQUE in MASQUE can be carried by reverse'
+has --h2 && ok 'and runs over HTTP/2' || bad 'mim over reverse is not on HTTP/2'
+# The link parser already replaces an unknown protocol or transport; these are
+# for a bridge.json that did not come through it.
+bridge_json "$(printf '{"type":"aether","id":"a1","protocol":"masque","transport":"h9","scan":"balanced","ip":"v4","tor":"reverse","psiphon":"chain"}')"
+refuses 'an unknown transport with a reverse carrier' 'Invalid Aether transport.'
+bridge_json "$(printf '{"type":"aether","id":"a1","protocol":"bogus","transport":"h2","scan":"balanced","ip":"v4","tor":"reverse","psiphon":"chain"}')"
+refuses 'an unknown protocol with a reverse carrier' 'Unsupported Aether protocol.'
+bridge_json "$(printf '{"type":"aether","id":"a1","protocol":"wg","transport":"","scan":"balanced","ip":"v4","tor":"reverse","psiphon":"chain"}')"
+refuses 'an empty transport with a reverse carrier' 'Invalid Aether transport.'
+use_link 'protocol=wg&transport=h3&tor=chain&psiphon=chain'
+run_aether
+check "$(last_of --protocol)" wg 'with no reverse carrier WireGuard stays WireGuard'
+has --h3 && ok 'and HTTP/3 stays HTTP/3' || bad 'chain + chain moved the transport'
+use_link 'protocol=wg&transport=h3&tor=reverse'
+run_aether
+check "$(last_of --protocol)" masque 'a single reverse carrier is moved the same way'
+
 echo "== refusals"
 use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=reverse'
-if "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1; then bad 'two reverse carriers were accepted'; else ok 'two reverse carriers are refused'; fi
+refuses 'two reverse carriers' 'cannot both carry the tunnel'
+check "$(aether_combo && echo yes || echo no)" no 'two reverse carriers are not a combination for the router either'
 use_link 'protocol=masque&transport=h2&tor=only&psiphon=chain'
-if "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1; then bad 'an only-mode was combined'; else ok 'only-mode cannot be combined'; fi
+refuses 'an only-mode combined with chain' 'only run without the tunnel'
+use_link 'protocol=masque&transport=h2&tor=chain&psiphon=only'
+refuses 'chain combined with an only-mode' 'only run without the tunnel'
+use_link 'protocol=masque&transport=h2&tor=only&psiphon=only'
+refuses 'two only-modes' 'only run without the tunnel'
+use_link 'protocol=masque&transport=h2&tor=bogus&psiphon=chain'
+refuses 'an invalid Tor mode' 'Invalid Aether Tor mode.'
+check "$(aether_combo && echo yes || echo no)" no 'an invalid Tor mode is not a combination for the router'
+use_link 'protocol=masque&transport=h2&tor=chain&psiphon=bogus'
+refuses 'an invalid Psiphon mode' 'Invalid Aether Psiphon mode.'
+use_link 'protocol=masque&transport=h2&tor=bogus'
+refuses 'an invalid Tor mode on its own' 'Invalid Aether Tor mode.'
+use_link 'protocol=masque&transport=h2&tor=only'
+"$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 && ok 'Tor only on its own is still allowed' || bad 'Tor only on its own was refused'
+run_aether; has --tor-only && ok 'Tor only on its own still runs without the tunnel' || bad 'Tor only lost its flag'
+
+echo "== ports: every listener different, every clash named"
+COMBO_LINK='protocol=masque&transport=h2&tor=chain&psiphon=chain'
+use_link "$COMBO_LINK"
 rig_set aether_tor_port 10808
-use_link 'protocol=masque&transport=h2&tor=chain&psiphon=chain'
-if "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1; then bad 'overlapping Tor and bridge ports accepted'; else ok 'overlapping ports are refused'; fi
-rig_set aether_tor_port 10811
+refuses 'a Tor port equal to the bridge port' 'need different SOCKS ports'
+rig_set aether_tor_port 10810
+refuses 'a Tor port equal to the auxiliary port' 'need different SOCKS ports'
+rig_set aether_tor_port 010810
+refuses 'the same Tor port written with a leading zero' 'need different SOCKS ports'
+rig_set aether_tor_port 10809
+refuses 'a Tor port equal to the exit-node port' 'need different SOCKS ports'
+rig_set aether_tor_port 10811; rig_set aether_psiphon_port 10811
+refuses 'Tor and Psiphon on the same port' 'need different SOCKS ports'
+rig_set aether_psiphon_port 10808
+refuses 'a Psiphon port equal to the bridge port' 'need different SOCKS ports'
+rig_set aether_psiphon_port 70000
+refuses 'a Psiphon port above 65535' 'Invalid Aether SOCKS port.'
+rig_set aether_psiphon_port 0
+refuses 'a Psiphon port of 0' 'Invalid Aether SOCKS port.'
+rig_set aether_psiphon_port 12x
+refuses 'a Psiphon port that is not a number' 'Invalid Aether SOCKS port.'
+rig_set aether_psiphon_port 10812; rig_set aether_tor_port 10811
+rig_set tproxy_port 10812
+refuses 'a Psiphon port that is the transparent proxy port' "router's tproxy_port"
+rig_set tproxy_port 1082
+rig_set node_socks_port 10811
+refuses 'a Tor port that is the node SOCKS port' "router's node_socks_port"
+rig_set node_socks_port 1070
+rig_set api_port 10812
+refuses 'a Psiphon port that is the API port' "router's api_port"
+rig_set api_port 10853
+"$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 && ok 'with every port different the combination is accepted' || bad 'a good port set was refused'
+# a single transport does not need the new ports at all
+use_link 'protocol=masque&transport=h2&tor=chain'
+rig_set aether_psiphon_port 10808
+"$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 && ok 'a single transport ignores the combination ports' || bad 'a single transport was refused over an unused port'
+rig_set aether_psiphon_port 10812
+
+echo "== a port already taken is named, not discovered inside Aether"
+use_link "$COMBO_LINK"
+node -e 'const s=require("net").createServer().listen(10812,"127.0.0.1",()=>{console.log("up")});setTimeout(()=>process.exit(0),20000)' > "$WORK/listener.out" 2>&1 &
+LP=$!
+for _i in 1 2 3 4 5 6 7 8 9 10; do tcp_port_in_use 10812 && break; sleep 1; done
+if tcp_port_in_use 10812; then
+	check "$(tcp_port_in_use 10812 && echo busy || echo free)" busy 'the listener is seen'
+	rm -f "$ZGZ_RUN/aether-argv"
+	if "$ZGZ_LIB/zgz-aether" run >"$WORK/busy.out" 2>"$WORK/busy.err"; then bad 'Aether was started on a busy port'; else grep -q 'psiphon-bind 10812' "$WORK/busy.err" && ok 'a busy Psiphon port stops the start and is named' || bad "busy port message: $(cat "$WORK/busy.err")"; fi
+	# the only call a busy port may still see is the account registration, which binds nothing
+	if [ ! -e "$ZGZ_RUN/aether-argv" ] || has --register; then ok 'Aether itself was never launched to serve'; else bad 'Aether was launched anyway'; fi
+else bad 'the test listener did not start'; fi
+kill "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
+check "$(tcp_port_in_use 10812 && echo busy || echo free)" free 'the listener is gone'
+run_aether; has --psiphon && ok 'once the port is free Aether starts' || bad 'Aether did not start on a free port'
+
+echo "== what the installed Aether can do is checked first"
+use_link "$COMBO_LINK"
+FAKE_AETHER_HELP='--gool-peer --upstream --h2 --tor --tor-only --psiphon --psiphon-bind' refuses 'an Aether without --tor-bind' '--tor-bind'
+FAKE_AETHER_HELP='--gool-peer --upstream --h2 --tor --tor-bind --psiphon' refuses 'an Aether without --psiphon-bind' '--psiphon-bind'
+FAKE_AETHER_HELP='--gool-peer --upstream --h2 --tor-only --tor-bind --psiphon --psiphon-bind' refuses 'an Aether built without Tor' 'without the tor feature'
+use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=chain'
+FAKE_AETHER_HELP='--gool-peer --upstream --h2 --tor --tor-bind --psiphon --psiphon-bind' refuses 'an Aether without --tor-reverse' 'Tor reverse'
+use_link "$COMBO_LINK"
+mv "$WORK/pt/psiphon-tunnel-core" "$WORK/pt/psiphon-tunnel-core.off"
+refuses 'Psiphon without pt/psiphon-tunnel-core' 'psiphon-tunnel-core'
+mv "$WORK/pt/psiphon-tunnel-core.off" "$WORK/pt/psiphon-tunnel-core"
+FAKE_AETHER_VERSION='aether 2.3.0' "$ZGZ_LIB/zgz-aether" check >/dev/null 2>"$WORK/old.err" && grep -q 'older one' "$WORK/old.err" && ok 'an Aether older than 2.4.0 is warned about, not refused' || bad 'old Aether warning is missing'
+"$ZGZ_LIB/zgz-aether" check >/dev/null 2>"$WORK/new.err"; grep -q 'older one' "$WORK/new.err" && bad 'Aether 2.4.0 was warned about' || ok 'Aether 2.4.0 is not warned about'
+use_link 'protocol=masque&transport=h2&tor=chain'
+FAKE_AETHER_HELP='--gool-peer --upstream --h2 --tor-only --psiphon-only' "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 && ok 'a single transport asks nothing new of the Aether build' || bad 'a single transport now needs the combination flags'
+
+echo "== balancer options are checked, not trusted"
+use_link "$COMBO_LINK"
+rig_set aether_combo_strategy roundRobin; rig_set aether_combo_probe_interval 2m; rig_set aether_combo_probe_url http://cp.cloudflare.com/generate_204
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/opt.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/opt.json" --strategy=roundRobin --interval=2m --url=http://cp.cloudflare.com/generate_204 tor psiphon && ok 'strategy, interval and address are taken as set' || bad 'balancer options were not applied'
+[ -z "$HAVE_XRAY" ] || { "$RIG_XRAY" run -test -config "$WORK/opt.json" >"$WORK/xray.out" 2>&1 && ok 'Xray accepts roundRobin with its observatory' || bad 'Xray refuses roundRobin'; }
+rig_set aether_combo_strategy random
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/opt.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/opt.json" --strategy=random --interval=2m tor psiphon && ok 'random is accepted' || bad 'random was not applied'
+[ -z "$HAVE_XRAY" ] || { "$RIG_XRAY" run -test -config "$WORK/opt.json" >"$WORK/xray.out" 2>&1 && ok 'Xray accepts random with its observatory' || bad 'Xray refuses random'; }
+rig_set aether_combo_strategy leastLoad; rig_set aether_combo_probe_interval 1s; rig_set aether_combo_probe_url 'ftp://example.org/x'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/bad.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/bad.json" --strategy=leastPing --interval=5s --url=https://www.google.com/generate_204 tor psiphon && ok 'a bad strategy, address and a too-short interval are replaced by safe ones' || bad 'bad balancer options leaked into the core'
+rig_set aether_combo_probe_interval 'abc'; rig_set aether_combo_probe_url 'https://x.example/a b'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/bad2.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/bad2.json" --interval=30s --url=https://www.google.com/generate_204 tor psiphon && ok 'a garbage interval and an address with a space are replaced' || bad 'garbage options leaked into the core'
+rig_set aether_combo_strategy leastPing; rig_set aether_combo_probe_interval 30s; rig_set aether_combo_probe_url 'https://www.google.com/generate_204'
+
+echo "== the bridge port is only the balancer's door in a combination"
+use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=reverse'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/tworev.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" absent "$WORK/tworev.json" && ok 'two reverse carriers leave no balancer and no door' || bad 'a balancer appeared for an invalid pair'
+use_link 'protocol=masque&transport=h2&tor=bogus&psiphon=chain'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/badmode.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" absent "$WORK/badmode.json" && ok 'an invalid mode leaves no balancer and no door' || bad 'a balancer appeared for an invalid mode'
+use_link 'protocol=masque&transport=h2&tor=only&psiphon=chain'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/onlyc.json" 2>/dev/null
+node "$RIG_SRC/test/test-aether-combo.js" absent "$WORK/onlyc.json" && ok 'only + chain leaves no balancer and no door' || bad 'a balancer appeared for only + chain'
 
 echo "== a single transport is unchanged"
 use_link 'protocol=masque&transport=h2&tor=chain'
 check "$(aether_combo && echo yes || echo no)" no 'one transport is not a combination'
 check "$(bridge_ready_port)" 10808 'a single transport waits on the bridge port as before'
-rm -f "$ZGZ_RUN/aether-argv"
-"$ZGZ_LIB/zgz-aether" run 2>/dev/null
+run_aether
 check "$(last_of --tor-bind)" 127.0.0.1:10808 'Tor chain alone still serves the bridge port'
+check "$(last_of --bind)" 127.0.0.1:10810 'Tor chain alone keeps WARP on the auxiliary port'
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/single.json" 2>/dev/null
-if node -e 'const c=require(process.argv[1]); if((c.routing.balancers||[]).some(b=>b.tag==="aether-combo-bal")||c.inbounds.some(i=>i.tag==="aether-combo")) process.exit(1)' "$WORK/single.json"; then ok 'no balancer for a single transport'; else bad 'balancer appeared without a combination'; fi
+if node "$RIG_SRC/test/test-aether-combo.js" absent "$WORK/single.json"; then ok 'no balancer for a single transport'; else bad 'balancer appeared without a combination'; fi
+use_link 'protocol=masque&transport=h2&psiphon=chain'
+run_aether
+check "$(last_of --psiphon-bind)" 127.0.0.1:10808 'Psiphon chain alone still serves the bridge port'
+use_link 'protocol=masque&transport=h2&psiphon=reverse'
+run_aether
+check "$(last_of --psiphon-bind)" 127.0.0.1:10810 'Psiphon reverse alone keeps its carrier on the auxiliary port'
+check "$(last_of --bind)" 127.0.0.1:10808 'Psiphon reverse alone leaves WARP on the bridge port'
+
+echo "== the test helper's ports never meet the scan's"
+for _p in 24920 24921 24922 24928 24929; do
+	case "$_p" in 2492[3-7]) bad "URL test port $_p is a scan port" ;; *) : ;; esac
+done
+ok 'URL test ports are outside 24923-24927'
+grep -q '615\[B-F\]' "$RIG_SRC/package/zirgozar/files/zgz-aether-scan" && ok 'the scan checks every one of its five ports' || bad 'the scan does not check 24926 and 24927'
 rig_report
