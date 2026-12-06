@@ -8,6 +8,13 @@ const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const parser = path.join(__dirname, '../package/zirgozar/files/zgz-aether-scan-result');
+// The result formatter is a ucode program. Build hosts and minimal CI images do
+// not always have ucode; the router package does. Skipping is explicit, never a
+// silent pass that hides a broken formatter where it can run.
+if (!spawnSync('ucode', ['-e', 'exit 0']).stdout && spawnSync('ucode', ['-e', 'exit 0']).error) {
+	console.log('Aether scan result parser: skipped (ucode is not installed)');
+	process.exit(0);
+}
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zgz-scan-result-'));
 try {
  const cases = [

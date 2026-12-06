@@ -747,22 +747,98 @@ function conv_outbound(o) {
 for (let o in X.outbounds)
 	conv_outbound(o);
 
-// A balancer - a SOCKS port's Auto Switch - is sing-box's urltest over the
-// same nodes: it probes them with the same address and keeps to one that
-// answers. Its selector names nodes by the start of their tags.
+// A balancer - a SOCKS port's Auto Switch, the balancing node, the Aether
+// combination - is sing-box's urltest over the same nodes: it probes them with
+// the same address and keeps to one that answers. Its selector names nodes by
+// the start of their tags.
+//
+// What Xray calls fallbackTag has no field of its own in sing-box: a urltest
+// has url, interval, tolerance, idle_timeout and interrupt_exist_connections,
+// and an unknown key would make the core refuse the whole file. What it does
+// have, read from the 1.14 source (protocol/group/urltest.go, Select), is
+// this: a member that fails a test or a dial loses its result and is not
+// chosen; when NO member has a result, the FIRST member of `outbounds` is
+// used. The fallback is therefore expressed by what comes first:
+//   - a fallback that is itself a member (the combination's combo-warp) is
+//     moved to the front: it competes like any member while others answer, and
+//     is what is used when none does - Xray's behaviour exactly;
+//   - a fallback that is Xray's blackhole ("block", what aether_combo_fallback
+//     = none generates) becomes a `block` outbound placed first. It can never
+//     pass a test, so it is never chosen while any member answers, and when
+//     none does the connection is dropped instead of leaking to the first
+//     real member - fail closed, as under Xray;
+//   - a fallback that is some other outbound (Auto Switch's main node, the
+//     balancing node's fallback) cannot be put in front without letting it
+//     win on latency, so it is NOT moved: the first member is used when none
+//     answers, which is said once on stderr - the one difference from Xray;
+//   - a fallback that names nothing sing-box has, or the balancer itself, is
+//     refused with a warning and treated as the blackhole: an unreachable
+//     rescue never becomes a different, unintended exit.
+// A balancer is never a member of itself or of another balancer, so there is
+// no recursion, and the blackhole is a fresh tag that no rule can name.
+let blackholes = {};
+for (let o in X.outbounds)
+	if (o.protocol == 'blackhole')
+		blackholes[o.tag] = true;
+
 for (let b in X.routing?.balancers ?? []) {
-	let members = [];
+	let members = [], seen = {};
 	for (let o in outbounds)
 		for (let p in b.selector ?? [])
-			if (index(o.tag, p) == 0 && !(o.tag in members))
+			if (index(o.tag, p) == 0 && !(o.tag in seen) && o.tag != b.tag && o.type != 'urltest' && o.type != 'block') {
 				push(members, o.tag);
-	if (!length(members))
+				seen[o.tag] = true;
+			}
+	let ft = b.fallbackTag, hole = false;
+	if (ft != null) {
+		if (ft == b.tag) {
+			warn(`balancer ${b.tag}: its fallback is itself, which would be a loop - the connection is dropped when no member answers`);
+			hole = true;
+		} else if (ft in seen) {
+			let ordered = [ft];
+			for (let m in members)
+				if (m != ft)
+					push(ordered, m);
+			members = ordered;
+		} else if (blackholes[ft]) {
+			hole = true;
+		} else if (out_tags[ft]) {
+			warn(`balancer ${b.tag}: fallback ${ft} is not one of its members and sing-box's urltest has no separate fallback - when no member answers, its first member is used instead`);
+		} else {
+			warn(`balancer ${b.tag}: fallback ${ft} is not an outbound sing-box has - the connection is dropped when no member answers`);
+			hole = true;
+		}
+	}
+	if (hole) {
+		let hole_tag = `${b.tag}-blackhole`;
+		if (!out_tags[hole_tag]) {
+			push(outbounds, { type: 'block', tag: hole_tag });
+			out_tags[hole_tag] = true;
+		}
+		if (!length(members)) {
+			// Nothing to choose among: the balancer is the blackhole itself.
+			push(outbounds, { type: 'block', tag: b.tag });
+			out_tags[b.tag] = true;
+			warn(`balancer ${b.tag} has no member sing-box could build - what routes to it is dropped`);
+			continue;
+		}
+		members = [hole_tag, ...members];
+	}
+	if (!length(members)) {
+		warn(`balancer ${b.tag} has no member sing-box could build - it is left out and what routes to it goes through the tunnel's own node`);
 		continue;
+	}
 	let u = { type: 'urltest', tag: b.tag, outbounds: members };
-	if (X.observatory?.probeUrl)
-		u.url = X.observatory.probeUrl;
-	if (X.observatory?.probeInterval)
-		u.interval = X.observatory.probeInterval;
+	// one probe object is written by the generator: an observatory, or a
+	// burstObservatory when the balancing node uses leastLoad. Reading only
+	// the first left leastLoad's urltest without the address or cadence the
+	// user chose, so it fell back to the core's defaults.
+	let probeUrl = X.observatory?.probeUrl ?? X.burstObservatory?.pingConfig?.destination;
+	let probeInterval = X.observatory?.probeInterval ?? X.burstObservatory?.pingConfig?.interval;
+	if (probeUrl)
+		u.url = probeUrl;
+	if (probeInterval)
+		u.interval = probeInterval;
 	push(outbounds, u);
 	out_tags[b.tag] = true;
 }

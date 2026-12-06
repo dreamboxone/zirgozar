@@ -973,7 +973,7 @@ cmd_inuse() {
 		_inuse_proto="$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 		if ! grep -q '^section=' "$ZGZ_BEST_META" &&
 		   [ -n "$_inuse_proto" ] && [ "$_inuse_proto" = "$(bridge_type)" ]; then
-			_bridge_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json" 2>/dev/null | head -1)"
+			_bridge_id="$(bridge_id 2>/dev/null)" || _bridge_id=""
 		fi
 		if [ -n "$_bridge_id" ]; then
 			config_get _bridge_type "$_bridge_id" TYPE ""

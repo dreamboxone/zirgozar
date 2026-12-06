@@ -3,6 +3,9 @@
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 set -eu
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+# A scan starts and stops Aether by design; it must never trip the restart guard
+# that protects a real tunnel. The service run keeps the configured default.
+export ZGZ_AETHER_RESTART_GUARD=0
 MODE="${1:-}"; SID="${2:-}"
 case "$SID" in ''|*[!A-Za-z0-9_]*) printf '{"ok":false,"error":"Invalid Aether account identifier."}\n'; exit 1 ;; esac
 [ "${#SID}" -le 64 ] || { printf '{"ok":false,"error":"Invalid Aether account identifier."}\n'; exit 1; }
@@ -26,7 +29,7 @@ case "$MODE" in
 	start)
 		if [ -d "$ZGZ_RUN/aether-url.lock" ]; then printf '{"ok":false,"error":"Another Aether test is running."}\n'; exit 1; fi
 		if bridge_is_aether && tunnel_running; then
-			_live="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json" | head -1)"
+			_live="$(bridge_id)" || _live=""
 			if [ "$_live" = "$SID" ]; then printf '{"ok":false,"error":"Stop this Aether connection before scanning its account."}\n'; exit 1; fi
 		fi
 		if ! mkdir "$LOCK" 2>/dev/null; then
@@ -77,10 +80,15 @@ umask 077
 mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run"
 for _sockets in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
 	[ -r "$_sockets" ] || continue
-	if awk '$2 ~ /:615[BCD]$/ && ($4=="0A" || $4=="07") { found=1 } END { exit !found }' "$_sockets"; then
+	if awk '$2 ~ /:615[B-F]$/ && ($4=="0A" || $4=="07") { found=1 } END { exit !found }' "$_sockets"; then
 		fail_scan 'An Aether scan port is already in use.'
 	fi
 done
+# The scan's five ports (24923-24927) are fixed, so the router's own listeners
+# must not be on any of them: the scan would start, and its core would fail to
+# bind. Said before anything starts, by name.
+_scan_clash="$(router_port_clashes 24923 24924 24925 24926 24927)"
+[ -z "$_scan_clash" ] || fail_scan "An Aether scan port is already a port of the router ($_scan_clash)."
 UCI_BIN="$(command -v uci)"
 uci export zirgozar > "$WORK/config/zirgozar"
 printf '#!/bin/sh\nexec "%s" -c "%s/config" "$@"\n' "$UCI_BIN" "$WORK" > "$WORK/bin/uci"
@@ -99,7 +107,7 @@ case "$EXIT_NODE" in *[!A-Za-z0-9_]*) fail_scan 'Invalid Aether exit-node.' ;; e
 uci set "zirgozar.$SID.aether_exit_node=$EXIT_NODE"
 uci set "zirgozar.$SID.aether_exit_finalmask=$(read_draft fm)"
 uci set "zirgozar.$SID.aether_exit_dial_mode=$(read_draft dialMode)"
-for _pair in bridge_port:24923 aether_upstream_port:24924 aether_aux_port:24925; do uci set "zirgozar.config.${_pair%:*}=${_pair#*:}"; done
+for _pair in bridge_port:24923 aether_upstream_port:24924 aether_aux_port:24925 aether_tor_port:24926 aether_psiphon_port:24927; do uci set "zirgozar.config.${_pair%:*}=${_pair#*:}"; done
 uci commit zirgozar
 node_records "$SID" 1 | cut -f6- > "$WORK/payload.json"
 [ -s "$WORK/payload.json" ] || fail_scan 'The Aether config could not be read.'
@@ -129,7 +137,7 @@ DEADLINE=$(( $(date +%s) + 480 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
 	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then fail_scan 'Aether stopped before a working endpoint was found.'; fi
 	if ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" endpoints > "$DIR/result.new" 2>/dev/null &&
-	   curl -fsS -o /dev/null -x socks5h://127.0.0.1:24923 --connect-timeout 3 --max-time 5 "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null; then
+	   curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$(bridge_ready_port)" --connect-timeout 3 --max-time 5 "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null; then
 		mv -f "$DIR/result.new" "$DIR/result.json"
 		mkdir -p "$ORIGINAL_ETC/aether/$SID"
 		for _key in "$ZGZ_ETC/aether/$SID"/identity*.toml; do

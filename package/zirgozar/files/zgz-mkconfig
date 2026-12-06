@@ -46,9 +46,9 @@ BEST="${ZGZ_BEST}"
 
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
 
-tproxy_port="$(cfg tproxy_port 1082)"
-dns_port="$(cfg dns_port 1053)"
-api_port="$(cfg api_port 10853)"
+tproxy_port="$(cfg_port tproxy_port 1082)"
+dns_port="$(cfg_port dns_port 1053)"
+api_port="$(cfg_port api_port 10853)"
 route_ir="$(cfg_bool route_ir 0)"
 block_ads="$(cfg_bool block_ads 0)"
 block_torrent="$(cfg_bool block_torrent 0)"
@@ -161,7 +161,6 @@ aether_via="$(aether_via)" || aether_via=""
 _aether_out=direct
 _aether_entry=''
 if bridge_is_aether && [ -z "$aether_via" ]; then
-	_ae_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json")"
 	_ae_mask="$(aether_entry_setting fm)" || _ae_mask=''
 	_ae_mode="$(aether_entry_setting dialMode)" || _ae_mode=''
 	case "$_ae_mode" in *[!A-Za-z0-9_.-]*) echo 'Invalid Aether dialMode name.' >&2; exit 1 ;; esac
@@ -447,7 +446,8 @@ socks_outbounds=""
 socks_plain=""
 socks_count=0
 _nsp="$(cfg node_socks_port 1070)"
-case "$_nsp" in ''|0|*[!0-9]*) _nsp="" ;; esac
+case "$_nsp" in ''|0) _nsp="" ;; esac
+if [ -n "$_nsp" ]; then _nsp="$(canon_port "$_nsp")" || { warn "node SOCKS port '$(cfg node_socks_port 1070)' is not a TCP port (1-65535) - the node SOCKS port is left off"; _nsp=""; }; fi
 if [ -n "$_nsp" ]; then
 	_nsl="0.0.0.0"
 	[ "$(cfg_bool node_socks_bind_local 1)" = "1" ] && _nsl="127.0.0.1"
@@ -456,7 +456,8 @@ if [ -n "$_nsp" ]; then
 fi
 # And an HTTP proxy beside it, the same way out, on the same addresses.
 _nhp="$(cfg node_http_port '')"
-case "$_nhp" in ''|0|*[!0-9]*) _nhp="" ;; esac
+case "$_nhp" in ''|0) _nhp="" ;; esac
+if [ -n "$_nhp" ]; then _nhp="$(canon_port "$_nhp")" || { warn "node HTTP port '$(cfg node_http_port '')' is not a TCP port (1-65535) - the node HTTP port is left off"; _nhp=""; }; fi
 if [ -n "$_nhp" ]; then
 	_nhl="0.0.0.0"
 	[ "$(cfg_bool node_socks_bind_local 1)" = "1" ] && _nhl="127.0.0.1"
@@ -465,11 +466,24 @@ if [ -n "$_nhp" ]; then
 fi
 if [ -n "$ovpn_via" ]; then
 	socks_inbounds="$socks_inbounds,
-    { \"tag\": \"ovpn-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+    { \"tag\": \"ovpn-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg_port bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
 if bridge_is_aether; then
+	_aether_via_port="$(cfg aether_upstream_port 10809)"
+	if _aether_via_port="$(canon_port "$_aether_via_port")"; then :; else
+		warn "Aether: the exit-node entrance port '$(cfg aether_upstream_port 10809)' is not a TCP port - 10809 is used"
+		_aether_via_port=10809
+	fi
 	socks_inbounds="$socks_inbounds,
-    { \"tag\": \"aether-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg aether_upstream_port 10809), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+    { \"tag\": \"aether-via\", \"listen\": \"127.0.0.1\", \"port\": $_aether_via_port, \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+fi
+# The combined Tor + Psiphon tunnel: the bridge port is a door of this core,
+# not of Aether, and the exits behind it are balanced further down.
+aether_combo_on=0
+if aether_combo; then
+	aether_combo_on=1
+	socks_inbounds="$socks_inbounds,
+    { \"tag\": \"aether-combo\", \"listen\": \"127.0.0.1\", \"port\": $(cfg_port bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
 
 # And the Socks Config: more SOCKS ports, each through a node of its
@@ -481,9 +495,11 @@ socks_one() {
 	[ "$enabled" = "1" ] || return 0
 	config_get port "$1" port ""
 	case "$port" in ''|0|*[!0-9]*) return 0 ;; esac
+	port="$(canon_port "$port")" || { warn "SOCKS port section '$1': '$port' is not a TCP port (1-65535) - left out"; return 0; }
 	config_get node "$1" node ""
 	config_get hport "$1" http_port ""
 	case "$hport" in ''|0|*[!0-9]*) hport="" ;; esac
+	[ -z "$hport" ] || hport="$(canon_port "$hport")" || { warn "SOCKS port section '$1': HTTP port '$hport' is not a TCP port - no HTTP port"; hport=""; }
 	socks_count=$((socks_count + 1))
 	_own=0
 	_sin="\"socks$socks_count\""
@@ -554,7 +570,7 @@ $(printf '%s\n' "$_bo" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"socks$so
 		case "$_sre" in ''|*[!0-9]*) _sre=1 ;; esac
 		case "$_sti" in ''|0|*[!0-9]*) _sti=1 ;; esac
 		case "$_surl" in http://*|https://*) : ;; *) _surl="https://www.google.com/generate_204" ;; esac
-		[ -n "$socks_probe_url" ] || { socks_probe_url="$_surl"; socks_probe_min="$_sti"; }
+		[ -n "$socks_probe_url" ] || socks_probe_url="$_surl"
 		printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$_bal" "$port" "$_main" "$_sre" "$_sto" "$_sti" "$_srs" "$_surl" >> "$SOCKSW_TSV.new"
 		_own=1
 	elif [ "$_main" != "proxy" ]; then
@@ -570,7 +586,9 @@ SOCKSW_TSV="$ZGZ_RUN/socksw.tsv"
 socks_balancers=""
 socks_subjects=""
 socks_probe_url=""
-socks_probe_min=1
+# The interval is explicit: Auto Switch chooses an address, not a cadence.
+# Leaving it empty used to fall back to the testing time as if it were minutes.
+socks_probe_interval=""
 : > "$SOCKSW_TSV.new" 2>/dev/null || true
 if [ "$(cfg_bool socks_enabled 0)" = "1" ] && [ -r /lib/functions.sh ]; then
 	. /lib/functions.sh
@@ -588,7 +606,7 @@ if tcp_redirect; then
     {
       \"tag\": \"redir-in\",
       \"listen\": \"0.0.0.0\",
-      \"port\": $(cfg redir_port 1085),
+      \"port\": $(cfg_port redir_port 1085),
       \"protocol\": \"dokodemo-door\",
       \"settings\": { \"network\": \"tcp\", \"followRedirect\": true },
       \"streamSettings\": { \"sockopt\": { \"tproxy\": \"redirect\" } },
@@ -972,6 +990,36 @@ balancing_rule=""
 balancing_fallback="direct"
 observatory=""
 burst_observatory=""
+# One probe object, whatever asks for it. Ownership is decided once, after the
+# balancing node and the combination have both been read, and the object is
+# built from state - never by editing JSON with sed.
+probe_owner=""
+probe_kind=""
+probe_url=""
+probe_interval=""
+probe_concurrency=true
+probe_subjects=""
+probe_burst_sampling=3
+probe_burst_timeout="5s"
+probe_strategy_requested=""
+probe_strategy_effective=""
+probe_health_guard="$(cfg_bool aether_combo_health_guard 0)"
+# The one probe timeout, from the one helper zgz-aether diag also uses (1-120
+# seconds). Xray's observatory and sing-box's urltest have no timeout key, so
+# the only generated place it can appear is the burst probe's pingConfig; it is
+# still decided here, once, and written to aether-probe.state so that diag
+# reports the value the generator actually used.
+_pt_res="$(aether_probe_timeout)"
+probe_timeout="${_pt_res% *}"; probe_timeout_status="${_pt_res#* }"
+probe_burst_timeout="${probe_timeout}s"
+probe_fallback="n/a"
+# What the combination's own balancer was given. These are kept apart from the
+# probe's: the probe has one owner (the balancing node, an Auto Switch port, or
+# the combination), and the strategy of the owner is not the strategy of a
+# balancer that merely adds its exits to that owner's probe.
+combo_strategy_requested="n/a"
+combo_strategy_effective="n/a"
+combo_fallback="n/a"
 active_balancing=""
 if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 	: > "$ZGZ_RUN/balancing.instances"
@@ -1040,18 +1088,28 @@ $(printf '%s\n' "$_bal_fb" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$bal
 				;;
 		esac
 		_bal_probe="$(uci -q get "zirgozar.$active_balancing.probeInterval" 2>/dev/null)" || _bal_probe="1m"
-		printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$' || _bal_probe="1m"
+		if ! printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+			warn "balancing node '$active_balancing': probe interval '$_bal_probe' is not like 30s, 2m or 1h - 1m is used"
+			_bal_probe=1m
+		else
+			case "$_bal_probe" in [1-4]s) warn "balancing node '$active_balancing': probing every $_bal_probe would load its members - 1m is used"; _bal_probe=1m ;; esac
+		fi
 		_bal_url="$(uci -q get "zirgozar.$active_balancing.probeUrl" 2>/dev/null)" || _bal_url="https://www.google.com/generate_204"
-		case "$_bal_strategy" in
-			# random and roundRobin also require an observatory when a
-			# fallbackTag is set; otherwise Xray refuses to start.
-			random|roundRobin|leastPing)
-				observatory="\"observatory\":{\"subjectSelector\":[\"bal-$active_balancing-\"],\"probeUrl\":\"$(json_escape "$_bal_url")\",\"probeInterval\":\"$_bal_probe\",\"enableConcurrency\":true},"
-				;;
-			leastLoad)
-				burst_observatory="\"burstObservatory\":{\"subjectSelector\":[\"bal-$active_balancing-\"],\"pingConfig\":{\"destination\":\"$(json_escape "$_bal_url")\",\"interval\":\"$_bal_probe\",\"sampling\":3,\"timeout\":\"5s\"}},"
-				;;
+		case "$_bal_url" in
+			http://*|https://*) case "$_bal_url" in *[[:space:]\"\\]*) warn "balancing node '$active_balancing': the probe address has characters that cannot be in an address - the default is used"; _bal_url="https://www.google.com/generate_204" ;; esac ;;
+			*) warn "balancing node '$active_balancing': the probe address is not http(s) - the default is used"; _bal_url="https://www.google.com/generate_204" ;;
 		esac
+		probe_owner=balancing
+		probe_strategy_requested="$_bal_strategy"
+		probe_strategy_effective="$_bal_strategy"
+		probe_url="$_bal_url"
+		probe_interval="$_bal_probe"
+		probe_concurrency=true
+		case "$_bal_strategy" in
+			leastLoad) probe_kind=burst ;;
+			*) probe_kind=observatory ;;
+		esac
+		probe_subjects="\"bal-$active_balancing-\""
 		balancing_entries="{\"tag\":\"balancer-$active_balancing\",\"selector\":[$balancing_selector],\"fallbackTag\":\"$balancing_fallback\",\"strategy\":{\"type\":\"$_bal_strategy\"}}"
 		balancing_rule="{\"type\":\"field\",\"inboundTag\":[\"balance-$active_balancing\"],\"balancerTag\":\"balancer-$active_balancing\"}"
 	else
@@ -1064,17 +1122,250 @@ if [ -n "$balancing_rule" ]; then
 	# to its balancer before the catch-all can send it back to loopback.
 	rules="$balancing_rule,$rules"
 fi
-# The SOCKS ports' Auto Switch balancers beside the balancing node's, and
-# their nodes probed by the same observatory - there is only one.
+# Tor + Psiphon (+ WARP) in one tunnel. Aether serves each exit on a SOCKS port
+# of its own: WARP always, Tor and Psiphon when they run inside the tunnel (a
+# reverse carrier is the way into the tunnel, not an exit: its port is never
+# given to the balancer). The balancer picks among the exits that answer - the
+# observatory below probes them - and falls back to WARP, so a blocked Tor or
+# Psiphon costs nothing but their share.
+if [ "$aether_combo_on" = 1 ]; then
+	_co_mode_t="$(aether_mode_of "$(aether_field tor)")"; _co_mode_p="$(aether_mode_of "$(aether_field psiphon)")"
+	# A listener port is put into JSON, so it has to be a real port first. An
+	# invalid value left over from an older configuration used to be pasted in
+	# as-is, and the whole core refused its configuration.
+	_co_port() {
+		_cp_val="$(cfg "$1" "$2")"
+		if ! canon_port "$_cp_val"; then
+			warn "Aether combo: $1 ('$_cp_val') is not a TCP port - $2 is used"
+			printf '%s\n' "$2"
+		fi
+	}
+	_co_warp_port="$(_co_port aether_aux_port 10810)"
+	_co_tor_port="$(_co_port aether_tor_port 10811)"
+	_co_psiphon_port="$(_co_port aether_psiphon_port 10812)"
+	# Two exits on one port would answer for each other. zgz-aether refuses to
+	# start in that case; the core is told too, so the log names it either way.
+	if ! ports_distinct "$_co_warp_port" "$_co_tor_port" "$_co_psiphon_port" "$(cfg_port bridge_port 10808)"; then
+		warn "Aether combo: the WARP ($_co_warp_port), Tor ($_co_tor_port), Psiphon ($_co_psiphon_port) and bridge ($(cfg_port bridge_port 10808)) ports are not all different - zgz-aether will refuse to start until they are"
+	fi
+	_co_sel='"combo-warp"'
+	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_warp_port}]}},"
+	if [ "$_co_mode_t" = chain ]; then
+		_co_sel="$_co_sel,\"combo-tor\""
+		_co_out="$_co_out
+{\"tag\":\"combo-tor\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_tor_port}]}},"
+	fi
+	if [ "$_co_mode_p" = chain ]; then
+		_co_sel="$_co_sel,\"combo-psiphon\""
+		_co_out="$_co_out
+{\"tag\":\"combo-psiphon\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_psiphon_port}]}},"
+	fi
+	# Strategy, probe address and probe interval are the user's to set, and a
+	# value that cannot work is said to be wrong - not silently replaced.
+	_co_strategy_raw="$(cfg aether_combo_strategy leastPing)"
+	combo_strategy_requested="$_co_strategy_raw"
+	# One resolver (zgz-common.sh) decides the effective strategy; zgz-aether
+	# diag asks the same one. The guard is an opt-in that makes a health-blind
+	# strategy shed a dead exit. The observatory below is written for the
+	# combination whatever the guard says, so leastPing always has the
+	# measurements it ranks by - the guard is never what removes them.
+	_co_res="$(aether_combo_strategy_resolve "$_co_strategy_raw" "$(cfg_bool aether_combo_health_guard 0)")"
+	_co_strategy="${_co_res% *}"; _co_why="${_co_res#* }"
+	case "$_co_why" in
+		urltest-alias)
+			# sing-box calls the latency test urltest; Xray's name is leastPing.
+			warn "Aether combo: 'urltest' is sing-box's name for the latency strategy - leastPing is used in the Xray core" ;;
+		leastload-unsupported)
+			warn "Aether combo: strategy 'leastLoad' needs a burst probe and the combination runs one observatory (sing-box has no such strategy either) - leastPing is used" ;;
+		invalid)
+			warn "Aether combo: strategy '$_co_strategy_raw' is not leastPing, random, roundRobin or urltest - leastPing is used" ;;
+		guard-upgrade)
+			warn "Aether combo: health guard is on - '$_co_strategy_raw' would not shed a failed exit; leastPing is used for the combo" ;;
+		as-configured)
+			case "$_co_strategy" in
+				random|roundRobin) log_step "Aether combo: $_co_strategy does not rank exits by observed health; combo-warp is the fallback and Aether combo health guard can be enabled if needed" ;;
+			esac ;;
+	esac
+	case "$probe_timeout_status" in
+		invalid) warn "Aether combo: the probe timeout '$(printf '%s' "$(cfg aether_combo_probe_timeout '')" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-40)' is not a whole number of seconds - 5 is used" ;;
+		clamped-min) warn "Aether combo: the probe timeout is below 1 second - 1 is used" ;;
+		clamped-max) warn "Aether combo: the probe timeout is above 120 seconds - 120 is used" ;;
+	esac
+	combo_strategy_effective="$_co_strategy"
+	_co_fallback="$(cfg aether_combo_fallback combo-warp)"
+	case "$_co_fallback" in
+		combo-warp|none) : ;;
+		*) warn "Aether combo: fallback '$_co_fallback' is not combo-warp or none - combo-warp is used"; _co_fallback=combo-warp ;;
+	esac
+	combo_fallback="$_co_fallback"
+	_co_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	case "$_co_url" in
+		http://*|https://*) case "$_co_url" in *[[:space:]\"\\]*) warn "Aether combo: the probe address has characters that cannot be in an address - the default is used"; _co_url='https://www.google.com/generate_204' ;; esac ;;
+		*) warn "Aether combo: the probe address '$_co_url' is not an http:// or https:// address - the default is used"; _co_url='https://www.google.com/generate_204' ;;
+	esac
+	_co_iv="$(cfg aether_combo_probe_interval 30s)"
+	if ! printf '%s\n' "$_co_iv" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+		warn "Aether combo: the probe interval '$_co_iv' is not like 30s, 2m or 1h - 30s is used"; _co_iv=30s
+	else
+		case "$_co_iv" in [1-4]s) warn "Aether combo: probing every $_co_iv would load Tor and Psiphon - 5s is used"; _co_iv=5s ;; esac
+	fi
+	socks_outbounds="$socks_outbounds
+$_co_out"
+	# Fallback none means fail closed. A balancer with no fallbackTag that finds
+	# no live exit does not drop the connection: Xray then hands it to the
+	# default (first) outbound - here the tunnel's own, which dials this very
+	# door again - so a dead exit became a loop or a leak (measured with Xray
+	# 26.11.9: the request reached the first outbound's target). The fallback
+	# is therefore always a tag: combo-warp, or the router's blackhole, which
+	# is not among the probe subjects (they start with "combo-").
+	_co_fb_json=',"fallbackTag":"block"'
+	[ "$_co_fallback" = none ] || _co_fb_json=',"fallbackTag":"combo-warp"'
+	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel]$_co_fb_json,\"strategy\":{\"type\":\"$_co_strategy\"}}"
+	socks_subjects="${socks_subjects:+$socks_subjects,}\"combo-\""
+	_co_conc="$(cfg aether_combo_probe_concurrency 1)"
+	case "$_co_conc" in
+		1|true) _co_conc=true ;;
+		0|false) _co_conc=false ;;
+		*) warn "Aether combo: probe concurrency '$_co_conc' is not 0 or 1 - the exits are probed one at a time"; _co_conc=false ;;
+	esac
+	# Ahead of everything else: this traffic has already been through the global
+	# rules once, on its way in, and must not be sent back to loopback. UDP goes
+	# first and always to WARP - Tor and Psiphon carry TCP only, so a datagram
+	# the balancer sent to either would simply be lost.
+	rules="{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"network\":\"udp\",\"outboundTag\":\"combo-warp\"},{\"type\":\"field\",\"inboundTag\":[\"aether-combo\"],\"balancerTag\":\"aether-combo-bal\"},$rules"
+	log_step "Aether: Tor + Psiphon combined tunnel, exits balanced by $_co_strategy"
+fi
+# The SOCKS ports' Auto Switch balancers beside the balancing node's.
 _all_bal="$balancing_entries"
 [ -n "$socks_balancers" ] && _all_bal="${_all_bal:+$_all_bal,}$socks_balancers"
 [ -n "$_all_bal" ] && balancers_block=",\"balancers\":[$_all_bal]"
-if [ -n "$socks_subjects" ]; then
-	if [ -n "$observatory" ]; then
-		observatory="$(printf '%s' "$observatory" | sed "s/\"subjectSelector\":\[/\"subjectSelector\":[$socks_subjects,/")"
+
+# There is exactly one probe object. Ownership, in order: the balancing node
+# (it already chose an address and interval), a SOCKS port's Auto Switch, then
+# the combination itself. A later owner never rewrites an earlier one; it only
+# adds the combo subjects to the one probe that exists.
+probe_add_subject() {
+	local _pas_quote _pas_escaped _pas_item
+	_pas_item="$(printf '%s' "$1" | tr -d '\r\n')"
+	_pas_item="${_pas_item#"${_pas_item%%[![:space:]]*}"}"
+	_pas_item="${_pas_item%"${_pas_item##*[![:space:]]}"}"
+	case "$_pas_item" in
+		''|*[!A-Za-z0-9_.:/-]*) return 0 ;;
+	esac
+	_pas_escaped="$(json_escape "$_pas_item")"
+	_pas_quote="\"$_pas_escaped\""
+	case ",$probe_subjects," in *",$_pas_quote,"*) return 0 ;; esac
+	probe_subjects="${probe_subjects:+$probe_subjects,}$_pas_quote"
+}
+
+# Subjects arrive either as a plain prefix (the combination's "combo-") or as an
+# already-quoted JSON string from a SOCKS port's Auto Switch ("socks1-sw-").
+# They are parsed one line at a time by awk, never by unquoted word splitting:
+# a subject such as "socks*-sw-" must not become a glob over the filesystem,
+# and a token with a quote or a control byte must be dropped, not mangled.
+probe_merge_quoted() {
+	local _pmq_file _pmq_item
+	_pmq_file="$ZGZ_RUN/probe-subjects.$$"
+	: > "$_pmq_file" 2>/dev/null || return 0
+	# Accepted subjects are written as "+subject", refused ones as "-token", so
+	# a refused token can be named in the log instead of vanishing.
+	printf '%s' "$1" | LC_ALL=C awk -v RS=',' '
+		{
+			s = $0
+			gsub(/\r/, "", s)
+			sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s)
+			if (substr(s, 1, 1) == "\"") s = substr(s, 2)
+			n = length(s)
+			if (n && substr(s, n, 1) == "\"") s = substr(s, 1, n - 1)
+			if (s == "") next
+			if (length(s) > 80 || s !~ /^[A-Za-z0-9_.:\/-]+$/) { gsub(/[^A-Za-z0-9_.:\/*?-]/, "?", s); print "-" substr(s, 1, 40); next }
+			print "+" s
+		}' > "$_pmq_file"
+	while IFS= read -r _pmq_item; do
+		case "$_pmq_item" in
+			+?*) probe_add_subject "${_pmq_item#+}" ;;
+			-?*) warn "probe: the subject '${_pmq_item#-}' is not a plain tag prefix (letters, digits and _ . : / - only) - it was left out" ;;
+		esac
+	done < "$_pmq_file"
+	rm -f "$_pmq_file"
+}
+if [ "$probe_owner" = balancing ]; then
+	[ -z "$socks_subjects" ] || probe_merge_quoted "$socks_subjects"
+elif [ -n "$socks_probe_url" ]; then
+	probe_owner=auto
+	probe_kind=observatory
+	# Auto Switch balancers are always leastPing (see socks_one).
+	probe_strategy_requested=leastPing
+	probe_strategy_effective=leastPing
+	probe_fallback=n/a
+	probe_url="$socks_probe_url"
+	# Auto Switch chooses an address, not an interval. The combination's
+	# interval is the only explicit one in this case; 1m remains the fallback.
+	probe_interval="${socks_probe_interval:-${_co_iv:-1m}}"
+	probe_concurrency="${socks_probe_concurrency:-true}"
+	probe_subjects=""
+	probe_merge_quoted "$socks_subjects"
+elif [ "$aether_combo_on" = 1 ]; then
+	probe_owner=combo
+	probe_kind=observatory
+	probe_strategy_requested="$combo_strategy_requested"
+	probe_strategy_effective="$combo_strategy_effective"
+	probe_fallback="$combo_fallback"
+	probe_url="$_co_url"
+	probe_interval="$_co_iv"
+	probe_concurrency="$_co_conc"
+fi
+[ "$aether_combo_on" = 1 ] && probe_add_subject 'combo-'
+if [ -n "$probe_owner" ]; then
+	case "$probe_url" in
+		http://*|https://*) case "$probe_url" in *[[:space:]\"\\]*) warn "Aether combo: the one probe address has characters that cannot be in an address - the default is used"; probe_url="https://www.google.com/generate_204" ;; esac ;;
+		*) warn "Aether combo: the one probe address is not http(s) - the default is used"; probe_url="https://www.google.com/generate_204" ;;
+	esac
+	if ! printf '%s\n' "$probe_interval" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+		warn "Aether combo: probe interval '$probe_interval' is invalid - 1m is used"
+		probe_interval=1m
 	else
-		observatory="\"observatory\":{\"subjectSelector\":[$socks_subjects],\"probeUrl\":\"$(json_escape "$socks_probe_url")\",\"probeInterval\":\"${socks_probe_min}m\",\"enableConcurrency\":true},"
+		case "$probe_interval" in [1-4]s) warn "Aether combo: probing every $probe_interval would load the exits - 5s is used"; probe_interval=5s ;; esac
 	fi
+	case "$probe_kind" in
+		burst)
+			burst_observatory="\"burstObservatory\":{\"subjectSelector\":[$probe_subjects],\"pingConfig\":{\"destination\":\"$(json_escape "$probe_url")\",\"interval\":\"$probe_interval\",\"sampling\":$probe_burst_sampling,\"timeout\":\"$probe_burst_timeout\"}},"
+			;;
+		*)
+			observatory="\"observatory\":{\"subjectSelector\":[$probe_subjects],\"probeUrl\":\"$(json_escape "$probe_url")\",\"probeInterval\":\"$probe_interval\",\"enableConcurrency\":$probe_concurrency},"
+			;;
+	esac
+	log_step "Aether: one probe owner=$probe_owner object=$probe_kind url=$probe_url interval=$probe_interval"
+fi
+# What diag reports. The generator knows the owner; a reader of bridge.json
+# alone can only guess it, so the decision is written down where diag looks.
+_probe_state="$ZGZ_RUN/aether-probe.state"
+# Written whole or not at all: a temporary file, a closing end=1 line, and a
+# rename. A reader that finds no end=1 knows the write was cut short. When the
+# write fails the old file is removed - a stale owner is worse than none.
+{
+	printf 'version=1\n'
+	printf 'owner=%s\n' "${probe_owner:-none}"
+	printf 'kind=%s\n' "${probe_kind:-none}"
+	printf 'url=%s\n' "${probe_url:-}"
+	printf 'interval=%s\n' "${probe_interval:-}"
+	printf 'concurrency=%s\n' "${probe_concurrency:-true}"
+	printf 'strategy.requested=%s\n' "${probe_strategy_requested:-}"
+	printf 'strategy.effective=%s\n' "${probe_strategy_effective:-}"
+	printf 'health_guard=%s\n' "${probe_health_guard:-0}"
+	printf 'fallback=%s\n' "${probe_fallback:-n/a}"
+	printf 'combo_strategy.requested=%s\n' "${combo_strategy_requested:-n/a}"
+	printf 'combo_strategy.effective=%s\n' "${combo_strategy_effective:-n/a}"
+	printf 'combo_fallback=%s\n' "${combo_fallback:-n/a}"
+	printf 'timeout=%s\n' "${probe_timeout:-5}"
+	printf 'timeout.status=%s\n' "${probe_timeout_status:-default}"
+	printf 'subjects=%s\n' "$(printf '%s' "$probe_subjects" | tr -d '"')"
+	printf 'combo=%s\n' "${aether_combo_on:-0}"
+	printf 'end=1\n'
+} > "$_probe_state.new" 2>/dev/null && mv -f "$_probe_state.new" "$_probe_state" 2>/dev/null || { rm -f "$_probe_state.new" "$_probe_state" 2>/dev/null; warn "Aether: could not write $_probe_state - diag cannot name the probe owner"; }
+
+if [ "$aether_combo_on" = 1 ]; then
+	log_step "Aether combo: selector=[${_co_sel}] fallback=$_co_fallback strategy=$_co_strategy"
 fi
 
 # Every node something here dials through, as outbounds of their own.
@@ -1131,7 +1422,7 @@ case "$remote_dns" in
 	*#*) remote_port="${remote_dns#*#}" ;;
 	*.*.*.*:*) remote_ip="${remote_dns%:*}"; remote_port="${remote_dns##*:}" ;;
 esac
-case "$remote_port" in ''|*[!0-9]*) remote_port=53 ;; esac
+remote_port="$(canon_port "$remote_port")" || remote_port=53
 
 case "$remote_proto" in
 	udp)
@@ -1301,8 +1592,12 @@ if bridge_is_aether; then
 	# Enrollment, ECH and Tor bridge discovery run before Aether's SOCKS
 	# listener opens. Their DNS must leave by its entry node as well.
 	_ab_names='"domain:cloudflareclient.com","full:api.devices.cloudflare.com","domain:cloudflareaccess.com","domain:torproject.org","full:cloudflare-ech.com","full:www.cloudflare.com","full:s3.amazonaws.com"'
-	_ab_extra="$(grep -oE '"(endpoint|outer|inner|h2_peer|ech_domain|ech_dns|api_address|api_host|api_sni|api_ech_dns)":"[^"]*"' "$ZGZ_ETC/bridge.json" |
-		sed 's/^"[a-z_]*":"//; s/"$//; s|^https://||; s|/.*||; s|@.*||; s/:[0-9]*$//' |
+	# Read one named member at a time by the strict scanner: a raw grep over
+	# the document also found these names inside nested objects and inside
+	# other strings, so a name the helper never uses could be let past the
+	# router's DNS rules.
+	_ab_extra="$(for _ab_key in endpoint outer inner h2_peer ech_domain ech_dns api_address api_host api_sni api_ech_dns; do json_top_value "$ZGZ_ETC/bridge.json" "$_ab_key"; done |
+		sed 's|^https://||; s|/.*||; s|@.*||; s/:[0-9]*$//' |
 		grep -E '^[A-Za-z0-9.-]+$' | grep '[a-zA-Z]' | sort -u |
 		awk 'NF { printf ",\"full:%s\"", $0 }')"
 	_ab_names="$_ab_names$_ab_extra"

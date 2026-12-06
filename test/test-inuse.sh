@@ -4,6 +4,10 @@
 
 set -e
 . "$(dirname "$0")/rig.sh"
+# The real shared helpers (bridge_id reads bridge.json with the strict scanner),
+# loaded before the stand-ins below replace the few the function under test calls.
+rig_setup
+. "$ZGZ_LIB/zgz-common.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 ZGZ_ETC="$work"

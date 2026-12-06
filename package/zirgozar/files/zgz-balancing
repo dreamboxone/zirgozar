@@ -6,6 +6,10 @@
 # Helpers belonging to a balancer have private config/state directories,
 # loopback ports, tunnel devices and routing tables. No global UCI writes or
 # firewall changes are made here. procd owns the worker and its children.
+# A slot owns six consecutive loopback ports from 26000 + slot * 6:
+#   +0 node SOCKS   +1 bridge   +2 Aether exit-node entrance   +3 Aether proxy (WARP)
+#   +4 Aether Tor   +5 Aether Psiphon
+# 1000 slots end at 32005, below the range the system hands out for itself.
 set -e
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
@@ -25,13 +29,29 @@ prepare() {
 	row="$(cat)"
 	proto="$(printf '%s' "$row" | cut -f3)"
 	case "$proto" in ''|balancing|shunt) return 1 ;; esac
+	# A slot owns six consecutive ports from 26000 + slot * 6. They are derived,
+	# not chosen, so the only way to keep them from meeting a port somebody set
+	# is to look before the member exists: the router's own listeners and the
+	# main tunnel's Aether ports. A member that would collide is left out, said
+	# by name in the log, instead of failing later on a bind error.
+	_slot_ports="$((26000 + slot * 6)) $((26000 + slot * 6 + 1)) $((26000 + slot * 6 + 2)) $((26000 + slot * 6 + 3)) $((26000 + slot * 6 + 4)) $((26000 + slot * 6 + 5))"
+	_slot_clash="$(router_port_clashes $_slot_ports)"
+	for _slot_opt in bridge_port aether_upstream_port aether_aux_port aether_tor_port aether_psiphon_port; do
+		_slot_v="$(cfg "$_slot_opt" '')"
+		valid_port "$_slot_v" || continue
+		ports_distinct "$(port_num "$_slot_v")" $_slot_ports || _slot_clash="${_slot_clash:+$_slot_clash }$_slot_opt=$_slot_v"
+	done
+	if [ -n "$_slot_clash" ]; then
+		warn "Balancing member $slot is left out: its ports $((26000 + slot * 6))-$((26000 + slot * 6 + 5)) are already set for the router ($_slot_clash)"
+		return 1
+	fi
 	root="$ZGZ_RUN/balancing"
 	umask 077
 	mkdir -p "$root"
 	snapshot="$(uci export zirgozar)"
 	digest="$(printf '%s\n%s\n' "$row" "$snapshot" | sha256sum | cut -c1-20)"
 	work="$root/$slot-$digest"
-	port=$((26000 + slot * 4))
+	port=$((26000 + slot * 6))
 	if [ ! -s "$work/ready" ]; then
 		mkdir -p "$work/config" "$work/etc" "$work/run" "$work/bin" "$work/delta"
 		printf '%s\n' "$snapshot" > "$work/config/zirgozar"
@@ -43,7 +63,13 @@ prepare() {
 		# state with the primary tunnel or another member of this group.
 		state_key="$(printf '%s\n%s\n' "$slot" "$row" | sha256sum | cut -c1-20)"
 		state_root="$ZGZ_ETC/balancing-state/$state_key"
-		id="$(printf '%s' "$row" | cut -f6- | sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p')"
+		# The account directory is named by the member's own top-level "id",
+		# read by the same strict scanner as bridge.json is (the sed that was
+		# here took the last "id" anywhere on the line, so a nested object or a
+		# repeated key could name another account's directory). A value that is
+		# not a plain identifier, or a document the scanner refuses, is no id.
+		id="$(json_text_value "$(printf '%s' "$row" | cut -f6-)" id)"
+		case "$id" in ''|*[!A-Za-z0-9_]*) id='' ;; esac
 		for state in aether warp; do
 			mkdir -p "$state_root/$state"
 			if [ -n "$id" ] && [ -d "$ZGZ_ETC/$state/$id" ] && [ ! -d "$state_root/$state/$id" ]; then
@@ -64,7 +90,7 @@ run_member() {
 	slot="$(cat "$work/ready")"
 	case "$slot" in ''|*[!0-9]*) exit 1 ;; esac
 	[ "$slot" -ge 1 ] && [ "$slot" -le 1000 ] || exit 1
-	port=$((26000 + slot * 4))
+	port=$((26000 + slot * 6))
 	row="$(cat "$work/record")"
 	proto="$(printf '%s' "$row" | cut -f3)"
 	payload="$(printf '%s' "$row" | cut -f6-)"
@@ -84,6 +110,8 @@ run_member() {
 	uci set "zirgozar.config.bridge_port=$((port + 1))"
 	uci set "zirgozar.config.aether_upstream_port=$((port + 2))"
 	uci set "zirgozar.config.aether_aux_port=$((port + 3))"
+	uci set "zirgozar.config.aether_tor_port=$((port + 4))"
+	uci set "zirgozar.config.aether_psiphon_port=$((port + 5))"
 	uci set "zirgozar.config.node_socks_port=$port"
 	uci set "zirgozar.config.node=$(cat "$work/reference")"
 	uci set zirgozar.config.node_socks_bind_local=1
@@ -100,9 +128,9 @@ run_member() {
 	ucode -e '
 		import { readfile } from "fs";
 		let x = json(readfile(ARGV[0]));
-		x.inbounds = filter(x.inbounds, i => i.tag == "socks-in" || i.tag == "aether-via" || i.tag == "ovpn-via");
+		x.inbounds = filter(x.inbounds, i => i.tag == "socks-in" || i.tag == "aether-via" || i.tag == "aether-combo" || i.tag == "ovpn-via");
 		x.routing.rules = filter(x.routing.rules, r => length(r.inboundTag ?? []) &&
-			length(filter(r.inboundTag, t => t == "aether-via" || t == "ovpn-via" || substr(t, 0, 4) == "dns-")) && r.outboundTag != "dns-out");
+			length(filter(r.inboundTag, t => t == "aether-via" || t == "aether-combo" || t == "ovpn-via" || substr(t, 0, 4) == "dns-")) && r.outboundTag != "dns-out");
 		push(x.routing.rules, { type: "field", inboundTag: ["socks-in"], outboundTag: "proxy" });
 		delete x.api;
 		printf("%J\n", x);

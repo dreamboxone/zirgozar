@@ -7,17 +7,705 @@ set -e
 MODE="${1:-}"
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 NODE="$ZGZ_ETC/bridge.json"
+# One field of bridge.json, always through the strict scanner in zgz-common.sh.
+# It used to prefer jsonfilter when present, so a router with jsonfilter and a
+# router without could read a malformed document differently. The modes had
+# already been read strictly by aether_field; now every field is.
 get() {
-	if command -v jsonfilter >/dev/null 2>&1; then
-		jsonfilter -i "$NODE" -e "@.$1" 2>/dev/null || true
-	else
-		sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$NODE" | head -1
-	fi
+	case "$1" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	json_top_value "$NODE" "$1"
+	return 0
 }
+note() { echo "Aether: $*" >&2; }
+# Does this Aether list the flag? Whole flag only: --tor must not be found in --tor-only.
+help_has() { printf '%s\n' "$HELP" | grep -Eq -- "(^|[^A-Za-z0-9-])$1([^A-Za-z0-9-]|$)"; }
 fail() { say_message "$1"; printf '%s\n' "$1" >&2; exit 1; }
 
 BIN="$(aether_path)"
 case "$MODE" in version|--version) "$BIN" --version; exit $? ;; esac
+
+# Diagnostics never start, register or change anything about the tunnel. They
+# answer the questions a person asks when a tunnel will not come up: what is
+# configured, which listener belongs to which role, is that listener there,
+# which probe owns the observatory, and how close is this node to the restart
+# guard? Each command takes one optional flag, --json, and then prints one
+# object instead of key=value lines (the same keys, grouped by their first
+# word, and for health an "exits" array). Every key is printed once.
+#   diag       always exits 0
+#   health     probes each exit through its own loopback SOCKS port;
+#              0 all healthy, 3 degraded (an exit is down and WARP answers, or
+#              a reverse carrier's listener is gone), 4 degraded with
+#              fallback=none, 2 the primary proxy does not answer (or the modes
+#              are refused). It keeps a small history in aether-health.state,
+#              so a failure seen once (transient) is told from one that keeps
+#              coming back (persistent); the history never changes the code.
+#   preflight  read-only consistency check of modes, ports, helpers and the
+#              run-state files before a start: 0 nothing blocks it, 1 something
+#              does (a line says what)
+if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
+	_fmt=text
+	case "${2:-}" in
+		''|--text|text) : ;;
+		--json|json) _fmt=json ;;
+		*) printf 'Usage: zgz-aether %s [--json]\n' "$MODE" >&2; exit 1 ;;
+	esac
+	_TAB="$(printf '\t')"
+	_OUT="$ZGZ_RUN/aether-$MODE.$$"
+	if ! : > "$_OUT" 2>/dev/null; then _OUT="/tmp/aether-$MODE.$$"; : > "$_OUT"; fi
+	# The health history is guarded by a lock; every way out of this command,
+	# a signal included, gives it back.
+	_hlock="$ZGZ_RUN/aether-health.lock"; _hlocked=0
+	_cleanup() { rm -f "$_OUT"; if [ "$_hlocked" = 1 ]; then aether_lock_release "$_hlock"; fi; return 0; }
+	trap '_cleanup' EXIT
+	trap 'exit 1' INT TERM
+	_status=''
+	# One key, one value. A value never holds a tab or a line break.
+	_e() {
+		case "$2" in *"$_TAB"*|*"
+"*) set -- "$1" "$(printf '%s' "$2" | tr '\t\r\n' '   ')" ;; esac
+		printf '%s\t%s\n' "$1" "$2" >> "$_OUT" || :
+		return 0
+	}
+	_render() {
+		if [ "$_fmt" = json ]; then
+			LC_ALL=C awk -F "$_TAB" -v cmd="$MODE" -v rc="$1" -v st="${_status:-n/a}" '
+			function esc(s,   o, k, m, c) {
+				o = ""; m = length(s)
+				for (k = 1; k <= m; k++) {
+					c = substr(s, k, 1)
+					if (c == "\\") o = o "\\\\"
+					else if (c == "\"") o = o "\\\""
+					# A control byte inside a string makes the document invalid JSON.
+					else if (c in ORD) o = o sprintf("\\u%04x", ORD[c])
+					else o = o c
+				}
+				return o
+			}
+			BEGIN { for (j = 1; j < 32; j++) ORD[sprintf("%c", j)] = j; ORD[sprintf("%c", 127)] = 127 }
+			# Small whole numbers are numbers; everything else is text.
+			function val(v) {
+				if (length(v) <= 9 && v ~ /^(0|[1-9][0-9]*)$/) return v
+				return "\"" esc(v) "\""
+			}
+			!($1 in seen) {
+				seen[$1] = 1
+				d = index($1, ".")
+				if (d) { sec = substr($1, 1, d - 1); k = substr($1, d + 1) } else { sec = "_"; k = $1 }
+				if (!(sec in sd)) { sd[sec] = 1; order[++ns] = sec }
+				cnt[sec]++
+				kk[sec "|" cnt[sec]] = k; vv[sec "|" cnt[sec]] = $2
+				if (sec == "health" && (p = index(k, ".")) > 1) {
+					nm = substr(k, 1, p - 1); pr = substr(k, p + 1)
+					P[nm "|" pr] = $2
+					if (pr == "status") exits[++ne] = nm
+				}
+			}
+			END {
+				printf "{\"schema\":1,\"command\":\"%s\",\"exit\":%d,\"status\":\"%s\",\"fields\":{", cmd, rc, esc(st)
+				for (a = 1; a <= ns; a++) {
+					s = order[a]
+					printf "%s\"%s\":{", (a > 1 ? "," : ""), esc(s)
+					for (b = 1; b <= cnt[s]; b++) printf "%s\"%s\":%s", (b > 1 ? "," : ""), esc(kk[s "|" b]), val(vv[s "|" b])
+					printf "}"
+				}
+				printf "},\"exits\":["
+				for (a = 1; a <= ne; a++) {
+					nm = exits[a]
+					printf "%s{\"name\":\"%s\",\"status\":%s,\"latency_ms\":%s,\"reason\":%s,\"role\":%s,\"persistence\":%s,\"failures\":%s}", (a > 1 ? "," : ""), esc(nm), val(P[nm "|status"]), ((nm "|latency_ms") in P && P[nm "|latency_ms"] != "" ? val(P[nm "|latency_ms"]) : "null"), val(P[nm "|reason"]), val(P[nm "|role"]), val(P[nm "|persistence"]), ((nm "|failures") in P && P[nm "|failures"] != "" ? val(P[nm "|failures"]) : "0")
+				}
+				printf "]}\n"
+			}' "$_OUT"
+		else
+			LC_ALL=C awk -F "$_TAB" '!($1 in seen) { seen[$1] = 1; print $1 "=" $2 }' "$_OUT"
+		fi
+	}
+	_finish() { _render "$1"; exit "$1"; }
+
+	_aether_type="$(json_top_value "$NODE" type)"
+	_tor_raw="$(aether_field tor)"; _psi_raw="$(aether_field psiphon)"
+	_tor="$(aether_mode_of "$_tor_raw")"; _psi="$(aether_mode_of "$_psi_raw")"
+	_kind="$(aether_combo_kind "$_tor_raw" "$_psi_raw")"
+	_rev=0; { [ "$_tor" = reverse ] || [ "$_psi" = reverse ]; } && _rev=1
+	_bridge="$(cfg bridge_port 10808)"; _up="$(cfg aether_upstream_port 10809)"
+	_aux="$(cfg aether_aux_port 10810)"; _torp="$(cfg aether_tor_port 10811)"
+	_psip="$(cfg aether_psiphon_port 10812)"
+	_probe_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	case "$_probe_url" in
+		http://*|https://*) case "$_probe_url" in *[[:space:]\"\\]*) _probe_url='https://www.google.com/generate_204' ;; esac ;;
+		*) _probe_url='https://www.google.com/generate_204' ;;
+	esac
+	# The same helper zgz-mkconfig used: 1-120 seconds, 0 is 1, above 120 is
+	# 120, empty is the default and anything that is not a whole number is
+	# the default and is reported as invalid.
+	_pt_res="$(aether_probe_timeout)"; _probe_to="${_pt_res% *}"; _probe_to_status="${_pt_res#* }"
+	_guard="$(cfg_bool aether_combo_restart_guard 1)"
+	_thr="$(cfg aether_combo_restart_threshold 3)"
+	_win="$(cfg aether_combo_restart_window 60)"
+	_max="$(cfg aether_combo_restart_max 60)"
+	_fallback="$(cfg aether_combo_fallback combo-warp)"
+	case "$_fallback" in combo-warp|none) : ;; *) _fallback=combo-warp ;; esac
+	case "$_kind" in combo) _fallback_applies=1 ;; *) _fallback_applies=0 ;; esac
+	_hint_ps=1; if [ -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || command -v psiphon-tunnel-core >/dev/null 2>&1; then _hint_ps=0; fi
+	_hint_lb=1; if [ -x "${BIN%/*}/pt/lyrebird" ] || command -v lyrebird >/dev/null 2>&1; then _hint_lb=0; fi
+	_now="$(date +%s 2>/dev/null || echo 0)"
+	case "$_now" in ''|*[!0-9]*) _now=0 ;; esac
+
+	# Run-state files: each one is judged by the same validator the writer and
+	# the guard use, and the answer is printed - never guessed from a half file.
+	_probe_state="$ZGZ_RUN/aether-probe.state"
+	_pto_gen=''; _st_probe=missing; _po=unknown; _pk=unknown; _pu=''; _pi=''; _pc=''; _psr=''; _pse=''; _phg=''; _pfb=''; _pcombo=''; _pcsr=''; _pcse=''; _pcfb=''
+	if [ -e "$_probe_state" ] || [ -L "$_probe_state" ]; then
+		if aether_probe_state_valid "$_probe_state"; then
+			_st_probe=valid
+			while IFS= read -r _pl; do
+				_pkey="${_pl%%=*}"; _pval="${_pl#*=}"
+				case "$_pkey" in
+					owner) _po="$_pval" ;;
+					kind) _pk="$_pval" ;;
+					url) _pu="$_pval" ;;
+					interval) _pi="$_pval" ;;
+					concurrency) _pc="$_pval" ;;
+					strategy.requested) _psr="$_pval" ;;
+					strategy.effective) _pse="$_pval" ;;
+					health_guard) _phg="$_pval" ;;
+					fallback) _pfb="$_pval" ;;
+					combo_strategy.requested) _pcsr="$_pval" ;;
+					combo_strategy.effective) _pcse="$_pval" ;;
+					combo_fallback) _pcfb="$_pval" ;;
+					combo) _pcombo="$_pval" ;;
+					timeout) _pto_gen="$_pval" ;;
+				esac
+			done < "$_probe_state"
+			# Written for a combination that is no longer configured (or the
+			# other way round): it describes a tunnel that is not this one.
+			if { [ "$_pcombo" = 1 ] && [ "$_kind" != combo ]; } || { [ "$_pcombo" = 0 ] && [ "$_kind" = combo ]; }; then
+				_st_probe=stale; _po=unknown; _pk=unknown; _pu=''; _pi=''; _pc=''; _psr=''; _pse=''; _phg=''; _pfb=''; _pcsr=''; _pcse=''; _pcfb=''
+			fi
+		else
+			_st_probe=corrupt
+		fi
+	fi
+	_gs_rc=0; _gs="$(aether_restart_state_read "$ZGZ_RUN/aether-restart.state")" || _gs_rc=$?
+	case "$_gs_rc" in 0) _st_restart=valid ;; 2) _st_restart=missing ;; *) _st_restart=corrupt ;; esac
+
+	if [ "$MODE" = preflight ]; then
+		_pf_fail=0
+		_pf() { _e "preflight.$1" "$2"; case "$2" in fail*) _pf_fail=1 ;; esac; return 0; }
+		if ! bridge_is_aether; then
+			_e preflight.applicable 0; _e preflight.reason 'the selected config is not an Aether config'
+			_status=n/a; _finish 0
+		fi
+		_e preflight.applicable 1
+		[ -x "$BIN" ] && _pf binary ok || _pf binary "fail: Aether is not installed at $BIN"
+		# bridge_is_aether looks at the first member only; the fields are read by
+		# the strict scanner. They must agree before anything starts.
+		if [ "$_aether_type" = aether ]; then _pf config ok
+		else _pf config 'fail: bridge.json is not a JSON object the strict reader accepts, so its fields would read as empty'; fi
+		case "$_kind" in
+			invalid-tor|invalid-psiphon) _pf modes "fail: $_kind - the mode is not off, chain, reverse or only" ;;
+			only-conflict) _pf modes 'fail: only runs without the tunnel and cannot be paired with another carrier' ;;
+			reverse-conflict) _pf modes 'fail: both carriers want to carry the tunnel (reverse)' ;;
+			*) _pf modes "ok: $_kind (tor=$_tor psiphon=$_psi)" ;;
+		esac
+		_pf_ports="$_bridge $_up $_aux"
+		[ "$_kind" != combo ] || _pf_ports="$_pf_ports $_torp $_psip"
+		_pf_bad=''
+		for _pp in $_pf_ports; do valid_port "$_pp" || _pf_bad="$_pf_bad $_pp"; done
+		if [ -n "$_pf_bad" ]; then
+			_pf ports "fail: not a TCP port:${_pf_bad}"
+		elif ! ports_distinct $_pf_ports; then
+			_pf ports "fail: two listeners share a port ($_pf_ports)"
+		else
+			_pf_clash="$(router_port_clashes $_pf_ports)"
+			if [ -n "$_pf_clash" ]; then _pf ports "fail: an Aether port is already the router's ${_pf_clash}"
+			else _pf ports "ok: $_pf_ports are valid, distinct and not the router's own"; fi
+		fi
+		# Held by another process? Only a warning: the previous instance may
+		# still be going down, and the start waits a few seconds for it.
+		if tunnel_running; then _pf listeners 'ok: the tunnel is running; its own listeners are expected'
+		else
+			_pf_held=''
+			for _pp in $_pf_ports; do tcp_port_in_use "$_pp" && _pf_held="$_pf_held $_pp"; done
+			if [ -z "$_pf_held" ]; then _pf listeners 'ok: every port is free'
+			else _pf listeners "warn: already in use by another process:${_pf_held}"; fi
+		fi
+		if [ "$_psi" != off ] && [ "$_hint_ps" = 1 ]; then
+			if [ "$_kind" = combo ]; then _pf helper.psiphon 'fail: pt/psiphon-tunnel-core is missing and Psiphon is part of the combination'
+			else _pf helper.psiphon 'warn: pt/psiphon-tunnel-core is missing; Psiphon will not connect'; fi
+		else _pf helper.psiphon 'ok'; fi
+		if { [ "$_tor" = chain ] || [ "$_tor" = reverse ]; } && [ "$_hint_lb" = 1 ]; then
+			_pf helper.lyrebird 'warn: pt/lyrebird is missing; Tor works only where it is not blocked'
+		else _pf helper.lyrebird 'ok'; fi
+		_pf_proto="$(get protocol)"; _pf_tr="$(get transport)"
+		case "$_pf_proto" in
+			wg|masque|mim|wg-over-masque|gool) _pf protocol "ok: $_pf_proto" ;;
+			*) _pf protocol "fail: '$_pf_proto' is not a supported Aether protocol" ;;
+		esac
+		case "$_pf_tr" in h2|h3) : ;; *) _pf transport "fail: '$_pf_tr' is not h2 or h3" ;; esac
+		if [ "$_rev" = 1 ]; then
+			case "$_pf_proto" in wg|gool) _pf protocol.coerced "warn: $_pf_proto carries UDP; a reverse carrier moves it to MASQUE" ;; esac
+			[ "$_pf_tr" != h3 ] || _pf transport.coerced 'warn: HTTP/3 cannot ride a reverse carrier; it moves to h2'
+		fi
+		case "$_st_probe" in
+			valid) _pf state.probe ok ;;
+			missing) _pf state.probe 'ok: none yet; the generator writes it at start' ;;
+			stale) _pf state.probe 'warn: describes another mode pair; it is rewritten at start' ;;
+			*) _pf state.probe 'warn: unreadable or cut short; it is removed and rewritten at start' ;;
+		esac
+		case "$_st_restart" in
+			corrupt) _pf state.restart 'warn: unreadable; the guard starts a fresh count' ;;
+			*) _pf state.restart ok ;;
+		esac
+		if [ "$_kind" = combo ] && [ -r "$ZGZ_CONFIG_JSON" ]; then
+			_pf_mm=''
+			for _pp in "$_bridge" "$_aux"; do grep -Eq "\"port\": ?$_pp([^0-9]|\$)" "$ZGZ_CONFIG_JSON" 2>/dev/null || _pf_mm="$_pf_mm $_pp"; done
+			[ -z "$_pf_mm" ] && _pf generated.ports ok || _pf generated.ports "warn: the generated core config does not use${_pf_mm}; it is regenerated at start"
+		fi
+		if [ "$_pf_fail" = 1 ]; then _e preflight.result fail; _status=fail; _finish 1; fi
+		_e preflight.result ok; _status=ok; _finish 0
+	fi
+
+	_hint_n=0
+	_e node.type "${_aether_type:-none}"
+	_e node.binary "$BIN"
+	if [ -x "$BIN" ]; then _e node.installed 1; else _e node.installed 0; fi
+	_e node.version "$([ -x "$BIN" ] && "$BIN" --version 2>/dev/null | head -1 || echo '')"
+	_e combo.kind "$_kind"
+	if [ "$_kind" = combo ]; then _e combo.active 1; else _e combo.active 0; fi
+	_e tor.mode "$_tor"
+	_e psiphon.mode "$_psi"
+	if [ "$_kind" = combo ]; then
+		_e exit.warp combo-warp
+		if [ "$_tor" = chain ]; then _e exit.tor combo-tor; else _e carrier.tor "$_tor"; fi
+		if [ "$_psi" = chain ]; then _e exit.psiphon combo-psiphon; else _e carrier.psiphon "$_psi"; fi
+	else
+		if [ "$_tor" = chain ]; then _e exit.tor bridge; else _e exit.tor none; fi
+		if [ "$_psi" = chain ]; then _e exit.psiphon bridge; else _e exit.psiphon none; fi
+	fi
+	_e listener.bridge "127.0.0.1:$_bridge"
+	_e listener.upstream "127.0.0.1:$_up"
+	_e listener.warp "127.0.0.1:$_aux"
+	_e listener.tor "127.0.0.1:$_torp"
+	_e listener.psiphon "127.0.0.1:$_psip"
+	for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
+		if tcp_port_in_use "$_d_p"; then _e "tcp.$_d_p" in-use; else _e "tcp.$_d_p" free; fi
+	done
+	# Aether's listeners are TCP. A UDP socket on the same number is legal and
+	# is surfaced separately rather than reported as a clash.
+	for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
+		if udp_port_in_use "$_d_p"; then _e "udp.$_d_p" in-use; else _e "udp.$_d_p" free; fi
+	done
+	_e listener.protocol tcp
+	_e helper.psiphon "$([ "$_hint_ps" = 1 ] && echo 0 || echo 1)"
+	_e helper.lyrebird "$([ "$_hint_lb" = 1 ] && echo 0 || echo 1)"
+
+	# The configured values are validated here too, so a bad value is named even
+	# before the next regeneration writes an effective one.
+	_cfg_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	_cfg_iv="$(cfg aether_combo_probe_interval 30s)"
+	_cfg_strategy="$(cfg aether_combo_strategy leastPing)"
+	_cfg_guard="$(cfg_bool aether_combo_health_guard 0)"
+	_cfg_conc="$(cfg aether_combo_probe_concurrency 1)"
+	_probe_ok=1
+	case "$_cfg_url" in
+		http://*|https://*) case "$_cfg_url" in *[[:space:]\"\\]*) _probe_ok=0 ;; esac ;;
+		*) _probe_ok=0 ;;
+	esac
+	if printf '%s\n' "$_cfg_iv" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+		case "$_cfg_iv" in [1-4]s) _probe_ok=0 ;; esac
+	else _probe_ok=0; fi
+	case "$_cfg_strategy" in leastPing|random|roundRobin|urltest) : ;; *) _probe_ok=0 ;; esac
+	case "$_cfg_conc" in 0|1|true|false) : ;; *) _probe_ok=0 ;; esac
+	# What the generator will make of the configured strategy, by its own
+	# rules: urltest and anything unknown become leastPing, and the guard
+	# replaces a health-blind strategy.
+	_pred="$(aether_combo_strategy_resolve "$_cfg_strategy" "$_cfg_guard")"; _pred_why="${_pred#* }"; _pred="${_pred% *}"
+	[ "$_probe_to_status" != invalid ] || _probe_ok=0
+
+	_e state.probe "$_st_probe"
+	_e state.restart "$_st_restart"
+	_e probe.state "$_st_probe"
+	_e probe.owner "$_po"
+	_e probe.object "$_pk"
+	if [ "$_st_probe" = valid ]; then
+		_e probe.strategy.requested "${_psr:-n/a}"
+		_e probe.strategy.effective "${_pse:-n/a}"
+		_e probe.health_guard "${_phg:-0}"
+		_e probe.concurrency "${_pc:-n/a}"
+		_e probe.url "${_pu:-$_probe_url}"
+		_e probe.interval "${_pi:-n/a}"
+	else
+		# No whole state to read. In a combination the generator's rules
+		# predict the strategy (the combination is the probe owner unless a
+		# balancing node or an Auto Switch port took it first, which only the
+		# state can say); with no combination there is nothing to predict.
+		if [ "$_kind" = combo ]; then
+			_e probe.strategy.requested "$_cfg_strategy"
+			_e probe.strategy.effective "$_pred"
+		else
+			_e probe.strategy.requested n/a
+			_e probe.strategy.effective n/a
+		fi
+		_e probe.health_guard "$_cfg_guard"
+		_e probe.concurrency "$_cfg_conc"
+		_e probe.url "$_probe_url"
+		_e probe.interval "$_cfg_iv"
+	fi
+	# The combination's own balancer, whoever owns the probe: what was asked
+	# for, and what the generator made of it.
+	if [ "$_kind" != combo ]; then
+		_e combo.strategy.requested n/a; _e combo.strategy.effective n/a
+	elif [ "$_st_probe" = valid ] && [ -n "$_pcse" ] && [ "$_pcse" != n/a ]; then
+		_e combo.strategy.requested "$_pcsr"; _e combo.strategy.effective "$_pcse"
+	else
+		_e combo.strategy.requested "$_cfg_strategy"; _e combo.strategy.effective "$_pred"
+	fi
+	_e probe.generated_url "$_pu"
+	_e probe.generated_interval "$_pi"
+	_e probe.configured_url "$_probe_url"
+	_e probe.configured_interval "$_cfg_iv"
+	_e probe.config.valid "$_probe_ok"
+	if [ "$_probe_ok" != 1 ]; then
+		_e remediation.probe 'aether_combo_probe_url, _interval, _strategy or _concurrency is invalid; the generator falls back with a warning - fix it here'
+		_hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_cfg_guard" = 1 ] && [ "$_pred" != "$_cfg_strategy" ] && [ "$_cfg_strategy" != urltest ]; then _e probe.health_guard_effective leastPing-guard
+	else _e probe.health_guard_effective as-configured; fi
+	_e probe.timeout "$_probe_to"
+	_e probe.timeout.status "$_probe_to_status"
+	_e probe.timeout.generated "${_pto_gen:-n/a}"
+	_e probe.strategy.reason "$_pred_why"
+	_e probe.strategy "$_cfg_strategy"
+	_e fallback.mode "$_fallback"
+	_e fallback.applies "$_fallback_applies"
+	if [ "$_rev" = 1 ]; then
+		_e fallback.reverse 'none: a failed reverse carrier breaks ingress; combo-warp cannot replace it'
+	fi
+	# The impact of the configured fallback; health replaces it with what was
+	# measured, under the same key.
+	case "$_kind" in
+		combo)
+			if [ "$_fallback" = none ]; then _impact='chain exits shed and no rescue; traffic on a failed exit is lost'
+			else _impact='chain exits shed to combo-warp; the tunnel stays up'; fi ;;
+		none) _impact='none: no tunnel is configured' ;;
+		single) _impact='none: a single transport has no balancer, so there is nothing to shed to' ;;
+		*) _impact='none: nothing runs until the modes are fixed' ;;
+	esac
+
+	# Actionable hints, not just state. Each is emitted only when it applies,
+	# and every one of them is counted, so remediation.none can never sit
+	# beside a real hint.
+	if [ "$_hint_ps" = 1 ]; then
+		_e remediation.psiphon 'install the Aether release that carries pt/psiphon-tunnel-core beside the binary'
+		_hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_hint_lb" = 1 ] && { [ "$_tor" = reverse ] || [ "$_tor" = chain ]; }; then
+		_e remediation.lyrebird 'Tor bridges need pt/lyrebird; without it Tor works only where it is not blocked'
+		_hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_kind" = combo ] && [ "$_fallback" = none ]; then
+		_e remediation.fallback 'combo-warp is recommended; none drops traffic when a chain exit fails'
+		_hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_rev" = 1 ]; then
+		_e remediation.reverse 'a failed reverse carrier has no WARP rescue; fix its bridges/mode first'
+		_hint_n=$((_hint_n + 1))
+	fi
+	# Two Aether listeners on one number cannot both bind.
+	_dp_all="$_bridge $_up $_aux"; [ "$_kind" != combo ] || _dp_all="$_dp_all $_torp $_psip"
+	_dp_bad=''; for _d_p in $_dp_all; do valid_port "$_d_p" || _dp_bad="$_dp_bad $_d_p"; done
+	if [ -n "$_dp_bad" ]; then
+		_e ports.distinct 0
+		_e remediation.ports "not a TCP port:${_dp_bad} - set valid, different Aether ports"; _hint_n=$((_hint_n + 1))
+	elif ports_distinct $_dp_all; then _e ports.distinct 1
+	else
+		_e ports.distinct 0
+		_e remediation.ports "two Aether listeners share a port ($_dp_all) - give each its own"; _hint_n=$((_hint_n + 1))
+	fi
+	# A port that is also one of the router's own (its transparent proxy, DNS,
+	# API or a SOCKS/HTTP port) cannot be bound by both.
+	_dp_clash=''
+	[ -n "$_dp_bad" ] || _dp_clash="$(router_port_clashes $_dp_all)"
+	if [ -n "$_dp_clash" ]; then
+		_e ports.router_clash "$_dp_clash"
+		_e remediation.ports.router "an Aether port is also a port of the router ($_dp_clash) - give Aether ports of their own"; _hint_n=$((_hint_n + 1))
+	else _e ports.router_clash none; fi
+	# A port in use is a problem only while the tunnel is not the one holding
+	# it: with the core running, the balancer door and Aether's own listeners
+	# are supposed to be there.
+	if tunnel_running; then _running=1; else _running=0; fi
+	_e tunnel.running "$_running"
+	if [ "$_running" = 0 ]; then
+		_dp_seen=' '
+		for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
+			# Only a port Aether is about to bind in this mode, once: the Tor and
+			# Psiphon ports are not Aether's outside a combination, and a number
+			# given twice is one stranger, not two.
+			case " $_dp_all " in *" $_d_p "*) : ;; *) continue ;; esac
+			case "$_dp_seen" in *" $_d_p "*) continue ;; esac
+			_dp_seen="$_dp_seen$_d_p "
+			if tcp_port_in_use "$_d_p"; then
+				_e "remediation.port.$_d_p" 'another process holds this port; free it or choose a different Aether port'
+				_hint_n=$((_hint_n + 1))
+			fi
+		done
+	fi
+	if [ "$_st_probe" = corrupt ] || [ "$_st_probe" = stale ]; then
+		_e remediation.state "aether-probe.state is $_st_probe; restart the service to regenerate it"; _hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_st_restart" = corrupt ]; then
+		_e remediation.state.restart 'aether-restart.state is unreadable; the guard starts a fresh count at the next start'; _hint_n=$((_hint_n + 1))
+	fi
+	[ "$_hint_n" -gt 0 ] || _e remediation.none 'none: every checked helper, listener and fallback is in order'
+	_e remediation.count "$_hint_n"
+	_e guard.enabled "$_guard"
+	_e guard.threshold "$_thr"
+	_e guard.window "$_win"
+	_e guard.max "$_max"
+	case "$_gs_rc" in
+		0) _e guard.state "$_gs" ;;
+		2) _e guard.state none ;;
+		*) _e guard.state corrupt ;;
+	esac
+	# The core's generated config: where the router writes it, nowhere else.
+	for _f in "$ZGZ_CONFIG_JSON"; do
+		[ -r "$_f" ] || continue
+		if grep -q '"observatory"' "$_f" 2>/dev/null; then _e generated.observatory 1; else _e generated.observatory 0; fi
+		if grep -q '"burstObservatory"' "$_f" 2>/dev/null; then _e generated.burstObservatory 1; else _e generated.burstObservatory 0; fi
+		if grep -q '"aether-combo-bal"' "$_f" 2>/dev/null; then _e generated.comboBalancer 1; else _e generated.comboBalancer 0; fi
+		# The configured ports must be the ones the core was generated with.
+		if [ "$_kind" = combo ]; then
+			_mm=''
+			_mm_list="$_bridge $_aux"
+			[ "$_tor" != chain ] || _mm_list="$_mm_list $_torp"
+			[ "$_psi" != chain ] || _mm_list="$_mm_list $_psip"
+			for _pp in $_mm_list; do grep -Eq "\"port\": ?$_pp([^0-9]|\$)" "$_f" 2>/dev/null || _mm="$_mm $_pp"; done
+			if [ -z "$_mm" ]; then _e generated.ports ok; else _e generated.ports "mismatch:${_mm}"; fi
+		else
+			_e generated.ports n/a
+		fi
+		break
+	done
+	if [ "$MODE" = diag ]; then
+		_e fallback.impact "$_impact"
+		_status=ok; _finish 0
+	fi
+
+	# ---- health ---------------------------------------------------------
+	# Health is measured through the listener Aether serves, on this router.
+	# curl carries the SOCKS request; a missing curl is not "healthy".
+	case "$_kind" in
+		none)
+			# Neither Tor nor Psiphon: a plain Aether is still a tunnel, with
+			# one exit and nothing to balance, and it is measured as one. Only a
+			# router with some other kind of config has nothing to measure.
+			if ! bridge_is_aether; then
+				_e health.applicable 0; _e health.reason 'the selected config is not an Aether config'
+				_e fallback.impact 'none: no tunnel is configured'
+				_status=n/a; _finish 0
+			fi ;;
+		invalid-tor|invalid-psiphon|only-conflict|reverse-conflict)
+			_e health.applicable 0; _e health.reason "mode pair is refused: $_kind"
+			_e fallback.impact 'none: nothing runs until the modes are fixed'
+			_status=refused; _finish 2 ;;
+	esac
+	if [ "$_tor" = only ] || [ "$_psi" = only ]; then
+		_e health.applicable 0; _e health.reason 'only runs without the tunnel'
+		_e fallback.impact 'none: nothing is balanced'
+		_status=n/a; _finish 0
+	fi
+	if ! command -v curl >/dev/null 2>&1; then
+		# A missing program is not a network failure: nothing was probed, no
+		# counter moves, and the next run with curl installed measures normally.
+		_e health.applicable 0; _e health.class missing-dependency; _e health.dependency curl
+		_e health.error 'curl is not installed; SOCKS health probe cannot run.'
+		_e fallback.impact 'unknown: install curl to measure the tunnel'
+		_status=missing-dependency; _finish 2
+	fi
+	_e health.applicable 1
+	_fail_primary=0; _fail_secondary=0; _fail_carrier=0
+	_pers_worst=none; _failed_list=''
+	# How many failures in a row make a failure persistent (2-20).
+	_pthr="$(cfg aether_combo_failure_threshold 3)"
+	case "$_pthr" in ''|*[!0-9]*) _pthr=3 ;; esac
+	[ "${#_pthr}" -le 2 ] && [ "$_pthr" -ge 2 ] && [ "$_pthr" -le 20 ] || _pthr=3
+	_e health.failure_threshold "$_pthr"
+	# History, per exit, for this mode (see aether_health_state_read). A file
+	# that is missing, cut short, from another schema or from another mode
+	# gives no counters and is named in state.health: missing, corrupt,
+	# version or mode. The lock is held to the end so two checks never
+	# lose each other's counts; when it cannot be had in ten seconds nothing is
+	# read or written (state.health=locked) - a count is skipped, never garbled.
+	_hs="$ZGZ_RUN/aether-health.state"
+	_hmode="$_kind:$_tor:$_psi"
+	_hist='|'; _st_health=missing; _recovered_list=''; _dep_fail=0
+	if aether_lock_acquire "$_hlock" "${ZGZ_AETHER_LOCK_WAIT:-10}"; then
+		_hlocked=1
+		_hrc=0; _hrows="$(aether_health_state_read "$_hs" "$_hmode" "$_now")" || _hrc=$?
+		case "$_hrc" in 0) _st_health=valid ;; 2) _st_health=missing ;; 3) _st_health=version ;; 4) _st_health=mode ;; *) _st_health=corrupt ;; esac
+		if [ "$_hrc" = 0 ]; then
+			while read -r _hn _hc _ht; do
+				[ -n "$_hn" ] || continue
+				_hist="$_hist$_hn:$_hc:$_ht|"
+			done <<EOF
+$_hrows
+EOF
+		fi
+	else
+		_st_health=locked
+		note 'aether-health.lock is held by another check - this check does not read or write the failure history'
+	fi
+	_e state.health "$_st_health"
+	_e health.state_mode "$_hmode"
+	_newhist=''
+	_curl_reason() {
+		case "$1" in
+			6) echo dns-failure ;; 7) echo connection-refused ;; 28) echo timeout ;;
+			22) echo http-error ;; 35|51|58|60) echo tls-error ;; 52|56) echo connection-reset ;;
+			97) echo socks-failure ;; 126|127) echo curl-unusable ;; *) echo "curl-error-$1" ;;
+		esac
+		return 0
+	}
+	# One exit. role: primary (WARP, or the whole tunnel when a reverse carrier
+	# carries it), secondary (a chain exit), carrier (a reverse carrier's own
+	# listener: it is the way in, not an exit, so it is checked for being there
+	# and never measured).
+	_probe_exit() {
+		local _pe_class _pe_dep _pe_name="$1" _pe_port="$2" _pe_role="$3" _pe_time _pe_rc _pe_st _pe_ms _pe_why _pe_line _pe_prev _pe_n _pe_pers _pe_failed
+		_pe_ms=''; _pe_why=''; _pe_failed=0; _pe_class=ok; _pe_dep=0
+		if ! valid_port "$_pe_port"; then
+			_pe_st=invalid-port; _pe_why='the configured port is not a TCP port'; _pe_line=invalid-port; _pe_failed=1; _pe_class=config-error
+		elif ! tcp_port_in_use "$_pe_port"; then
+			_pe_st=absent; _pe_why="nothing listens on 127.0.0.1:$_pe_port"; _pe_line='down absent'; _pe_failed=1; _pe_class=unhealthy
+		elif [ "$_pe_role" = carrier ]; then
+			_pe_st=listening; _pe_line=listening
+		else
+			_pe_rc=0
+			_pe_time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$_pe_port" --connect-timeout "$_probe_to" --max-time "$_probe_to" -w '%{time_total}' "$_probe_url" 2>/dev/null)" || _pe_rc=$?
+			case "$_pe_time" in ''|*[!0-9.]*|.|*.*.*) [ "$_pe_rc" != 0 ] || _pe_rc=1 ;; esac
+			if [ "$_pe_rc" = 0 ]; then
+				_pe_ms="$(awk -v t="$_pe_time" 'BEGIN { printf "%d", t * 1000 + 0.5 }')"
+				_pe_st=ok; _pe_line="ok ${_pe_ms}ms"
+			else
+				case "$_pe_rc" in
+					126|127)
+						# curl is there but cannot be run: nothing was measured, so the
+						# exit is neither healthy nor failed and its counter stays.
+						_pe_st=unknown; _pe_why="curl could not be run (exit $_pe_rc); SOCKS health probe cannot run."
+						_pe_line='unknown curl-unusable'; _pe_class=missing-dependency; _pe_dep=1; _dep_fail=1 ;;
+					28)
+						_pe_st=down; _pe_why="timeout: the exit did not answer through 127.0.0.1:$_pe_port within ${_probe_to}s"
+						_pe_line='down timeout'; _pe_failed=1; _pe_class=timeout ;;
+					*)
+						_pe_st=down; _pe_why="$(_curl_reason "$_pe_rc"): the exit did not answer through 127.0.0.1:$_pe_port within ${_probe_to}s"
+						_pe_line="down $(_curl_reason "$_pe_rc")"; _pe_failed=1; _pe_class=network ;;
+				esac
+			fi
+		fi
+		_pe_prev=0
+		case "$_hist" in *"|$_pe_name:"*)
+			_pe_n="${_hist#*"|$_pe_name:"}"; _pe_n="${_pe_n%%:*}"
+			case "$_pe_n" in ''|*[!0-9]*) _pe_n=0 ;; esac
+			_pe_prev="$_pe_n" ;;
+		esac
+		_pe_pers=none
+		if [ "$_pe_failed" = 1 ]; then
+			_pe_n=$((_pe_prev + 1)); [ "$_pe_n" -le 1000 ] || _pe_n=1000
+			if [ "$_pe_n" -ge "$_pthr" ]; then _pe_pers=persistent; else _pe_pers=transient; fi
+			_failed_list="${_failed_list:+$_failed_list,}$_pe_name"
+			case "$_pe_pers:$_pers_worst" in persistent:*) _pers_worst=persistent ;; transient:none) _pers_worst=transient ;; esac
+		elif [ "$_pe_dep" = 1 ]; then _pe_n="$_pe_prev"
+		else
+			_pe_n=0
+			if [ "$_pe_prev" -gt 0 ]; then _recovered_list="${_recovered_list:+$_recovered_list,}$_pe_name"; fi
+		fi
+		_newhist="$_newhist$_pe_name $_pe_n $_now
+"
+		_e "health.$_pe_name" "$_pe_line"
+		_e "health.$_pe_name.status" "$_pe_st"
+		_e "health.$_pe_name.class" "$_pe_class"
+		_e "health.$_pe_name.latency_ms" "$_pe_ms"
+		_e "health.$_pe_name.reason" "$_pe_why"
+		_e "health.$_pe_name.role" "$_pe_role"
+		_e "health.$_pe_name.persistence" "$_pe_pers"
+		_e "health.$_pe_name.failures" "$_pe_n"
+		if [ "$_pe_failed" = 1 ]; then
+			case "$_pe_role" in
+				primary) _fail_primary=1 ;;
+				carrier) _fail_carrier=1 ;;
+				*) _fail_secondary=1 ;;
+			esac
+		fi
+		return 0
+	}
+	# Which port is the primary proxy. In a combination, and beside a chain
+	# carrier, it is Aether's own proxy on the auxiliary port. Beside a single
+	# reverse carrier Aether's proxy keeps the bridge port and the carrier's
+	# listener is the auxiliary one: probing the carrier as if it were a proxy
+	# would call a healthy tunnel dead.
+	_pri_name=warp; _pri_port="$_aux"
+	if [ "$_kind" != combo ] && [ "$_rev" = 1 ]; then _pri_name=tunnel; _pri_port="$_bridge"; fi
+	# A plain Aether serves its one proxy on the bridge port.
+	if [ "$_kind" = none ]; then _pri_name=tunnel; _pri_port="$_bridge"; fi
+	_probe_exit "$_pri_name" "$_pri_port" primary
+	if [ "$_kind" = combo ]; then
+		if [ "$_tor" = chain ]; then _probe_exit tor "$_torp" secondary; fi
+		if [ "$_tor" = reverse ]; then _probe_exit tor "$_torp" carrier; fi
+		if [ "$_psi" = chain ]; then _probe_exit psiphon "$_psip" secondary; fi
+		if [ "$_psi" = reverse ]; then _probe_exit psiphon "$_psip" carrier; fi
+	elif [ "$_rev" = 1 ]; then
+		if [ "$_tor" = reverse ]; then _probe_exit tor "$_aux" carrier; else _probe_exit psiphon "$_aux" carrier; fi
+	elif [ "$_tor" = chain ] || [ "$_psi" = chain ]; then
+		_probe_exit tunnel "$_bridge" secondary
+	fi
+	# Remember what was seen. Written whole, or not at all.
+	# Nothing was measured when curl could not run: the history is left as it was.
+	if [ "$_dep_fail" = 1 ]; then
+		_e health.class missing-dependency; _e health.dependency curl
+		_e health.error 'curl is installed but cannot run; SOCKS health probe cannot run.'
+		_e fallback.impact 'unknown: curl could not be run, nothing was measured'
+		_status=missing-dependency; _finish 2
+	fi
+	# Written whole or not at all, and only while the lock is held.
+	if [ "$_hlocked" = 1 ]; then
+		printf '%s' "$_newhist" | aether_health_state_write "$_hs" "$_hmode" || note 'aether-health.state could not be written - the failure history was not kept'
+	fi
+	_e health.recovered "${_recovered_list:-none}"
+	_e health.persistence "$_pers_worst"
+	_e health.failed "${_failed_list:-none}"
+	if [ "$_pers_worst" = persistent ]; then
+		_e health.advice "persistent: $_failed_list failed $_pthr or more checks in a row - look at Runtime Logs, the bridges/helpers and the network, not at a retry"
+	elif [ "$_pers_worst" = transient ]; then
+		_e health.advice "transient: $_failed_list failed a check and is probed again; nothing is changed for a single miss"
+	fi
+	if [ "$_fail_primary" = 1 ]; then
+		if [ "$_rev" = 1 ]; then
+			_e fallback.impact 'ingress-down: the reverse carrier path did not answer; combo-warp rides the same carrier and cannot rescue it'
+			_status=down; _finish 2
+		fi
+		_e fallback.impact 'unprotected: the primary proxy did not answer'
+		_status=down; _finish 2
+	fi
+	if [ "$_fail_carrier" = 1 ]; then
+		_e fallback.impact 'degraded: a reverse carrier listener is gone, so its ingress is broken and combo-warp cannot replace a carrier'
+		_status=degraded; _finish 3
+	fi
+	if [ "$_fail_secondary" = 1 ]; then
+		if [ "$_fallback_applies" = 1 ] && [ "$_fallback" = none ]; then
+			# exit 4: the one outcome that is worse than degraded - the
+			# exit is lost and nothing is configured to take its traffic.
+			_e fallback.impact 'fail-closed: a chain exit is degraded and the balancer has no fallback'
+			_status=fail-closed; _finish 4
+		elif [ "$_fallback_applies" = 1 ]; then
+			_e fallback.impact 'degraded: traffic is shed to combo-warp'
+			_status=degraded; _finish 3
+		fi
+		_e fallback.impact 'degraded: the single transport did not answer and there is no balancer to shed to - traffic that uses it is lost until it recovers'
+		_status=degraded; _finish 3
+	fi
+	_e fallback.impact 'none: every active exit answers'
+	_status=healthy; _finish 0
+fi
 if [ "$MODE" = test ]; then
 	[ ! -d "$ZGZ_RUN/aether-scan.lock" ] || { echo -2; exit 0; }
 	SID="${2:-}"
@@ -57,13 +745,21 @@ if [ "$MODE" = test ]; then
 	}
 	trap cleanup_test EXIT
 	trap 'exit 1' INT TERM
-	if awk '$2 ~ /:615[89A]$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp; then echo -2; exit 0; fi
+	# 24920-24922 and 24928-24929 are this test's own; 24923-24927 belong to the scan.
+	for _p in 24920 24921 24922 24928 24929; do
+		if tcp_port_in_use "$_p"; then echo -2; exit 0; fi
+	done
+	# They are fixed, so a router listener on one of them would make the test
+	# core fail to bind: refuse before anything starts.
+	[ -z "$(router_port_clashes 24920 24921 24922 24928 24929)" ] || { echo -2; exit 0; }
 	umask 077
 	: > "$TEST_RUN/aether-url-$SID.log"
 	mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run"
 	cat > "$WORK/etc/bridge.json"
-	jsonfilter -i "$WORK/etc/bridge.json" -e '@.type' | grep -qx aether || { echo -2; exit 0; }
-	ID="$(jsonfilter -i "$WORK/etc/bridge.json" -e '@.id')"
+	# The same strict reader as every other Aether field: a document it refuses
+	# is not tested, and cannot be read differently here than by the tunnel.
+	[ "$(json_top_value "$WORK/etc/bridge.json" type)" = aether ] || { echo -2; exit 0; }
+	ID="$(json_top_value "$WORK/etc/bridge.json" id)"
 	case "$ID" in ''|*[!A-Za-z0-9_]*) echo -2; exit 0 ;; esac
 	UCI_BIN="$(command -v uci)"
 	uci export zirgozar > "$WORK/config/zirgozar"
@@ -74,6 +770,8 @@ if [ "$MODE" = test ]; then
 	uci set "zirgozar.config.node=$ID"
 	uci set zirgozar.config.bridge_port=24920
 	uci set zirgozar.config.aether_aux_port=24921
+	uci set zirgozar.config.aether_tor_port=24928
+	uci set zirgozar.config.aether_psiphon_port=24929
 	uci set zirgozar.config.aether_upstream_port=24922
 	uci commit zirgozar
 	mkdir -p "$ZGZ_ETC/aether/$ID"
@@ -91,8 +789,11 @@ if [ "$MODE" = test ]; then
 	for _try in $(seq 1 60); do
 		sleep 2
 		kill -0 "$AP" 2>/dev/null || break
-		awk '$2 ~ /:6158$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp || continue
-		if _time="$(curl -fsS -o /dev/null -x socks5h://127.0.0.1:24920 --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"; then
+		# A combined tunnel has no listener on the bridge port here (the balancer
+		# that owns it belongs to the full core, not to this test): Aether's own
+		# proxy is what answers, so that is the port to wait for.
+		tcp_port_in_use "$(bridge_ready_port)" || continue
+		if _time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$(bridge_ready_port)" --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"; then
 			MS="$(awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); if(m<1)m=1; print m }')"
 			break
 		fi
@@ -123,6 +824,11 @@ if [ "$MODE" = clear-psiphon ]; then
 	exit 0
 fi
 bridge_is_aether || fail 'No Aether config is selected.'
+# bridge_type is a quick look at the first member; every other field is read by
+# the strict scanner. A document the scanner refuses is not an Aether config,
+# whatever its first member says, and is named so rather than failing later on
+# a field that reads as empty.
+[ "$(json_top_value "$NODE" type)" = aether ] || fail 'The selected Aether config is not a valid JSON object (bridge.json was refused by the strict reader).'
 [ -x "$BIN" ] || fail 'An Aether config needs Aether. Install it on the App Update page.'
 HELP="$("$BIN" --help 2>/dev/null)" || fail 'Aether cannot run on this router.'
 printf '%s\n' "$HELP" | grep -q -- '--gool-peer' || fail 'Aether 2.3.0 or later is required for WireGuard-over-MASQUE.'
@@ -133,11 +839,10 @@ PORT="$(cfg bridge_port 10808)"
 UPORT="$(cfg aether_upstream_port 10809)"
 AUXPORT="$(cfg aether_aux_port 10810)"
 for _port in "$PORT" "$UPORT" "$AUXPORT"; do
-	case "$_port" in ''|*[!0-9]*) fail 'Invalid Aether SOCKS port.' ;; esac
-	[ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || fail 'Invalid Aether SOCKS port.'
+	valid_port "$_port" || fail 'Invalid Aether SOCKS port.'
 done
-[ "$PORT" != "$UPORT" ] || fail 'Aether and its exit-node need different SOCKS ports.'
-[ "$AUXPORT" != "$PORT" ] && [ "$AUXPORT" != "$UPORT" ] || fail 'Aether auxiliary and exit-node SOCKS ports must be different.'
+[ "$PORT" -ne "$UPORT" ] || fail 'Aether and its exit-node need different SOCKS ports.'
+[ "$AUXPORT" -ne "$PORT" ] && [ "$AUXPORT" -ne "$UPORT" ] || fail 'Aether auxiliary and exit-node SOCKS ports must be different.'
 STATE="$ZGZ_ETC/aether/$ID"
 API_ECH="$(get api_ech)"
 case "$API_ECH" in ''|auto|0|1) : ;; *) fail 'Invalid Aether account ECH setting.' ;; esac
@@ -153,19 +858,56 @@ case "$(get quick_reconnect)" in
 	''|1) set -- "$@" --quick-reconnect ;;
 	*) fail 'Invalid Aether quick reconnect setting.' ;;
 esac
-PROTO="$(get protocol)"
+# The same reader as the router's core uses, so that both always see the same
+# modes. What the pair of them is - and whether it is allowed - is decided once,
+# by aether_combo_kind, before anything else is built from it.
+TOR="$(aether_field tor)"; PSIPHON="$(aether_field psiphon)"
+COMBO=''
+case "$(aether_combo_kind "$TOR" "$PSIPHON")" in
+	invalid-tor) fail 'Invalid Aether Tor mode.' ;;
+	invalid-psiphon) fail 'Invalid Aether Psiphon mode.' ;;
+	only-conflict) fail 'Tor only and Psiphon only run without the tunnel and cannot be combined with each other.' ;;
+	reverse-conflict) fail 'Tor and Psiphon cannot both carry the tunnel (reverse). Use reverse for one and chain for the other.' ;;
+	combo) COMBO=1 ;;
+esac
+PROTO="$(get protocol)"; TRANSPORT="$(get transport)"
+# Tor and Psiphon carry TCP only. When either one carries the tunnel (reverse),
+# Aether 2.4 refuses WireGuard and classic Gool outright (they need UDP to
+# reach WARP) and runs MASQUE over HTTP/2. Instead of refusing the config the
+# tunnel is moved by itself to what does work. Only a transport that is really
+# HTTP/3 is moved; a value that is neither h2 nor h3 is still refused below.
+COERCED=''
+if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
+	case "$PROTO" in
+		wg) PROTO=masque; COERCED=wg; note 'Tor/Psiphon reverse carries TCP only - WireGuard was switched to MASQUE.' ;;
+		gool) PROTO=wg-over-masque; COERCED=gool; note 'Tor/Psiphon reverse carries TCP only - classic Gool was switched to WireGuard over MASQUE.' ;;
+	esac
+	case "$TRANSPORT" in
+		h3) TRANSPORT=h2; note 'Tor/Psiphon reverse needs HTTP/2 - the transport was switched to h2.' ;;
+	esac
+fi
 case "$PROTO" in
 	wg|masque|mim) set -- "$@" --protocol "$PROTO" ;;
 	wg-over-masque) set -- "$@" --protocol gool ;;
 	gool) set -- "$@" --gool-classic ;;
 	*) fail 'Unsupported Aether protocol.' ;;
 esac
-SCAN="$(get scan)"; IP="$(get ip)"; TRANSPORT="$(get transport)"
+SCAN="$(get scan)"; IP="$(get ip)"
 case "$SCAN" in turbo|balanced|thorough|verified|stealth|ironclad) : ;; *) fail 'Invalid Aether scan mode.' ;; esac
 case "$IP" in v4|v6|both) : ;; *) fail 'Invalid Aether IP version.' ;; esac
 case "$TRANSPORT" in h2|h3) set -- "$@" "--$TRANSPORT" ;; *) fail 'Invalid Aether transport.' ;; esac
 set -- "$@" --scan "$SCAN" --ip "$IP"
 OUTER="$(get outer)"; INNER="$(get inner)"; ENDPOINT="$(get endpoint)"
+# What was written for the old protocol must not be handed to the new one. A
+# WireGuard endpoint (UDP, port 2408 and the like) is no MASQUE gateway, and the
+# outer hop of classic Gool is a WireGuard endpoint too: given as --peer they
+# would point the tunnel at an address that cannot speak MASQUE. The scan finds
+# the gateway instead. The inner address of classic Gool is a WireGuard endpoint
+# in both forms, so it stays.
+case "$COERCED" in
+	wg) [ -z "$ENDPOINT" ] || note 'the WireGuard endpoint was dropped; the scan finds a MASQUE gateway.'; ENDPOINT='' ;;
+	gool) [ -z "$OUTER" ] || note 'the outer WireGuard endpoint was dropped; the scan finds a MASQUE gateway.'; OUTER='' ;;
+esac
 case "$PROTO" in
 	wg-over-masque)
 		[ -z "$OUTER" ] || set -- "$@" --peer "$OUTER"
@@ -180,7 +922,6 @@ VIA="$(aether_via)" || VIA=""
 if [ -n "$VIA" ]; then
 	chain_outbound "$VIA" >/dev/null 2>&1 || fail 'The selected Aether exit-node is missing or unsupported.'
 fi
-TOR="$(get tor)"; PSIPHON="$(get psiphon)"
 # Straight out, the way Aether is meant to run: its own sockets carry the
 # core's mark and the firewall lets them past. Sent through the core instead,
 # a QUIC tunnel is relayed packet by packet through a SOCKS port, at a
@@ -193,9 +934,70 @@ if [ -z "$VIA" ] && { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entr
 if [ -n "$VIA" ] || [ -n "$UPNAME" ] || { [ -n "$TOR" ] && [ "$TOR" != off ]; } || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; then
 	set -- "$@" --upstream "socks5://127.0.0.1:$UPORT"
 fi
+# Tor and Psiphon together: one Aether process runs both, each on a port of its
+# own, and the core of the router balances the exits between them (zgz-mkconfig).
+# Tor chain + Psiphon chain, Tor reverse + Psiphon chain and Tor chain + Psiphon
+# reverse all work (real Aether 2.4: only two reverse carriers are refused, and
+# "only" runs without the tunnel). COMBO was decided above.
+# Every port the tunnel will listen on, for this mode. A single transport has
+# three; a combination owns five. This check runs for both: it used to run only
+# inside the combination, so a single Aether could collide with the SOCKS,
+# HTTP, DNS or API listener without being told.
+TORPORT="$(cfg aether_tor_port 10811)"; PSIPORT="$(cfg aether_psiphon_port 10812)"
+if [ -n "$COMBO" ]; then
+	for _port in "$TORPORT" "$PSIPORT"; do valid_port "$_port" || fail 'Invalid Aether SOCKS port.'; done
+fi
+_AETHER_LISTEN_PORTS="$PORT $UPORT $AUXPORT"
+[ -z "$COMBO" ] || _AETHER_LISTEN_PORTS="$_AETHER_LISTEN_PORTS $TORPORT $PSIPORT"
+for _opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_port node_http_port; do
+	_other="$(cfg "$_opt" '')"
+	valid_port "$_other" || continue
+	ports_distinct "$_other" $_AETHER_LISTEN_PORTS || fail "An Aether port is already the router's $_opt ($_other); give Aether ports of their own."
+done
+for _other in $(router_socks_ports); do
+	valid_port "$_other" || continue
+	ports_distinct "$_other" $_AETHER_LISTEN_PORTS || fail "An Aether port is already a SOCKS or HTTP port of the router ($_other); give Aether ports of their own."
+done
+if [ -n "$COMBO" ]; then
+	# Five listeners are in play: the balancer's door (the bridge port, held by
+	# the router's core), the exit-node entrance, and Aether's three proxies.
+	ports_distinct "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT" || fail 'Aether, its exit-node, Tor and Psiphon need different SOCKS ports.'
+	# What this Aether can do, said before it is started and not after it fails.
+	if [ "$TOR" != off ]; then
+		help_has --tor-bind || fail 'This Aether build cannot give Tor a port of its own (--tor-bind); Aether 2.4.0 or later is needed.'
+		help_has --tor || [ "$TOR" != chain ] || fail 'This Aether build has no Tor (it was built without the tor feature).'
+		[ "$TOR" != reverse ] || help_has --tor-reverse || fail 'This Aether build has no Tor reverse mode.'
+	fi
+	if [ "$PSIPHON" != off ]; then
+		help_has --psiphon-bind || fail 'This Aether build cannot give Psiphon a port of its own (--psiphon-bind); Aether 2.4.0 or later is needed.'
+		help_has --psiphon || [ "$PSIPHON" != chain ] || fail 'This Aether build has no Psiphon.'
+		[ "$PSIPHON" != reverse ] || help_has --psiphon-reverse || fail 'This Aether build has no Psiphon reverse mode.'
+		if [ ! -x "${BIN%/*}/pt/psiphon-tunnel-core" ] && ! command -v psiphon-tunnel-core >/dev/null 2>&1; then
+			fail 'Psiphon needs pt/psiphon-tunnel-core beside Aether. Install the Aether release that carries it on the App Update page.'
+		fi
+	fi
+	if [ "$TOR" = reverse ] && [ ! -x "${BIN%/*}/pt/lyrebird" ] && ! command -v lyrebird >/dev/null 2>&1; then
+		note 'pt/lyrebird was not found; Tor reverse cannot use bridges, so it works only where Tor is not blocked.'
+	fi
+	case "$("$BIN" --version 2>/dev/null)" in
+		*[!0-9.]2.[0-3].*|*\ 2.[0-3].*|*\ 1.*) note 'a combined tunnel is made for Aether 2.4.0; this older one holds its ports late and may drop one exit.' ;;
+	esac
+	# A reverse carrier replaces --upstream inside Aether, so the exit-node and
+	# FinalMask entry hop reach everything except the carrier's own traffic.
+	if { [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; } && { [ -n "$VIA" ] || [ -n "$UPNAME" ]; }; then
+		note 'a reverse carrier takes the place of --upstream: the exit-node / entry settings do not apply to the tunnel itself.'
+	fi
+	case "$TOR" in chain) set -- "$@" --tor ;; reverse) set -- "$@" --tor-reverse ;; esac
+	case "$PSIPHON" in chain) set -- "$@" --psiphon ;; reverse) set -- "$@" --psiphon-reverse ;; esac
+	# Aether's own proxy moves to the auxiliary port; the bridge port is taken over
+	# by the balancer in the router's core, which chooses between the exits. In
+	# reverse the carrier's port is not an exit (it is the way in to the tunnel);
+	# the router does not balance it.
+	set -- "$@" --bind "127.0.0.1:$AUXPORT" --tor-bind "127.0.0.1:$TORPORT" --psiphon-bind "127.0.0.1:$PSIPORT"
+else
 case "$TOR" in ''|off) : ;; chain) set -- "$@" --tor --tor-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --tor-reverse --tor-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --tor-only ;; *) fail 'Invalid Aether Tor mode.' ;; esac
-case "$PSIPHON" in ''|off) : ;; chain) set -- "$@" --psiphon --psiphon-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --psiphon-reverse --psiphon-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --psiphon-only ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
-case "$TOR:$PSIPHON" in :*|off:*|*:|*:off) : ;; *) fail 'Choose Tor or Psiphon for one Aether config.' ;; esac
+	case "$PSIPHON" in ''|off) : ;; chain) set -- "$@" --psiphon --psiphon-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --psiphon-reverse --psiphon-bind "127.0.0.1:$AUXPORT" ;; only) set -- "$@" --psiphon-only ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
+fi
 if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
 	case "$PROTO:$TRANSPORT" in masque:h2|wg-over-masque:h2|mim:h2) : ;; *) fail 'Tor/Psiphon reverse mode requires MASQUE over HTTP/2.' ;; esac
 fi
@@ -302,7 +1104,7 @@ case "$(get psiphon_bundled)" in
 esac
 [ ! -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || set -- "$@" --psiphon-bin "${BIN%/*}/pt/psiphon-tunnel-core"
 [ ! -x "${BIN%/*}/pt/lyrebird" ] || set -- "$@" --tor-pt "${BIN%/*}/pt/lyrebird"
-case "$MODE" in check) exit 0 ;; run|prepare) : ;; *) fail 'Usage: zgz-aether check|prepare|run' ;; esac
+case "$MODE" in check) exit 0 ;; run|prepare) : ;; *) fail 'Usage: zgz-aether check|prepare|run|diag|health' ;; esac
 umask 077
 mkdir -p "$STATE"
 # Account provisioning has its own TLS settings. In particular, ECH can reach
@@ -333,7 +1135,131 @@ if [ -n "$REGISTER" ]; then
 	esac
 fi
 [ "$MODE" != prepare ] || exit 0
+# Every port Aether is about to hold must be free. A previous instance can still
+# be going down when procd restarts this one, so it is given a few seconds before
+# the clash is reported - by name, rather than as a bind error from deep inside.
+# ZGZ_AETHER_PORT_WAIT=0 turns the wait off.
+# A crash loop is worse than a slow start. procd respawns every five seconds
+# forever, which for Aether means a Tor/Psiphon failure can look like a broken
+# router. Count rapid restarts, and let each one after the threshold wait
+# longer, up to a ceiling. A process that stayed up for the window starts a
+# fresh count. ZGZ_AETHER_RESTART_GUARD=0 turns it off (scan and tests do).
+# A run-state file that fails its validator is removed before it can be read
+# by anything else, and the log says so. The files are only hints about the
+# last run, so losing one costs nothing: the generator and the guard rewrite
+# them. Only 'run' and 'prepare' touch them; diag, health and preflight look.
+aether_state_sanitize() {
+	local _ss_f _ss_rc
+	_ss_f="$ZGZ_RUN/aether-probe.state"
+	if { [ -e "$_ss_f" ] || [ -L "$_ss_f" ]; } && ! aether_probe_state_valid "$_ss_f"; then
+		rm -f "$_ss_f"; note 'aether-probe.state was unreadable or cut short - removed; it is rewritten when the core config is generated'
+	fi
+	_ss_f="$ZGZ_RUN/aether-restart.state"
+	if { [ -e "$_ss_f" ] || [ -L "$_ss_f" ]; } && ! aether_restart_state_read "$_ss_f" >/dev/null && [ -s "$_ss_f" ]; then
+		rm -f "$_ss_f"; note 'aether-restart.state was unreadable - removed; the restart count starts again'
+	fi
+	# The health history belongs to one run of one mode. A new run starts
+	# from nothing when the file was written for another mode (tor=chain
+	# became tor=reverse, say), by another schema, or is damaged; a file that
+	# is whole and for this mode is kept - a restart is not a reason to
+	# forget a failure that is still going on.
+	_ss_f="$ZGZ_RUN/aether-health.state"
+	if [ -L "$_ss_f" ] || { [ -e "$_ss_f" ] && [ ! -f "$_ss_f" ]; }; then
+		rm -rf "$_ss_f"; note 'aether-health.state was not a plain file - removed'
+	elif [ -e "$_ss_f" ]; then
+		_ss_rc=0; aether_health_state_read "$_ss_f" "$(aether_health_mode_key)" "$(date +%s 2>/dev/null || echo 0)" >/dev/null || _ss_rc=$?
+		if [ "$_ss_rc" != 0 ] && [ "$_ss_rc" != 2 ]; then
+			if aether_lock_acquire "$ZGZ_RUN/aether-health.lock" 3; then
+				case "$_ss_rc" in
+					3) note 'aether-health.state was written by another schema version - removed; failure counts start again' ;;
+					4) note 'aether-health.state belongs to another Aether mode - removed; failure counts start again' ;;
+					*) note 'aether-health.state was unreadable or cut short - removed; failure counts start again' ;;
+				esac
+				rm -f "$_ss_f"
+				aether_lock_release "$ZGZ_RUN/aether-health.lock"
+			fi
+		fi
+	fi
+	return 0
+}
+aether_restart_guard() {
+	case "${ZGZ_AETHER_RESTART_GUARD:-1}" in
+		1|true|yes|on) : ;;
+		0|false|no|off) return 0 ;;
+		# A typo must not silently remove the only protection against a
+		# five-second crash loop. An unreadable value keeps the guard on.
+		*) note "ZGZ_AETHER_RESTART_GUARD='${ZGZ_AETHER_RESTART_GUARD}' is not a boolean - the guard stays on" ;;
+	esac
+	[ "$MODE" = run ] || return 0
+	[ "$(cfg_bool aether_combo_restart_guard 1)" = "1" ] || return 0
+	local _rg_thr _rg_win _rg_max _rg_state _rg_now _rg_last _rg_count _rg_over _rg_delay _rg_cap _rg_read _rg_rc
+	_rg_thr="$(cfg aether_combo_restart_threshold 3)"
+	_rg_win="$(cfg aether_combo_restart_window 60)"
+	_rg_max="$(cfg aether_combo_restart_max 30)"
+	case "$_rg_thr" in ''|*[!0-9]*) _rg_thr=3 ;; esac
+	case "$_rg_win" in ''|*[!0-9]*) _rg_win=60 ;; esac
+	case "$_rg_max" in ''|*[!0-9]*) _rg_max=30 ;; esac
+	# Over-long numbers are refused before any arithmetic sees them.
+	[ "${#_rg_thr}" -le 4 ] || _rg_thr=3
+	[ "${#_rg_win}" -le 4 ] || _rg_win=60
+	[ "${#_rg_max}" -le 4 ] || _rg_max=30
+	[ "$_rg_thr" -ge 2 ] && [ "$_rg_thr" -le 10 ] || _rg_thr=3
+	[ "$_rg_win" -ge 10 ] && [ "$_rg_win" -le 600 ] || _rg_win=60
+	[ "$_rg_max" -ge 1 ] && [ "$_rg_max" -le 300 ] || _rg_max=30
+	_rg_cap="${ZGZ_AETHER_RESTART_SLEEP_MAX:-$_rg_max}"
+	case "$_rg_cap" in ''|*[!0-9]*) _rg_cap="$_rg_max" ;; esac
+	[ "${#_rg_cap}" -le 4 ] || _rg_cap="$_rg_max"
+	[ "$_rg_cap" -le "$_rg_max" ] || _rg_cap="$_rg_max"
+	_rg_state="$ZGZ_RUN/aether-restart.state"
+	_rg_now="$(date +%s 2>/dev/null || echo 0)"
+	# The state is read by the validating reader: a file that is cut short,
+	# holds more than two numbers, or has numbers too long to compute with
+	# gives "0 0" - a fresh count - and is named once in the log.
+	_rg_last=0; _rg_count=0; _rg_rc=0
+	_rg_read="$(aether_restart_state_read "$_rg_state")" || _rg_rc=$?
+	if [ "$_rg_rc" = 1 ]; then note "aether-restart.state was unreadable - the restart count starts again"; fi
+	_rg_last="${_rg_read%% *}"; _rg_count="${_rg_read##* }"
+	if [ "$_rg_last" -gt 0 ] && [ "$_rg_now" -ge "$_rg_last" ] && [ $((_rg_now - _rg_last)) -lt "$_rg_win" ]; then
+		_rg_count=$((_rg_count + 1))
+	else
+		_rg_count=1
+	fi
+	[ "$_rg_count" -le 1000 ] || _rg_count=1000
+	# _rg_count is the number of this start among the starts less than the
+	# window apart, the one that is happening included (1 = the first). The
+	# first THRESHOLD of them run at once; after that the wait is 2, 4, 8, 16
+	# ... seconds up to the cap (aether_backoff_delay in zgz-common.sh).
+	_rg_delay="$(aether_backoff_delay "$_rg_count" "$_rg_thr" "$_rg_cap")"
+	{ printf '%s %s\n' "$_rg_now" "$_rg_count" > "$_rg_state.new"; } 2>/dev/null && mv -f "$_rg_state.new" "$_rg_state" 2>/dev/null || :
+	if [ "$_rg_delay" -gt 0 ]; then
+		log "Aether: rapid restart $_rg_count inside ${_rg_win}s - waiting ${_rg_delay}s before starting again. Tor or Psiphon may be failing; check Runtime Logs and the combo health output."
+		note "rapid restart guard: waiting ${_rg_delay}s after restart $_rg_count"
+		sleep "$_rg_delay"
+	fi
+}
+_waited=0; _wait_max="${ZGZ_AETHER_PORT_WAIT:-6}"
+case "$_wait_max" in ''|*[!0-9]*) _wait_max=6 ;; esac
+while :; do
+	_busy=''
+	_prev=''
+	for _arg in "$@"; do
+		case "$_prev" in
+			--bind|--tor-bind|--psiphon-bind)
+				_bp="${_arg##*:}"
+				if tcp_port_in_use "$_bp"; then _busy="$_busy ${_prev#--} $_bp"; fi ;;
+		esac
+		_prev="$_arg"
+	done
+	[ -n "$_busy" ] || break
+	[ "$_waited" -lt "$_wait_max" ] || fail "Aether cannot start: a port is already in use by something else (${_busy# }). Change the SOCKS ports in Other Settings."
+	sleep 1; _waited=$((_waited + 1))
+done
 [ "$(get ech)" != 1 ] || set -- "$@" --ech auto
 [ -z "$(get ech_config)" ] || set -- "$@" --ech "$(get ech_config)"
 [ -z "$API_ADDRESS" ] || set -- "$@" "$API_FLAG" "$API_ADDRESS"
+# Only a command that passed every check reaches the guard: a bad setting must
+# fail once, not write restart state or sleep on every edit.
+aether_state_sanitize
+aether_restart_guard
+log "Aether: start id=$ID kind=$(aether_combo_kind "$TOR" "$PSIPHON") tor=$TOR psiphon=$PSIPHON protocol=$PROTO transport=$TRANSPORT listeners=bridge:$PORT upstream:$UPORT warp:$AUXPORT tor:$TORPORT psiphon:$PSIPORT"
 exec "$@"

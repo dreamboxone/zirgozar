@@ -64,7 +64,7 @@ esac
 [ "$FLUSH_MINUTES" -ge 1 ] 2>/dev/null || FLUSH_MINUTES=1
 FLUSH_EVERY=$((FLUSH_MINUTES * 60))
 
-api_port="$(cfg api_port 10853)"
+api_port="$(cfg_port api_port 10853)"
 
 # ------------------------------------------------------------------ reading
 

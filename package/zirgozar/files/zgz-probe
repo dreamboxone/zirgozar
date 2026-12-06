@@ -601,7 +601,7 @@ select_row() {
 			# offers it as a plain SOCKS port on loopback, so what Xray ends
 			# up holding is an ordinary socks outbound and nothing else in the
 			# program has to know the difference.
-			_bport="$(cfg bridge_port 10808)"
+			_bport="$(cfg_port bridge_port 10808)"
 			printf '%s\n' "$_payload" > "$ZGZ_RUN/bridge.new"
 			chmod 600 "$ZGZ_RUN/bridge.new" 2>/dev/null || true
 			write_if_changed "$ZGZ_RUN/bridge.new" "$ZGZ_ETC/bridge.json" || true

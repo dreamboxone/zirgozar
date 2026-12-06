@@ -195,7 +195,7 @@ register_node() {
 # takes the router goes straight out instead.
 cmd_register() {
 	_paused=0
-	if grep -qE '^bridge=.*(warp-plus|vwarp)' "$ZGZ_RUN/core.info" 2>/dev/null && ! port_open "$(cfg bridge_port 10808)" && [ "$(cfg_bool localhost_proxy 1)" = "1" ]; then
+	if grep -qE '^bridge=.*(warp-plus|vwarp)' "$ZGZ_RUN/core.info" 2>/dev/null && ! port_open "$(cfg_port bridge_port 10808)" && [ "$(cfg_bool localhost_proxy 1)" = "1" ]; then
 		"$ZGZ_LIB/zgz-rules" local pause >/dev/null 2>&1 && _paused=1
 	fi
 	_rn=0
@@ -299,7 +299,7 @@ cmd_test() {
 	_rec="$(warp_record "$1")" || { echo -2; return 0; }
 	_p="$(printf '%s' "$_rec" | cut -f6-)"
 
-	_bp="$(cfg bridge_port 10808)"
+	_bp="$(cfg_port bridge_port 10808)"
 	if [ "$(cat "$ZGZ_ETC/bridge.json" 2>/dev/null)" = "$_p" ] && port_open "$_bp"; then
 		curl_ms "$_bp"
 		return 0
