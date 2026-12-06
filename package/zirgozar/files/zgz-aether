@@ -79,13 +79,61 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	printf 'listener.protocol=tcp\n'
 	if [ -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || command -v psiphon-tunnel-core >/dev/null 2>&1; then printf 'helper.psiphon=1\n'; else printf 'helper.psiphon=0\n'; fi
 	if [ -x "${BIN%/*}/pt/lyrebird" ] || command -v lyrebird >/dev/null 2>&1; then printf 'helper.lyrebird=1\n'; else printf 'helper.lyrebird=0\n'; fi
+	# The generator decided the probe owner and the effective strategy. Read
+	# them back instead of guessing from bridge.json.
+	_po=unknown; _pk=unknown; _pu=""; _pi=""; _pc=""; _psr=""; _pse=""; _phg=""
+	_probe_state="$ZGZ_RUN/aether-probe.state"
+	if [ -r "$_probe_state" ]; then
+		while IFS='=' read -r _pk_key _pk_val; do
+			case "$_pk_key" in
+				owner) _po="$_pk_val" ;;
+				kind) _pk="$_pk_val" ;;
+				url) _pu="$_pk_val" ;;
+				interval) _pi="$_pk_val" ;;
+				concurrency) _pc="$_pk_val" ;;
+				strategy.requested) _psr="$_pk_val" ;;
+				strategy.effective) _pse="$_pk_val" ;;
+				health_guard) _phg="$_pk_val" ;;
+			esac
+		done < "$_probe_state"
+	fi
+	printf 'probe.owner=%s\n' "$_po"
+	printf 'probe.object=%s\n' "$_pk"
+	printf 'probe.strategy.requested=%s\n' "${_psr:-$(cfg aether_combo_strategy leastPing)}"
+	printf 'probe.strategy.effective=%s\n' "${_pse:-$(cfg aether_combo_strategy leastPing)}"
+	printf 'probe.health_guard=%s\n' "${_phg:-$(cfg_bool aether_combo_health_guard 0)}"
+	printf 'probe.concurrency=%s\n' "${_pc:-$(cfg aether_combo_probe_concurrency 1)}"
+	printf 'probe.generated_url=%s\n' "$_pu"
+	printf 'probe.generated_interval=%s\n' "$_pi"
+	# The configured values are validated here too, so a bad value is named even
+	# before the next regeneration writes an effective one.
+	_cfg_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	_cfg_iv="$(cfg aether_combo_probe_interval 30s)"
+	_cfg_strategy="$(cfg aether_combo_strategy leastPing)"
+	_cfg_guard="$(cfg_bool aether_combo_health_guard 0)"
+	_cfg_conc="$(cfg aether_combo_probe_concurrency 1)"
+	_probe_ok=1
+	case "$_cfg_url" in
+		http://*|https://*) case "$_cfg_url" in *[[:space:]\"\\]*) _probe_ok=0 ;; esac ;;
+		*) _probe_ok=0 ;;
+	esac
+	if printf '%s\n' "$_cfg_iv" | grep -Eq '^[1-9][0-9]*(s|m|h)$'; then
+		case "$_cfg_iv" in [1-4]s) _probe_ok=0 ;; esac
+	else _probe_ok=0; fi
+	case "$_cfg_strategy" in leastPing|random|roundRobin|urltest) : ;; *) _probe_ok=0 ;; esac
+	case "$_cfg_conc" in 0|1|true|false) : ;; *) _probe_ok=0 ;; esac
+	printf 'probe.config.valid=%s\n' "$_probe_ok"
+	[ "$_probe_ok" = 1 ] || {
+		printf 'remediation.probe=aether_combo_probe_url, _interval, _strategy or _concurrency is invalid; the generator falls back with a warning - fix it here\n'
+		_hint_n=$((_hint_n + 1))
+	}
+	printf 'probe.health_guard_effective=%s\n' "$([ "$_cfg_guard" = 1 ] && echo leastPing-guard || echo as-configured)"
 	printf 'probe.url=%s\n' "$_probe_url"
 	printf 'probe.timeout=%s\n' "$_probe_to"
 	printf 'probe.interval=%s\n' "$(cfg aether_combo_probe_interval 30s)"
 	printf 'probe.strategy=%s\n' "$(cfg aether_combo_strategy leastPing)"
 	_fallback="$(cfg aether_combo_fallback combo-warp)"
 	case "$_fallback" in combo-warp|none) : ;; *) _fallback=combo-warp ;; esac
-	printf 'probe.fallback=%s\n' "$_fallback"
 	printf 'fallback.mode=%s\n' "$_fallback"
 	if [ "$_fallback" = none ]; then
 		printf 'fallback.impact=chain exits shed and no rescue; traffic on a failed exit is lost\n'
@@ -99,7 +147,10 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	_hint_n=0
 	_hint_ps="$(if [ -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || command -v psiphon-tunnel-core >/dev/null 2>&1; then echo 0; else echo 1; fi)"
 	_hint_lb="$(if [ -x "${BIN%/*}/pt/lyrebird" ] || command -v lyrebird >/dev/null 2>&1; then echo 0; else echo 1; fi)"
-	[ "$_hint_ps" = 0 ] || printf 'remediation.psiphon=install the Aether release that carries pt/psiphon-tunnel-core beside the binary\n'
+	if [ "$_hint_ps" = 1 ]; then
+		printf 'remediation.psiphon=install the Aether release that carries pt/psiphon-tunnel-core beside the binary\n'
+		_hint_n=$((_hint_n + 1))
+	fi
 	if [ "$_hint_lb" = 1 ] && { [ "$_tor" = reverse ] || [ "$_tor" = chain ]; }; then
 		printf 'remediation.lyrebird=Tor bridges need pt/lyrebird; without it Tor works only where it is not blocked\n'; _hint_n=$((_hint_n + 1))
 	fi
@@ -109,7 +160,7 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	if [ "$_tor" = reverse ] || [ "$_psi" = reverse ]; then
 		printf 'remediation.reverse=a failed reverse carrier has no WARP rescue; fix its bridges/mode first\n'; _hint_n=$((_hint_n + 1))
 	fi
-	for _d_p in "$_aux" "$_torp" "$_psip"; do
+	for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
 		if tcp_port_in_use "$_d_p"; then
 			printf 'remediation.port.%s=another process holds this port; free it or choose a different Aether port\n' "$_d_p"; _hint_n=$((_hint_n + 1))
 		fi
@@ -134,44 +185,82 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	done
 	[ "$MODE" = health ] || exit 0
 	# Health is measured through the listener Aether serves, on this router.
-	# curl carries the SOCKS request; a missing curl is unknown, never healthy.
-	_warp_ok=0; _other_bad=0
-	_probe_exit() {
-		local _pe_name="$1" _pe_port="$2" _pe_time
-		if ! valid_port "$_pe_port"; then printf 'health.%s=invalid-port\n' "$_pe_name"; [ "$_pe_name" = warp ] || _other_bad=1; return 0; fi
-		if ! tcp_port_in_use "$_pe_port"; then printf 'health.%s=down absent\n' "$_pe_name"; [ "$_pe_name" = warp ] || _other_bad=1; return 0; fi
-		if ! command -v curl >/dev/null 2>&1; then printf 'health.%s=unknown no-curl\n' "$_pe_name"; return 0; fi
-		if _pe_time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$_pe_port" --connect-timeout "$_probe_to" --max-time "$_probe_to" -w '%{time_total}' "$_probe_url" 2>/dev/null)"; then
-			printf 'health.%s=ok %sms\n' "$_pe_name" "$(awk -v t="$_pe_time" 'BEGIN { printf "%d", t * 1000 + 0.5 }')"
-			[ "$_pe_name" != warp ] || _warp_ok=1
-		else
-			printf 'health.%s=down\n' "$_pe_name"
-			[ "$_pe_name" = warp ] || _other_bad=1
-		fi
-	}
-	_probe_exit warp "$_aux"
-	if [ "$_kind" = combo ]; then
-		[ "$_tor" = chain ] && _probe_exit tor "$_torp"
-		[ "$_psi" = chain ] && _probe_exit psiphon "$_psip"
-	elif [ "$_tor" = chain ] || [ "$_psi" = chain ]; then
-		_probe_exit tunnel "$_bridge"
-	fi
-	# The exit code says what a watchdog should do; the impact line says what the
-	# operator loses. Degraded with WARP fallback is survivable; the same
-	# degradation with fallback=none is not, and must not look identical.
+	# curl carries the SOCKS request; a missing curl is not "healthy".
 	_fallback="$(cfg aether_combo_fallback combo-warp)"
 	case "$_fallback" in combo-warp|none) : ;; *) _fallback=combo-warp ;; esac
+	case "$_kind" in
+		combo) _fallback_applies=1 ;;
+		*) _fallback_applies=0 ;;
+	esac
 	printf 'fallback.mode=%s\n' "$_fallback"
-	if [ "$_warp_ok" != 1 ]; then
-		printf 'fallback.impact=unprotected: no exit answers, including combo-warp\n'
+	printf 'fallback.applies=%s\n' "$_fallback_applies"
+	# Refused pairs and modes that run outside the tunnel have no proxy to probe.
+	case "$_kind" in
+		none)
+			printf 'health.applicable=0\nhealth.reason=no carrier is enabled\n'
+			printf 'fallback.impact=none: no tunnel is configured\n'
+			exit 0 ;;
+		invalid-tor|invalid-psiphon|only-conflict|reverse-conflict)
+			printf 'health.applicable=0\nhealth.reason=mode pair is refused: %s\n' "$_kind"
+			printf 'fallback.impact=none: nothing runs until the modes are fixed\n'
+			exit 2 ;;
+	esac
+	if [ "$_tor" = only ] || [ "$_psi" = only ]; then
+		printf 'health.applicable=0\nhealth.reason=only runs without the tunnel\n'
+		printf 'fallback.impact=none: nothing is balanced\n'
+		exit 0
+	fi
+	if ! command -v curl >/dev/null 2>&1; then
+		printf 'health.applicable=0\nhealth.error=curl is not installed; cannot measure an exit\n'
+		printf 'fallback.impact=unknown: install curl to measure the tunnel\n'
 		exit 2
 	fi
-	if [ "$_other_bad" = 1 ]; then
-		if [ "$_fallback" = none ]; then
+	_ok_primary=0; _fail_primary=0; _fail_secondary=0
+	_probe_exit() {
+		local _pe_name="$1" _pe_port="$2" _pe_role="$3" _pe_time
+		if ! valid_port "$_pe_port"; then
+			printf 'health.%s=invalid-port\n' "$_pe_name"
+			[ "$_pe_role" != primary ] || _fail_primary=1
+			[ "$_pe_role" = primary ] || _fail_secondary=1
+			return 0
+		fi
+		if ! tcp_port_in_use "$_pe_port"; then
+			printf 'health.%s=down absent\n' "$_pe_name"
+			[ "$_pe_role" != primary ] || _fail_primary=1
+			[ "$_pe_role" = primary ] || _fail_secondary=1
+			return 0
+		fi
+		if _pe_time="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$_pe_port" --connect-timeout "$_probe_to" --max-time "$_probe_to" -w '%{time_total}' "$_probe_url" 2>/dev/null)"; then
+			printf 'health.%s=ok %sms\n' "$_pe_name" "$(awk -v t="$_pe_time" 'BEGIN { printf "%d", t * 1000 + 0.5 }')"
+			[ "$_pe_role" != primary ] || _ok_primary=1
+		else
+			printf 'health.%s=down\n' "$_pe_name"
+			[ "$_pe_role" != primary ] || _fail_primary=1
+			[ "$_pe_role" = primary ] || _fail_secondary=1
+		fi
+	}
+	# The auxiliary port is the primary proxy in every mode that serves it; the
+	# fallback table calls it combo-warp in a combination.
+	_probe_exit warp "$_aux" primary
+	if [ "$_kind" = combo ]; then
+		[ "$_tor" = chain ] && _probe_exit tor "$_torp" secondary
+		[ "$_psi" = chain ] && _probe_exit psiphon "$_psip" secondary
+	elif [ "$_tor" = chain ] || [ "$_psi" = chain ]; then
+		_probe_exit tunnel "$_bridge" secondary
+	fi
+	if [ "$_fail_primary" = 1 ]; then
+		printf 'fallback.impact=unprotected: the primary proxy did not answer\n'
+		exit 2
+	fi
+	if [ "$_fail_secondary" = 1 ]; then
+		if [ "$_fallback_applies" = 1 ] && [ "$_fallback" = none ]; then
 			printf 'fallback.impact=fail-closed: a chain exit is degraded and the balancer has no fallback\n'
 			exit 4
+		elif [ "$_fallback_applies" = 1 ]; then
+			printf 'fallback.impact=degraded: traffic is shed to combo-warp\n'
+			exit 3
 		fi
-		printf 'fallback.impact=degraded: traffic is shed to combo-warp\n'
+		printf 'fallback.impact=degraded: the single transport has no balancer fallback\n'
 		exit 3
 	fi
 	printf 'fallback.impact=none: every active exit answers\n'
@@ -609,7 +698,9 @@ aether_restart_guard() {
 	case "${ZGZ_AETHER_RESTART_GUARD:-1}" in
 		1|true|yes|on) : ;;
 		0|false|no|off) return 0 ;;
-		*) return 0 ;;
+		# A typo must not silently remove the only protection against a
+		# five-second crash loop. An unreadable value keeps the guard on.
+		*) note "ZGZ_AETHER_RESTART_GUARD='${ZGZ_AETHER_RESTART_GUARD}' is not a boolean - the guard stays on" ;;
 	esac
 	[ "$MODE" = run ] || return 0
 	[ "$(cfg_bool aether_combo_restart_guard 1)" = "1" ] || return 0

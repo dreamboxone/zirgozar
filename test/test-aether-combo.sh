@@ -402,11 +402,14 @@ check "$(last_of --bind)" 127.0.0.1:10808 'Psiphon reverse alone leaves WARP on 
 
 echo "== diagnostics: what is configured, listening and guarded"
 use_link "$COMBO_LINK"
+rig_set aether_combo_strategy leastPing
+"$ZGZ_LIB/zgz-mkconfig" nogeo > /dev/null 2>&1
 "$ZGZ_LIB/zgz-aether" diag > "$WORK/diag.out" 2>"$WORK/diag.err" || bad 'diag failed'
 for line in 'combo.kind=combo' 'combo.active=1' 'tor.mode=chain' 'psiphon.mode=chain' \
  'exit.tor=combo-tor' 'exit.psiphon=combo-psiphon' 'listener.warp=127.0.0.1:10810' \
  'listener.tor=127.0.0.1:10811' 'listener.psiphon=127.0.0.1:10812' \
- 'probe.strategy=leastPing' 'probe.fallback=combo-warp' 'guard.enabled=1' 'helper.psiphon=1'; do
+ 'probe.owner=combo' 'probe.strategy.requested=leastPing' 'probe.strategy.effective=leastPing' \
+ 'fallback.mode=combo-warp' 'guard.enabled=1' 'helper.psiphon=1'; do
 	grep -qx "$line" "$WORK/diag.out" && ok "diag reports $line" || bad "diag is missing $line"
 done
 grep -Eq '^tcp\.1081[012]=(free|in-use)$' "$WORK/diag.out" && ok 'diag states whether each TCP listener is free' || bad 'diag omits TCP listener state'
@@ -433,7 +436,56 @@ use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=chain'
 grep -q '^fallback.reverse=' "$WORK/diag-rev.out" && ok 'diag warns that WARP cannot replace a reverse carrier' || bad 'reverse carrier fallback limit is not explained'
 use_link "$COMBO_LINK"
 
+echo "== round 5: one key each, accurate owner, complete remediation"
+"$ZGZ_LIB/zgz-mkconfig" nogeo > /dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" diag > "$WORK/diag5.out" 2>/dev/null
+[ "$(grep -c '^probe.fallback=' "$WORK/diag5.out")" = 0 ] && ok 'diag no longer emits a duplicate probe.fallback' || bad 'probe.fallback is still duplicated'
+[ "$(grep -c '^fallback.mode=' "$WORK/diag5.out")" = 1 ] && ok 'fallback.mode is emitted exactly once' || bad 'fallback.mode is duplicated or missing'
+[ "$(grep -c '^probe.owner=' "$WORK/diag5.out")" = 1 ] && ok 'the probe owner is emitted exactly once' || bad 'probe.owner is duplicated or missing'
+grep -qx 'probe.owner=combo' "$WORK/diag5.out" && ok 'diag reports the generated probe owner, not a guess' || bad 'the probe owner is wrong'
+grep -qx 'probe.object=observatory' "$WORK/diag5.out" && ok 'diag names the probe object' || bad 'the probe object is missing'
+rig_set aether_combo_strategy urltest
+"$ZGZ_LIB/zgz-mkconfig" nogeo > /dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" diag > "$WORK/diag-url.out" 2>/dev/null
+grep -qx 'probe.strategy.requested=urltest' "$WORK/diag-url.out" && ok 'the requested urltest alias is reported as written' || bad 'the requested strategy is not reported'
+grep -qx 'probe.strategy.effective=leastPing' "$WORK/diag-url.out" && ok 'the effective Xray strategy is reported after aliasing' || bad 'the effective strategy is not reported'
+rig_set aether_combo_strategy random; rig_set aether_combo_health_guard 1
+"$ZGZ_LIB/zgz-mkconfig" nogeo > /dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" diag > "$WORK/diag-guard.out" 2>/dev/null
+if grep -qx 'probe.strategy.requested=random' "$WORK/diag-guard.out" && grep -qx 'probe.strategy.effective=leastPing' "$WORK/diag-guard.out"; then ok 'the health guard override is visible in diag'; else bad 'the health guard override is invisible'; fi
+rig_set aether_combo_health_guard 0; rig_set aether_combo_strategy leastPing
+mv "$WORK/pt/psiphon-tunnel-core" "$WORK/pt/psiphon-tunnel-core.hidden"
+"$ZGZ_LIB/zgz-aether" diag > "$WORK/diag-ps.out" 2>/dev/null
+mv "$WORK/pt/psiphon-tunnel-core.hidden" "$WORK/pt/psiphon-tunnel-core"
+grep -q '^remediation.psiphon=' "$WORK/diag-ps.out" && ok 'a missing psiphon helper produces its own remediation line' || bad 'the psiphon remediation line is missing'
+grep -q '^remediation.none=' "$WORK/diag-ps.out" && bad 'remediation.none is printed beside a real hint' || ok 'remediation.none is suppressed when a hint exists'
+grep -Fq 'for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do' "$RIG_SRC/package/zirgozar/files/zgz-aether" && ok 'remediation covers all five listeners' || bad 'remediation skips bridge or upstream'
+
+echo "== round 5: subjects, escapes and unicode smuggling"
+MK="$RIG_SRC/package/zirgozar/files/zgz-mkconfig"
+probe_subjects=''
+eval "$(sed -n '/^probe_add_subject()/,/^}/p' "$MK")"
+eval "$(sed -n '/^probe_merge_quoted()/,/^}/p' "$MK")"
+probe_merge_quoted '"socks1-sw-","socks1-sw-", socks*-sw-, ?, [a], ,"unterminated'
+case "$probe_subjects" in *'socks*-sw-'*) bad 'a glob-like subject survived the parser' ;; esac
+case "$probe_subjects" in *',,'*) bad 'an empty subject produced a double comma' ;; esac
+[ "$(printf '%s' "$probe_subjects" | tr ',' '\n' | grep -c 'socks1-sw-')" = 1 ] && ok 'a repeated subject is emitted once' || bad 'a repeated subject is duplicated'
+printf '%s' "$probe_subjects" | grep -q '?' && bad 'a wildcard reached the subject list' || ok 'wildcards are refused as subjects'
+case "$probe_subjects" in *,) bad 'the subject list ends with a comma' ;; esac
+probe_subjects=''; probe_add_subject ' combo- '
+case "$probe_subjects" in '"combo-"') ok 'whitespace around a subject is trimmed' ;; *) bad "subject trimming: $probe_subjects" ;; esac
+
+json_smuggle() { printf '%s' "$2" > "$ZGZ_ETC/bridge.json"; printf '%s' "$(json_top_value "$ZGZ_ETC/bridge.json" "$1")"; }
+check "$(json_smuggle tor '{"tor":"ch\u0061in"}')" chain 'a plain ASCII unicode escape still decodes'
+check "$(json_smuggle tor '{"tor":"ch\u0022ain"}')" 'ch\u0022ain' '\u0022 stays escape text, not a raw quote'
+check "$(json_smuggle tor '{"tor":"ch\u005cain"}')" 'ch\u005cain' '\u005c stays escape text, not a decoded backslash'
+case "$(json_smuggle tor '{"tor":"ch\u0000ain"}')" in chain|reverse|only|off) bad 'a NUL escape produced a mode' ;; *) ok 'a NUL escape never becomes a mode' ;; esac
+case "$(json_smuggle tor '{"tor":"ch\ud800ain"}')" in chain|reverse|only|off) bad 'a lone surrogate produced a mode' ;; *) ok 'a lone surrogate never becomes a mode' ;; esac
+bridge_json '{"type":"aether","name":"تور و سایفون","tor":"chain","psiphon":"chain"}'
+check "$(aether_combo && echo yes || echo no)" yes 'a valid UTF-8 document still produces a combination'
+
 echo "== restart guard: a crash loop waits instead of hammering procd"
+use_link "$COMBO_LINK"
 unset ZGZ_AETHER_RESTART_GUARD
 rig_set aether_combo_restart_guard 1
 rig_set aether_combo_restart_threshold 2
@@ -450,6 +502,12 @@ _guard_line="$(grep -n '^aether_restart_guard$' "$RIG_SRC/package/zirgozar/files
 _api_line="$(grep -n 'API_ADDRESS\" \"$API_FLAG\|\"$API_FLAG\" \"$API_ADDRESS' "$RIG_SRC/package/zirgozar/files/zgz-aether" | tail -1 | cut -d: -f1)"
 if [ -n "$_guard_line" ] && [ -n "$_api_line" ] && [ "$_guard_line" -gt "$_api_line" ]; then ok 'the guard runs after the command is fully validated'; else bad 'the guard can sleep before validation'; fi
 grep -Fq '0|false|no|off) return 0' "$RIG_SRC/package/zirgozar/files/zgz-aether" && ok 'the environment toggle accepts true/false as well as 1/0' || bad 'the environment toggle is numeric only'
+# An unreadable value must keep the guard on, not silently remove it.
+rm -f "$ZGZ_RUN/aether-restart.state"
+ZGZ_AETHER_RESTART_GUARD=maybe run_aether
+[ -s "$ZGZ_RUN/aether-restart.state" ] && ok 'an invalid guard value keeps protection enabled' || bad 'an invalid guard value disabled the guard'
+grep -Fq 'is not a boolean' "$WORK/run.err" "$ZGZ_LOG" 2>/dev/null && ok 'the invalid guard value is said in the log' || bad 'the invalid guard value was silent'
+grep -Fq '"$ZGZ_RUN/aether-restart.state"' "$RIG_SRC/package/zirgozar/files/zirgozar.init" && ok 'stopping the service clears stale guard state' || bad 'stop does not clear guard state'
 # Turning it off must not write state.
 rm -f "$ZGZ_RUN/aether-restart.state"
 ZGZ_AETHER_RESTART_GUARD=false run_aether
@@ -458,6 +516,60 @@ unset ZGZ_AETHER_RESTART_SLEEP_MAX
 rig_set aether_combo_restart_guard 1
 export ZGZ_AETHER_RESTART_GUARD=0
 rm -f "$ZGZ_RUN/aether-restart.state"
+
+echo "== round 5: health outcomes 0/2/3/4 with simulated exits"
+use_link "$COMBO_LINK"
+rig_set aether_combo_fallback combo-warp
+cat > "$RIG/bin/curl" <<'FAKECURL'
+#!/bin/sh
+for a in "$@"; do
+	case "$a" in socks5h://127.0.0.1:*) p="${a##*:}" ;; esac
+done
+case " ${FAKE_CURL_OK:-} " in *" ${p:-} "*) printf '0.050'; exit 0 ;; esac
+exit 7
+FAKECURL
+chmod +x "$RIG/bin/curl"
+start_listener() {
+	node -e 'require("net").createServer().on("error",()=>{}).listen(Number(process.argv[1]),"127.0.0.1")' "$1" >/dev/null 2>&1 &
+	echo "$!"
+}
+wait_listener() {
+	_t=0
+	while [ "$_t" -lt 40 ]; do tcp_port_in_use "$1" && return 0; sleep 0.25; _t=$((_t + 1)); done
+	return 1
+}
+LP1="$(start_listener 10810)"; LP2="$(start_listener 10811)"; LP3="$(start_listener 10812)"
+for _p in 10810 10811 10812; do wait_listener "$_p" || bad "listener $_p did not start"; done
+export FAKE_CURL_OK="10810 10811 10812"
+"$ZGZ_LIB/zgz-aether" health > "$WORK/h0.out" 2>/dev/null; rc=$?
+[ "$rc" = 0 ] && ok 'health exits 0 when every combo exit answers' || bad "healthy combo returned $rc"
+grep -q '^health\.warp=ok ' "$WORK/h0.out" && grep -q '^health\.tor=ok ' "$WORK/h0.out" && grep -q '^health\.psiphon=ok ' "$WORK/h0.out" && ok 'health reports a latency for each exit' || bad 'per-exit latency is missing'
+grep -qx 'fallback.impact=none: every active exit answers' "$WORK/h0.out" && ok 'health says nothing is lost when all exits answer' || bad 'healthy impact is wrong'
+kill "$LP3" 2>/dev/null; wait "$LP3" 2>/dev/null
+export FAKE_CURL_OK="10810 10811"
+"$ZGZ_LIB/zgz-aether" health > "$WORK/h3.out" 2>/dev/null; rc=$?
+[ "$rc" = 3 ] && ok 'a dead chain exit with WARP fallback exits 3' || bad "degraded combo returned $rc"
+grep -q '^fallback.impact=degraded:' "$WORK/h3.out" && ok 'degraded impact says traffic is shed to combo-warp' || bad 'degraded impact is wrong'
+rig_set aether_combo_fallback none
+"$ZGZ_LIB/zgz-aether" health > "$WORK/h4.out" 2>/dev/null; rc=$?
+[ "$rc" = 4 ] && ok 'the same failure under fallback=none exits 4' || bad "fail-closed combo returned $rc"
+grep -q '^fallback.impact=fail-closed:' "$WORK/h4.out" && ok 'fail-closed impact is distinct and explicit' || bad 'fail-closed impact is wrong'
+grep -qx 'fallback.applies=1' "$WORK/h4.out" && ok 'the fallback contract is marked applicable only in a combo' || bad 'fallback.applies is wrong for a combo'
+rig_set aether_combo_fallback combo-warp
+kill "$LP1" "$LP2" 2>/dev/null; wait "$LP1" 2>/dev/null; wait "$LP2" 2>/dev/null
+"$ZGZ_LIB/zgz-aether" health > "$WORK/h2.out" 2>/dev/null; rc=$?
+[ "$rc" = 2 ] && ok 'health exits 2 when the primary proxy is absent' || bad "dead primary returned $rc"
+grep -qx 'fallback.impact=unprotected: the primary proxy did not answer' "$WORK/h2.out" && ok 'health says the tunnel is unprotected when nothing answers' || bad 'dead primary impact is wrong'
+use_link 'protocol=masque&transport=h2&tor=chain'
+"$ZGZ_LIB/zgz-aether" health > "$WORK/hsingle.out" 2>/dev/null; rc=$?
+[ "$rc" = 2 ] && ok 'a single transport with no listener exits 2, never 4' || bad "single dead returned $rc"
+grep -qx 'fallback.applies=0' "$WORK/hsingle.out" && ok 'a single transport never claims the combo fallback' || bad 'fallback.applies is wrong for a single transport'
+use_link 'protocol=masque&transport=h2&tor=only'
+"$ZGZ_LIB/zgz-aether" health > "$WORK/honly.out" 2>/dev/null; rc=$?
+[ "$rc" = 0 ] && grep -qx 'health.applicable=0' "$WORK/honly.out" && ok 'only-mode is not misreported as a dead tunnel' || bad "only-mode health returned $rc"
+use_link "$COMBO_LINK"
+rm -f "$RIG/bin/curl"
+unset FAKE_CURL_OK
 
 echo "== every port band is disjoint and every readiness port is real"
 _gp="$(sed -n 's/^[[:space:]]*option bridge_port \([0-9]*\)/\1/p' "$RIG_SRC/package/zirgozar/files/zirgozar.config")"

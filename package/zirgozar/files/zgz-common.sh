@@ -544,7 +544,13 @@ json_top_value() {
 						d = tolower(substr(h, j, 1))
 						v = v * 16 + (d ~ /^[0-9]$/ ? d + 0 : index("abcdef", d) + 9)
 					}
-					if (v >= 32 && v < 127) s = s sprintf("%c", v)
+					# Decode a printable ASCII rune, except the two that are JSON
+					# syntax: \u0022 and \u005c stay as their escape text, so a
+					# value can never grow an unescaped quote or backslash. Control
+					# runes, DEL, high bytes and lone surrogates stay literal too:
+					# they are valid JSON but not a mode, and must not become raw
+					# bytes that a later reader could interpret differently.
+					if (v >= 32 && v < 127 && v != 34 && v != 92) s = s sprintf("%c", v)
 					else s = s c e h
 					i += 6
 					continue

@@ -998,6 +998,9 @@ probe_concurrency=true
 probe_subjects=""
 probe_burst_sampling=3
 probe_burst_timeout="5s"
+probe_strategy_requested=""
+probe_strategy_effective=""
+probe_health_guard="$(cfg_bool aether_combo_health_guard 0)"
 active_balancing=""
 if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 	: > "$ZGZ_RUN/balancing.instances"
@@ -1078,6 +1081,8 @@ $(printf '%s\n' "$_bal_fb" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$bal
 			*) warn "balancing node '$active_balancing': the probe address is not http(s) - the default is used"; _bal_url="https://www.google.com/generate_204" ;;
 		esac
 		probe_owner=balancing
+		probe_strategy_requested="$_bal_strategy"
+		probe_strategy_effective="$_bal_strategy"
 		probe_url="$_bal_url"
 		probe_interval="$_bal_probe"
 		probe_concurrency=true
@@ -1133,7 +1138,9 @@ if [ "$aether_combo_on" = 1 ]; then
 	fi
 	# Strategy, probe address and probe interval are the user's to set, and a
 	# value that cannot work is said to be wrong - not silently replaced.
-	_co_strategy="$(cfg aether_combo_strategy leastPing)"
+	_co_strategy_raw="$(cfg aether_combo_strategy leastPing)"
+	probe_strategy_requested="$_co_strategy_raw"
+	_co_strategy="$_co_strategy_raw"
 	case "$_co_strategy" in
 		urltest)
 			# sing-box calls the latency test urltest; Xray's name is leastPing.
@@ -1158,6 +1165,7 @@ if [ "$aether_combo_on" = 1 ]; then
 			random|roundRobin) log_step "Aether combo: $_co_strategy does not rank exits by observed health; combo-warp is the fallback and Aether combo health guard can be enabled if needed" ;;
 		esac
 	fi
+	probe_strategy_effective="$_co_strategy"
 	_co_fallback="$(cfg aether_combo_fallback combo-warp)"
 	case "$_co_fallback" in
 		combo-warp|none) : ;;
@@ -1203,26 +1211,45 @@ _all_bal="$balancing_entries"
 # the combination itself. A later owner never rewrites an earlier one; it only
 # adds the combo subjects to the one probe that exists.
 probe_add_subject() {
-	local _pas_quote _pas_escaped
-	case "$1" in ''|*[!A-Za-z0-9_.:/-]*) return 0 ;; esac
-	_pas_escaped="$(json_escape "$1")"
+	local _pas_quote _pas_escaped _pas_item
+	_pas_item="$(printf '%s' "$1" | tr -d '\r\n')"
+	_pas_item="${_pas_item#"${_pas_item%%[![:space:]]*}"}"
+	_pas_item="${_pas_item%"${_pas_item##*[![:space:]]}"}"
+	case "$_pas_item" in
+		''|*[!A-Za-z0-9_.:/-]*) return 0 ;;
+	esac
+	_pas_escaped="$(json_escape "$_pas_item")"
 	_pas_quote="\"$_pas_escaped\""
 	case ",$probe_subjects," in *",$_pas_quote,"*) return 0 ;; esac
 	probe_subjects="${probe_subjects:+$probe_subjects,}$_pas_quote"
 }
-# Subjects arrive either as a plain prefix (the combination's "combo-") or as
-# an already-quoted JSON string from a SOCKS port's Auto Switch
-# ("socks1-sw-"). One merge path handles both, strips the quotes, refuses a
-# token that could not be a subject, and never emits a duplicate or an empty
-# element - a repeated selector entry would weight an exit twice.
+
+# Subjects arrive either as a plain prefix (the combination's "combo-") or as an
+# already-quoted JSON string from a SOCKS port's Auto Switch ("socks1-sw-").
+# They are parsed one line at a time by awk, never by unquoted word splitting:
+# a subject such as "socks*-sw-" must not become a glob over the filesystem,
+# and a token with a quote or a control byte must be dropped, not mangled.
 probe_merge_quoted() {
-	local _pmq_item
-	for _pmq_item in $(printf '%s' "$1" | tr ',' ' '); do
-		_pmq_item="$(printf '%s' "$_pmq_item" | tr -d '\t')"
-		_pmq_item="${_pmq_item#\"}"; _pmq_item="${_pmq_item%\"}"
-		case "$_pmq_item" in ''|*[!A-Za-z0-9_.:/-]*) continue ;; esac
+	local _pmq_file _pmq_item
+	_pmq_file="$ZGZ_RUN/probe-subjects.$$"
+	: > "$_pmq_file" 2>/dev/null || return 0
+	printf '%s' "$1" | awk -v RS=',' '
+		{
+			s = $0
+			gsub(/\r/, "", s)
+			sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s)
+			if (substr(s, 1, 1) == "\"") s = substr(s, 2)
+			n = length(s)
+			if (n && substr(s, n, 1) == "\"") s = substr(s, 1, n - 1)
+			if (s == "") next
+			if (s !~ /^[A-Za-z0-9_.:\/-]+$/) next
+			print s
+		}' > "$_pmq_file"
+	while IFS= read -r _pmq_item; do
+		[ -n "$_pmq_item" ] || continue
 		probe_add_subject "$_pmq_item"
-	done
+	done < "$_pmq_file"
+	rm -f "$_pmq_file"
 }
 if [ "$probe_owner" = balancing ]; then
 	[ -z "$socks_subjects" ] || probe_merge_quoted "$socks_subjects"
@@ -1265,6 +1292,21 @@ if [ -n "$probe_owner" ]; then
 	esac
 	log_step "Aether: one probe owner=$probe_owner object=$probe_kind url=$probe_url interval=$probe_interval"
 fi
+# What diag reports. The generator knows the owner; a reader of bridge.json
+# alone can only guess it, so the decision is written down where diag looks.
+_probe_state="$ZGZ_RUN/aether-probe.state"
+{
+	printf 'owner=%s\n' "${probe_owner:-none}"
+	printf 'kind=%s\n' "${probe_kind:-none}"
+	printf 'url=%s\n' "${probe_url:-}"
+	printf 'interval=%s\n' "${probe_interval:-}"
+	printf 'concurrency=%s\n' "${probe_concurrency:-true}"
+	printf 'strategy.requested=%s\n' "${probe_strategy_requested:-}"
+	printf 'strategy.effective=%s\n' "${probe_strategy_effective:-}"
+	printf 'health_guard=%s\n' "${probe_health_guard:-0}"
+	printf 'combo=%s\n' "${aether_combo_on:-0}"
+} > "$_probe_state.new" 2>/dev/null && mv -f "$_probe_state.new" "$_probe_state" 2>/dev/null || :
+
 if [ "$aether_combo_on" = 1 ]; then
 	log_step "Aether combo: selector=[${_co_sel}] fallback=$_co_fallback strategy=$_co_strategy"
 fi
