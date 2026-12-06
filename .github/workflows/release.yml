@@ -28,7 +28,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -705,12 +705,31 @@ jobs:
             echo "Tag: \`$tag\` - $(ls release | wc -l) files"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release/* --clobber
-            gh release edit   "$tag" --title "$tag" --notes-file notes.md
-          else
-            gh release create "$tag" release/* \
-              --target "$GITHUB_SHA" \
-              --title "$tag" \
-              --notes-file notes.md
+          # A transient GitHub API error must not fail a release that took
+          # half an hour to build, so retry the whole publish step.
+          publish() {
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" release/* --clobber
+              gh release edit   "$tag" --title "$tag" --notes-file notes.md
+            else
+              gh release create "$tag" release/* \
+                --target "$GITHUB_SHA" \
+                --title "$tag" \
+                --notes-file notes.md
+            fi
+          }
+          for attempt in 1 2 3; do
+            if publish; then break; fi
+            if [ "$attempt" = 3 ]; then echo "::error::publishing $tag failed three times"; exit 1; fi
+            echo "::warning::publish attempt $attempt failed, retrying"
+            sleep $((attempt * 15))
+          done
+
+          # Check that every local file really arrived on the release.
+          want=$(ls release | wc -l)
+          have=$(gh release view "$tag" --json assets --jq '.assets | length')
+          echo "Uploaded assets: $have of $want" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$have" -lt "$want" ]; then
+            echo "::error::release $tag has $have assets, expected $want"
+            exit 1
           fi
