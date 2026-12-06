@@ -102,11 +102,13 @@ check "$(install_warpplus vwarp || :)" \
 	'https://github.com/dreamboxone/zirgozar/releases/download/v1.2.3-r4/vwarp_linux-arm-softfloat.zip' \
 	'Vwarp downloads its own soft-float archive from the installed Zirgozar release'
 
-for fn in softfloat_release_url install_aether install_singbox; do
+for fn in softfloat_release_url install_singbox; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" "$RIG_SRC/package/zirgozar/files/zgz-cores")"
 done
+eval "$(sed -n '/^install_aether() (/,/^)/p' "$RIG_SRC/package/zirgozar/files/zgz-cores")"
 eval "$(sed -n '/^LX_REPO=/p; /^AETHER_REPO=/p; /^LX_SOFTFLOAT_TAG=/p; /^AETHER_SOFTFLOAT_TAG=/p' "$RIG_SRC/package/zirgozar/files/zgz-cores")"
 DIR="$RIG/core"
+aether_path() { printf '%s\n' "$DIR/aether/aether"; }
 remote_size() { printf '%s\n' "$1" >&2; echo 100; }
 need_room() { return 1; }
 latest_tag() { echo v9.9.9; }
