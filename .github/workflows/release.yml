@@ -18,6 +18,11 @@ on:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub release for the version in build/packages.inc.sh (master only)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -64,6 +69,9 @@ jobs:
           set -eu
           version="$(sh build/xray-version.sh)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test the download badge script
+        run: python3 test/test-download-badge.py
 
       - name: Test automatic Xray version selection
         run: python3 test/test-build-xray-version.py
@@ -620,7 +628,10 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release ')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish)
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -687,6 +698,12 @@ jobs:
           elif [ -f ".github/release-notes/${tag%-r*}.md" ]; then
             cp ".github/release-notes/${tag%-r*}.md" notes.md
           fi
+
+          {
+            echo '### Release'
+            echo
+            echo "Tag: \`$tag\` - $(ls release | wc -l) files"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release/* --clobber
