@@ -367,7 +367,7 @@ cmd_socksw() {
 	[ "$(sed -n 's/^name=//p' "$ZGZ_RUN/core.info" 2>/dev/null | tail -1)" = "xray" ] || return 0
 	_sp="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | tail -1)"
 	[ -x "$_sp" ] || return 0
-	_sa="127.0.0.1:$(cfg api_port 10853)"
+	_sa="127.0.0.1:$(cfg_port api_port 10853)"
 	# One at a time: a slow test must not meet the next minute's.
 	mkdir "$ZGZ_RUN/socksw.lock" 2>/dev/null || return 0
 	trap 'rmdir "$ZGZ_RUN/socksw.lock" 2>/dev/null' EXIT

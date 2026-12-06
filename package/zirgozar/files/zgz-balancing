@@ -63,7 +63,13 @@ prepare() {
 		# state with the primary tunnel or another member of this group.
 		state_key="$(printf '%s\n%s\n' "$slot" "$row" | sha256sum | cut -c1-20)"
 		state_root="$ZGZ_ETC/balancing-state/$state_key"
-		id="$(printf '%s' "$row" | cut -f6- | sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p')"
+		# The account directory is named by the member's own top-level "id",
+		# read by the same strict scanner as bridge.json is (the sed that was
+		# here took the last "id" anywhere on the line, so a nested object or a
+		# repeated key could name another account's directory). A value that is
+		# not a plain identifier, or a document the scanner refuses, is no id.
+		id="$(json_text_value "$(printf '%s' "$row" | cut -f6-)" id)"
+		case "$id" in ''|*[!A-Za-z0-9_]*) id='' ;; esac
 		for state in aether warp; do
 			mkdir -p "$state_root/$state"
 			if [ -n "$id" ] && [ -d "$ZGZ_ETC/$state/$id" ] && [ ! -d "$state_root/$state/$id" ]; then

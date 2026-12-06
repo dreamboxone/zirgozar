@@ -573,7 +573,7 @@ cmd_up() {
 	case "$mode" in
 		off) cmd_down; return $? ;;
 		dnsmasq) target="$(cfg dnsmasq_port 1054)" ;;
-		direct) target="$(cfg dns_port 1053)" ;;
+		direct) target="$(cfg_port dns_port 1053)" ;;
 		*) dns_failed "unknown DNS mode"; return 1 ;;
 	esac
 	case "$target" in ''|*[!0-9]*) dns_failed "invalid DNS port"; return 1 ;; esac
@@ -602,7 +602,7 @@ cmd_down() {
 	legacy_cleanup || return 1
 	if ks_on && [ "$(cfg encrypted_dns_policy proxy)" = strict ]; then
 		# No resolver fallback while the persistent Kill switch is enabled.
-		guard_up "$(cfg dns_port 1053)" 1 || return 1
+		guard_up "$(cfg_port dns_port 1053)" 1 || return 1
 	else
 		guard_down
 	fi

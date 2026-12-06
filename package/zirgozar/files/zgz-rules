@@ -49,8 +49,8 @@ BYPASS=0xff
 
 RESERVED_V4="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4"
 
-tproxy_port="$(cfg tproxy_port 1082)"
-dns_port="$(cfg dns_port 1053)"
+tproxy_port="$(cfg_port tproxy_port 1082)"
+dns_port="$(cfg_port dns_port 1053)"
 ipv6_mode="$(cfg ipv6 off)"
 block_quic="$(cfg block_quic auto)"
 case "$block_quic" in
@@ -81,7 +81,7 @@ dns_hijack="$(cfg_bool dns_hijack 1)"
 client_proxy="$(cfg_bool client_proxy 1)"
 localhost_proxy="$(cfg_bool localhost_proxy 1)"
 tcp_way="$(cfg tcp_proxy_way redirect)"
-redir_port="$(cfg redir_port 1085)"
+redir_port="$(cfg_port redir_port 1085)"
 accept_icmp="$(cfg_bool accept_icmp 0)"
 # Marks TCP that is to be redirected rather than handed to TPROXY. Not the
 # tunnel's mark, which the policy route would act on. Each REDIRECT port has

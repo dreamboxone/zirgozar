@@ -349,7 +349,7 @@ node "$RIG_SRC/test/test-aether-combo.js" config "$WORK/url.json" tor psiphon --
 grep -Fq "sing-box's name" "$ZGZ_LOG" && ok 'the urltest translation is said in the log' || bad 'the urltest translation was silent'
 rig_set aether_combo_fallback none
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/nofb.json" 2>/dev/null || bad 'fallback none stopped the build'
-if node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1]));const b=c.routing.balancers.find(x=>x.tag==="aether-combo-bal");process.exit(b&&!("fallbackTag" in b)?0:1)' "$WORK/nofb.json"; then ok 'fallback none omits fallbackTag'; else bad 'fallback none still emitted a fallback'; fi
+if node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1]));const b=c.routing.balancers.find(x=>x.tag==="aether-combo-bal");const o=c.outbounds.find(x=>x.tag==="block");process.exit(b&&b.fallbackTag==="block"&&o&&o.protocol==="blackhole"&&!b.selector.includes("block")?0:1)' "$WORK/nofb.json"; then ok 'fallback none fails closed: the balancer falls back to the blackhole, never to the default outbound'; else bad 'fallback none can still hand a dead exit to the default outbound'; fi
 rig_set aether_combo_fallback nonsense
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/badfb.json" 2>"$WORK/badfb.err" || bad 'invalid fallback stopped the build'
 node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1]));const b=c.routing.balancers.find(x=>x.tag==="aether-combo-bal");process.exit(b&&b.fallbackTag==="combo-warp"?0:1)' "$WORK/badfb.json" && ok 'an invalid fallback is replaced by combo-warp' || bad 'invalid fallback leaked'

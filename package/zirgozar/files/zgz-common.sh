@@ -44,7 +44,7 @@ mkdir -p "$ZGZ_RUN" "$ZGZ_ETC" 2>/dev/null || true
 # the name found in the connection and sends it on like anything else.
 ZGZ_POISON_V4="10.10.34.0/24"
 poison_port() {
-	echo $(( $(cfg tproxy_port 1082) + 2 ))
+	echo $(( $(cfg_port tproxy_port 1082) + 2 ))
 	return 0
 }
 
@@ -56,7 +56,7 @@ tcp_redirect() {
 }
 
 poison_redir_port() {
-	echo $(( $(cfg redir_port 1085) + 1 ))
+	echo $(( $(cfg_port redir_port 1085) + 1 ))
 	return 0
 }
 
@@ -228,6 +228,17 @@ cfg() {
 		_v="$(uci -q get "zirgozar.config.$1" 2>/dev/null)" || _v=""
 	fi
 	[ -n "$_v" ] || _v="$2"
+	# A port is one number however it was typed: 010810 is 10810. The shell's
+	# arithmetic would read the leading zero as octal and JSON does not allow
+	# one at all, so every reader of a listener port gets the canonical form
+	# from here. A value that is not all digits is passed on unchanged (the
+	# caller's valid_port refuses it).
+	case "$1" in
+		tproxy_port|redir_port|dns_port|dnsmasq_port|api_port|node_socks_port|node_http_port|bridge_port|aether_upstream_port|aether_aux_port|aether_tor_port|aether_psiphon_port|remote_dns_tls_port)
+			case "$_v" in
+				0?*) case "$_v" in *[!0-9]*) : ;; *) _v="$(port_num "$_v")" ;; esac ;;
+			esac ;;
+	esac
 	echo "$_v"
 	return 0
 }
@@ -690,6 +701,21 @@ json_top_value() {
 	}' "$1" 2>/dev/null
 	return 0
 }
+# The same strict reading for a document that is held in a variable and not in
+# a file (a node record's payload): json_text_value TEXT KEY. The text is
+# written to a private temporary file and read by json_top_value, so a
+# record is never read by a pattern of its own.
+json_text_value() {
+	local _jx_f _jx_v
+	case "$2" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	_jx_f="${ZGZ_RUN:-/tmp}/jtext.$$.$(date +%s 2>/dev/null || echo 0)"
+	( umask 077; printf '%s\n' "$1" > "$_jx_f" ) 2>/dev/null || { rm -f "$_jx_f"; return 0; }
+	_jx_v="$(json_top_value "$_jx_f" "$2")"
+	rm -f "$_jx_f"
+	[ -z "$_jx_v" ] || printf '%s\n' "$_jx_v"
+	return 0
+}
+
 # One field of the selected Aether config, straight from bridge.json. Only a
 # plain field name is taken, so a name can never turn into a pattern.
 aether_field() {
@@ -838,14 +864,35 @@ valid_port() {
 	return 0
 }
 
+# The one canonical-port helper. Prints the port as a plain decimal number
+# (no leading zero, 1-65535) and succeeds, or prints nothing and fails for
+# anything else: empty, signed, non-numeric, longer than 8 characters, 0 or
+# above 65535. Every value that is about to be written into JSON, compared as a
+# number or used in arithmetic goes through this (or through cfg, which does the
+# same for the router's own port options).
+canon_port() {
+	valid_port "$1" || return 1
+	port_num "$1"
+	return 0
+}
+
+# A configured listener port: the canonical form of the option, or the default
+# when the option is unset or not a port. cfg_port NAME DEFAULT
+cfg_port() {
+	local _cpo
+	_cpo="$(cfg "$1" "$2")"
+	canon_port "$_cpo" || canon_port "$2" || printf '%s\n' "$2"
+	return 0
+}
+
 # Are all the given ports different? Compared as numbers, so 10810 and 010810 are
 # the same port. Everything given must already be a valid port.
 ports_distinct() {
 	local _pd_a _pd_b
 	while [ "$#" -gt 1 ]; do
-		_pd_a="$1"; shift
+		_pd_a="$(port_num "$1")"; shift
 		for _pd_b in "$@"; do
-			[ "$_pd_a" -ne "$_pd_b" ] || return 1
+			[ "$_pd_a" -ne "$(port_num "$_pd_b")" ] || return 1
 		done
 	done
 	return 0
@@ -1041,8 +1088,8 @@ sbconfig() {
 	[ "$(cfg_bool log_node 1)" = "1" ] || _sb_level=none
 	ucode "$ZGZ_LIB/zgz-sbconfig" \
 		geoview="$(geoview_path)" geodir="$(geo_dir 2>/dev/null)" \
-		rsdir="$ZGZ_RUN/rs" api="$(cfg api_port 10853)" \
-		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" \
+		rsdir="$ZGZ_RUN/rs" api="$(cfg_port api_port 10853)" \
+		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg_port bridge_port 10808)" etc="$ZGZ_ETC" \
 		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" "$@"
 }
 
@@ -1962,7 +2009,7 @@ direct_dns() {
 					*#*) _dd_port="${_dd_v#*#}" ;;
 					*.*.*.*:*) _dd_a="${_dd_v%:*}"; _dd_port="${_dd_v##*:}" ;;
 				esac
-				case "$_dd_port" in ''|*[!0-9]*) _dd_port=53 ;; esac
+				_dd_port="$(canon_port "$_dd_port")" || _dd_port=53
 				echo "$_dd_p $_dd_a $_dd_port"
 				return 0
 			fi
@@ -1975,9 +2022,9 @@ direct_dns() {
 		_dd_a="${_dd_s%%#*}"; _dd_port="${_dd_s#*#}"
 		[ "$_dd_port" = "$_dd_s" ] && _dd_port=53
 		case "$_dd_a" in *.*.*.*) : ;; *) continue ;; esac
-		case "$_dd_port" in ''|*[!0-9]*) _dd_port=53 ;; esac
+		_dd_port="$(canon_port "$_dd_port")" || _dd_port=53
 		# One of our own listeners is not a way out of the tunnel.
-		[ "$_dd_a" = "127.0.0.1" ] && [ "$_dd_port" = "$(cfg dns_port 1053)" ] && continue
+		[ "$_dd_a" = "127.0.0.1" ] && [ "$_dd_port" = "$(cfg_port dns_port 1053)" ] && continue
 		echo "udp $_dd_a $_dd_port"
 		return 0
 	done
@@ -2185,7 +2232,8 @@ warp_natives() {
 			*) printf '%s\n' "$_wn"; continue ;;
 		esac
 		_wn_p="$(printf '%s' "$_wn" | cut -f6-)"
-		_wn_id="$(printf '%s' "$_wn_p" | sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p')"
+		_wn_id="$(json_text_value "$_wn_p" id)"
+		case "$_wn_id" in *[!A-Za-z0-9_]*) _wn_id='' ;; esac
 		_wn_f="$(warp_dir "$_wn_id")/primary/wgcf-identity.json"
 		case "$_wn_p" in
 			*'"mode":"wgconf"'*) _wn_f=/dev/null ;;
@@ -2258,7 +2306,8 @@ masque_native() {
 		*'"noize":""'*) : ;;
 		*) return 1 ;;
 	esac
-	_mn_id="$(printf '%s' "$1" | sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p')"
+	_mn_id="$(json_text_value "$1" id)"
+	case "$_mn_id" in *[!A-Za-z0-9_]*) _mn_id='' ;; esac
 	[ -s "$(warp_dir "$_mn_id")/masque_config.json" ] || return 1
 	xray_has_masque
 }

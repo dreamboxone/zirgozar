@@ -33,7 +33,7 @@ set -e
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
 NODE="$ZGZ_ETC/bridge.json"
-PORT="$(cfg bridge_port 10808)"
+PORT="$(cfg_port bridge_port 10808)"
 
 jget() {
 	sed -n "s/.*\"$1\"[ \t]*:[ \t]*\"\([^\"]*\)\".*/\1/p" "$NODE" 2>/dev/null | head -1
@@ -356,7 +356,7 @@ ovpn_config() {
 	# Reached through another node: the core's SOCKS port that leaves by it
 	# - see ovpn_via. Last, so it wins over a proxy the profile names.
 	if [ -n "$(ovpn_via)" ] && grep -q "\"ovpn-via\"" "$ZGZ_CONFIG_JSON" 2>/dev/null; then
-		echo "socks-proxy 127.0.0.1 $(cfg bridge_port 10808)" >> "$_ovf.new"
+		echo "socks-proxy 127.0.0.1 $(cfg_port bridge_port 10808)" >> "$_ovf.new"
 	fi
 	cat >> "$_ovf.new" <<EOF
 dev $ZGZ_OVPN_DEV

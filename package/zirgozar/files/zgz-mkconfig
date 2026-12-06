@@ -46,9 +46,9 @@ BEST="${ZGZ_BEST}"
 
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
 
-tproxy_port="$(cfg tproxy_port 1082)"
-dns_port="$(cfg dns_port 1053)"
-api_port="$(cfg api_port 10853)"
+tproxy_port="$(cfg_port tproxy_port 1082)"
+dns_port="$(cfg_port dns_port 1053)"
+api_port="$(cfg_port api_port 10853)"
 route_ir="$(cfg_bool route_ir 0)"
 block_ads="$(cfg_bool block_ads 0)"
 block_torrent="$(cfg_bool block_torrent 0)"
@@ -446,7 +446,8 @@ socks_outbounds=""
 socks_plain=""
 socks_count=0
 _nsp="$(cfg node_socks_port 1070)"
-case "$_nsp" in ''|0|*[!0-9]*) _nsp="" ;; esac
+case "$_nsp" in ''|0) _nsp="" ;; esac
+if [ -n "$_nsp" ]; then _nsp="$(canon_port "$_nsp")" || { warn "node SOCKS port '$(cfg node_socks_port 1070)' is not a TCP port (1-65535) - the node SOCKS port is left off"; _nsp=""; }; fi
 if [ -n "$_nsp" ]; then
 	_nsl="0.0.0.0"
 	[ "$(cfg_bool node_socks_bind_local 1)" = "1" ] && _nsl="127.0.0.1"
@@ -455,7 +456,8 @@ if [ -n "$_nsp" ]; then
 fi
 # And an HTTP proxy beside it, the same way out, on the same addresses.
 _nhp="$(cfg node_http_port '')"
-case "$_nhp" in ''|0|*[!0-9]*) _nhp="" ;; esac
+case "$_nhp" in ''|0) _nhp="" ;; esac
+if [ -n "$_nhp" ]; then _nhp="$(canon_port "$_nhp")" || { warn "node HTTP port '$(cfg node_http_port '')' is not a TCP port (1-65535) - the node HTTP port is left off"; _nhp=""; }; fi
 if [ -n "$_nhp" ]; then
 	_nhl="0.0.0.0"
 	[ "$(cfg_bool node_socks_bind_local 1)" = "1" ] && _nhl="127.0.0.1"
@@ -464,12 +466,12 @@ if [ -n "$_nhp" ]; then
 fi
 if [ -n "$ovpn_via" ]; then
 	socks_inbounds="$socks_inbounds,
-    { \"tag\": \"ovpn-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+    { \"tag\": \"ovpn-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg_port bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
 if bridge_is_aether; then
 	_aether_via_port="$(cfg aether_upstream_port 10809)"
-	if valid_port "$_aether_via_port"; then :; else
-		warn "Aether: the exit-node entrance port '$_aether_via_port' is not a TCP port - 10809 is used"
+	if _aether_via_port="$(canon_port "$_aether_via_port")"; then :; else
+		warn "Aether: the exit-node entrance port '$(cfg aether_upstream_port 10809)' is not a TCP port - 10809 is used"
 		_aether_via_port=10809
 	fi
 	socks_inbounds="$socks_inbounds,
@@ -481,7 +483,7 @@ aether_combo_on=0
 if aether_combo; then
 	aether_combo_on=1
 	socks_inbounds="$socks_inbounds,
-    { \"tag\": \"aether-combo\", \"listen\": \"127.0.0.1\", \"port\": $(cfg bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+    { \"tag\": \"aether-combo\", \"listen\": \"127.0.0.1\", \"port\": $(cfg_port bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
 
 # And the Socks Config: more SOCKS ports, each through a node of its
@@ -493,9 +495,11 @@ socks_one() {
 	[ "$enabled" = "1" ] || return 0
 	config_get port "$1" port ""
 	case "$port" in ''|0|*[!0-9]*) return 0 ;; esac
+	port="$(canon_port "$port")" || { warn "SOCKS port section '$1': '$port' is not a TCP port (1-65535) - left out"; return 0; }
 	config_get node "$1" node ""
 	config_get hport "$1" http_port ""
 	case "$hport" in ''|0|*[!0-9]*) hport="" ;; esac
+	[ -z "$hport" ] || hport="$(canon_port "$hport")" || { warn "SOCKS port section '$1': HTTP port '$hport' is not a TCP port - no HTTP port"; hport=""; }
 	socks_count=$((socks_count + 1))
 	_own=0
 	_sin="\"socks$socks_count\""
@@ -602,7 +606,7 @@ if tcp_redirect; then
     {
       \"tag\": \"redir-in\",
       \"listen\": \"0.0.0.0\",
-      \"port\": $(cfg redir_port 1085),
+      \"port\": $(cfg_port redir_port 1085),
       \"protocol\": \"dokodemo-door\",
       \"settings\": { \"network\": \"tcp\", \"followRedirect\": true },
       \"streamSettings\": { \"sockopt\": { \"tproxy\": \"redirect\" } },
@@ -1123,7 +1127,7 @@ if [ "$aether_combo_on" = 1 ]; then
 	# as-is, and the whole core refused its configuration.
 	_co_port() {
 		_cp_val="$(cfg "$1" "$2")"
-		if valid_port "$_cp_val"; then printf '%s\n' "$_cp_val"; else
+		if ! canon_port "$_cp_val"; then
 			warn "Aether combo: $1 ('$_cp_val') is not a TCP port - $2 is used"
 			printf '%s\n' "$2"
 		fi
@@ -1133,8 +1137,8 @@ if [ "$aether_combo_on" = 1 ]; then
 	_co_psiphon_port="$(_co_port aether_psiphon_port 10812)"
 	# Two exits on one port would answer for each other. zgz-aether refuses to
 	# start in that case; the core is told too, so the log names it either way.
-	if ! ports_distinct "$_co_warp_port" "$_co_tor_port" "$_co_psiphon_port" "$(cfg bridge_port 10808)"; then
-		warn "Aether combo: the WARP ($_co_warp_port), Tor ($_co_tor_port), Psiphon ($_co_psiphon_port) and bridge ($(cfg bridge_port 10808)) ports are not all different - zgz-aether will refuse to start until they are"
+	if ! ports_distinct "$_co_warp_port" "$_co_tor_port" "$_co_psiphon_port" "$(cfg_port bridge_port 10808)"; then
+		warn "Aether combo: the WARP ($_co_warp_port), Tor ($_co_tor_port), Psiphon ($_co_psiphon_port) and bridge ($(cfg_port bridge_port 10808)) ports are not all different - zgz-aether will refuse to start until they are"
 	fi
 	_co_sel='"combo-warp"'
 	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_warp_port}]}},"
@@ -1197,7 +1201,14 @@ if [ "$aether_combo_on" = 1 ]; then
 	fi
 	socks_outbounds="$socks_outbounds
 $_co_out"
-	_co_fb_json=''
+	# Fallback none means fail closed. A balancer with no fallbackTag that finds
+	# no live exit does not drop the connection: Xray then hands it to the
+	# default (first) outbound - here the tunnel's own, which dials this very
+	# door again - so a dead exit became a loop or a leak (measured with Xray
+	# 26.11.9: the request reached the first outbound's target). The fallback
+	# is therefore always a tag: combo-warp, or the router's blackhole, which
+	# is not among the probe subjects (they start with "combo-").
+	_co_fb_json=',"fallbackTag":"block"'
 	[ "$_co_fallback" = none ] || _co_fb_json=',"fallbackTag":"combo-warp"'
 	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel]$_co_fb_json,\"strategy\":{\"type\":\"$_co_strategy\"}}"
 	socks_subjects="${socks_subjects:+$socks_subjects,}\"combo-\""
@@ -1399,7 +1410,7 @@ case "$remote_dns" in
 	*#*) remote_port="${remote_dns#*#}" ;;
 	*.*.*.*:*) remote_ip="${remote_dns%:*}"; remote_port="${remote_dns##*:}" ;;
 esac
-case "$remote_port" in ''|*[!0-9]*) remote_port=53 ;; esac
+remote_port="$(canon_port "$remote_port")" || remote_port=53
 
 case "$remote_proto" in
 	udp)

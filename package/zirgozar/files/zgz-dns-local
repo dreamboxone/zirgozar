@@ -117,7 +117,7 @@ system_configs() {
 
 cmd_config() {
 	local port core dev file records splitfile
-	port="$(cfg dnsmasq_port 1054)"; core="$(cfg dns_port 1053)"
+	port="$(cfg dnsmasq_port 1054)"; core="$(cfg_port dns_port 1053)"
 	case "$port:$core" in *[!0-9:]*|:*|*:) return 1 ;; esac
 	[ "$port" -gt 1023 ] && [ "$port" -le 65535 ] &&
 		[ "$core" -gt 1023 ] && [ "$core" -le 65535 ] && [ "$port" != "$core" ] || return 1
