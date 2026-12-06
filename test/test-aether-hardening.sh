@@ -358,12 +358,12 @@ aether health --json > "$WORK/h2.out" 2>/dev/null; check "$?" 3 'a second miss s
 node "$RIG_SRC/test/test-aether-diag.js" health "$WORK/h2.out" --exit=3 --status=degraded --exits=warp:ok,tor:ok,psiphon:absent:persistent --failures=psiphon:2 && ok 'two misses in a row (threshold 2) are persistent' || bad 'persistence was not reached'
 aether health > "$WORK/h2.txt" 2>/dev/null
 grep -q '^health.advice=persistent:' "$WORK/h2.txt" && ok 'a persistent failure carries advice' || bad 'persistent advice missing'
-check "$(wc -l < "$ZGZ_RUN/aether-health.state" | tr -d ' ')" 3 'the history keeps one line per exit'
+check "$(grep -vc '^#' "$ZGZ_RUN/aether-health.state" | tr -d ' ')" 3 'the history keeps one line per exit (and a header and trailer around them)'
 export FAKE_CURL_OK="10810 10811 10812"
 LP3="$(start_listener 10812)"; wait_listener 10812 || bad 'listener 10812 did not restart'
 aether health --json > "$WORK/h3.out" 2>/dev/null; check "$?" 0 'once the exit answers, health is 0 again'
 node "$RIG_SRC/test/test-aether-diag.js" health "$WORK/h3.out" --exit=0 --status=healthy --failures=psiphon:0 && ok 'recovery resets the failure count' || bad 'the count was not reset'
-printf 'psiphon 9 1\nzz!! 1 1\n' > "$ZGZ_RUN/aether-health.state"
+printf '#zgz-aether-health 2 %s\npsiphon 9 1\nzz!! 1 1\n#end\n' "$(aether_health_mode_key)" > "$ZGZ_RUN/aether-health.state"
 aether health > "$WORK/h4.txt" 2>/dev/null
 grep -qx 'state.health=corrupt' "$WORK/h4.txt" && ok 'a corrupt health history is reported' || bad 'corrupt health history was believed'
 grep -qx 'health.psiphon.failures=0' "$WORK/h4.txt" && ok 'and ancient or malformed lines are not used' || bad 'a stale history line was used'

@@ -1004,6 +1004,14 @@ probe_burst_timeout="5s"
 probe_strategy_requested=""
 probe_strategy_effective=""
 probe_health_guard="$(cfg_bool aether_combo_health_guard 0)"
+# The one probe timeout, from the one helper zgz-aether diag also uses (1-120
+# seconds). Xray's observatory and sing-box's urltest have no timeout key, so
+# the only generated place it can appear is the burst probe's pingConfig; it is
+# still decided here, once, and written to aether-probe.state so that diag
+# reports the value the generator actually used.
+_pt_res="$(aether_probe_timeout)"
+probe_timeout="${_pt_res% *}"; probe_timeout_status="${_pt_res#* }"
+probe_burst_timeout="${probe_timeout}s"
 probe_fallback="n/a"
 # What the combination's own balancer was given. These are kept apart from the
 # probe's: the probe has one owner (the balancing node, an Auto Switch port, or
@@ -1156,31 +1164,33 @@ if [ "$aether_combo_on" = 1 ]; then
 	# value that cannot work is said to be wrong - not silently replaced.
 	_co_strategy_raw="$(cfg aether_combo_strategy leastPing)"
 	combo_strategy_requested="$_co_strategy_raw"
-	_co_strategy="$_co_strategy_raw"
-	case "$_co_strategy" in
-		urltest)
+	# One resolver (zgz-common.sh) decides the effective strategy; zgz-aether
+	# diag asks the same one. The guard is an opt-in that makes a health-blind
+	# strategy shed a dead exit. The observatory below is written for the
+	# combination whatever the guard says, so leastPing always has the
+	# measurements it ranks by - the guard is never what removes them.
+	_co_res="$(aether_combo_strategy_resolve "$_co_strategy_raw" "$(cfg_bool aether_combo_health_guard 0)")"
+	_co_strategy="${_co_res% *}"; _co_why="${_co_res#* }"
+	case "$_co_why" in
+		urltest-alias)
 			# sing-box calls the latency test urltest; Xray's name is leastPing.
-			warn "Aether combo: 'urltest' is sing-box's name for the latency strategy - leastPing is used in the Xray core"
-			_co_strategy=leastPing ;;
-		leastPing|random|roundRobin) : ;;
-		*)
-			warn "Aether combo: strategy '$_co_strategy' is not leastPing, random, roundRobin or urltest - leastPing is used"
-			_co_strategy=leastPing ;;
+			warn "Aether combo: 'urltest' is sing-box's name for the latency strategy - leastPing is used in the Xray core" ;;
+		leastload-unsupported)
+			warn "Aether combo: strategy 'leastLoad' needs a burst probe and the combination runs one observatory (sing-box has no such strategy either) - leastPing is used" ;;
+		invalid)
+			warn "Aether combo: strategy '$_co_strategy_raw' is not leastPing, random, roundRobin or urltest - leastPing is used" ;;
+		guard-upgrade)
+			warn "Aether combo: health guard is on - '$_co_strategy_raw' would not shed a failed exit; leastPing is used for the combo" ;;
+		as-configured)
+			case "$_co_strategy" in
+				random|roundRobin) log_step "Aether combo: $_co_strategy does not rank exits by observed health; combo-warp is the fallback and Aether combo health guard can be enabled if needed" ;;
+			esac ;;
 	esac
-	# random and roundRobin do not rank by observed health. A guard can make the
-	# combination use leastPing instead; it is opt-in so an explicit choice is
-	# never silently rewritten.
-	if [ "$(cfg_bool aether_combo_health_guard 0)" = "1" ]; then
-		case "$_co_strategy" in
-			random|roundRobin)
-				warn "Aether combo: health guard is on - '$_co_strategy' would not shed a failed exit; leastPing is used for the combo"
-				_co_strategy=leastPing ;;
-		esac
-	else
-		case "$_co_strategy" in
-			random|roundRobin) log_step "Aether combo: $_co_strategy does not rank exits by observed health; combo-warp is the fallback and Aether combo health guard can be enabled if needed" ;;
-		esac
-	fi
+	case "$probe_timeout_status" in
+		invalid) warn "Aether combo: the probe timeout '$(printf '%s' "$(cfg aether_combo_probe_timeout '')" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-40)' is not a whole number of seconds - 5 is used" ;;
+		clamped-min) warn "Aether combo: the probe timeout is below 1 second - 1 is used" ;;
+		clamped-max) warn "Aether combo: the probe timeout is above 120 seconds - 120 is used" ;;
+	esac
 	combo_strategy_effective="$_co_strategy"
 	_co_fallback="$(cfg aether_combo_fallback combo-warp)"
 	case "$_co_fallback" in
@@ -1347,6 +1357,8 @@ _probe_state="$ZGZ_RUN/aether-probe.state"
 	printf 'combo_strategy.requested=%s\n' "${combo_strategy_requested:-n/a}"
 	printf 'combo_strategy.effective=%s\n' "${combo_strategy_effective:-n/a}"
 	printf 'combo_fallback=%s\n' "${combo_fallback:-n/a}"
+	printf 'timeout=%s\n' "${probe_timeout:-5}"
+	printf 'timeout.status=%s\n' "${probe_timeout_status:-default}"
 	printf 'subjects=%s\n' "$(printf '%s' "$probe_subjects" | tr -d '"')"
 	printf 'combo=%s\n' "${aether_combo_on:-0}"
 	printf 'end=1\n'

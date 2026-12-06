@@ -541,13 +541,16 @@ aether_via() {
 # nesting deeper than 64 is refused. LC_ALL=C makes gawk, mawk and BusyBox awk
 # all count bytes, never multi-byte characters.
 json_top_value() {
-	local _jt_size
+	local _jt_size _jt_dec=0
 	[ -r "$1" ] || return 0
 	case "$2" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	# Third argument: "text" asks for the value as RFC 8259 defines it (see
+	# json_top_text below). Anything else keeps the shell-safe form.
+	case "${3:-}" in '') : ;; text) _jt_dec=1 ;; *) return 0 ;; esac
 	_jt_size="$(wc -c < "$1" 2>/dev/null | tr -d ' \t')"
 	case "$_jt_size" in ''|*[!0-9]*) return 0 ;; esac
 	[ "$_jt_size" -le 262144 ] || return 0
-	LC_ALL=C awk -v key="$2" '
+	LC_ALL=C awk -v key="$2" -v dec="$_jt_dec" '
 	function skipws() { while (i <= n && substr(buf, i, 1) ~ /[ \t\r\n]/) i++ }
 	# A string, with JSON escapes checked. \u is decoded only where it cannot
 	# become a control byte, so a mode can never be smuggled in as \u0000.
@@ -604,6 +607,65 @@ json_top_value() {
 		bad = 1
 		return s
 	}
+	# ---- decoded text (json_top_text) -------------------------------------
+	# One pass, one decision per escape, so text that merely looks like an
+	# escape (a backslash that was written \\\\, followed by u0041) is never decoded
+	# twice. \uXXXX becomes UTF-8 bytes, a valid surrogate pair becomes one
+	# 4-byte character, and a lone surrogate becomes U+FFFD (RFC 8259 allows
+	# the syntax; no text can be built from half a pair). \u0000 is refused: a
+	# shell variable cannot hold a NUL byte, and a value that silently ended
+	# at it would be a different value. Raw bytes of the input are passed
+	# through unchanged; the document is not checked to be valid UTF-8.
+	function hex4(h,   j, v, d) {
+		if (length(h) != 4 || h !~ /^[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/) return -1
+		v = 0
+		for (j = 1; j <= 4; j++) {
+			d = tolower(substr(h, j, 1))
+			v = v * 16 + (d ~ /^[0-9]$/ ? d + 0 : index("abcdef", d) + 9)
+		}
+		return v
+	}
+	function utf8(v) {
+		if (v < 128) return sprintf("%c", v)
+		if (v < 2048) return sprintf("%c%c", 192 + int(v / 64), 128 + v % 64)
+		if (v < 65536) return sprintf("%c%c%c", 224 + int(v / 4096), 128 + int(v / 64) % 64, 128 + v % 64)
+		return sprintf("%c%c%c%c", 240 + int(v / 262144), 128 + int(v / 4096) % 64, 128 + int(v / 64) % 64, 128 + v % 64)
+	}
+	function readstr_dec(   s, c, e, v, lo) {
+		s = ""; i++
+		while (i <= n) {
+			c = substr(buf, i, 1)
+			if (c == "\\") {
+				e = substr(buf, i + 1, 1)
+				if (e == "\\" || e == "\"" || e == "/") { s = s e; i += 2; continue }
+				if (e == "b") { s = s sprintf("%c", 8); i += 2; continue }
+				if (e == "f") { s = s sprintf("%c", 12); i += 2; continue }
+				if (e == "n") { s = s sprintf("%c", 10); i += 2; continue }
+				if (e == "r") { s = s sprintf("%c", 13); i += 2; continue }
+				if (e == "t") { s = s sprintf("%c", 9); i += 2; continue }
+				if (e == "u") {
+					v = hex4(substr(buf, i + 2, 4))
+					if (v < 0) { bad = 1; return s }
+					i += 6
+					if (v >= 55296 && v <= 56319) {
+						lo = -1
+						if (substr(buf, i, 2) == "\\u") lo = hex4(substr(buf, i + 2, 4))
+						if (lo >= 56320 && lo <= 57343) { v = 65536 + (v - 55296) * 1024 + (lo - 56320); i += 6 }
+						else v = 65533
+					} else if (v >= 56320 && v <= 57343) v = 65533
+					if (v == 0) { bad = 1; return s }
+					s = s utf8(v)
+					continue
+				}
+				bad = 1; return s
+			}
+			if (c == "\"") { i++; return s }
+			if (index(CTRL, c)) { bad = 1; return s }
+			s = s c; i++
+		}
+		bad = 1
+		return s
+	}
 	# A bare JSON value. Anything else - an unquoted word, a broken number -
 	# is not JSON, and the whole document is refused below.
 	function literalok(s) {
@@ -654,7 +716,7 @@ json_top_value() {
 	}
 	function readvalue(   c) {
 		skipws(); c = substr(buf, i, 1)
-		if (c == "\"") { kind = "s"; return readstr() }
+		if (c == "\"") { kind = "s"; return (dec == 1) ? readstr_dec() : readstr() }
 		if (c == "{" || c == "[") { kind = "n"; return readnested() }
 		kind = "x"
 		return readbare()
@@ -701,6 +763,20 @@ json_top_value() {
 	}' "$1" 2>/dev/null
 	return 0
 }
+# The value of a top-level string member as the text JSON says it is: every
+# escape RFC 8259 defines is decoded in a single pass (\" \\ \/ \b \f \n \r \t
+# and \uXXXX, with surrogate pairs joined into one UTF-8 character), so
+# "\u0627\u0644" prints the two Persian letters and "\\u0041" prints the six
+# characters \u0041. json_top_value stays the reader for anything a shell
+# `case` will look at, because it never turns an escape into a quote, a
+# backslash or a control byte. Scope, stated plainly: this is a reader for
+# one member of a document that this project writes or reads settings from,
+# not a general JSON library - member names are limited to letters, digits
+# and _ (a different name is refused, not misread), the document must be one
+# object of at most 256 KiB, and a value holding \u0000 gives nothing.
+json_top_text() {
+	json_top_value "$1" "$2" text
+}
 # The same strict reading for a document that is held in a variable and not in
 # a file (a node record's payload): json_text_value TEXT KEY. The text is
 # written to a private temporary file and read by json_top_value, so a
@@ -709,7 +785,7 @@ json_text_value() {
 	local _jx_f _jx_v
 	case "$2" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
 	_jx_f="${ZGZ_RUN:-/tmp}/jtext.$$.$(date +%s 2>/dev/null || echo 0)"
-	( umask 077; printf '%s\n' "$1" > "$_jx_f" ) 2>/dev/null || { rm -f "$_jx_f"; return 0; }
+	( umask 077; set -C; printf '%s\n' "$1" > "$_jx_f" ) 2>/dev/null || { rm -f "$_jx_f"; return 0; }
 	_jx_v="$(json_top_value "$_jx_f" "$2")"
 	rm -f "$_jx_f"
 	[ -z "$_jx_v" ] || printf '%s\n' "$_jx_v"
@@ -1012,6 +1088,203 @@ aether_restart_state_read() {
 bridge_ready_port() {
 	local _brp
 	if aether_combo; then cfg aether_aux_port 10810; else cfg bridge_port 10808; fi
+}
+
+# ---------------------------------------------------------------------------
+# One decision, made in one place, for the three numbers the combination has
+# opinions about. zgz-mkconfig, zgz-aether and the tests all call these, so a
+# generated configuration and what diag says about it cannot drift apart.
+# ---------------------------------------------------------------------------
+
+# aether_probe_timeout [RAW]   prints "SECONDS STATUS"
+# The probe timeout, in whole seconds, 1-120. With no argument the UCI option
+# aether_combo_probe_timeout is read. STATUS says what was done to the value:
+#   default      nothing was set: 5
+#   ok           used as written
+#   clamped-min  0 (or leading zeros only): 1
+#   clamped-max  above 120: 120
+#   invalid      not a whole non-negative number (text, -1, 2.5, 5s): 5
+# A value is never passed on as written unless it is a plain integer in range,
+# so it cannot become invalid JSON or an invalid duration.
+aether_probe_timeout() {
+	local _pt_raw _pt_n
+	if [ "$#" -eq 0 ]; then _pt_raw="$(cfg aether_combo_probe_timeout '')"; else _pt_raw="$1"; fi
+	case "$_pt_raw" in
+		'') echo "5 default"; return 0 ;;
+		*[!0-9]*) echo "5 invalid"; return 0 ;;
+	esac
+	_pt_n="$_pt_raw"
+	while :; do case "$_pt_n" in 0?*) _pt_n="${_pt_n#0}" ;; *) break ;; esac; done
+	if [ "${#_pt_n}" -gt 4 ]; then echo "120 clamped-max"; return 0; fi
+	if [ "$_pt_n" -lt 1 ]; then echo "1 clamped-min"
+	elif [ "$_pt_n" -gt 120 ]; then echo "120 clamped-max"
+	else echo "$_pt_n ok"; fi
+	return 0
+}
+
+# aether_backoff_delay ATTEMPT THRESHOLD CAP   prints whole seconds
+# ATTEMPT is the number of this start of Aether among the starts that came
+# less than the window apart, counting the one that is happening (1 = the
+# first start, no earlier one). The first THRESHOLD attempts run at once. From
+# attempt THRESHOLD+1 the wait is 2, 4, 8, 16 ... seconds (2^(ATTEMPT-THRESHOLD))
+# and never more than CAP. With the defaults (3 and 30): 1-3 -> 0, 4 -> 2,
+# 5 -> 4, 6 -> 8, 7 -> 16, 8 and later -> 30. A counter that is not a number
+# is a fresh start (0); one with more than four digits counts as 1000; a
+# threshold outside 2-10 is 3 and a cap outside 1-300 is 30, so no arithmetic
+# ever sees a negative, empty or huge number.
+aether_backoff_delay() {
+	local _bd_a="$1" _bd_t="$2" _bd_c="$3" _bd_d _bd_e
+	case "$_bd_a" in ''|*[!0-9]*) _bd_a=0 ;; esac
+	[ "${#_bd_a}" -le 4 ] || _bd_a=1000
+	case "$_bd_t" in ''|*[!0-9]*) _bd_t=3 ;; esac
+	[ "${#_bd_t}" -le 2 ] && [ "$_bd_t" -ge 2 ] && [ "$_bd_t" -le 10 ] || _bd_t=3
+	case "$_bd_c" in ''|*[!0-9]*) _bd_c=30 ;; esac
+	[ "${#_bd_c}" -le 3 ] && [ "$_bd_c" -ge 1 ] && [ "$_bd_c" -le 300 ] || _bd_c=30
+	if [ "$_bd_a" -le "$_bd_t" ]; then echo 0; return 0; fi
+	_bd_e=$((_bd_a - _bd_t)); _bd_d=1
+	while [ "$_bd_e" -gt 0 ] && [ "$_bd_d" -lt "$_bd_c" ]; do _bd_d=$((_bd_d * 2)); _bd_e=$((_bd_e - 1)); done
+	[ "$_bd_d" -le "$_bd_c" ] || _bd_d="$_bd_c"
+	echo "$_bd_d"
+	return 0
+}
+
+# aether_combo_strategy_resolve REQUESTED GUARD   prints "EFFECTIVE REASON"
+# What the combination's balancer really uses, for both cores.
+#   leastPing, random, roundRobin       as written                  as-configured
+#   urltest (sing-box's name)           leastPing                   urltest-alias
+#   leastLoad                           leastPing                   leastload-unsupported
+#   anything else, or nothing           leastPing                   invalid
+#   random / roundRobin, GUARD=1        leastPing                   guard-upgrade
+# leastLoad needs a burst probe that the combination does not run - it has
+# exactly one probe, an observatory - and sing-box has no such strategy
+# either, so it is never passed on. The guard is the opt-in switch that makes
+# a health-blind strategy shed a dead exit; it never makes anything
+# health-blind, and a measured strategy is not turned into a blind one when
+# it is off: the observatory the combination owns is written either way, so a
+# leastPing always has the measurements it ranks by.
+aether_combo_strategy_resolve() {
+	local _cs_s="${1-}" _cs_g="${2-0}"
+	case "$_cs_s" in
+		leastPing) echo "leastPing as-configured" ;;
+		urltest) echo "leastPing urltest-alias" ;;
+		leastLoad) echo "leastPing leastload-unsupported" ;;
+		random|roundRobin)
+			if [ "$_cs_g" = 1 ]; then echo "leastPing guard-upgrade"; else echo "$_cs_s as-configured"; fi ;;
+		*) echo "leastPing invalid" ;;
+	esac
+	return 0
+}
+
+# ---------------------------------------------------------------------------
+# aether-health.state: consecutive failures per exit, for one run of one mode.
+#
+#   #zgz-aether-health 2 <kind>:<tor>:<psiphon>
+#   <name> <failures> <epoch of the last check>      (one line per exit)
+#   #end
+#
+# The first line names the schema (2; the headerless file of the first
+# release is "version" too) and the operating mode that wrote it, the last line
+# proves the write was whole. Counters from another mode, another schema, a
+# cut-short or hand-edited file are never read: the caller starts from zero.
+# Writes go to a private temporary file and are renamed in, so a reader sees
+# the old file or the new one and never half of either.
+# ---------------------------------------------------------------------------
+
+# The mode a health history belongs to: kind:tor:psiphon, e.g. combo:chain:reverse.
+aether_health_mode_key() {
+	local _hk_t _hk_p
+	_hk_t="$(aether_field tor)"; _hk_p="$(aether_field psiphon)"
+	printf '%s:%s:%s\n' "$(aether_combo_kind "$_hk_t" "$_hk_p")" "$(aether_mode_of "$_hk_t")" "$(aether_mode_of "$_hk_p")" | LC_ALL=C tr -c 'a-z0-9:\n-' '_'
+}
+
+# aether_health_state_read FILE MODE [NOW]
+# Prints the usable "name count epoch" lines (entries older than an hour, or
+# from the future, are dropped when NOW is given). Status: 0 whole and for
+# this mode, 1 corrupt, 2 missing, 3 another schema (or no header), 4 another mode.
+aether_health_state_read() {
+	local _hr_f="$1" _hr_mode="$2" _hr_now="${3:-0}" _hr_sz _hr_h1 _hr_rest _hr_ver _hr_m
+	[ -e "$_hr_f" ] || [ -L "$_hr_f" ] || return 2
+	[ -f "$_hr_f" ] && [ ! -L "$_hr_f" ] && [ -r "$_hr_f" ] || return 1
+	_hr_sz="$(wc -c < "$_hr_f" 2>/dev/null | tr -d ' \t')"
+	case "$_hr_sz" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$_hr_sz" -gt 0 ] && [ "$_hr_sz" -le 2048 ] || return 1
+	if LC_ALL=C grep -q '[[:cntrl:]]' "$_hr_f" 2>/dev/null; then return 1; fi
+	case "$_hr_now" in ''|*[!0-9]*) _hr_now=0 ;; esac
+	IFS= read -r _hr_h1 < "$_hr_f" || return 1
+	case "$_hr_h1" in
+		'#zgz-aether-health '*) _hr_rest="${_hr_h1#\#zgz-aether-health }" ;;
+		*) return 3 ;;
+	esac
+	case "$_hr_rest" in *' '*) _hr_ver="${_hr_rest%% *}"; _hr_m="${_hr_rest#* }" ;; *) return 1 ;; esac
+	case "$_hr_ver" in
+		2) : ;;
+		''|*[!0-9]*) return 1 ;;
+		*) return 3 ;;
+	esac
+	[ "$_hr_m" = "$_hr_mode" ] || return 4
+	LC_ALL=C awk -v now="$_hr_now" '
+	NR == 1 { next }
+	$0 == "#end" { if (end) bad = 1; end = 1; next }
+	end { bad = 1; next }
+	$0 !~ /^[a-z0-9]+ [0-9]+ [0-9]+$/ { bad = 1; next }
+	{
+		if (length($1) > 24 || length($2) > 4 || length($3) > 10 || ($1 in seen)) { bad = 1; next }
+		seen[$1] = 1
+		if (now + 0 > 0 && ($3 + 0 > now + 0 || now - $3 > 3600)) next
+		out[++n] = $0
+	}
+	END { if (bad || !end) exit 1; for (k = 1; k <= n; k++) print out[k] }' "$_hr_f" 2>/dev/null || return 1
+	return 0
+}
+
+# aether_health_state_write FILE MODE   (the "name count epoch" lines on stdin)
+aether_health_state_write() {
+	local _hw_f="$1" _hw_mode="$2" _hw_tmp
+	case "$_hw_mode" in ''|*[!a-z0-9:-]*) return 1 ;; esac
+	[ ! -d "$_hw_f" ] || return 1
+	_hw_tmp="$_hw_f.$$.new"
+	rm -f "$_hw_tmp" 2>/dev/null
+	( umask 077; set -C; { printf '#zgz-aether-health 2 %s\n' "$_hw_mode"; cat; printf '#end\n'; } > "$_hw_tmp" ) 2>/dev/null || { rm -f "$_hw_tmp" 2>/dev/null; return 1; }
+	mv -f "$_hw_tmp" "$_hw_f" 2>/dev/null || { rm -f "$_hw_tmp" 2>/dev/null; return 1; }
+	return 0
+}
+
+# A directory lock with the holder's pid inside. mkdir is atomic; a lock
+# whose holder is gone is taken over by renaming it away first (only one
+# contender's rename can succeed), and a lock that cannot be had in TRIES
+# seconds is reported, never broken while its holder is alive.
+# aether_lock_acquire DIR [TRIES]   0 got it, 1 did not
+aether_lock_acquire() {
+	local _lk_d="$1" _lk_tries="${2:-5}" _lk_p _lk_n=0 _lk_old
+	case "$_lk_tries" in ''|*[!0-9]*) _lk_tries=5 ;; esac
+	while :; do
+		if mkdir "$_lk_d" 2>/dev/null; then
+			if { printf '%s\n' "$$" > "$_lk_d/pid"; } 2>/dev/null; then return 0; fi
+			rm -f "$_lk_d/pid" 2>/dev/null; rmdir "$_lk_d" 2>/dev/null
+			return 1
+		fi
+		[ -d "$_lk_d" ] && [ ! -L "$_lk_d" ] || return 1
+		_lk_p="$(cat "$_lk_d/pid" 2>/dev/null)"
+		case "$_lk_p" in ''|*[!0-9]*) _lk_p='' ;; esac
+		if { [ -n "$_lk_p" ] && ! kill -0 "$_lk_p" 2>/dev/null; } || { [ -z "$_lk_p" ] && [ "$_lk_n" -ge 2 ]; }; then
+			if mv "$_lk_d" "$_lk_d.stale.$$" 2>/dev/null; then
+				_lk_old="$(cat "$_lk_d.stale.$$/pid" 2>/dev/null)"
+				if [ "$_lk_old" = "$_lk_p" ]; then rm -rf "$_lk_d.stale.$$"
+				else mv "$_lk_d.stale.$$" "$_lk_d" 2>/dev/null || rm -rf "$_lk_d.stale.$$"; fi
+				continue
+			fi
+		fi
+		[ "$_lk_n" -lt "$_lk_tries" ] || return 1
+		_lk_n=$((_lk_n + 1)); sleep 1
+	done
+}
+# Releases the lock only when this process holds it.
+aether_lock_release() {
+	local _lr_p
+	_lr_p="$(cat "$1/pid" 2>/dev/null)"
+	[ "$_lr_p" = "$$" ] || return 0
+	rm -f "$1/pid" 2>/dev/null; rmdir "$1" 2>/dev/null
+	return 0
 }
 
 # Link settings and the older per-node options describe the same entry hop.

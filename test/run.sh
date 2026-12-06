@@ -8,6 +8,7 @@
 #
 #   sh test/run.sh
 #   RIG_XRAY=/path/to/xray sh test/run.sh
+#   RIG_XRAY=... RIG_SINGBOX=/path/to/sing-box sh test/run.sh   (also runs sing-box)
 #
 # test-package and test-stats need nothing at all. test-rules needs an nft on
 # the machine and skips itself without one. test-config checks what it can
@@ -36,7 +37,7 @@ sh test/test-core-check.sh || rc=1
 sh test/test-finalmask-check.sh || rc=1
 sh test/test-dns-bootstrap.sh || rc=1
 sh test/test-balancing.sh || rc=1
-for t in test/test-package.sh test/test-led.sh test/test-package-install.sh test/test-sources.sh test/test-schedule.sh test/test-backup.sh test/test-connectivity.sh test/test-health.sh test/test-dns.sh test/test-versions.sh test/test-stats.sh test/test-rules.sh test/test-acl.sh test/test-config.sh test/test-encrypted-dns.sh test/test-config-modes.sh test/test-aether.sh test/test-aether-combo.sh test/test-aether-hardening.sh test/test-aether-audit.sh test/test-aether-json-fuzz.sh test/test-aether-ports.sh test/test-l2tp.sh test/test-ikev2.sh test/test-exit-cache.sh test/test-probe.sh; do
+for t in test/test-package.sh test/test-led.sh test/test-package-install.sh test/test-sources.sh test/test-schedule.sh test/test-backup.sh test/test-connectivity.sh test/test-health.sh test/test-dns.sh test/test-versions.sh test/test-stats.sh test/test-rules.sh test/test-acl.sh test/test-config.sh test/test-encrypted-dns.sh test/test-config-modes.sh test/test-aether.sh test/test-aether-combo.sh test/test-aether-hardening.sh test/test-aether-audit.sh test/test-aether-json-fuzz.sh test/test-aether-ports.sh test/test-aether-state.sh test/test-aether-engines.sh test/test-l2tp.sh test/test-ikev2.sh test/test-exit-cache.sh test/test-probe.sh; do
 	echo
 	echo "######## $t"
 	sh "$t" || rc=1
