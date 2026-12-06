@@ -10,8 +10,8 @@
 # VERSION follows the Solar Hijri date: 1405/08/26 becomes 5.8.26.
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
-VERSION=5.9.12
-RELEASE=10
+VERSION=5.9.15
+RELEASE=1
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -129,6 +129,18 @@ postinst_step() {
 	return 0
 }
 mkdir -p /etc/zirgozar /etc/zirgozar/geo /var/run/zirgozar
+upgrade_configs=/etc/zirgozar/.config-before-upgrade.tar
+existing_config=0
+if [ -f "\$upgrade_configs" ]; then
+	config_stage="\$(mktemp -d /etc/config/.zirgozar-upgrade.XXXXXX)" || exit 1
+	tar -xf "\$upgrade_configs" -C "\$config_stage" || exit 1
+	for config in zirgozar zirgozar_server zirgozar_clients; do
+		[ -f "\$config_stage/\$config" ] || continue
+		mv -f "\$config_stage/\$config" "/etc/config/\$config" || exit 1
+		[ "\$config" != zirgozar ] || existing_config=1
+	done
+	rmdir "\$config_stage" && rm -f "\$upgrade_configs" || exit 1
+fi
 # The version file is not a setting, but it lives in /etc, and a package
 # manager keeps a changed file there and puts the new one beside it.
 for v in /etc/zirgozar/version.apk-new /etc/zirgozar/version-opkg; do
@@ -139,7 +151,7 @@ done
 # boot sequence, so the two never hold the network at the same time. The old
 # package itself is left for the reader to remove - a package cannot remove
 # another while the package manager is busy installing it.
-if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
+if [ "\$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
 	postinst_step 30 /etc/init.d/passwall-plus stop
 	postinst_step 15 /etc/init.d/passwall-plus disable
 	sed -e 's/^config passwall-plus /config zirgozar /' \
@@ -153,7 +165,7 @@ if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus 
 		[ -e "\$f" ] || continue
 		n="\${f##*/}"
 		case "\$n" in version|xray-version|version.apk-new|version-opkg) continue ;; esac
-		rm -rf "/etc/zirgozar/\$n"
+		[ ! -e "/etc/zirgozar/\$n" ] || continue
 		mv "\$f" /etc/zirgozar/
 	done
 	# Cores this program downloaded, rather than the one its package ships.
@@ -177,37 +189,27 @@ fi
 if [ -f /usr/libexec/zirgozar/sing-box.keep ]; then
 	mv -f /usr/libexec/zirgozar/sing-box.keep /usr/libexec/zirgozar/sing-box
 fi
-# The rebind exceptions that ship on the Traffic Rules page. A configuration
-# kept from an older version has no such list; it gets one once, and a list
-# the reader has since trimmed is never filled back in.
-if [ -z "\$(uci -q get zirgozar.config.rebind_seeded)" ]; then
-	for d in banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir qmehr724.com tamin.ir meedc.net ntp.faraborddi.com; do
-		uci -q add_list zirgozar.config.rebind_domain="\$d"
+# Add each set of packaged exceptions once, preserving edits to earlier sets.
+case "\$(uci -q get zirgozar.config.rebind_seeded)" in
+	'') rebind_defaults='banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir qmehr724.com tamin.ir meedc.net ntp.faraborddi.com portaltvto.com' ;;
+	1) rebind_defaults='portaltvto.com' ;;
+	*) rebind_defaults='' ;;
+esac
+if [ -n "\$rebind_defaults" ]; then
+	rebind_have="\$(uci -q get zirgozar.config.rebind_domain || true)"
+	for d in \$rebind_defaults; do
+		case " \$rebind_have " in *" \$d "*) ;; *) uci -q add_list zirgozar.config.rebind_domain="\$d" ;; esac
 	done
-	uci -q set zirgozar.config.rebind_seeded='1'
+	uci -q set zirgozar.config.rebind_seeded='2'
 	uci -q commit zirgozar
 fi
 postinst_step 15 /usr/libexec/zgz-router rebind
-# The DNS tab replaced the one Iranian resolver of earlier versions with
-# The Direct DNS. A resolver chosen before is carried across as the
-# Direct DNS, so nothing the reader set is lost on the way.
-if [ -n "\$(uci -q get zirgozar.config.ir_dns)" ] && [ -z "\$(uci -q get zirgozar.config.direct_dns)" ]; then
-	uci -q set zirgozar.config.direct_dns_protocol='udp'
-	uci -q set zirgozar.config.direct_dns="\$(uci -q get zirgozar.config.ir_dns)"
-fi
-uci -q delete zirgozar.config.ir_dns
-# The main switch now decides what happens after a reboot, so the separate
-# setting for it is gone.
-uci -q delete zirgozar.config.autostart
-/usr/libexec/zgz-geo migrate-sources
-uci -q commit zirgozar
 # one set of crontab entries, however often this package is reinstalled
 touch /etc/crontabs/root
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
 sed -i '\|/usr/libexec/pwplus-|d' /etc/crontabs/root
 echo '$CRON_LIST' >> /etc/crontabs/root
 echo '$CRON_STATS' >> /etc/crontabs/root
-postinst_step 15 /usr/libexec/zgz-nodes retire-default
 postinst_step 15 /usr/libexec/zgz-router schedule sync
 # Every one of these takes a procd lock, and a lock held by something that
 # died leaves the call waiting for good - which would strand the install half
@@ -233,6 +235,24 @@ exit 0
 EOF
 
 	cat > "$work/zirgozar.preinst" <<'EOF'
+[ -z "${IPKG_INSTROOT:-}" ] || exit 0
+# Preserve saved settings even when they match the previous package defaults.
+set --
+for config in zirgozar zirgozar_server zirgozar_clients; do
+	[ ! -f "/etc/config/$config" ] || set -- "$@" "$config"
+done
+if [ "$#" -gt 0 ]; then
+	(
+		umask 077
+		mkdir -p /etc/zirgozar || exit 1
+		archive="$(mktemp /etc/zirgozar/.config-before-upgrade.XXXXXX)" || exit 1
+		if ! tar -cf "$archive" -C /etc/config "$@" ||
+		   ! mv -f "$archive" /etc/zirgozar/.config-before-upgrade.tar; then
+			rm -f "$archive"
+			exit 1
+		fi
+	) || exit 1
+fi
 # Preserve cores from older packages and from manual installs across upgrades.
 D=/usr/libexec/zirgozar
 for core in xray sing-box; do

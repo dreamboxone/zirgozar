@@ -143,6 +143,7 @@ finalize() {
 		--info "maintainer:$MAINTAINER" \
 		--info "depends:$deps" \
 		"$@" \
+		--script "pre-install:$adir/pre-upgrade" \
 		--script "post-install:$adir/post-install" \
 		--script "pre-upgrade:$adir/pre-upgrade" \
 		--script "post-upgrade:$adir/post-upgrade" \

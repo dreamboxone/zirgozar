@@ -1227,8 +1227,8 @@ dns_ip_literal() {
 }
 dns_tls_out=""
 remote_proto="$(cfg remote_dns_protocol tcp)"
-remote_dns="$(cfg remote_dns 8.8.8.8)"
-remote_doh="$(cfg remote_dns_doh 'https://8.8.8.8/dns-query')"
+remote_dns="$(cfg remote_dns 1.1.1.1)"
+remote_doh="$(cfg remote_dns_doh 'https://1.1.1.1/dns-query')"
 remote_ecs="$(cfg remote_dns_client_ip '')"
 remote_qs="$(cfg remote_dns_query_strategy UseIPv4)"
 # IPv6 through the tunnel needs IPv6 addresses to go there with.

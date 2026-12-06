@@ -21,6 +21,18 @@ for (const key of ['core:xray', 'core:sing-box', 'core:haproxy', 'all-cores'])
 	assert.ok(idle({job:'Checking for new versions: all-cores'}, key));
 assert.ok(!idle({job:'Checking for new versions: all-cores'}, 'app'));
 console.log('Update checks: only the selected component animates, including generic transitional jobs');
+const workingSource = source.slice(source.indexOf('function working('), source.indexOf('\nfunction holdButtons('));
+const policy = new Function(
+	'var actAsked=0, checkAsked=0, checkKey="", CHECK_JOB="Checking for new versions";' +
+	body + workingSource + '\nreturn {working, jobKey, startCheck: () => { checkAsked = Date.now(); }};')();
+assert.ok(!policy.working({}));
+assert.ok(policy.working({job:'Checking for new versions: all-cores'}));
+assert.ok(policy.working({job:'Updating all cores', core_batch_active:'check'}));
+assert.ok(policy.working({job:'Updating all cores', core_batch_active:'xray 1 2'}));
+assert.equal(policy.jobKey('Installing all cores'), 'cores-install-all');
+assert.equal(policy.jobKey('Updating all cores'), 'cores-update-all');
+policy.startCheck();
+assert.ok(policy.working({}), 'manual install locks before the router acknowledges the check');
 const downloadSource = source.slice(source.indexOf('function downloadText('), source.indexOf('\nfunction noteFor('));
 let language = 'fa';
 const downloadText = new Function('_', 'i18n', 'ltr', downloadSource + '\nreturn downloadText;')(

@@ -1183,23 +1183,23 @@ xray_installed() {
 core_version() {
 	[ -x "$1" ] || { echo ""; return 1; }
 	case "$1" in
-		*/aether) "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
+		*/aether) bounded 15 "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
 		# "OpenVPN 2.7.7 arm-openwrt-linux-gnu [SSL (OpenSSL)] ..."
-		*openvpn*)  "$1" --version 2>/dev/null | awk 'NR == 1 && $1 == "OpenVPN" { print $2 }' ;;
-		*sing-box*) "$1" version 2>/dev/null | sed -n 's/^sing-box version //p' | head -1 ;;
-		*geoview*)  "$1" -version 2>/dev/null | awk 'NR == 1 && $1 == "Geoview" { print $2 }' ;;
+		*openvpn*)  bounded 15 "$1" --version 2>/dev/null | awk 'NR == 1 && $1 == "OpenVPN" { print $2 }' ;;
+		*sing-box*) bounded 15 "$1" version 2>/dev/null | sed -n 's/^sing-box version //p' | head -1 ;;
+		*geoview*)  bounded 15 "$1" -version 2>/dev/null | awk 'NR == 1 && $1 == "Geoview" { print $2 }' ;;
 		# "Mihomo Meta v1.19.32 linux arm ..."
-		*mihomo*)   "$1" -v 2>/dev/null | awk 'NR == 1 { print $3 }' ;;
+		*mihomo*)   bounded 15 "$1" -v 2>/dev/null | awk 'NR == 1 { print $3 }' ;;
 		# "HAProxy version 3.2.21-..."
-		*haproxy*) "$1" -v 2>/dev/null | awk 'NR == 1 { sub(/-.*/, "", $3); print $3 }' ;;
+		*haproxy*) bounded 15 "$1" -v 2>/dev/null | awk 'NR == 1 { sub(/-.*/, "", $3); print $3 }' ;;
 		# "shadowsocks 1.25.0"
-		*sslocal*)  "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
+		*sslocal*)  bounded 15 "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
 		# warp-plus says it on stderr, as the tag it was built from:
 		# "refs/tags/v1.2.6".
-		*warp-plus*|*vwarp*) "$1" version 2>&1 | head -1 | sed 's|^refs/tags/||' ;;
+		*warp-plus*|*vwarp*) bounded 15 "$1" version 2>&1 | head -1 | sed 's|^refs/tags/||' ;;
 		# Xray prints "Xray 26.9.9 (...)", a sing-box under any file name prints
 		# "sing-box version 1.14.2".
-		*)          "$1" version 2>/dev/null | head -1 | awk '$1 == "sing-box" { print $3; next } { print $2 }' ;;
+		*)          bounded 15 "$1" version 2>/dev/null | head -1 | awk '$1 == "sing-box" { print $3; next } { print $2 }' ;;
 	esac
 	return 0
 }
@@ -1368,8 +1368,11 @@ download_checked() {
 	# How far it has got, for the App Update page: the size expected and the
 	# file growing towards it.
 	printf '%s %s\n' "$_size" "$_dl_part" > "$ZGZ_RUN/download" 2>/dev/null || true
+	set --
+	[ -z "${ZGZ_CORE_SPEED_LIMIT:-}" ] || set -- --speed-limit "$ZGZ_CORE_SPEED_LIMIT" --speed-time 30
 	for _dl_try in "$_url" $(mirrors_for "$_url"); do
-		if curl -fsSL --connect-timeout 15 --max-time 900 --retry 2 -o "$_dl_part" "$_dl_try"; then
+		if curl -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+			--retry "${ZGZ_CORE_DOWNLOAD_RETRIES:-2}" "$@" -o "$_dl_part" "$_dl_try"; then
 			_dl_ok=1
 			[ "$_dl_try" = "$_url" ] || log "$_url was unreachable - took it from $_dl_try instead"
 			break
@@ -2607,7 +2610,7 @@ pkg_failure() {
 pkg_refresh() {
 	local manager="$1" file="$2" attempt status partial="${3:-}"
 	for attempt in 1 2; do
-		if bounded 180 "$manager" update >>"$file" 2>&1; then return 0; else status=$?; fi
+		if bounded "${ZGZ_PACKAGE_REFRESH_TIMEOUT:-180}" "$manager" update >>"$file" 2>&1; then return 0; else status=$?; fi
 		# A missing optional feed must not block signed packages from healthy
 		# feeds. Only the dependency installer opts in; core updates stay strict.
 		if [ "$manager" = apk ] && [ "$partial" = partial ] &&

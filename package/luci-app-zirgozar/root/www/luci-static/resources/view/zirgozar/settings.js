@@ -302,7 +302,7 @@ function dnsBootstrapControls(endpoint, bootstrap, storedParts, toURL, onHost, o
 	return {resolve:resolve,setIP:setIP};
 }
 function remoteDohFields(s) {
-	function stored(sid){return uci.get('zirgozar',sid,'remote_dns_doh') || 'https://8.8.8.8/dns-query';}
+	function stored(sid){return uci.get('zirgozar',sid,'remote_dns_doh') || 'https://1.1.1.1/dns-query';}
 	function history(sid){var h=uci.get('zirgozar',sid,'remote_dns_doh_custom');return Array.isArray(h)?h:(h?[h]:[]);}
 	var dynamic=DOH_PRESETS.filter(function(p){return dohValidate(p[0],'')!==true;}).map(function(p){return p[0];});
 	var choices=DOH_PRESETS.map(function(p){return p[0];});
@@ -880,7 +880,7 @@ return view.extend({
 
 		o = s.taboption('dns', form.Value, 'remote_dns', _('Remote DNS'));
 		o.datatype = 'or(ipaddr,ipaddrport(1))';
-		o.default = '8.8.8.8';
+		o.default = '1.1.1.1';
 		o.value('1.1.1.1', '1.1.1.1 (CloudFlare)');
 		o.value('1.1.1.2', '1.1.1.2 (CloudFlare-Security)');
 		o.value('8.8.4.4', '8.8.4.4 (Google)');

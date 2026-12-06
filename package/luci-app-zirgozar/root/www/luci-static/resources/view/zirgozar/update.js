@@ -152,11 +152,13 @@ var xrayPicked = '';
 var lxPicked = '';
 
 function working(d) {
-	return !!(d && d.job && d.job.indexOf(CHECK_JOB) !== 0) || (actAsked && Date.now() - actAsked < 8000);
+	return !!(d && d.job) || checking(d) || (actAsked && Date.now() - actAsked < 8000);
 }
 
 /* The row a running job belongs to. */
 function jobKey(j) {
+	if (j == 'Installing all cores') return 'cores-install-all';
+	if (j == 'Updating all cores') return 'cores-update-all';
 	var m = /^Installing (.+)$/.exec(j || '');
 	if (m) return m[1] == 'dependencies' ? 'deps' : 'core:' + m[1];
 	if (j == 'Updating Zirgozar') return 'app';
@@ -164,7 +166,7 @@ function jobKey(j) {
 }
 
 function holdButtons(key) {
-	document.querySelectorAll('button.zgz-act').forEach(function(b) {
+	document.querySelectorAll('button.zgz-act, button.zgz-check').forEach(function(b) {
 		b.disabled = true;
 		b.zgzBusy = true;
 		if (b.dataset.key == key && b.dataset.icon != 'trash') b.classList.add('mk-running');
@@ -228,6 +230,7 @@ function checkUpdate(key) {
 	return function() {
 		checkAsked = Date.now();
 		checkKey = key;
+		holdButtons(key);
 		lastCore = '';
 		say(key, '', 'info');
 		return callAction('cores_latest', key === 'app' ? 'zirgozar' : key.replace(/^core:/, '')).then(function(r) {
@@ -242,13 +245,45 @@ function checkUpdate(key) {
 	};
 }
 
-function checkBtn(tone, key, busy, label) {
+function checkBtn(tone, key, busy, label, d) {
 	var b = pui.btn(label || _('Check'), tone + ' mk-small', checkUpdate(key), 'refresh');
+	b.classList.add('zgz-check');
+	b.dataset.key = key;
 	if (busy) {
 		b.classList.add('mk-running');
-		b.disabled = true;
 	}
+	b.disabled = !!(busy || working(d));
 	return b;
+}
+
+function batchCoreStatus(d) {
+	var active = String(d.core_batch_active || '');
+	if (d.job == 'Installing all cores' || d.job == 'Updating all cores') {
+		var current = /^(\S+) (\d+) (\d+)$/.exec(active);
+		var text = current ? _('Processing core %s (%s of %s).').format(ltr(current[1]), current[2], current[3]) :
+			d.job == 'Updating all cores' ? _('Checking core versions…') : _('Preparing core installation…');
+		if (current && d.progress >= 0) text += ' ' + ltr(d.progress + '%');
+		return E('div', { 'class': 'pwp-note info', 'role': 'status' }, text);
+	}
+
+	var results = d.core_batch_result || [], failures = [], summary;
+	results.forEach(function(line) {
+		var done = /^(install|update) (\d+) (\d+)$/.exec(line);
+		var room = /^(\S+) room (\d+) (\d+)$/.exec(line);
+		var error = /^(\S+) (?:check-error|error) (.+)$/.exec(line);
+		if (done) summary = done;
+		if (room) failures.push(E('li', {}, ltr(room[1]) + ' – ' + noRoom(room[2], room[3])));
+		if (error) failures.push(E('li', {}, ltr(error[1]) + ' – ' + _(error[2])));
+	});
+	if (!results.length) return '';
+	var text = !summary ? _('The core operation was interrupted.') :
+		summary[2] == '0' && summary[3] == '0' ?
+			_(summary[1] == 'install' ? 'All compatible cores are already installed.' : 'The installed cores are up to date.') :
+			_(summary[1] == 'install' ? 'Cores installed: %s. Errors: %s.' : 'Cores updated: %s. Errors: %s.').format(summary[2], summary[3]);
+	return E('div', { 'class': 'pwp-note ' + (!summary || failures.length ? 'warn' : 'ok'), 'role': 'status' }, [
+		E('div', {}, text),
+		failures.length ? E('ul', {}, failures) : ''
+	]);
 }
 
 /* The version the page was opened with, and the last update result seen. */
@@ -475,6 +510,7 @@ function render(d, early) {
 	var busy = checking(d);
 	if (!early) {
 		progressKey = jobKey(d.job);
+		if (progressKey == 'cores-install-all' || progressKey == 'cores-update-all') progressKey = '';
 		progressJob = d.job || '';
 		progressPct = (d.job && d.progress >= 0) ? +d.progress : -1;
 		if (phaseJob != progressJob) {
@@ -511,7 +547,7 @@ function render(d, early) {
 		else if (!appBusy && app.latest)
 			value.push(verState(E('span', { 'style': 'color:var(--muted)' }, _('Up to date'))));
 		abox.appendChild(row('Zirgozar', value, [
-			checkBtn('soft-blue', 'app', appBusy),
+			checkBtn('soft-blue', 'app', appBusy, null, d),
 			!appBusy && app.update && app.latest
 				? actBtn(_('Update to %s').format(appVersion(app.latest)), 'success mk-small', 'app', function() {
 					return act('app', 'app_update', '',
@@ -529,9 +565,19 @@ function render(d, early) {
 		document.activeElement.classList.contains('pwp-vsel') && !working(d);
 	if (cbox && !picking) {
 		while (cbox.firstChild) cbox.removeChild(cbox.firstChild);
-		cbox.appendChild(E('div', { 'style': 'display:flex;justify-content:flex-end;margin-bottom:8px' }, [
-			checkBtn('soft-blue', 'all-cores', checking(d, 'all-cores'), _('Check all'))
+		cbox.appendChild(E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-bottom:8px' }, [
+			checkBtn('soft-blue', 'all-cores', checking(d, 'all-cores'), _('Check all'), d),
+			actBtn(_('Install all'), 'primary mk-small', 'cores-install-all', function() {
+				return act('cores-install-all', 'cores_install_all');
+			}, 'download', d),
+			actBtn(_('Update all'), 'soft-blue mk-small', 'cores-update-all', function() {
+				return act('cores-update-all', 'cores_update_all');
+			}, 'refresh', d)
 		]));
+		cbox.appendChild(E('div', { 'data-note': 'cores-install-all' }, noteFor('cores-install-all')));
+		cbox.appendChild(E('div', { 'data-note': 'cores-update-all' }, noteFor('cores-update-all')));
+		var batchStatus = batchCoreStatus(d);
+		if (batchStatus) cbox.appendChild(batchStatus);
 		(cores.cores || []).forEach(function(c) {
 			var coreBusy = checking(d, 'core:' + c.name);
 			var checkFailed = cres.indexOf(c.name + ' check-error ') === 0;
@@ -564,7 +610,7 @@ function render(d, early) {
 
 			var actions = [];
 			if (c.arch_ok) {
-				actions.push(checkBtn('soft-blue', 'core:' + c.name, coreBusy));
+				actions.push(checkBtn('soft-blue', 'core:' + c.name, coreBusy, null, d));
 				if (!c.unknown) actions.push(actBtn(c.installed
 					? (c.update && c.latest ? _('Update to %s').format(c.latest) : _('Reinstall'))
 					: _('Install'), 'primary mk-small', 'core:' + c.name, function() {

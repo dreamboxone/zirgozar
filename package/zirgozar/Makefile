@@ -5,8 +5,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.9.12
-PKG_RELEASE:=10
+PKG_VERSION:=5.9.15
+PKG_RELEASE:=1
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
 PKG_LICENSE:=AGPL-3.0-or-later
@@ -177,6 +177,23 @@ endef
 define Package/zirgozar/preinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+# Preserve saved settings even when they match the previous package defaults.
+set --
+for config in zirgozar zirgozar_server zirgozar_clients; do
+	[ ! -f "/etc/config/$config" ] || set -- "$@" "$config"
+done
+if [ "$#" -gt 0 ]; then
+	(
+		umask 077
+		mkdir -p /etc/zirgozar || exit 1
+		archive="$(mktemp /etc/zirgozar/.config-before-upgrade.XXXXXX)" || exit 1
+		if ! tar -cf "$archive" -C /etc/config "$@" ||
+		   ! mv -f "$archive" /etc/zirgozar/.config-before-upgrade.tar; then
+			rm -f "$archive"
+			exit 1
+		fi
+	) || exit 1
+fi
 # Preserve cores from older packages and from manual installs across upgrades.
 D=/usr/libexec/zirgozar
 for core in xray sing-box; do
@@ -191,6 +208,18 @@ define Package/zirgozar/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 mkdir -p /etc/zirgozar /etc/zirgozar/geo /var/run/zirgozar
+upgrade_configs=/etc/zirgozar/.config-before-upgrade.tar
+existing_config=0
+if [ -f "$upgrade_configs" ]; then
+	config_stage="$(mktemp -d /etc/config/.zirgozar-upgrade.XXXXXX)" || exit 1
+	tar -xf "$upgrade_configs" -C "$config_stage" || exit 1
+	for config in zirgozar zirgozar_server zirgozar_clients; do
+		[ -f "$config_stage/$config" ] || continue
+		mv -f "$config_stage/$config" "/etc/config/$config" || exit 1
+		[ "$config" != zirgozar ] || existing_config=1
+	done
+	rmdir "$config_stage" && rm -f "$upgrade_configs" || exit 1
+fi
 # A message left by the version being replaced. /var/run survives an
 # upgrade, so a notice written by older code - "hysteria installed." -
 # went on sitting on the front page after the release that stopped
@@ -213,7 +242,7 @@ done
 # boot sequence, so the two never hold the network at the same time. The old
 # package itself is left for the reader to remove - a package cannot remove
 # another while the package manager is busy installing it.
-if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
+if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
 	/etc/init.d/passwall-plus stop >/dev/null 2>&1 || true
 	/etc/init.d/passwall-plus disable >/dev/null 2>&1 || true
 	sed -e 's/^config passwall-plus /config zirgozar /' 	    -e 's#/etc/passwall-plus#/etc/zirgozar#g' 	    -e 's#/usr/libexec/passwall-plus#/usr/libexec/zirgozar#g' 	    /etc/config/passwall-plus > /etc/config/zirgozar
@@ -224,7 +253,7 @@ if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus 
 		[ -e "$$f" ] || continue
 		n="$${f##*/}"
 		case "$$n" in version|xray-version|version.apk-new|version-opkg) continue ;; esac
-		rm -rf "/etc/zirgozar/$$n"
+		[ ! -e "/etc/zirgozar/$$n" ] || continue
 		mv "$$f" /etc/zirgozar/
 	done
 	# Cores this program downloaded, rather than the one its package ships.
@@ -236,30 +265,25 @@ if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus 
 	done
 	touch /etc/zirgozar/.from-passwall-plus
 fi
-# The rebind exceptions that ship on the Traffic Rules page. A configuration
-# kept from an older version has no such list; it gets one once, and a list
-# the reader has since trimmed is never filled back in.
-if [ -z "$$(uci -q get zirgozar.config.rebind_seeded)" ]; then
-	for d in banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir qmehr724.com tamin.ir meedc.net ntp.faraborddi.com; do
-		uci -q add_list zirgozar.config.rebind_domain="$$d"
+# Add each set of packaged exceptions once, preserving edits to earlier sets.
+case "$$(uci -q get zirgozar.config.rebind_seeded)" in
+	'') rebind_defaults='banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir qmehr724.com tamin.ir meedc.net ntp.faraborddi.com portaltvto.com' ;;
+	1) rebind_defaults='portaltvto.com' ;;
+	*) rebind_defaults='' ;;
+esac
+if [ -n "$$rebind_defaults" ]; then
+	rebind_have="$$(uci -q get zirgozar.config.rebind_domain || true)"
+	for d in $$rebind_defaults; do
+		case " $$rebind_have " in *" $$d "*) ;; *) uci -q add_list zirgozar.config.rebind_domain="$$d" ;; esac
 	done
-	uci -q set zirgozar.config.rebind_seeded='1'
+	uci -q set zirgozar.config.rebind_seeded='2'
 	uci -q commit zirgozar
 fi
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
-if [ -n "$$(uci -q get zirgozar.config.ir_dns)" ] && [ -z "$$(uci -q get zirgozar.config.direct_dns)" ]; then
-	uci -q set zirgozar.config.direct_dns_protocol='udp'
-	uci -q set zirgozar.config.direct_dns="$$(uci -q get zirgozar.config.ir_dns)"
-fi
-uci -q delete zirgozar.config.ir_dns
-uci -q delete zirgozar.config.autostart
-/usr/libexec/zgz-geo migrate-sources
-uci -q commit zirgozar
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
 echo '*/15 * * * * /usr/libexec/zgz-refresh >/dev/null 2>&1' >> /etc/crontabs/root
 echo '*/5 * * * * /usr/libexec/zgz-stats sample >/dev/null 2>&1' >> /etc/crontabs/root
-bounded 15 /usr/libexec/zgz-nodes retire-default >/dev/null 2>&1 || true
 bounded 15 /usr/libexec/zgz-router schedule sync >/dev/null 2>&1 || true
 /etc/init.d/cron reload >/dev/null 2>&1
 # Verify a real RPC reply and the installed schema; never use SIGHUP reload.

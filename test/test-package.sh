@@ -39,6 +39,39 @@ else
 	bad "zgz-parse does not compile"
 fi
 
+echo "== upgrading preserves saved DNS, server and client settings"
+(
+	upgrade="$(mktemp -d)" || exit 1
+	trap 'rm -rf "$upgrade"' EXIT
+	for format in standalone sdk; do
+		root="$upgrade/$format"
+		mkdir -p "$root/etc/config" || exit 1
+		case "$format" in
+			standalone) source="$ROOT/build/packages.inc.sh"; unescape='s/\\\$/\$/g' ;;
+			sdk) source="$ROOT/package/zirgozar/Makefile"; unescape='s/\$\$/\$/g' ;;
+		esac
+		sed -n '/^# Preserve saved settings/,/^# Preserve cores/{ /^# Preserve cores/d; p; }' "$source" |
+			sed -e "$unescape" -e "s|/etc/|$root/etc/|g" > "$root/save.sh"
+		sed -n '/^upgrade_configs=/,/^fi$/p' "$source" |
+			sed -e "$unescape" -e "s|/etc/|$root/etc/|g" > "$root/restore.sh"
+		grep -q 'tar -cf' "$root/save.sh" && grep -q 'tar -xf' "$root/restore.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			printf 'saved %s\n' "$config" > "$root/etc/config/$config"
+			cp "$root/etc/config/$config" "$root/$config.expected"
+		done
+		sh "$root/save.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			printf 'package default\n' > "$root/etc/config/$config"
+		done
+		sh "$root/restore.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
+		done
+		[ ! -e "$root/etc/zirgozar/.config-before-upgrade.tar" ] || exit 1
+	done
+) && ok "both package hooks preserve installed configuration files" ||
+	bad "a package hook overwrites installed configuration files"
+
 echo "== the two packaging paths ship the same helpers"
 MK=$(sed -n 's/^ZGZ_SCRIPTS:=//p' "$ROOT/package/zirgozar/Makefile" | tr ' ' '\n' | grep . | sort)
 INC=$(sed -n 's/^ZGZ_SCRIPTS="//p' "$ROOT/build/packages.inc.sh" | tr -d '"' | tr ' ' '\n' | grep . | sort)

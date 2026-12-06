@@ -29,6 +29,7 @@ RULES="$ZGZ_LIB/zgz-rules"
 ROUTER="$ZGZ_LIB/zgz-router"
 
 JOB="$ZGZ_RUN/job"
+JOB_LOCK="$ZGZ_RUN/job.lock"
 
 meta_get() { sed -n "s/^$1=//p" "$ZGZ_BEST_META" 2>/dev/null | tail -1; }
 prog_get() { sed -n "s/^$1=//p" "$ZGZ_PROGRESS" 2>/dev/null | tail -1; }
@@ -52,11 +53,47 @@ detach() {
 	return 0
 }
 
-# A long job, with a name the page can show while it runs.
+job_busy() {
+	local pid
+	[ -d "$JOB_LOCK" ] || { [ -s "$JOB" ]; return $?; }
+	pid="$(cat "$JOB_LOCK/pid" 2>/dev/null)"
+	case "$pid" in
+		''|*[!0-9]*) [ -z "$(find "$JOB_LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ] && return 0 ;;
+		*) kill -0 "$pid" 2>/dev/null && return 0 ;;
+	esac
+	if mkdir "$JOB_LOCK/reap" 2>/dev/null; then
+		if [ "$(cat "$JOB_LOCK/pid" 2>/dev/null)" = "$pid" ]; then
+			rm -f "$JOB" "$JOB_LOCK/pid" "$ZGZ_RUN/download" "$ZGZ_RUN/core-batch-active"
+			rmdir "$JOB_LOCK/reap" "$JOB_LOCK" 2>/dev/null || true
+		else
+			rmdir "$JOB_LOCK/reap" 2>/dev/null || true
+		fi
+	fi
+	[ -d "$JOB_LOCK" ]
+}
+
+reserve_job() {
+	job_busy && return 1
+	mkdir "$JOB_LOCK" 2>/dev/null || return 1
+	if ! printf '%s\n' "$1" > "$JOB"; then
+		rm -f "$JOB"
+		rmdir "$JOB_LOCK"
+		return 1
+	fi
+}
+
+# Reserve the job before replying, so simultaneous LuCI sessions cannot both start it.
 run_job() {
-	_name="$1"; shift
-	detach /bin/sh -c "echo '$_name' > '$JOB'; $* >/dev/null 2>&1; rm -f '$JOB'"
-	return 0
+	local title="$1"
+	shift
+	reserve_job "$title" || { fail "Another install is still running. Try again when it is done."; return 1; }
+	detach /bin/sh -c '
+		job="$1"; lock="$2"; shift 2
+		trap '\''rm -f "$job" "$lock/pid"; rmdir "$lock"'\'' EXIT
+		trap '\''exit 1'\'' HUP INT TERM
+		printf "%s\n" "$$" > "$lock/pid" || exit 1
+		"$@"
+	' sh "$JOB" "$JOB_LOCK" "$@"
 }
 
 # --------------------------------------------------------------------- state
@@ -636,10 +673,11 @@ interfaces_json() {
 }
 
 method_system() {
+	job_busy || true
 	# What each project has published is read from a file here and refreshed
 	# in the background, so that a page polling every five seconds never waits
 	# on GitHub. The refresh itself does nothing when the file is fresh.
-	detach "$CORES" latest
+	[ -s "$JOB" ] || detach "$CORES" latest
 
 	# The dependency check loads a test ruleset into the kernel and fetches a
 	# file over HTTPS - a second and more, and a request to GitHub on every
@@ -678,7 +716,7 @@ method_system() {
 		[ "$_pct" -le 100 ] || _pct=100
 	fi
 
-	printf '{"geo":%s,"cores":%s,"deps":%s,"interfaces":%s,"job":"%s","progress":%s,"self":"%s","core_result":"%s","deps_result":"%s","self_phase":"%s"}\n' \
+	printf '{"geo":%s,"cores":%s,"deps":%s,"interfaces":%s,"job":"%s","progress":%s,"self":"%s","core_result":"%s","deps_result":"%s","self_phase":"%s","core_batch_active":"%s","core_batch_result":%s}\n' \
 		"$("$GEO" status 2>/dev/null || echo '{}')" \
 		"$("$CORES" list 2>/dev/null || echo '{}')" \
 		"${_deps:-{\}}" \
@@ -688,7 +726,22 @@ method_system() {
 		"$(json_escape "$(cat "$ZGZ_RUN/self-update" 2>/dev/null)")" \
 		"$(json_escape "$(cat "$ZGZ_RUN/core-result" 2>/dev/null)")" \
 		"$(json_escape "$(cat "$ZGZ_RUN/deps-result" 2>/dev/null)")" \
-		"$(json_escape "$(cat "$ZGZ_RUN/self-update-phase" 2>/dev/null)")"
+		"$(json_escape "$(cat "$ZGZ_RUN/self-update-phase" 2>/dev/null)")" \
+		"$(json_escape "$(cat "$ZGZ_RUN/core-batch-active" 2>/dev/null)")" \
+		"$(core_batch_result)"
+}
+
+core_batch_result() {
+	local line sep=''
+	printf '['
+	if [ -f "$ZGZ_RUN/core-batch-result" ]; then
+		while IFS= read -r line; do
+			# Some OpenWrt builds omit character classes from BusyBox tr.
+			printf '%s"%s"' "$sep" "$(json_escape "$(printf '%s' "$line" | tr -d '\000-\037\177')")"
+			sep=,
+		done < "$ZGZ_RUN/core-batch-result"
+	fi
+	printf ']'
 }
 
 # -------------------------------------------------------------------- action
@@ -791,10 +844,6 @@ method_action() {
 	json_get_var name name
 	json_get_var arg arg
 
-	case "$name" in
-		core_install|core_remove|app_update|deps_install)
-			if [ -s "$JOB" ]; then fail "Another install is still running. Try again when it is done."; return; fi ;;
-	esac
 	case "$name" in
 		led_outage)
 			case "$arg" in 0|1) ;; *) fail 'Could not save settings.'; return ;; esac
@@ -946,7 +995,7 @@ method_action() {
 				uci -q commit zirgozar
 				say_message "Nodes to use was set to manually added configs only, so the subscriptions could not be used. It is now set to all configs."
 			fi
-			run_job "Reading the subscriptions" "$NODES update $arg"
+			run_job "Reading the subscriptions" "$NODES" update "$arg" || return
 			;;
 		subscription_enabled)
 			case "$arg" in *:*) ;; *) fail "unknown subscription"; return ;; esac
@@ -1149,13 +1198,13 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			# list, and nothing else. It fills in the Reachable column for a
 			# list that has just grown without disturbing a tunnel that is
 			# carrying traffic, which choosing again would.
-			run_job "Checking which servers answer" "$PROBE sift"
+			run_job "Checking which servers answer" "$PROBE" sift || return
 			;;
 		cores_latest)
 			case "$arg" in
-				'') run_job "Checking for new versions" "$CORES latest force" ;;
+				'') run_job "Checking for new versions" "$CORES" latest force || return ;;
 				xray|xray-patterniha|sing-box|sing-box-lx|geoview|warp-plus|vwarp|aether|mihomo|sslocal|haproxy|openvpn|zirgozar|all-cores)
-					run_job "Checking for new versions: $arg" "$CORES latest force $arg" ;;
+					run_job "Checking for new versions: $arg" "$CORES" latest force "$arg" || return ;;
 				*) fail "unknown core"; return ;;
 			esac
 			;;
@@ -1198,22 +1247,27 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			case "$_which" in geoip|geosite|all) : ;; *) _which=all ;; esac
 			case "$_gip" in http://*|https://*) : ;; *) _gip="" ;; esac
 			case "$_gsite" in http://*|https://*) : ;; *) _gsite="" ;; esac
-			detach /bin/sh -c 'echo "Downloading routing data" > "$1"; ZGZ_GEOIP_URL="$2" ZGZ_GEOSITE_URL="$3" "$4" update "$5" >/dev/null 2>&1; rm -f "$1"' \
-				sh "$JOB" "$_gip" "$_gsite" "$GEO" "$_which"
+			run_job "Downloading routing data" env ZGZ_GEOIP_URL="$_gip" ZGZ_GEOSITE_URL="$_gsite" "$GEO" update "$_which" || return
+			;;
+		cores_install_all|cores_update_all)
+			case "$name" in
+				cores_install_all) run_job "Installing all cores" "$CORES" batch install || return ;;
+				cores_update_all) run_job "Updating all cores" "$CORES" batch update || return ;;
+			esac
 			;;
 		core_install)
 			case "$arg" in
-				xray|xray-patterniha|sing-box|sing-box-lx|geoview|warp-plus|vwarp|aether|mihomo|sslocal|haproxy|openvpn) run_job "Installing $arg" "$CORES install $arg" ;;
+				xray|xray-patterniha|sing-box|sing-box-lx|geoview|warp-plus|vwarp|aether|mihomo|sslocal|haproxy|openvpn) run_job "Installing $arg" "$CORES" install "$arg" || return ;;
 				sing-box-lx@v[0-9]*)
 					_v="${arg#sing-box-lx@}"
 					case "$_v" in *[!A-Za-z0-9.-]*) fail "unknown core"; return ;; esac
-					run_job "Installing sing-box-lx" "$CORES install sing-box-lx $_v"
+					run_job "Installing sing-box-lx" "$CORES" install sing-box-lx "$_v" || return
 					;;
 				# One particular Xray, picked from the list on the page.
 				xray@v[0-9]*)
 					_v="${arg#xray@}"
 					case "$_v" in *[!0-9v.]*) fail "unknown core"; return ;; esac
-					run_job "Installing xray" "$CORES install xray $_v"
+					run_job "Installing xray" "$CORES" install xray "$_v" || return
 					;;
 				*) fail "unknown core"; return ;;
 			esac
@@ -1222,24 +1276,29 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			# This program itself, from its latest release. Detached like any
 			# long job, and more so than most: the install restarts rpcd and
 			# the web server, which are what would otherwise be waiting on it.
-			rm -f "$ZGZ_RUN/self-update" "$ZGZ_RUN/self-update-phase"
-			run_job "Updating Zirgozar" "$CORES install zirgozar"
+			run_job "Updating Zirgozar" /bin/sh -c 'rm -f "$1/self-update" "$1/self-update-phase"; exec "$2" install zirgozar' sh "$ZGZ_RUN" "$CORES" || return
 			;;
 		core_remove)
 			case "$arg" in
-				sing-box|sing-box-lx|geoview|warp-plus|vwarp|xray-patterniha|aether|mihomo|sslocal|haproxy|openvpn) "$CORES" remove "$arg" >/dev/null 2>&1 ;;
+				sing-box|sing-box-lx|geoview|warp-plus|vwarp|xray-patterniha|aether|mihomo|sslocal|haproxy|openvpn)
+					reserve_job "Removing $arg" || { fail "Another install is still running. Try again when it is done."; return; }
+					printf '%s\n' "$$" > "$JOB_LOCK/pid"
+					local remove_rc=0
+					"$CORES" remove "$arg" >/dev/null 2>&1 || remove_rc=$?
+					rm -f "$JOB" "$JOB_LOCK/pid"
+					rmdir "$JOB_LOCK"
+					[ "$remove_rc" = 0 ] || { fail "Core removal failed."; return; }
+					;;
 				*) fail "unknown core"; return ;;
 			esac
 			;;
 		deps_install)
 			# What was missing is about to change; the next look asks again.
-			if [ -s "$JOB" ]; then
-				fail "Another install is still running. Try again when it is done."
-				return
-			fi
-			rm -f "$ZGZ_RUN/deps.json" "$ZGZ_RUN/deps-result"
-			echo 'Installing dependencies' > "$JOB"
-			run_job "Installing dependencies" "$DEPS install; rm -f '$ZGZ_RUN/deps.json'"
+			run_job "Installing dependencies" /bin/sh -c '
+				rm -f "$1/deps.json" "$1/deps-result"
+				"$2" install
+				rm -f "$1/deps.json"
+			' sh "$ZGZ_RUN" "$DEPS" || return
 			;;
 		stats_reset)
 			"$STATS" reset >/dev/null 2>&1
@@ -1283,7 +1342,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			[ "$(uci -q get "zirgozar.$arg")" = "node" ] || { fail "Save and apply this config first"; return; }
 			if [ "$name" = "warp_register" ]; then
 				clear_message
-				run_job "Registering a WARP account" "$ZGZ_LIB/zgz-warp register $arg"
+				run_job "Registering a WARP account" "$ZGZ_LIB/zgz-warp" register "$arg" || return
 			else
 				"$ZGZ_LIB/zgz-warp" forget "$arg" >/dev/null 2>&1
 			fi

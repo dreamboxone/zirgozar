@@ -737,6 +737,20 @@ var FA = {
 	'Knocking on every node once. The TCPing column will fill in as answers come back.':
 		'همه کانفیگ‌ها یک بار آزمایش سریع می‌شوند و ستون TCPing پر می‌شود.',
 	'Check all': 'بررسی همه',
+	'Install all': 'نصب همه',
+	'Update all': 'به‌روزرسانی همه',
+	'Checking core versions…': 'در حال بررسی نسخه هسته‌ها…',
+	'Preparing core installation…': 'در حال آماده‌سازی نصب هسته‌ها…',
+	'Processing core %s (%s of %s).': 'در حال پردازش هسته %s (%s از %s)',
+	'Cores installed: %s. Errors: %s.': 'هسته‌های نصب‌شده: %s. خطاها: %s.',
+	'Cores updated: %s. Errors: %s.': 'هسته‌های به‌روزشده: %s. خطاها: %s.',
+	'All compatible cores are already installed.': 'همه هسته‌های سازگار از قبل نصب شده‌اند.',
+	'The installed cores are up to date.': 'هسته‌های نصب‌شده به‌روز هستند.',
+	'The core operation was interrupted.': 'عملیات هسته‌ها نیمه‌تمام ماند.',
+	'Could not confirm the latest version.': 'آخرین نسخه تایید نشد.',
+	'Could not read the installed version.': 'نسخه نصب‌شده قابل خواندن نبود.',
+	'Core installation failed. See the installation log.': 'نصب هسته ناموفق بود. گزارش نصب را بررسی کنید.',
+	'Core removal failed.': 'حذف هسته ناموفق بود.',
 	'Check all runs the configured reachability check. Click URL Test in a row to send a request through that config.':
 		'«بررسی همه» دسترسی به سرورها را با روش انتخاب‌شده می‌سنجد. برای فرستادن درخواست از داخل یک کانفیگ، روی «تست URL» در همان ردیف بزنید.',
 

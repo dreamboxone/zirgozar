@@ -63,6 +63,7 @@ AETHER_SOFTFLOAT_TAG=v2.4.0
 MIHOMO_REPO=MetaCubeX/mihomo
 # shadowsocks-rust's own client, for the Shadowsocks nodes set to use it.
 SSRUST_REPO=shadowsocks/shadowsocks-rust
+CORE_NAMES="xray xray-patterniha sing-box sing-box-lx geoview warp-plus vwarp aether mihomo sslocal openvpn haproxy"
 
 arm_vfp_level() {
 	awk '/^Features[[:space:]]*:/ {
@@ -154,14 +155,18 @@ asset_for() {
 # answers without that limit, and the tag is in where it redirects to; so it
 # is asked first, and the API only when it does not say.
 latest_tag() {
-	_lt="$(curl -fsSL --connect-timeout 15 --max-time 45 -o /dev/null -w '%{url_effective}' \
-		"https://github.com/$1/releases/latest" 2>/dev/null | sed -n 's|.*/releases/tag/||p' | head -1)"
-	if [ -z "$_lt" ]; then
-		_lt="$(curl -fsSL --connect-timeout 15 --max-time 45 \
-			"https://api.github.com/repos/$1/releases/latest" 2>/dev/null |
-			sed -n 's/.*"tag_name"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' | head -1)"
+	local response tag=''
+	if response="$(curl -fsSL --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
+		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" -o /dev/null -w '%{url_effective}' \
+		"https://github.com/$1/releases/latest" 2>/dev/null)"; then
+		case "$response" in */releases/tag/*) tag="${response#*/releases/tag/}" ;; esac
 	fi
-	echo "$_lt"
+	if [ -z "$tag" ] && response="$(curl -fsSL --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
+		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" \
+		"https://api.github.com/repos/$1/releases/latest" 2>/dev/null)"; then
+		tag="$(printf '%s\n' "$response" | sed -n 's/.*"tag_name"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' | head -1)"
+	fi
+	case "$tag" in ''|*[!A-Za-z0-9._/-]*) ;; *) printf '%s\n' "$tag" ;; esac
 	return 0
 }
 
@@ -207,7 +212,10 @@ install_xray() {
 		v[0-9]*.[0-9]*) case "$_xtag" in *[!0-9v.]*) say_message "Not a version: $_xtag"; return 1 ;; esac ;;
 		*) say_message "Not a version: $_xtag"; return 1 ;;
 	esac
-	[ -n "$_xtag" ] || _xtag="v$(latest_of xray | sed 's/^v//')"
+	[ -n "$_xtag" ] || _xtag="${ZGZ_CORE_RELEASE:-}"
+	if [ -z "$_xtag" ] && [ "${ZGZ_CORE_BATCH:-0}" != 1 ]; then
+		_xtag="v$(latest_of xray | sed 's/^v//')"
+	fi
 	[ "$_xtag" != "v" ] || _xtag=""
 	_asset="$(asset_for xray)"
 	[ "$_asset" != "-" ] && [ -n "$_asset" ] || {
@@ -288,7 +296,7 @@ install_xray() {
 	fi
 	# The tunnel is still running the Xray it started with; when the one just
 	# installed is the one it is told to use, it is restarted onto it.
-	if [ "$(cfg core_xray '')" = "$DIR/xray" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
+	if [ "${ZGZ_CORE_BATCH:-0}" != 1 ] && [ "$(cfg core_xray '')" = "$DIR/xray" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
 		bounded 180 /etc/init.d/zirgozar restart >/dev/null 2>&1 || true
 	fi
 	return 0
@@ -296,7 +304,7 @@ install_xray() {
 
 # Aether's release includes the Psiphon and Tor transport helpers. Check the
 # complete archive before replacing any of the installed programs.
-install_aether() {
+install_aether() (
 	_asset="$(asset_for aether)"
 	if [ "$_asset" = - ]; then
 		core_install_error aether "no release build is available for this router architecture" "" "$(openwrt_arch) $(uname -m)"
@@ -306,25 +314,29 @@ install_aether() {
 		_tag="$AETHER_SOFTFLOAT_TAG"
 		_url="$(softfloat_release_url aether-linux-arm-softfloat.tar.gz)"
 	else
-		_tag="$(latest_tag "$AETHER_REPO")"
+		_tag="${ZGZ_CORE_RELEASE:-$(latest_tag "$AETHER_REPO")}"
 		[ -n "$_tag" ] || return 1
 		_url="https://github.com/$AETHER_REPO/releases/download/$_tag/aether-linux-$_asset.tar.gz"
 	fi
-	_stage="$ZGZ_RUN/aether-install"
-	mkdir -p "$_stage"
-	need_room "$(( $(remote_size "$_url") * 6 ))" "$DIR" || return 1
-	curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 -o "$_stage/core.tar.gz" "$_url" || return 1
+	_bin="$(aether_path)"
+	_target="$(dirname "$_bin")"
+	mkdir -p "$_target" || return 1
+	_stage="$(mktemp -d "$_target/.aether-install.XXXXXX")" || return 1
+	trap 'rm -rf "$_stage"' EXIT
+	trap 'exit 1' HUP INT TERM
+	_size="$(remote_size "$_url")"
+	need_room "$((_size * 6))" "$_target" || return 1
+	download_checked "$_url" "$_stage/core.tar.gz" "$_size" || return 1
 	core_archive_checksum "$_url" "$_stage/core.tar.gz" || { say_message 'The Aether download failed its checksum check.'; return 1; }
 	tar -xzf "$_stage/core.tar.gz" -C "$_stage" aether pt/psiphon-tunnel-core pt/lyrebird || return 1
-	chmod 755 "$_stage/aether" "$_stage/pt/psiphon-tunnel-core" "$_stage/pt/lyrebird"
-	"$_stage/aether" --version >/dev/null 2>&1 || { say_message 'The downloaded Aether cannot run on this router.'; return 1; }
-	"$_stage/aether" --help 2>/dev/null | grep -q -- '--gool-peer' || { say_message 'This Aether build lacks WireGuard-over-MASQUE.'; return 1; }
-	_target="$DIR/aether"
+	chmod 755 "$_stage/aether" "$_stage/pt/psiphon-tunnel-core" "$_stage/pt/lyrebird" || return 1
+	bounded 15 "$_stage/aether" --version >/dev/null 2>&1 || { say_message 'The downloaded Aether cannot run on this router.'; return 1; }
+	bounded 15 "$_stage/aether" --help 2>/dev/null | grep -q -- '--gool-peer' || { say_message 'This Aether build lacks WireGuard-over-MASQUE.'; return 1; }
 	# Keep the configured SNI supported when switching between upstream builds
 	# that advertise the same version but expose different capabilities.
-	if [ -x "$_target/aether" ]; then
-		_old_help="$("$_target/aether" --help 2>/dev/null)"
-		_new_help="$("$_stage/aether" --help 2>/dev/null)"
+	if [ -x "$_bin" ]; then
+		_old_help="$(bounded 15 "$_bin" --help 2>/dev/null)" || return 1
+		_new_help="$(bounded 15 "$_stage/aether" --help 2>/dev/null)" || return 1
 		for _cap in masque-sni tls-ciphers disable-grease psiphon-cdn-sets psiphon-server-entries upstream; do
 			printf '%s\n' "$_old_help" | grep -Fq -- "--$_cap" || continue
 			printf '%s\n' "$_new_help" | grep -Fq -- "--$_cap" || {
@@ -333,20 +345,18 @@ install_aether() {
 			}
 		done
 	fi
-	mkdir -p "$_target/pt"
+	mkdir -p "$_target/pt" || return 1
 	if tar -tzf "$_stage/core.tar.gz" | grep -q '^LICENSES/'; then
 		tar -xzf "$_stage/core.tar.gz" -C "$_stage" LICENSES || return 1
 		cp -R "$_stage/LICENSES" "$_target/" || return 1
 	fi
-	for _f in pt/psiphon-tunnel-core pt/lyrebird aether; do
-		cp "$_stage/$_f" "$_target/$_f.new" || return 1
-		chmod 755 "$_target/$_f.new"
-		mv -f "$_target/$_f.new" "$_target/$_f" || return 1
+	for _f in pt/psiphon-tunnel-core pt/lyrebird; do
+		mv -f "$_stage/$_f" "$_target/$_f" || return 1
 	done
-	rm -f "$_stage/core.tar.gz" "$_stage/aether" "$_stage/pt/psiphon-tunnel-core" "$_stage/pt/lyrebird"
+	[ ! -d "$_bin" ] && mv -f "$_stage/aether" "$_bin" || return 1
 	log "installed Aether $_tag"
 	return 0
-}
+)
 
 # patterniha's Xray, beside the official one in a file of its own, from its
 # newest release and checked against the checksum published with it. The
@@ -364,6 +374,7 @@ install_xray_patterniha() {
 		return 1
 	}
 	_url="https://github.com/$PATTERNIHA_REPO/releases/latest/download/Xray-linux-$_asset.zip"
+	[ -z "${ZGZ_CORE_RELEASE:-}" ] || _url="https://github.com/$PATTERNIHA_REPO/releases/download/$ZGZ_CORE_RELEASE/Xray-linux-$_asset.zip"
 	_zip="$DIR/xray-patterniha.zip"
 	_size="$(remote_size "$_url")"
 	need_room $((_size * 3)) || return 1
@@ -373,6 +384,7 @@ install_xray_patterniha() {
 		sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\).*/\1/p' | head -1 | tr 'A-F' 'a-f')"
 	_got="$(sha256sum "$_zip" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
+		rm -f "$_zip"
 		say_message "The release checksum could not be retrieved or is invalid. Nothing was installed."
 		return 1
 	fi
@@ -409,7 +421,7 @@ install_singbox() {
 		core_install_error "$_kind" "no release build is available for this router architecture" "" "$(openwrt_arch) $(uname -m)"
 		return 1
 	}
-	_tag="${2:-}"
+	_tag="${2:-${ZGZ_CORE_RELEASE:-}}"
 	if [ "$_asset" = arm-softfloat ]; then
 		if [ -n "$_tag" ] && [ "$_tag" != "$LX_SOFTFLOAT_TAG" ]; then
 			core_install_error "$_kind" "no release build is available for this router architecture" "" "$_tag"
@@ -448,14 +460,19 @@ install_singbox() {
 	_bin="$_target.part"
 	rm -f "$_bin"
 	_n=0
-	while [ "$_n" -lt 3 ]; do
+	set --
+	[ -z "${ZGZ_CORE_SPEED_LIMIT:-}" ] || set -- --speed-limit "$ZGZ_CORE_SPEED_LIMIT" --speed-time 30
+	while [ "$_n" -lt "${ZGZ_CORE_TRIES:-3}" ]; do
 		_n=$((_n + 1))
 		# The archive is written on flash beside where the program goes,
 		# never in memory, so that how far it has got can be shown.
 		printf '%s %s\n' "$_size" "$_target.tgz" > "$ZGZ_RUN/download" 2>/dev/null || true
-		curl -fsSL --connect-timeout 20 --max-time 900 -o "$_target.tgz" "$_url" 2>/dev/null &&
-			{ [ "$_asset" != arm-softfloat ] || core_archive_checksum "$_url" "$_target.tgz"; } &&
-			tar -xzO -f "$_target.tgz" "$_name/sing-box" > "$_bin" 2>/dev/null || true
+		if ! curl -fsSL --connect-timeout 20 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+			"$@" -o "$_target.tgz" "$_url" 2>/dev/null ||
+			{ [ "$_asset" = arm-softfloat ] && ! core_archive_checksum "$_url" "$_target.tgz"; } ||
+			! tar -xzO -f "$_target.tgz" "$_name/sing-box" > "$_bin" 2>/dev/null; then
+			rm -f "$_bin"
+		fi
 		rm -f "$_target.tgz" "$ZGZ_RUN/download"
 		# Over a megabyte is not enough to go on: a download cut off half
 		# way - the tunnel it went through restarting, say - leaves a file
@@ -463,11 +480,11 @@ install_singbox() {
 		# moment it is run, saying nothing. So it is run, and fetched again
 		# when it will not.
 		chmod 0755 "$_bin" 2>/dev/null || true
-		if [ "$(file_size "$_bin")" -gt 1048576 ] 2>/dev/null && "$_bin" version >/dev/null 2>&1; then
+		if [ "$(file_size "$_bin")" -gt 1048576 ] 2>/dev/null && bounded 15 "$_bin" version >/dev/null 2>&1; then
 			break
 		fi
 		rm -f "$_bin"
-		sleep 3
+		[ "$_n" -ge "${ZGZ_CORE_TRIES:-3}" ] || sleep 3
 	done
 	if [ ! -s "$_bin" ]; then
 		rm -f "$_bin"
@@ -491,11 +508,12 @@ install_geoview() {
 	}
 	# A plain executable, like hysteria.
 	_url="https://github.com/$GEOVIEW_REPO/releases/latest/download/geoview-linux-$_asset"
-	_bin="$ZGZ_RUN/geoview.bin"
+	[ -z "${ZGZ_CORE_RELEASE:-}" ] || _url="https://github.com/$GEOVIEW_REPO/releases/download/$ZGZ_CORE_RELEASE/geoview-linux-$_asset"
+	_bin="$(geoview_path).part"
 
 	_size="$(remote_size "$_url")"
 	need_room $((_size * 2)) "$(dirname "$(geoview_path)")" || return 1
-	download_checked "$_url" "$_bin" "$_size" || return 1
+	download_checked "$_url" "$_bin" "$_size" || { rm -f "$_bin"; return 1; }
 	install_binary "$_bin" "$(geoview_path)" geoview
 	return $?
 }
@@ -509,7 +527,7 @@ install_mihomo() {
 		say_message "Mihomo publishes no build for this router's processor."
 		return 1
 	}
-	_tag="$(latest_tag "$MIHOMO_REPO")"
+	_tag="${ZGZ_CORE_RELEASE:-$(latest_tag "$MIHOMO_REPO")}"
 	[ -n "$_tag" ] || { say_message "The newest Mihomo release could not be found. Try again in a minute."; return 1; }
 	_url="https://github.com/$MIHOMO_REPO/releases/download/$_tag/mihomo-linux-$_asset-$_tag.gz"
 	_target="$(mihomo_path)"
@@ -554,7 +572,7 @@ install_sslocal() {
 			return 1
 		}
 	fi
-	_tag="$(latest_tag "$SSRUST_REPO")"
+	_tag="${ZGZ_CORE_RELEASE:-$(latest_tag "$SSRUST_REPO")}"
 	[ -n "$_tag" ] || { say_message "The newest shadowsocks-rust release could not be found. Try again in a minute."; return 1; }
 	_url="https://github.com/$SSRUST_REPO/releases/download/$_tag/shadowsocks-$_tag.$_asset.tar.xz"
 	_target="$(sslocal_path)"
@@ -567,6 +585,7 @@ install_sslocal() {
 		awk 'NR == 1 && $1 ~ /^[0-9a-fA-F]+$/ { print tolower($1) }')"
 	_got="$(sha256sum "$_txz" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
+		rm -f "$_txz"
 		say_message "The release checksum could not be retrieved or is invalid. Nothing was installed."
 		return 1
 	fi
@@ -586,13 +605,16 @@ install_sslocal() {
 	# The server too, for the Server-Side page.
 	_srv="$(dirname "$_target")/ssserver"
 	if xz -dc "$_txz" 2>/dev/null | tar -xOf - ssserver > "$_srv.part" 2>/dev/null && [ -s "$_srv.part" ]; then
-		chmod 0755 "$_srv.part" && mv -f "$_srv.part" "$_srv"
+		chmod 0755 "$_srv.part" || rm -f "$_srv.part"
 	else
 		rm -f "$_srv.part"
 	fi
 	rm -f "$_txz"
-	install_binary "$_bin" "$_target" sslocal
-	return $?
+	if ! install_binary "$_bin" "$_target" sslocal; then
+		rm -f "$_srv.part"
+		return 1
+	fi
+	[ ! -s "$_srv.part" ] || mv -f "$_srv.part" "$_srv"
 }
 
 # --------------------------------------------------------------- warp-plus
@@ -620,6 +642,7 @@ install_warpplus() {
 		return 1
 	}
 	_url="https://github.com/$_wrepo/releases/latest/download/${_wk}_linux-$_asset.zip"
+	[ -z "${ZGZ_CORE_RELEASE:-}" ] || _url="https://github.com/$_wrepo/releases/download/$ZGZ_CORE_RELEASE/${_wk}_linux-$_asset.zip"
 	if [ "$_asset" = arm-softfloat ]; then
 		_local_tag="v$(zgz_version)"
 		_url="https://github.com/$SELF_REPO/releases/download/$_local_tag/${_wk}_linux-arm-softfloat.zip"
@@ -719,7 +742,7 @@ same_arch() {
 }
 
 install_binary() {
-	local _src _dst _name _vflag _probe_output _probe_status _why _file_error _file_status
+	local _src _dst _name _vflag _probe_output _probe_status _why _file_error _file_status _stage
 	_src="$1"; _dst="$2"; _name="$3"
 	_file_error="$(mkdir -p "$(dirname "$_dst")" 2>&1)" || {
 		core_install_error "$_name" "could not create the installation directory" "$?" "$_file_error"
@@ -736,7 +759,7 @@ install_binary() {
 	[ "$_name" = "mihomo" ] && _vflag=-v
 	[ "$_name" = "sslocal" ] && _vflag=--version
 	_probe_status=0
-	_probe_output="$( { "$_src" "$_vflag"; } 2>&1 )" || _probe_status=$?
+	_probe_output="$(bounded 15 "$_src" "$_vflag" 2>&1)" || _probe_status=$?
 	if [ "$_probe_status" != 0 ]; then
 		if ! is_elf "$_src"; then
 			_why="the downloaded file is not an ELF executable"
@@ -760,13 +783,13 @@ install_binary() {
 		return 1
 	fi
 
-	# Replacing a running program in place fails on a busy filesystem; moving
-	# the old one aside first does not.
-	if [ -e "$_dst" ]; then
-		mv -f "$_dst" "$_dst.old" 2>/dev/null || true
-	fi
-	if _file_error="$( { mv -f "$_src" "$_dst" 2>/dev/null || cp -f "$_src" "$_dst"; } 2>&1 )"; then
-		chmod 0755 "$_dst"
+	# Stage on the destination filesystem, then replace the inode in one rename.
+	# A running process keeps using its old inode and a failed write leaves it intact.
+	_stage="$(mktemp "${_dst}.install.XXXXXX" 2>/dev/null)" || _stage=
+	if _file_error="$( {
+		[ -n "$_stage" ] && [ ! -d "$_dst" ] &&
+			mv -f "$_src" "$_stage" && chmod 0755 "$_stage" && mv -f "$_stage" "$_dst"
+	} 2>&1 )"; then
 		rm -f "$_dst.old"
 		rm -rf "$ZGZ_RUN/xtract"
 		log "$_name $(core_version "$_dst") installed in $_dst"
@@ -774,8 +797,8 @@ install_binary() {
 	else
 		_file_status=$?
 	fi
-	# put back what was there
-	[ -e "$_dst.old" ] && mv -f "$_dst.old" "$_dst" 2>/dev/null || true
+	[ -z "$_stage" ] || rm -f "$_stage"
+	rm -f "$_src"
 	rm -rf "$ZGZ_RUN/xtract"
 	core_install_error "$_name" "could not write the executable to the installation path" "$_file_status" "${_file_error:-$_dst}"
 	return 1
@@ -847,7 +870,7 @@ install_openvpn() {
 	if [ "$manager" = apk ]; then
 		ensure_kmods_feed >>"$file" 2>&1 || warn "Matching kernel feed is unavailable; trying the signed OpenVPN package and its installed dependencies."
 	fi
-	pkg_refresh "$manager" "$file" partial || return 1
+	if [ -z "${ZGZ_CORE_RELEASE:-}" ]; then pkg_refresh "$manager" "$file" partial || return 1; fi
 	case "$manager" in
 		apk) if [ -n "$_had" ]; then bounded 180 apk add -u "$_op" >>"$file" 2>&1 || rc=$?
 		     else bounded 180 apk add "$_op" >>"$file" 2>&1 || rc=$?; fi ;;
@@ -855,7 +878,7 @@ install_openvpn() {
 		      else bounded 180 opkg install "$_op" >>"$file" 2>&1 || rc=$?; fi ;;
 	esac
 	if [ "$rc" != 0 ]; then pkg_failure "$file"; return 1; fi
-	if [ -z "$(openvpn_path)" ] || ! /usr/sbin/openvpn --version >>"$file" 2>&1; then
+	if [ -z "$(openvpn_path)" ] || ! bounded 15 /usr/sbin/openvpn --version >>"$file" 2>&1; then
 		say_message "OpenVPN was installed but its executable did not pass verification. See the installation log."
 		return 1
 	fi
@@ -871,23 +894,26 @@ haproxy_path() {
 }
 
 install_haproxy() {
-	local manager file="$ZGZ_RUN/lb-install.log" rc=0
+	local manager file="$ZGZ_RUN/lb-install.log" rc=0 had
+	had="$(haproxy_path)"
 	manager="$(ovpn_pkg_manager)"
 	: > "$file"
 	[ "$manager" != none ] || { say_message "This router has neither opkg nor apk, so HAProxy cannot be installed automatically."; return 1; }
-	pkg_refresh "$manager" "$file" partial || return 1
+	if [ -z "${ZGZ_CORE_RELEASE:-}" ]; then pkg_refresh "$manager" "$file" partial || return 1; fi
 	case "$manager" in
 		apk) bounded 180 apk add -u haproxy >>"$file" 2>&1 || rc=$? ;;
 		opkg) if [ -n "$(haproxy_path)" ]; then bounded 180 opkg upgrade haproxy >>"$file" 2>&1 || rc=$?
 		      else bounded 180 opkg install haproxy >>"$file" 2>&1 || rc=$?; fi ;;
 	esac
 	if [ "$rc" != 0 ]; then pkg_failure "$file"; return 1; fi
-	if [ -z "$(haproxy_path)" ] || ! /usr/sbin/haproxy -v >>"$file" 2>&1; then
+	if [ -z "$(haproxy_path)" ] || ! bounded 15 /usr/sbin/haproxy -v >>"$file" 2>&1; then
 		say_message "HAProxy was installed but its executable did not pass verification. See the installation log."
 		return 1
 	fi
-	/etc/init.d/haproxy disable >/dev/null 2>&1 || true
-	/etc/init.d/haproxy stop >/dev/null 2>&1 || true
+	if [ "${ZGZ_CORE_BATCH:-0}" != 1 ] || [ -z "$had" ]; then
+		bounded 15 /etc/init.d/haproxy disable >/dev/null 2>&1 || true
+		bounded 15 /etc/init.d/haproxy stop >/dev/null 2>&1 || true
+	fi
 	log "HAProxy $(core_version /usr/sbin/haproxy) installed"
 	return 0
 }
@@ -1021,9 +1047,11 @@ LX_VERSIONS="$ZGZ_ETC/singbox-lx.versions"
 XRAY_PINNED=v26.1.23
 
 xray_releases() {
-	curl -fsSL --connect-timeout 8 --max-time 25 \
-		"https://api.github.com/repos/${1:-$XRAY_REPO}/releases?per_page=10" 2>/dev/null |
-		tr ',' '\n' | awk '
+	local releases
+	releases="$(curl -fsSL --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-8}" \
+		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-25}" \
+		"https://api.github.com/repos/${1:-$XRAY_REPO}/releases?per_page=10" 2>/dev/null)" || return 0
+	printf '%s\n' "$releases" | tr ',' '\n' | awk '
 			/"tag_name"[ \t]*:/ { t = $0; sub(/.*"tag_name"[ \t]*:[ \t]*"/, "", t); sub(/".*/, "", t) }
 			/"prerelease"[ \t]*:/ { if (t ~ /^v[0-9][A-Za-z0-9.-]*$/) { print t, ($0 ~ /true/ ? "pre" : "stable"); t = "" } }'
 	return 0
@@ -1031,6 +1059,7 @@ xray_releases() {
 
 cmd_latest() {
 	local _only="${2:-}"
+	local _fresh="${3:-}"
 	local _package_index_failed=0
 	local _cores_only=0
 	if [ "$_only" = all-cores ]; then _cores_only=1; _only=''; fi
@@ -1061,8 +1090,8 @@ cmd_latest() {
 					)"; then
 						# A failed refresh must not appear as an up-to-date result.
 						awk -F '\t' -v name="$_only" 'name != "" ? $1 != name : ($1 != "openvpn" && $1 != "haproxy")' \
-							"$LATEST_CACHE" > "$LATEST_CACHE.failed" 2>/dev/null || true
-						mv -f "$LATEST_CACHE.failed" "$LATEST_CACHE"
+							"$LATEST_CACHE" > "$LATEST_CACHE.failed.$$" 2>/dev/null || true
+						mv -f "$LATEST_CACHE.failed.$$" "$LATEST_CACHE"
 						printf '%s check-error %s\n' "${_only:-openvpn}" "$_check_detail" > "$CORE_RESULT"
 						[ -z "$_only" ] || return 1
 						_package_index_failed=1
@@ -1086,7 +1115,7 @@ cmd_latest() {
 	fi
 	echo $(( $(date +%s) + APP_MAX_AGE )) > "$APP_CHECKED" 2>/dev/null || true
 
-	_tmp="$LATEST_CACHE.new"
+	_tmp="$LATEST_CACHE.new.$$"
 	if [ -n "$_only" ]; then
 		awk -F '\t' -v name="$_only" '$1 != name' "$LATEST_CACHE" > "$_tmp" 2>/dev/null || true
 	else
@@ -1102,12 +1131,13 @@ cmd_latest() {
 	if [ -z "$_only" ] || [ "$_only" = xray ]; then
 	_xr="$(xray_releases)"
 	if [ -n "$_xr" ]; then
-		printf '%s\n' "$_xr" > "$XRAY_VERSIONS.new" && mv -f "$XRAY_VERSIONS.new" "$XRAY_VERSIONS"
+		printf '%s\n' "$_xr" > "$XRAY_VERSIONS.new.$$" && mv -f "$XRAY_VERSIONS.new.$$" "$XRAY_VERSIONS"
 	fi
 	_xn="$(printf '%s\n' "$_xr" | while read -r _t _k; do [ "$_k" = stable ] && echo "$(ver_key "$_t") $_t"; done | sort -r | head -1 | cut -d' ' -f2)"
 	[ -n "$_xn" ] || _xn="$(latest_tag "$XRAY_REPO")"
 	if [ -n "$_xn" ]; then
 		printf 'xray\t%s\n' "$(tag_version "$_xn")" >> "$_tmp"
+		[ -z "$_fresh" ] || printf 'xray %s\n' "$_xn" >> "$_fresh"
 	else
 		_old="$(latest_of xray)"
 		[ -n "$_old" ] && printf 'xray\t%s\n' "$_old" >> "$_tmp"
@@ -1116,12 +1146,13 @@ cmd_latest() {
 	if { [ -z "$_only" ] || [ "$_only" = sing-box-lx ]; } && [ "$(asset_for sing-box-lx)" != arm-softfloat ]; then
 		_lr="$(xray_releases "$LX_REPO")"
 		if [ -n "$_lr" ]; then
-			printf '%s\n' "$_lr" > "$LX_VERSIONS.new" && mv -f "$LX_VERSIONS.new" "$LX_VERSIONS"
+			printf '%s\n' "$_lr" > "$LX_VERSIONS.new.$$" && mv -f "$LX_VERSIONS.new.$$" "$LX_VERSIONS"
 		fi
 	fi
 	for _c in xray-patterniha sing-box sing-box-lx geoview warp-plus vwarp aether mihomo sslocal zirgozar; do
 		[ "$_cores_only" = 1 ] && [ "$_c" = zirgozar ] && continue
 		[ -z "$_only" ] || [ "$_only" = "$_c" ] || continue
+		[ -z "$_fresh" ] || [ "$(asset_for "$_c")" != - ] || continue
 		_repo="$(repo_of "$_c")"
 		[ -n "$_repo" ] || continue
 		# The tag is all that is wanted. A source that will not answer
@@ -1130,6 +1161,7 @@ cmd_latest() {
 		[ -n "$_tag" ] || _tag="$(latest_tag "$_repo")"
 		if [ -n "$_tag" ]; then
 			printf '%s\t%s\n' "$_c" "$(tag_version "$_tag")" >> "$_tmp"
+			[ -z "$_fresh" ] || printf '%s %s\n' "$_c" "$_tag" >> "$_fresh"
 		else
 			_old="$(latest_of "$_c")"
 			[ -n "$_old" ] && printf '%s\t%s\n' "$_c" "$_old" >> "$_tmp"
@@ -1137,11 +1169,13 @@ cmd_latest() {
 	done
 	if [ "$_package_index_failed" = 0 ] && { [ -z "$_only" ] || [ "$_only" = haproxy ]; }; then
 	_hl="$(pkg_latest haproxy)"
+	[ -z "$_fresh" ] || [ -z "$_hl" ] || printf 'haproxy %s\n' "$_hl" >> "$_fresh"
 	[ -n "$_hl" ] || _hl="$(latest_of haproxy)"
 	[ -n "$_hl" ] && printf 'haproxy\t%s\n' "$_hl" >> "$_tmp"
 	fi
 	if [ "$_package_index_failed" = 0 ] && { [ -z "$_only" ] || [ "$_only" = openvpn ]; }; then
 	_ol="$(ovpn_latest)"
+	[ -z "$_fresh" ] || [ -z "$_ol" ] || printf 'openvpn %s\n' "$_ol" >> "$_fresh"
 	[ -n "$_ol" ] && printf 'openvpn	%s
 ' "$_ol" >> "$_tmp"
 	fi
@@ -1174,7 +1208,7 @@ app_latest() {
 	{
 		grep -v "^zirgozar$(printf '\t')" "$LATEST_CACHE" 2>/dev/null || true
 		printf 'zirgozar\t%s\n' "$_tag"
-	} > "$LATEST_CACHE.new" && mv -f "$LATEST_CACHE.new" "$LATEST_CACHE"
+	} > "$LATEST_CACHE.new.$$" && mv -f "$LATEST_CACHE.new.$$" "$LATEST_CACHE"
 	log "a new release of this program is out: $_tag"
 	return 0
 }
@@ -1206,39 +1240,39 @@ one() {
 	return 0
 }
 
+installed_core_path() {
+	local path
+	case "$1" in
+		xray)
+			path="$(xray_preferred)"
+			if [ ! -x "$path" ] || [ "$path" = "$DIR/xray-patterniha" ]; then
+				path="$(xray_official 2>/dev/null)" || path=''
+			fi ;;
+		xray-patterniha) path="$DIR/xray-patterniha" ;;
+		sing-box) path="$(singbox_path)" ;;
+		sing-box-lx) path="$(singbox_lx_path)" ;;
+		geoview) path="$(geoview_path)" ;;
+		warp-plus) path="$(warpplus_path)" ;;
+		vwarp) path="$(vwarp_path)" ;;
+		aether) path="$(aether_path)" ;;
+		mihomo) path="$(mihomo_path)" ;;
+		sslocal) path="$(sslocal_path)" ;;
+		openvpn) path="$(openvpn_path)" ;;
+		haproxy) path="$(haproxy_path)" ;;
+	esac
+	[ ! -x "$path" ] || printf '%s\n' "$path"
+}
+
 cmd_list() {
-	# Found without starting any of them - see xray_installed. The versions
-	# come from the cache in core_version_cached for the same reason.
-	# The Xray the service runs: the one the settings name when they name one
-	# that is there, and otherwise the newest.
-	_x="$(xray_preferred)"
-	if [ -z "$_x" ] || [ ! -x "$_x" ] || [ "$_x" = "$DIR/xray-patterniha" ]; then
-		_x="$(xray_official 2>/dev/null)" || _x=""
-	fi
-	_s="$(singbox_path)"; [ -x "$_s" ] || _s=""
-	_l="$(singbox_lx_path)"; [ -x "$_l" ] || _l=""
-	_g="$(geoview_path)"; [ -x "$_g" ] || _g=""
-	_w="$(warpplus_path)"; [ -x "$_w" ] || _w=""
-	_v="$(vwarp_path)"; [ -x "$_v" ] || _v=""
-	_xp="$DIR/xray-patterniha"; [ -x "$_xp" ] || _xp=""
+	local name sep=''
 	printf '{"dir":"%s","free":%s,"arch":"%s","cores":[' \
 		"$(json_escape "$DIR")" "$(free_bytes "$DIR")" \
 		"$(json_escape "$(openwrt_arch)")"
-	one xray "$_x"; printf ','
-	one xray-patterniha "$_xp"; printf ','
-	one sing-box "$_s"; printf ','
-	one sing-box-lx "$_l"; printf ','
-	one geoview "$_g"; printf ","
-	one warp-plus "$_w"; printf ","
-	one vwarp "$_v"; printf ","
-	_aether="$(aether_path)"; [ -x "$_aether" ] || _aether=""
-	one aether "$_aether"; printf ","
-	_mh="$(mihomo_path)"; [ -x "$_mh" ] || _mh=""
-	one mihomo "$_mh"; printf ","
-	_sl="$(sslocal_path)"; [ -x "$_sl" ] || _sl=""
-	one sslocal "$_sl"; printf ","
-	one openvpn "$(openvpn_path)"; printf ","
-	one haproxy "$(haproxy_path)"
+	for name in $CORE_NAMES; do
+		printf '%s' "$sep"
+		one "$name" "$(installed_core_path "$name")"
+		sep=,
+	done
 	printf ']'
 	# This program itself, for the App Update page: what is installed and
 	# what has been published. It is updated by installing the new package,
@@ -1310,7 +1344,7 @@ cmd_list_cached() {
 # restarts the very service it would be asking.
 SELF_REPO=dreamboxone/zirgozar
 SELF_RESULT="$ZGZ_RUN/self-update"
-CORE_RESULT="$ZGZ_RUN/core-result"
+CORE_RESULT="${ZGZ_CORE_RESULT:-$ZGZ_RUN/core-result}"
 SELF_DIR=/tmp/zirgozar-update
 
 self_fail() {
@@ -1589,8 +1623,75 @@ cmd_remove() {
 	return 0
 }
 
+cmd_batch() (
+	mode="$1"
+	case "$mode" in install|update) ;; *) return 1 ;; esac
+	active="$ZGZ_RUN/core-batch-active"
+	results="$ZGZ_RUN/core-batch-result"
+	work="$(mktemp -d "$ZGZ_RUN/core-batch.XXXXXX")" || return 1
+	trap 'rm -rf "$work"; rm -f "$active" "$ZGZ_RUN/download"' EXIT
+	trap 'exit 1' HUP INT TERM
+	printf 'started\n' > "$results"
+	: > "$work/queue"
+	rm -f "$CORE_RESULT"
+	export ZGZ_CORE_BATCH=1 ZGZ_CORE_TRIES=1 ZGZ_CORE_DOWNLOAD_TIMEOUT=180
+	export ZGZ_CORE_SPEED_LIMIT=1024 ZGZ_CORE_DOWNLOAD_RETRIES=0 ZGZ_PACKAGE_REFRESH_TIMEOUT=60
+	export ZGZ_CORE_CONNECT_TIMEOUT=6 ZGZ_CORE_CHECK_TIMEOUT=20
+
+	if [ "$mode" = update ]; then
+		printf 'check\n' > "$active"
+		: > "$work/fresh"
+		(ZGZ_MESSAGE="$work/check-message"; CORE_RESULT="$work/check-result"; cmd_latest force all-cores "$work/fresh") || true
+	fi
+
+	success=0 failed=0 total=0 step=0
+	for name in $CORE_NAMES; do
+		asset="$(asset_for "$name")"
+		[ -n "$asset" ] && [ "$asset" != - ] || continue
+		path="$(installed_core_path "$name")"
+		release=''
+		if [ "$mode" = install ]; then
+			[ -z "$path" ] || continue
+		else
+			release="$(awk -v name="$name" '$1 == name {print $2; exit}' "$work/fresh")"
+			if [ -z "$release" ]; then
+				printf '%s check-error Could not confirm the latest version.\n' "$name" >> "$results"
+				failed=$((failed + 1))
+				continue
+			fi
+			[ -n "$path" ] || continue
+			version="$(core_version_cached "$path")"
+			if [ -z "$version" ]; then
+				printf '%s check-error Could not read the installed version.\n' "$name" >> "$results"
+				failed=$((failed + 1))
+				continue
+			fi
+			ver_newer "$(tag_version "$release")" "$version" || continue
+		fi
+		total=$((total + 1))
+		printf '%s %s\n' "$name" "$release" >> "$work/queue"
+	done
+
+	while read -r name release; do
+		step=$((step + 1))
+		printf '%s %s %s\n' "$name" "$step" "$total" > "$active"
+		rm -f "$work/install-result"
+		if ZGZ_CORE_RELEASE="$release" ZGZ_CORE_RESULT="$work/install-result" "$0" install "$name" </dev/null; then
+			success=$((success + 1))
+			printf '%s ok\n' "$name" >> "$results"
+		else
+			failed=$((failed + 1))
+			detail="$(head -1 "$work/install-result" 2>/dev/null)" || detail=''
+			printf '%s\n' "${detail:-$name error Core installation failed. See the installation log.}" >> "$results"
+		fi
+		rm -f "$ZGZ_RUN/download"
+	done < "$work/queue"
+	printf '%s %s %s\n' "$mode" "$success" "$failed" >> "$results"
+)
+
 case "${1:-list}" in
 	list) cmd_list_cached ;;
+	batch) cmd_batch "${2:-}" ;;
 	install)
 		pkg_lock || exit 1
 		trap pkg_unlock EXIT
@@ -1641,5 +1742,5 @@ case "${1:-list}" in
 	# What is installed has changed: the kept list is no longer true.
 	remove) pkg_lock || exit 1; trap pkg_unlock EXIT; ZGZ_MESSAGE="$ZGZ_RUN/install-message"; clear_message; rm -f "$ZGZ_RUN/cores.list"; cmd_remove "${2:-}" ;;
 	latest) cmd_latest "${2:-}" "${3:-}" ;;
-	*) echo "usage: $0 list|install <core>|remove <core>|latest [force]" >&2; exit 1 ;;
+	*) echo "usage: $0 list|install <core>|remove <core>|latest [force]|batch install|update" >&2; exit 1 ;;
 esac
