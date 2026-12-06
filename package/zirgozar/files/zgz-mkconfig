@@ -1001,6 +1001,7 @@ probe_burst_timeout="5s"
 probe_strategy_requested=""
 probe_strategy_effective=""
 probe_health_guard="$(cfg_bool aether_combo_health_guard 0)"
+probe_fallback="n/a"
 active_balancing=""
 if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 	: > "$ZGZ_RUN/balancing.instances"
@@ -1124,6 +1125,11 @@ if [ "$aether_combo_on" = 1 ]; then
 	_co_warp_port="$(_co_port aether_aux_port 10810)"
 	_co_tor_port="$(_co_port aether_tor_port 10811)"
 	_co_psiphon_port="$(_co_port aether_psiphon_port 10812)"
+	# Two exits on one port would answer for each other. zgz-aether refuses to
+	# start in that case; the core is told too, so the log names it either way.
+	if ! ports_distinct "$_co_warp_port" "$_co_tor_port" "$_co_psiphon_port" "$(cfg bridge_port 10808)"; then
+		warn "Aether combo: the WARP ($_co_warp_port), Tor ($_co_tor_port), Psiphon ($_co_psiphon_port) and bridge ($(cfg bridge_port 10808)) ports are not all different - zgz-aether will refuse to start until they are"
+	fi
 	_co_sel='"combo-warp"'
 	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_warp_port}]}},"
 	if [ "$_co_mode_t" = chain ]; then
@@ -1171,6 +1177,7 @@ if [ "$aether_combo_on" = 1 ]; then
 		combo-warp|none) : ;;
 		*) warn "Aether combo: fallback '$_co_fallback' is not combo-warp or none - combo-warp is used"; _co_fallback=combo-warp ;;
 	esac
+	probe_fallback="$_co_fallback"
 	_co_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
 	case "$_co_url" in
 		http://*|https://*) case "$_co_url" in *[[:space:]\"\\]*) warn "Aether combo: the probe address has characters that cannot be in an address - the default is used"; _co_url='https://www.google.com/generate_204' ;; esac ;;
@@ -1233,7 +1240,9 @@ probe_merge_quoted() {
 	local _pmq_file _pmq_item
 	_pmq_file="$ZGZ_RUN/probe-subjects.$$"
 	: > "$_pmq_file" 2>/dev/null || return 0
-	printf '%s' "$1" | awk -v RS=',' '
+	# Accepted subjects are written as "+subject", refused ones as "-token", so
+	# a refused token can be named in the log instead of vanishing.
+	printf '%s' "$1" | LC_ALL=C awk -v RS=',' '
 		{
 			s = $0
 			gsub(/\r/, "", s)
@@ -1242,12 +1251,14 @@ probe_merge_quoted() {
 			n = length(s)
 			if (n && substr(s, n, 1) == "\"") s = substr(s, 1, n - 1)
 			if (s == "") next
-			if (s !~ /^[A-Za-z0-9_.:\/-]+$/) next
-			print s
+			if (length(s) > 80 || s !~ /^[A-Za-z0-9_.:\/-]+$/) { gsub(/[^A-Za-z0-9_.:\/*?-]/, "?", s); print "-" substr(s, 1, 40); next }
+			print "+" s
 		}' > "$_pmq_file"
 	while IFS= read -r _pmq_item; do
-		[ -n "$_pmq_item" ] || continue
-		probe_add_subject "$_pmq_item"
+		case "$_pmq_item" in
+			+?*) probe_add_subject "${_pmq_item#+}" ;;
+			-?*) warn "probe: the subject '${_pmq_item#-}' is not a plain tag prefix (letters, digits and _ . : / - only) - it was left out" ;;
+		esac
 	done < "$_pmq_file"
 	rm -f "$_pmq_file"
 }
@@ -1295,7 +1306,11 @@ fi
 # What diag reports. The generator knows the owner; a reader of bridge.json
 # alone can only guess it, so the decision is written down where diag looks.
 _probe_state="$ZGZ_RUN/aether-probe.state"
+# Written whole or not at all: a temporary file, a closing end=1 line, and a
+# rename. A reader that finds no end=1 knows the write was cut short. When the
+# write fails the old file is removed - a stale owner is worse than none.
 {
+	printf 'version=1\n'
 	printf 'owner=%s\n' "${probe_owner:-none}"
 	printf 'kind=%s\n' "${probe_kind:-none}"
 	printf 'url=%s\n' "${probe_url:-}"
@@ -1304,8 +1319,11 @@ _probe_state="$ZGZ_RUN/aether-probe.state"
 	printf 'strategy.requested=%s\n' "${probe_strategy_requested:-}"
 	printf 'strategy.effective=%s\n' "${probe_strategy_effective:-}"
 	printf 'health_guard=%s\n' "${probe_health_guard:-0}"
+	printf 'fallback=%s\n' "${probe_fallback:-n/a}"
+	printf 'subjects=%s\n' "$(printf '%s' "$probe_subjects" | tr -d '"')"
 	printf 'combo=%s\n' "${aether_combo_on:-0}"
-} > "$_probe_state.new" 2>/dev/null && mv -f "$_probe_state.new" "$_probe_state" 2>/dev/null || :
+	printf 'end=1\n'
+} > "$_probe_state.new" 2>/dev/null && mv -f "$_probe_state.new" "$_probe_state" 2>/dev/null || { rm -f "$_probe_state.new" "$_probe_state" 2>/dev/null; warn "Aether: could not write $_probe_state - diag cannot name the probe owner"; }
 
 if [ "$aether_combo_on" = 1 ]; then
 	log_step "Aether combo: selector=[${_co_sel}] fallback=$_co_fallback strategy=$_co_strategy"

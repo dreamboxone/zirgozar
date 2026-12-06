@@ -337,6 +337,40 @@ return view.extend({
 		o.datatype = 'range(1,300)';
 		o.depends('aether_combo_restart_guard', '1');
 
+		o = s.option(form.Value, 'aether_combo_failure_threshold', _('Failed checks before a failure is persistent'));
+		o.default = '3';
+		o.datatype = 'range(2,20)';
+		o.rmempty = false;
+		o.description = _('The aether health command calls a failure transient until an exit has failed this many checks in a row, then persistent. It only labels the failure; nothing is restarted.');
+
+		/* The Aether listeners. Every one must be a different port: zgz-aether
+		   refuses to start otherwise, and says so here first. */
+		var aetherPorts = [
+			['bridge_port', '10808', _('Bridge port')],
+			['aether_upstream_port', '10809', _('Exit-node entrance port')],
+			['aether_aux_port', '10810', _('WARP port')],
+			['aether_tor_port', '10811', _('Tor port')],
+			['aether_psiphon_port', '10812', _('Psiphon port')]
+		];
+		aetherPorts.forEach(function(def) {
+			o = s.option(form.Value, def[0], def[2]);
+			o.default = def[1];
+			o.datatype = 'port';
+			o.rmempty = false;
+			o.validate = function(section_id, value) {
+				if (!/^[0-9]+$/.test(String(value)) || Number(value) < 1 || Number(value) > 65535)
+					return _('Use a port from 1 to 65535.');
+				for (var k = 0; k < aetherPorts.length; k++) {
+					if (aetherPorts[k][0] == def[0]) continue;
+					var opt = m.lookupOption(aetherPorts[k][0], section_id);
+					var other = opt && opt[0] ? opt[0].formvalue(section_id) : uci.get('zirgozar', 'config', aetherPorts[k][0]);
+					if (Number(other || aetherPorts[k][1]) === Number(value))
+						return _('Each Aether listener needs a port of its own.');
+				}
+				return true;
+			};
+		});
+
 		s = m.section(form.GridSection, 'xray_noise_packets', _('Xray Noise Packets'),
 			E('span', { 'style': 'color:#ef4444' }, _('To send noise packets, select "Noise" in Xray Settings.')));
 		s.addremove = true;

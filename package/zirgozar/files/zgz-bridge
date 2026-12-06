@@ -483,6 +483,14 @@ cmd_command() {
 		return 0
 	fi
 	if bridge_is_aether; then
+		# The consistency check says what it finds - ports, modes, helpers and
+		# run-state files - in the log, before anything starts. It only looks;
+		# what stops a start is still `check`, below.
+		"$ZGZ_LIB/zgz-aether" preflight 2>/dev/null | while IFS= read -r _pf_line; do
+			case "$_pf_line" in
+				preflight.*=fail*|preflight.*=warn*) log "Aether preflight: ${_pf_line#preflight.}" ;;
+			esac
+		done
 		"$ZGZ_LIB/zgz-aether" check || return 1
 		echo "$ZGZ_LIB/zgz-aether run"
 		return 0

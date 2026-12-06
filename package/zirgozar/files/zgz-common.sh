@@ -516,25 +516,48 @@ aether_via() {
 # or a value holding a quote could all change the answer. This one walks the
 # object: only a member of the outermost object counts, a key must match whole,
 # the last repeat wins (as in every JSON parser), and a document that does not
-# parse as an object gives nothing at all. A string is printed as it is written
-# (escapes untouched); any other value is printed as its bare text - true, 7 -
-# so that it can never be mistaken for a valid word; null and a missing key give
-# nothing.
+# parse as an object gives nothing at all. A nested value is walked too (its
+# brackets must match, its commas and colons must be where JSON puts them and
+# its depth is bounded) but is reported only as <nested>. A string is printed
+# as plain text that is safe for a shell `case`: it never holds a raw control
+# byte, and it never holds text that looks like an escape unless it IS one that
+# was kept - a backslash that came from "\\" is written as \u005c when what
+# follows would otherwise read as an escape (\n, \u0061 ...), so two different
+# values can never print the same. Any other value is printed as its bare text -
+# true, 7 - so that it can never be mistaken for a valid word; null and a
+# missing key give nothing.
+# Limits, for a router with little memory: a file over 256 KiB is not read, and
+# nesting deeper than 64 is refused. LC_ALL=C makes gawk, mawk and BusyBox awk
+# all count bytes, never multi-byte characters.
 json_top_value() {
+	local _jt_size
 	[ -r "$1" ] || return 0
-	awk -v key="$2" '
+	case "$2" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	_jt_size="$(wc -c < "$1" 2>/dev/null | tr -d ' \t')"
+	case "$_jt_size" in ''|*[!0-9]*) return 0 ;; esac
+	[ "$_jt_size" -le 262144 ] || return 0
+	LC_ALL=C awk -v key="$2" '
 	function skipws() { while (i <= n && substr(buf, i, 1) ~ /[ \t\r\n]/) i++ }
 	# A string, with JSON escapes checked. \u is decoded only where it cannot
 	# become a control byte, so a mode can never be smuggled in as \u0000.
-	# Raw newlines and tabs are not allowed inside a JSON string, and neither
+	# Raw control characters are not allowed inside a JSON string, and neither
 	# is an escape JSON does not define: either one makes the document invalid.
-	function readstr(   s, c, e, h, j, v, d) {
+	function readstr(   s, c, e, h, j, v, d, nx) {
 		s = ""; i++
 		while (i <= n) {
 			c = substr(buf, i, 1)
 			if (c == "\\") {
 				e = substr(buf, i + 1, 1)
-				if (e == "\"" || e == "\\" || e == "/") { s = s e; i += 2; continue }
+				if (e == "\\") {
+					# A real backslash. If the text after it would read as an
+					# escape, it is written as its own escape so that the
+					# result cannot be confused with one.
+					nx = substr(buf, i + 2, 5)
+					if (nx ~ /^u[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]$/ || substr(nx, 1, 1) ~ /^[nrtbf]$/) s = s "\\u005c"
+					else s = s "\\"
+					i += 2; continue
+				}
+				if (e == "\"" || e == "/") { s = s e; i += 2; continue }
 				if (e == "n" || e == "r" || e == "t" || e == "b" || e == "f") { s = s c e; i += 2; continue }
 				if (e == "u") {
 					h = substr(buf, i + 2, 4)
@@ -557,34 +580,17 @@ json_top_value() {
 				}
 				bad = 1; return s
 			}
-			if (c == "\"" ) { i++; return s }
+			if (c == "\"") { i++; return s }
 			# A JSON string may not hold a raw control character. A line feed
 			# was the one that could hide a mode; every control rune is refused
 			# here, so the answer cannot depend on which of them came first.
 			if (index(CTRL, c)) { bad = 1; return s }
+			# DEL is legal JSON but is a control byte all the same: it is
+			# written as the escape it stands for, never passed on raw.
+			if (c == DEL) { s = s "\\u007f"; i++; continue }
 			s = s c; i++
 		}
 		bad = 1
-		return s
-	}
-	function readvalue(   c, d, s) {
-		skipws(); c = substr(buf, i, 1)
-		if (c == "\"") { kind = "s"; return readstr() }
-		if (c == "{" || c == "[") {
-			kind = "n"; d = 0
-			while (i <= n) {
-				c = substr(buf, i, 1)
-				if (c == "\"") { readstr(); if (bad) return ""; continue }
-				if (c == "{" || c == "[") d++
-				else if (c == "}" || c == "]") { d--; if (d == 0) { i++; return "<nested>" } }
-				i++
-			}
-			bad = 1
-			return ""
-		}
-		kind = "x"; s = ""
-		while (i <= n && substr(buf, i, 1) !~ /[],} \t\r\n]/) { s = s substr(buf, i, 1); i++ }
-		if (s == "" || !literalok(s)) bad = 1
 		return s
 	}
 	# A bare JSON value. Anything else - an unquoted word, a broken number -
@@ -592,12 +598,63 @@ json_top_value() {
 	function literalok(s) {
 		return s ~ /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)$/
 	}
+	function readbare(   s) {
+		s = ""
+		while (i <= n && substr(buf, i, 1) !~ /[],} \t\r\n]/) { s = s substr(buf, i, 1); i++ }
+		if (s == "" || !literalok(s)) bad = 1
+		return s
+	}
+	# An object or an array, walked to its end. st is what the next token must
+	# be: V a value, O a value or the close of an array, E a key or the close of
+	# an object, K a key, C a colon, A a comma or the close that matches the
+	# innermost open bracket (kept in stk, one letter per level).
+	function readnested(   c, d, stk, st, t) {
+		d = 0; stk = ""; st = "V"
+		while (1) {
+			skipws()
+			if (i > n) { bad = 1; return "" }
+			c = substr(buf, i, 1)
+			if (st == "V" || st == "O") {
+				if (st == "O" && c == "]") { i++; d--; stk = substr(stk, 1, d); if (d == 0) return "<nested>"; st = "A"; continue }
+				if (c == "{" || c == "[") {
+					if (d >= 64) { bad = 1; return "" }
+					stk = stk (c == "{" ? "o" : "a"); d++; i++
+					st = (c == "{") ? "E" : "O"
+					continue
+				}
+				if (c == "\"") { readstr(); if (bad) return ""; st = "A"; continue }
+				readbare(); if (bad) return ""
+				st = "A"
+			} else if (st == "E" || st == "K") {
+				if (st == "E" && c == "}") { i++; d--; stk = substr(stk, 1, d); if (d == 0) return "<nested>"; st = "A"; continue }
+				if (c != "\"") { bad = 1; return "" }
+				readstr(); if (bad) return ""
+				st = "C"
+			} else if (st == "C") {
+				if (c != ":") { bad = 1; return "" }
+				i++; st = "V"
+			} else {
+				t = substr(stk, d, 1)
+				if (c == ",") { i++; st = (t == "o") ? "K" : "V"; continue }
+				if ((c == "}" && t == "o") || (c == "]" && t == "a")) { i++; d--; stk = substr(stk, 1, d); if (d == 0) return "<nested>"; continue }
+				bad = 1; return ""
+			}
+		}
+	}
+	function readvalue(   c) {
+		skipws(); c = substr(buf, i, 1)
+		if (c == "\"") { kind = "s"; return readstr() }
+		if (c == "{" || c == "[") { kind = "n"; return readnested() }
+		kind = "x"
+		return readbare()
+	}
 	# Lines are joined with the newline that separated them: dropping it hid a
 	# raw newline inside a string, which is not JSON.
 	{ buf = buf (NR > 1 ? "\n" : "") $0 }
 	END {
 		CTRL = ""
 		for (j = 1; j < 32; j++) CTRL = CTRL sprintf("%c", j)
+		DEL = sprintf("%c", 127)
 		n = length(buf); i = 1; bad = 0; closed = 0
 		skipws()
 		if (substr(buf, i, 1) != "{") exit
@@ -688,6 +745,16 @@ aether_combo() {
 	[ "$(aether_combo_kind "$(aether_field tor)" "$(aether_field psiphon)")" = combo ]
 }
 
+# A port as the plain decimal number it is: 010810 is 10810. printf and the
+# shell's arithmetic would read the leading zero as octal.
+port_num() {
+	local _pn="$1"
+	while :; do
+		case "$_pn" in 0?*) _pn="${_pn#0}" ;; *) break ;; esac
+	done
+	printf '%s\n' "$_pn"
+}
+
 # A TCP port number: digits only, 1 to 65535. Leading zeros are allowed (they
 # are decimal here) but the text may not be absurdly long.
 valid_port() {
@@ -718,7 +785,7 @@ ports_distinct() {
 tcp_port_in_use() {
 	local _pu_hex _pu_f
 	valid_port "$1" || return 1
-	_pu_hex="$(printf '%04X' "$1")"
+	_pu_hex="$(printf '%04X' "$(port_num "$1")")"
 	for _pu_f in /proc/net/tcp /proc/net/tcp6; do
 		[ -r "$_pu_f" ] || continue
 		awk -v p="$_pu_hex" '
@@ -742,7 +809,7 @@ tcp_port_in_use() {
 udp_port_in_use() {
 	local _uu_hex _uu_f
 	valid_port "$1" || return 1
-	_uu_hex="$(printf '%04X' "$1")"
+	_uu_hex="$(printf '%04X' "$(port_num "$1")")"
 	for _uu_f in /proc/net/udp /proc/net/udp6; do
 		[ -r "$_uu_f" ] || continue
 		awk -v p="$_uu_hex" '
@@ -757,6 +824,66 @@ udp_port_in_use() {
 			END { exit !f }' "$_uu_f" && return 0
 	done
 	return 1
+}
+
+# The run-state files of the Aether tunnel live in /var/run and can be cut off
+# by a power loss, truncated by a full tmpfs, or edited by hand. Nothing reads
+# them without asking these two functions first, and a file they refuse is
+# never trusted, never half-used, and (see aether_state_sanitize) removed.
+#
+# aether-probe.state is written by zgz-mkconfig as lines of key=value that start
+# with version=1 and end with end=1; the closing line is how a write that was
+# cut short is told from a whole one. Valid means: a regular file (never a
+# link) of at most 4 KiB, at most 40 lines of at most 512 bytes, no control
+# byte, keys of [a-z_.] used once each, a known owner and kind, combo 0 or 1.
+aether_probe_state_valid() {
+	local _ps_f="$1" _ps_sz
+	[ -f "$_ps_f" ] && [ ! -L "$_ps_f" ] && [ -r "$_ps_f" ] || return 1
+	_ps_sz="$(wc -c < "$_ps_f" 2>/dev/null | tr -d ' \t')"
+	case "$_ps_sz" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$_ps_sz" -le 4096 ] || return 1
+	if LC_ALL=C grep -q '[[:cntrl:]]' "$_ps_f" 2>/dev/null; then return 1; fi
+	LC_ALL=C awk '
+	{
+		nl++
+		if (nl > 40 || length($0) > 512) ok = 1
+		p = index($0, "=")
+		if (p < 2) { ok = 1; next }
+		k = substr($0, 1, p - 1); v = substr($0, p + 1)
+		if (k !~ /^[a-z_.]+$/) ok = 1
+		if (k in seen) ok = 1
+		seen[k] = 1
+		if (nl == 1 && $0 != "version=1") ok = 1
+		if (k == "owner" && v !~ /^(balancing|auto|combo|none)$/) ok = 1
+		if (k == "kind" && v !~ /^(observatory|burst|none)$/) ok = 1
+		if (k == "combo" && v !~ /^[01]$/) ok = 1
+		last = $0
+	}
+	END { if (nl < 4 || last != "end=1" || !("owner" in seen) || !("combo" in seen)) ok = 1; exit ok }' "$_ps_f" 2>/dev/null
+}
+
+# aether-restart.state is one line: "<epoch of the last start> <count>". Prints
+# those two numbers. Status 0 when the file is whole, 2 when there is none (or
+# it is empty), 1 when there is something and it is not exactly that - then
+# "0 0" is printed, so the caller starts a fresh count instead of computing
+# with garbage. Numbers are capped at 10 and 6 digits so no arithmetic can
+# overflow, and a link is never followed.
+aether_restart_state_read() {
+	local _rs_f="$1" _rs_a='' _rs_b='' _rs_x='' _rs_sz
+	if [ ! -e "$_rs_f" ] && [ ! -L "$_rs_f" ]; then echo '0 0'; return 2; fi
+	if [ ! -f "$_rs_f" ] || [ -L "$_rs_f" ] || [ ! -r "$_rs_f" ]; then echo '0 0'; return 1; fi
+	_rs_sz="$(wc -c < "$_rs_f" 2>/dev/null | tr -d ' \t')"
+	case "$_rs_sz" in ''|*[!0-9]*) echo '0 0'; return 1 ;; esac
+	if [ "$_rs_sz" -eq 0 ]; then echo '0 0'; return 2; fi
+	if [ "$_rs_sz" -gt 40 ]; then echo '0 0'; return 1; fi
+	if [ "$(wc -l < "$_rs_f" 2>/dev/null | tr -d ' \t')" -gt 1 ] 2>/dev/null; then echo '0 0'; return 1; fi
+	read -r _rs_a _rs_b _rs_x < "$_rs_f" 2>/dev/null || :
+	case "$_rs_a" in ''|*[!0-9]*) echo '0 0'; return 1 ;; esac
+	case "$_rs_b" in ''|*[!0-9]*) echo '0 0'; return 1 ;; esac
+	[ -z "$_rs_x" ] || { echo '0 0'; return 1; }
+	if [ "${#_rs_a}" -gt 10 ] || [ "${#_rs_b}" -gt 6 ]; then echo '0 0'; return 1; fi
+	printf '%s %s\n' "$_rs_a" "$_rs_b"
+	return 0
 }
 
 # The port the router waits on before it trusts the bridge. Normally that is
