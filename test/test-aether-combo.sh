@@ -62,6 +62,21 @@ bridge_json '{"type":"aether","id":"a1","tor":"chain"'
 check "$(aether_field tor)" '' 'a truncated document gives nothing'
 bridge_json 'not json'
 check "$(aether_field tor)" '' 'text that is not JSON gives nothing'
+bridge_json '{"type":"aether","id":"a1","tor":"chain" "psiphon":"chain"}'
+check "$(aether_field tor)" '' 'a missing comma is not JSON'
+check "$(aether_combo && echo yes || echo no)" no 'malformed JSON never looks like a combination'
+bridge_json '{"type":"aether","id":"a1","tor":"chain","psiphon":"chain"} trailing'
+check "$(aether_field tor)" '' 'trailing text after the object is refused'
+check "$(aether_combo && echo yes || echo no)" no 'trailing text cannot make a combination'
+bridge_json '{"type":"aether","id":"a1","tor":"chain","psiphon":"chain",}'
+check "$(aether_field tor)" '' 'a trailing comma is not JSON'
+bridge_json '{"type":"aether","id":"a1","tor":chain,"psiphon":"chain"}'
+check "$(aether_field tor)" '' 'an unquoted value is not JSON'
+check "$(aether_combo && echo yes || echo no)" no 'an unquoted mode cannot make a combination'
+bridge_json '{"type":"aether","id":"a1","tor":"chain","psiphon":"chain","sni":"a\"b"}'
+check "$(aether_field tor)" chain 'an escaped quote later in the object does not hide the field'
+bridge_json '{"type":"aether","id":"a1","protocol":"masque","transport" "h2"}'
+check "$(aether_field protocol)" '' 'a broken document is broken for every field'
 bridge_json "$(json_t ',"x":{"tor":"chain"},"y":["tor","chain"]')"
 check "$(aether_field tor)" '' 'nested members are not top-level members'
 check "$(aether_field 'to"r')" '' 'a field name with punctuation is refused'
@@ -220,6 +235,32 @@ rig_set api_port 10853
 use_link 'protocol=masque&transport=h2&tor=chain'
 rig_set aether_psiphon_port 10808
 "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 && ok 'a single transport ignores the combination ports' || bad 'a single transport was refused over an unused port'
+rig_set aether_psiphon_port 10812
+
+echo "== a single transport checks the router's listeners too"
+use_link 'protocol=masque&transport=h2&tor=chain'
+rig_set node_socks_port 10809
+refuses 'a single Aether upstream equal to the node SOCKS port' "router's node_socks_port"
+rig_set node_socks_port 1070
+rig_set node_http_port 10810
+refuses 'a single Aether auxiliary equal to the node HTTP port' "router's node_http_port"
+rig_set node_http_port 0
+rig_set node_socks_port 1070
+"$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 && ok 'a single transport with free ports is still accepted' || bad 'a clean single transport was refused'
+
+echo "== a listener port that is not a port never becomes JSON"
+use_link "$COMBO_LINK"
+rig_set aether_aux_port '12x'
+if "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/badport.json" 2>"$WORK/badport.err"; then
+	if node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const o=(c.outbounds||[]).find(x=>x.tag==="combo-warp");process.exit(o&&o.settings.servers[0].port===10810?0:1)' "$WORK/badport.json"; then
+		ok 'an invalid WARP port is replaced by the documented default, not pasted into JSON'
+	else bad 'the invalid WARP port did not fall back to 10810'; fi
+	{ grep -Fq "is not a TCP port" "$WORK/badport.err" || grep -Fq "is not a TCP port" "$ZGZ_LOG"; } && ok 'the invalid port is reported by name' || bad 'the invalid port was replaced silently'
+else bad 'a single invalid port stopped the whole configuration from building'; fi
+rig_set aether_aux_port 10810
+rig_set aether_psiphon_port 'psiphon'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/badport2.json" 2>/dev/null || bad 'an invalid Psiphon port stopped the configuration'
+node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const o=(c.outbounds||[]).find(x=>x.tag==="combo-psiphon");process.exit(o&&o.settings.servers[0].port===10812?0:1)' "$WORK/badport2.json" && ok 'an invalid Psiphon port falls back to 10812' || bad 'the invalid Psiphon port did not fall back'
 rig_set aether_psiphon_port 10812
 
 echo "== a port already taken is named, not discovered inside Aether"

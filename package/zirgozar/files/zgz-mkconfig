@@ -468,8 +468,13 @@ if [ -n "$ovpn_via" ]; then
     { \"tag\": \"ovpn-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg bridge_port 10808), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
 if bridge_is_aether; then
+	_aether_via_port="$(cfg aether_upstream_port 10809)"
+	if valid_port "$_aether_via_port"; then :; else
+		warn "Aether: the exit-node entrance port '$_aether_via_port' is not a TCP port - 10809 is used"
+		_aether_via_port=10809
+	fi
 	socks_inbounds="$socks_inbounds,
-    { \"tag\": \"aether-via\", \"listen\": \"127.0.0.1\", \"port\": $(cfg aether_upstream_port 10809), \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
+    { \"tag\": \"aether-via\", \"listen\": \"127.0.0.1\", \"port\": $_aether_via_port, \"protocol\": \"socks\", \"settings\": { \"udp\": true } }"
 fi
 # The combined Tor + Psiphon tunnel: the bridge port is a door of this core,
 # not of Aether, and the exits behind it are balanced further down.
@@ -1081,17 +1086,30 @@ fi
 # Psiphon costs nothing but their share.
 if [ "$aether_combo_on" = 1 ]; then
 	_co_mode_t="$(aether_mode_of "$(aether_field tor)")"; _co_mode_p="$(aether_mode_of "$(aether_field psiphon)")"
+	# A listener port is put into JSON, so it has to be a real port first. An
+	# invalid value left over from an older configuration used to be pasted in
+	# as-is, and the whole core refused its configuration.
+	_co_port() {
+		_cp_val="$(cfg "$1" "$2")"
+		if valid_port "$_cp_val"; then printf '%s\n' "$_cp_val"; else
+			warn "Aether combo: $1 ('$_cp_val') is not a TCP port - $2 is used"
+			printf '%s\n' "$2"
+		fi
+	}
+	_co_warp_port="$(_co_port aether_aux_port 10810)"
+	_co_tor_port="$(_co_port aether_tor_port 10811)"
+	_co_psiphon_port="$(_co_port aether_psiphon_port 10812)"
 	_co_sel='"combo-warp"'
-	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_aux_port 10810)}]}},"
+	_co_out="{\"tag\":\"combo-warp\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_warp_port}]}},"
 	if [ "$_co_mode_t" = chain ]; then
 		_co_sel="$_co_sel,\"combo-tor\""
 		_co_out="$_co_out
-{\"tag\":\"combo-tor\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_tor_port 10811)}]}},"
+{\"tag\":\"combo-tor\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_tor_port}]}},"
 	fi
 	if [ "$_co_mode_p" = chain ]; then
 		_co_sel="$_co_sel,\"combo-psiphon\""
 		_co_out="$_co_out
-{\"tag\":\"combo-psiphon\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$(cfg aether_psiphon_port 10812)}]}},"
+{\"tag\":\"combo-psiphon\",\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$_co_psiphon_port}]}},"
 	fi
 	# Strategy, probe address and probe interval are the user's to set, and a
 	# value that cannot work is said to be wrong - not silently replaced.
@@ -1112,14 +1130,26 @@ if [ "$aether_combo_on" = 1 ]; then
 $_co_out"
 	socks_balancers="${socks_balancers:+$socks_balancers,}{\"tag\":\"aether-combo-bal\",\"selector\":[$_co_sel],\"fallbackTag\":\"combo-warp\",\"strategy\":{\"type\":\"$_co_strategy\"}}"
 	socks_subjects="${socks_subjects:+$socks_subjects,}\"combo-\""
-	# There is one observatory, whatever uses it. If a SOCKS port's Auto Switch
-	# or the balancing node already chose its address and interval, those stay
+	_co_conc="$(cfg aether_combo_probe_concurrency 1)"
+	case "$_co_conc" in
+		1|true) _co_conc=true ;;
+		0|false) _co_conc=false ;;
+		*) warn "Aether combo: probe concurrency '$_co_conc' is not 0 or 1 - the exits are probed one at a time"; _co_conc=false ;;
+	esac
+	# There is one probe, whatever uses it. If a SOCKS port's Auto Switch or
+	# the balancing node already chose its address and interval, those stay
 	# exactly as the user set them and the combination is probed with them;
 	# only when nothing else is probing does the combination bring its own.
-	if [ -n "$socks_probe_url" ]; then
-		[ "$socks_probe_url" = "$_co_url" ] || log_step "Aether combo: probed with the SOCKS port's Auto Switch address ($socks_probe_url), which is already the one probe"
+	# The object itself may be an observatory or a burstObservatory; which one
+	# is only known below, so its interval is not set here.
+	if [ -n "$observatory" ] || [ -n "$burst_observatory" ]; then
+		_co_owner='the balancing node'
+		[ -z "$socks_probe_url" ] || _co_owner="$socks_probe_url"
+		log_step "Aether combo: the existing probe of $_co_owner stays in charge; aether_combo_probe_url, aether_combo_probe_interval and aether_combo_probe_concurrency apply only when nothing else probes"
+	elif [ -n "$socks_probe_url" ]; then
+		log_step "Aether combo: probed with the SOCKS port's Auto Switch address ($socks_probe_url); aether_combo_probe_url, aether_combo_probe_interval and aether_combo_probe_concurrency do not override it"
 	else
-		socks_probe_url="$_co_url"; socks_probe_interval="$_co_iv"
+		socks_probe_url="$_co_url"; socks_probe_interval="$_co_iv"; socks_probe_concurrency="$_co_conc"
 	fi
 	# Ahead of everything else: this traffic has already been through the global
 	# rules once, on its way in, and must not be sent back to loopback. UDP goes
@@ -1134,10 +1164,15 @@ _all_bal="$balancing_entries"
 [ -n "$socks_balancers" ] && _all_bal="${_all_bal:+$_all_bal,}$socks_balancers"
 [ -n "$_all_bal" ] && balancers_block=",\"balancers\":[$_all_bal]"
 if [ -n "$socks_subjects" ]; then
+	# Add the subjects to whichever probe object already exists. leastLoad
+	# uses burstObservatory; a combination there must not create a second
+	# observatory beside it - nor be left with no probe at all.
 	if [ -n "$observatory" ]; then
 		observatory="$(printf '%s' "$observatory" | sed "s/\"subjectSelector\":\[/\"subjectSelector\":[$socks_subjects,/")"
+	elif [ -n "$burst_observatory" ]; then
+		burst_observatory="$(printf '%s' "$burst_observatory" | sed "s/\"subjectSelector\":\[/\"subjectSelector\":[$socks_subjects,/")"
 	else
-		observatory="\"observatory\":{\"subjectSelector\":[$socks_subjects],\"probeUrl\":\"$(json_escape "$socks_probe_url")\",\"probeInterval\":\"${socks_probe_interval:-${socks_probe_min}m}\",\"enableConcurrency\":true},"
+		observatory="\"observatory\":{\"subjectSelector\":[$socks_subjects],\"probeUrl\":\"$(json_escape "$socks_probe_url")\",\"probeInterval\":\"${socks_probe_interval:-${socks_probe_min}m}\",\"enableConcurrency\":${socks_probe_concurrency:-true}},"
 	fi
 fi
 

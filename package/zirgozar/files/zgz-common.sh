@@ -552,8 +552,13 @@ json_top_value() {
 		}
 		kind = "x"; s = ""
 		while (i <= n && substr(buf, i, 1) !~ /[],} \t\r\n]/) { s = s substr(buf, i, 1); i++ }
-		if (s == "") bad = 1
+		if (s == "" || !literalok(s)) bad = 1
 		return s
+	}
+	# A bare JSON value. Anything else - an unquoted word, a broken number -
+	# is not JSON, and the whole document is refused below.
+	function literalok(s) {
+		return s ~ /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)$/
 	}
 	{ buf = buf $0 }
 	END {
@@ -561,17 +566,32 @@ json_top_value() {
 		skipws()
 		if (substr(buf, i, 1) != "{") exit
 		i++
-		while (i <= n && !bad) {
-			skipws(); c = substr(buf, i, 1)
-			if (c == "}") { closed = 1; break }
-			if (c == ",") { i++; continue }
-			if (c != "\"") { bad = 1; break }
+		skipws()
+		if (substr(buf, i, 1) == "}") { i++; closed = 1 }
+		while (i <= n && !bad && !closed) {
+			if (substr(buf, i, 1) != "\"") { bad = 1; break }
 			k = readstr(); skipws()
-			if (substr(buf, i, 1) != ":") { bad = 1; break }
-			i++
-			v = readvalue()
+			if (bad || substr(buf, i, 1) != ":") { bad = 1; break }
+			i++; v = readvalue()
+			if (bad) break
 			if (k == key) { val = v; vk = kind; hit = 1 }
+			skipws()
+			c = substr(buf, i, 1)
+			# A member is followed by exactly one comma and another member,
+			# or by the closing brace. A missing comma, a trailing comma and
+			# any other text all make the whole document unusable.
+			if (c == ",") {
+				i++; skipws()
+				if (substr(buf, i, 1) == "}" || i > n) { bad = 1; break }
+				continue
+			}
+			if (c == "}") { i++; closed = 1; break }
+			bad = 1
 		}
+		# Nothing may follow the object: a second document, a comment, or
+		# anything else means this was not one JSON object.
+		skipws()
+		if (i <= n) bad = 1
 		if (bad || !closed || !hit || (vk == "x" && val == "null")) exit
 		print val
 	}' "$1" 2>/dev/null

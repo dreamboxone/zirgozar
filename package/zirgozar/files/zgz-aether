@@ -7,12 +7,14 @@ set -e
 MODE="${1:-}"
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 NODE="$ZGZ_ETC/bridge.json"
+# One field of bridge.json, always through the strict scanner in zgz-common.sh.
+# It used to prefer jsonfilter when present, so a router with jsonfilter and a
+# router without could read a malformed document differently. The modes had
+# already been read strictly by aether_field; now every field is.
 get() {
-	if command -v jsonfilter >/dev/null 2>&1; then
-		jsonfilter -i "$NODE" -e "@.$1" 2>/dev/null || true
-	else
-		json_top_value "$NODE" "$1"
-	fi
+	case "$1" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	json_top_value "$NODE" "$1"
+	return 0
 }
 note() { echo "Aether: $*" >&2; }
 # Does this Aether list the flag? Whole flag only: --tor must not be found in --tor-only.
@@ -244,20 +246,29 @@ fi
 # Tor chain + Psiphon chain, Tor reverse + Psiphon chain and Tor chain + Psiphon
 # reverse all work (real Aether 2.4: only two reverse carriers are refused, and
 # "only" runs without the tunnel). COMBO was decided above.
+# Every port the tunnel will listen on, for this mode. A single transport has
+# three; a combination owns five. This check runs for both: it used to run only
+# inside the combination, so a single Aether could collide with the SOCKS,
+# HTTP, DNS or API listener without being told.
+TORPORT="$(cfg aether_tor_port 10811)"; PSIPORT="$(cfg aether_psiphon_port 10812)"
 if [ -n "$COMBO" ]; then
-	TORPORT="$(cfg aether_tor_port 10811)"; PSIPORT="$(cfg aether_psiphon_port 10812)"
-	for _port in "$TORPORT" "$PSIPORT"; do
-		valid_port "$_port" || fail 'Invalid Aether SOCKS port.'
-	done
+	for _port in "$TORPORT" "$PSIPORT"; do valid_port "$_port" || fail 'Invalid Aether SOCKS port.'; done
+fi
+_AETHER_LISTEN_PORTS="$PORT $UPORT $AUXPORT"
+[ -z "$COMBO" ] || _AETHER_LISTEN_PORTS="$_AETHER_LISTEN_PORTS $TORPORT $PSIPORT"
+for _opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_port node_http_port; do
+	_other="$(cfg "$_opt" '')"
+	valid_port "$_other" || continue
+	ports_distinct "$_other" $_AETHER_LISTEN_PORTS || fail "An Aether port is already the router's $_opt ($_other); give Aether ports of their own."
+done
+for _other in $(uci -q show zirgozar 2>/dev/null | sed -n "s/^.zirgozar\.socks[^.]*\.\(port\|http_port\)='\{0,1\}\([0-9][0-9]*\)'\{0,1\}$/\2/p"); do
+	valid_port "$_other" || continue
+	ports_distinct "$_other" $_AETHER_LISTEN_PORTS || fail "An Aether port is already a SOCKS or HTTP port of the router ($_other); give Aether ports of their own."
+done
+if [ -n "$COMBO" ]; then
 	# Five listeners are in play: the balancer's door (the bridge port, held by
 	# the router's core), the exit-node entrance, and Aether's three proxies.
 	ports_distinct "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT" || fail 'Aether, its exit-node, Tor and Psiphon need different SOCKS ports.'
-	# None of them may be a port the router uses for something else either.
-	for _opt in tproxy_port redir_port dns_port dnsmasq_port api_port node_socks_port node_http_port; do
-		_other="$(cfg "$_opt" '')"
-		valid_port "$_other" || continue
-		ports_distinct "$_other" "$PORT" "$UPORT" "$AUXPORT" "$TORPORT" "$PSIPORT" || fail "An Aether port is already the router's $_opt ($_other); give Tor and Psiphon ports of their own."
-	done
 	# What this Aether can do, said before it is started and not after it fails.
 	if [ "$TOR" != off ]; then
 		help_has --tor-bind || fail 'This Aether build cannot give Tor a port of its own (--tor-bind); Aether 2.4.0 or later is needed.'
