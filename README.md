@@ -7,8 +7,8 @@
 <h3 align="center">فیلترشکن سراسری برای روتر OpenWrt</h3>
 
 <p align="center">
-  <a href="https://github.com/dreamboxone/zirgozar/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/dreamboxone/zirgozar?style=for-the-badge&color=0b3d91&label=release&cacheSeconds=300"></a>
-  <a href="https://github.com/dreamboxone/zirgozar/releases"><img alt="downloads" src=".github/badges/downloads.svg"></a>
+  <a href="https://github.com/ysa-py/zirgozar/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/ysa-py/zirgozar?style=for-the-badge&color=0b3d91&label=release&cacheSeconds=300"></a>
+  <a href="https://github.com/ysa-py/zirgozar/releases"><img alt="downloads" src=".github/badges/downloads.svg"></a>
   <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%2025.12-00B5E2?style=for-the-badge&logo=openwrt&logoColor=white">
   <img alt="Xray" src="https://img.shields.io/badge/core-Xray-7c3aed?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-AGPL--3.0-16a34a?style=for-the-badge"></a>
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dreamboxone/zirgozar/releases/latest">⬇️ <b>دانلود آخرین نسخه</b></a> ·
+  <a href="https://github.com/ysa-py/zirgozar/releases/latest">⬇️ <b>دانلود آخرین نسخه</b></a> ·
   <a href="README.md">🇮🇷 <b>فارسی</b></a> ·
   <a href="README.en.md">🇬🇧 <b>English</b></a> ·
   <a href="README.zh.md"><b>简体中文</b></a> ·
@@ -145,7 +145,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
   . /etc/openwrt_release
   install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
   trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
+  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/ysa-py/zirgozar/releases/latest
   tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
   case "$tag" in v[0-9]*) ;; *) echo 'Could not determine the latest release.' >&2; exit 1 ;; esac
   version="${tag#v}"
@@ -172,7 +172,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
   . /etc/openwrt_release
   install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
   trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
+  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/ysa-py/zirgozar/releases/latest
   tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
   case "$tag" in v[0-9]*) ;; *) echo 'Could not determine the latest release.' >&2; exit 1 ;; esac
   version="${tag#v}"
