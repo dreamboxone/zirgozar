@@ -30,7 +30,8 @@ case "$MODE" in version|--version) "$BIN" --version; exit $? ;; esac
 # owns the observatory, and how close is this node to the restart guard?
 #   diag    one key=value per line; always exits 0
 #   health  probes each combo exit through its own loopback SOCKS port;
-#           0 all healthy, 3 degraded (WARP answers), 2 WARP does not answer
+#           0 all healthy, 3 degraded (WARP answers), 4 degraded with
+#           fallback=none, 2 WARP does not answer
 if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	_aether_type="$(json_top_value "$NODE" type)"
 	_tor_raw="$(aether_field tor)"; _psi_raw="$(aether_field psiphon)"
@@ -68,15 +69,52 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	printf 'listener.tor=127.0.0.1:%s\n' "$_torp"
 	printf 'listener.psiphon=127.0.0.1:%s\n' "$_psip"
 	for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
-		if tcp_port_in_use "$_d_p"; then printf 'port.%s=in-use\n' "$_d_p"; else printf 'port.%s=free\n' "$_d_p"; fi
+		if tcp_port_in_use "$_d_p"; then printf 'tcp.%s=in-use\n' "$_d_p"; else printf 'tcp.%s=free\n' "$_d_p"; fi
 	done
+	# Aether's listeners are TCP. A UDP socket on the same number is legal and is
+	# surfaced separately rather than reported as a clash.
+	for _d_p in "$_bridge" "$_up" "$_aux" "$_torp" "$_psip"; do
+		if udp_port_in_use "$_d_p"; then printf 'udp.%s=in-use\n' "$_d_p"; else printf 'udp.%s=free\n' "$_d_p"; fi
+	done
+	printf 'listener.protocol=tcp\n'
 	if [ -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || command -v psiphon-tunnel-core >/dev/null 2>&1; then printf 'helper.psiphon=1\n'; else printf 'helper.psiphon=0\n'; fi
 	if [ -x "${BIN%/*}/pt/lyrebird" ] || command -v lyrebird >/dev/null 2>&1; then printf 'helper.lyrebird=1\n'; else printf 'helper.lyrebird=0\n'; fi
 	printf 'probe.url=%s\n' "$_probe_url"
 	printf 'probe.timeout=%s\n' "$_probe_to"
 	printf 'probe.interval=%s\n' "$(cfg aether_combo_probe_interval 30s)"
 	printf 'probe.strategy=%s\n' "$(cfg aether_combo_strategy leastPing)"
-	printf 'probe.fallback=%s\n' "$(cfg aether_combo_fallback combo-warp)"
+	_fallback="$(cfg aether_combo_fallback combo-warp)"
+	case "$_fallback" in combo-warp|none) : ;; *) _fallback=combo-warp ;; esac
+	printf 'probe.fallback=%s\n' "$_fallback"
+	printf 'fallback.mode=%s\n' "$_fallback"
+	if [ "$_fallback" = none ]; then
+		printf 'fallback.impact=chain exits shed and no rescue; traffic on a failed exit is lost\n'
+	else
+		printf 'fallback.impact=chain exits shed to combo-warp; the tunnel stays up\n'
+	fi
+	if [ "$_tor" = reverse ] || [ "$_psi" = reverse ]; then
+		printf 'fallback.reverse=none: a failed reverse carrier breaks ingress; combo-warp cannot replace it\n'
+	fi
+	# Actionable hints, not just state. Each is emitted only when it applies.
+	_hint_n=0
+	_hint_ps="$(if [ -x "${BIN%/*}/pt/psiphon-tunnel-core" ] || command -v psiphon-tunnel-core >/dev/null 2>&1; then echo 0; else echo 1; fi)"
+	_hint_lb="$(if [ -x "${BIN%/*}/pt/lyrebird" ] || command -v lyrebird >/dev/null 2>&1; then echo 0; else echo 1; fi)"
+	[ "$_hint_ps" = 0 ] || printf 'remediation.psiphon=install the Aether release that carries pt/psiphon-tunnel-core beside the binary\n'
+	if [ "$_hint_lb" = 1 ] && { [ "$_tor" = reverse ] || [ "$_tor" = chain ]; }; then
+		printf 'remediation.lyrebird=Tor bridges need pt/lyrebird; without it Tor works only where it is not blocked\n'; _hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_kind" = combo ] && [ "$_fallback" = none ]; then
+		printf 'remediation.fallback=combo-warp is recommended; none drops traffic when a chain exit fails\n'; _hint_n=$((_hint_n + 1))
+	fi
+	if [ "$_tor" = reverse ] || [ "$_psi" = reverse ]; then
+		printf 'remediation.reverse=a failed reverse carrier has no WARP rescue; fix its bridges/mode first\n'; _hint_n=$((_hint_n + 1))
+	fi
+	for _d_p in "$_aux" "$_torp" "$_psip"; do
+		if tcp_port_in_use "$_d_p"; then
+			printf 'remediation.port.%s=another process holds this port; free it or choose a different Aether port\n' "$_d_p"; _hint_n=$((_hint_n + 1))
+		fi
+	done
+	[ "$_hint_n" -gt 0 ] || printf 'remediation.none=none: every checked helper, listener and fallback is in order\n'
 	printf 'guard.enabled=%s\n' "$_guard"
 	printf 'guard.threshold=%s\n' "$_thr"
 	printf 'guard.window=%s\n' "$_win"
@@ -118,11 +156,26 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ]; then
 	elif [ "$_tor" = chain ] || [ "$_psi" = chain ]; then
 		_probe_exit tunnel "$_bridge"
 	fi
-	if [ "$_warp_ok" = 1 ]; then
-		[ "$_other_bad" = 1 ] && exit 3
-		exit 0
+	# The exit code says what a watchdog should do; the impact line says what the
+	# operator loses. Degraded with WARP fallback is survivable; the same
+	# degradation with fallback=none is not, and must not look identical.
+	_fallback="$(cfg aether_combo_fallback combo-warp)"
+	case "$_fallback" in combo-warp|none) : ;; *) _fallback=combo-warp ;; esac
+	printf 'fallback.mode=%s\n' "$_fallback"
+	if [ "$_warp_ok" != 1 ]; then
+		printf 'fallback.impact=unprotected: no exit answers, including combo-warp\n'
+		exit 2
 	fi
-	exit 2
+	if [ "$_other_bad" = 1 ]; then
+		if [ "$_fallback" = none ]; then
+			printf 'fallback.impact=fail-closed: a chain exit is degraded and the balancer has no fallback\n'
+			exit 4
+		fi
+		printf 'fallback.impact=degraded: traffic is shed to combo-warp\n'
+		exit 3
+	fi
+	printf 'fallback.impact=none: every active exit answers\n'
+	exit 0
 fi
 if [ "$MODE" = test ]; then
 	[ ! -d "$ZGZ_RUN/aether-scan.lock" ] || { echo -2; exit 0; }
@@ -553,7 +606,11 @@ fi
 # longer, up to a ceiling. A process that stayed up for the window starts a
 # fresh count. ZGZ_AETHER_RESTART_GUARD=0 turns it off (scan and tests do).
 aether_restart_guard() {
-	[ "${ZGZ_AETHER_RESTART_GUARD:-1}" = "1" ] || return 0
+	case "${ZGZ_AETHER_RESTART_GUARD:-1}" in
+		1|true|yes|on) : ;;
+		0|false|no|off) return 0 ;;
+		*) return 0 ;;
+	esac
 	[ "$MODE" = run ] || return 0
 	[ "$(cfg_bool aether_combo_restart_guard 1)" = "1" ] || return 0
 	local _rg_thr _rg_win _rg_max _rg_state _rg_now _rg_last _rg_count _rg_over _rg_delay _rg_cap
@@ -598,7 +655,6 @@ aether_restart_guard() {
 		[ "$_rg_delay" -le 0 ] || sleep "$_rg_delay"
 	fi
 }
-aether_restart_guard
 _waited=0; _wait_max="${ZGZ_AETHER_PORT_WAIT:-6}"
 case "$_wait_max" in ''|*[!0-9]*) _wait_max=6 ;; esac
 while :; do
@@ -619,5 +675,8 @@ done
 [ "$(get ech)" != 1 ] || set -- "$@" --ech auto
 [ -z "$(get ech_config)" ] || set -- "$@" --ech "$(get ech_config)"
 [ -z "$API_ADDRESS" ] || set -- "$@" "$API_FLAG" "$API_ADDRESS"
+# Only a command that passed every check reaches the guard: a bad setting must
+# fail once, not write restart state or sleep on every edit.
+aether_restart_guard
 log "Aether: start id=$ID kind=$(aether_combo_kind "$TOR" "$PSIPHON") tor=$TOR psiphon=$PSIPHON protocol=$PROTO transport=$TRANSPORT listeners=bridge:$PORT upstream:$UPORT warp:$AUXPORT tor:$TORPORT psiphon:$PSIPORT"
 exec "$@"

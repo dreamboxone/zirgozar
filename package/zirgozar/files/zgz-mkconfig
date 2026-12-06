@@ -1204,13 +1204,28 @@ _all_bal="$balancing_entries"
 # adds the combo subjects to the one probe that exists.
 probe_add_subject() {
 	local _pas_quote _pas_escaped
+	case "$1" in ''|*[!A-Za-z0-9_.:/-]*) return 0 ;; esac
 	_pas_escaped="$(json_escape "$1")"
 	_pas_quote="\"$_pas_escaped\""
 	case ",$probe_subjects," in *",$_pas_quote,"*) return 0 ;; esac
 	probe_subjects="${probe_subjects:+$probe_subjects,}$_pas_quote"
 }
+# Subjects arrive either as a plain prefix (the combination's "combo-") or as
+# an already-quoted JSON string from a SOCKS port's Auto Switch
+# ("socks1-sw-"). One merge path handles both, strips the quotes, refuses a
+# token that could not be a subject, and never emits a duplicate or an empty
+# element - a repeated selector entry would weight an exit twice.
+probe_merge_quoted() {
+	local _pmq_item
+	for _pmq_item in $(printf '%s' "$1" | tr ',' ' '); do
+		_pmq_item="$(printf '%s' "$_pmq_item" | tr -d '\t')"
+		_pmq_item="${_pmq_item#\"}"; _pmq_item="${_pmq_item%\"}"
+		case "$_pmq_item" in ''|*[!A-Za-z0-9_.:/-]*) continue ;; esac
+		probe_add_subject "$_pmq_item"
+	done
+}
 if [ "$probe_owner" = balancing ]; then
-	[ -z "$socks_subjects" ] || probe_subjects="$probe_subjects,$socks_subjects"
+	[ -z "$socks_subjects" ] || probe_merge_quoted "$socks_subjects"
 elif [ -n "$socks_probe_url" ]; then
 	probe_owner=auto
 	probe_kind=observatory
@@ -1219,7 +1234,8 @@ elif [ -n "$socks_probe_url" ]; then
 	# interval is the only explicit one in this case; 1m remains the fallback.
 	probe_interval="${socks_probe_interval:-${_co_iv:-1m}}"
 	probe_concurrency="${socks_probe_concurrency:-true}"
-	probe_subjects="$socks_subjects"
+	probe_subjects=""
+	probe_merge_quoted "$socks_subjects"
 elif [ "$aether_combo_on" = 1 ]; then
 	probe_owner=combo
 	probe_kind=observatory

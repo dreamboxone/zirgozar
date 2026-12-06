@@ -552,7 +552,10 @@ json_top_value() {
 				bad = 1; return s
 			}
 			if (c == "\"" ) { i++; return s }
-			if (c == "\n" || c == "\r" || c == "\t") { bad = 1; return s }
+			# A JSON string may not hold a raw control character. A line feed
+			# was the one that could hide a mode; every control rune is refused
+			# here, so the answer cannot depend on which of them came first.
+			if (index(CTRL, c)) { bad = 1; return s }
 			s = s c; i++
 		}
 		bad = 1
@@ -587,6 +590,8 @@ json_top_value() {
 	# raw newline inside a string, which is not JSON.
 	{ buf = buf (NR > 1 ? "\n" : "") $0 }
 	END {
+		CTRL = ""
+		for (j = 1; j < 32; j++) CTRL = CTRL sprintf("%c", j)
 		n = length(buf); i = 1; bad = 0; closed = 0
 		skipws()
 		if (substr(buf, i, 1) != "{") exit
@@ -720,6 +725,30 @@ tcp_port_in_use() {
 				    h == "0000000000000000FFFF00000100007F" || h == "0000000000000000FFFF000000000000") f = 1
 			}
 			END { exit !f }' "$_pu_f" && return 0
+	done
+	return 1
+}
+
+# The same question for UDP. Aether's listeners are TCP (SOCKS), so a UDP
+# socket on one of its ports is not a conflict - but it is worth seeing in
+# `diag`, and any future UDP inbound must not be reported as free just because
+# the TCP table is empty. Only wildcard and loopback binds count, as above.
+udp_port_in_use() {
+	local _uu_hex _uu_f
+	valid_port "$1" || return 1
+	_uu_hex="$(printf '%04X' "$1")"
+	for _uu_f in /proc/net/udp /proc/net/udp6; do
+		[ -r "$_uu_f" ] || continue
+		awk -v p="$_uu_hex" '
+			$4 == "07" {
+				n = split($2, a, ":")
+				if (a[n] != p) next
+				h = a[1]
+				if (h == "00000000" || h == "0100007F" ||
+				    h == "00000000000000000000000000000000" || h == "00000000000000000000000001000000" ||
+				    h == "0000000000000000FFFF00000100007F" || h == "0000000000000000FFFF000000000000") f = 1
+			}
+			END { exit !f }' "$_uu_f" && return 0
 	done
 	return 1
 }

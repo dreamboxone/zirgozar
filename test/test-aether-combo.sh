@@ -92,6 +92,11 @@ check "$(aether_field tor)" chain 'an escaped backslash before the field is vali
 bridge_json '{"type":"aether","name":"تور و سایفون","tor":"chain","psiphon":"chain"}'
 check "$(aether_field tor)" chain 'UTF-8 text before the field does not change it'
 check "$(aether_combo && echo yes || echo no)" yes 'UTF-8 text does not hide a combination'
+bridge_json "$(printf '{"type":"aether","tor":"ch\001ain","psiphon":"chain"}')"
+check "$(aether_field tor)" '' 'a raw control character invalidates a string'
+check "$(aether_combo && echo yes || echo no)" no 'a control character cannot make a combination'
+bridge_json '{"type":"aether","tor":"ch\u0001ain","psiphon":"chain"}'
+case "$(aether_field tor)" in chain|reverse|only|off|'') bad 'a control escape was accepted as a mode' ;; *) ok 'a control escape never becomes a valid mode' ;; esac
 bridge_json '{"type":"aether","tor":"ch
 ain","psiphon":"chain"}'
 check "$(aether_field tor)" '' 'a raw newline inside a string is not JSON'
@@ -361,6 +366,11 @@ rig_set aether_combo_strategy leastPing
 grep -Fq 'subjectSelector\":\[' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && bad 'a sed-style subjectSelector injection is still in the generator' || ok 'subjects are assembled, not injected with sed'
 grep -q 'socks_probe_min' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && bad 'an Auto Switch testing time is still used as the probe interval' || ok 'probe interval no longer falls back to the testing time'
 grep -Fq 'socks_probe_interval:-${_co_iv:-1m}' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && ok 'Auto Switch keeps its address and inherits the explicit combo interval' || bad 'Auto Switch interval precedence is missing'
+grep -Fq 'probe_merge_quoted()' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && ok 'quoted Auto Switch subjects use the unique merge path' || bad 'no quoted subject merge path'
+grep -Fq 'probe_subjects="$probe_subjects,$socks_subjects"' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && bad 'a raw comma merge can duplicate a subject' || ok 'no raw comma merge can duplicate a subject'
+grep -Fq 'probe_subjects=""\n\tprobe_merge_quoted' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" || grep -Fq 'probe_merge_quoted "$socks_subjects"' "$RIG_SRC/package/zirgozar/files/zgz-mkconfig" && ok 'the Auto Switch owner rebuilds its subject list through the merge' || bad 'the Auto Switch owner bypasses the merge'
+grep -Fq 'index(CTRL, c)' "$RIG_SRC/package/zirgozar/files/zgz-common.sh" && ok 'every raw control character invalidates a string' || bad 'only newline is refused'
+grep -Fq 'udp_port_in_use()' "$RIG_SRC/package/zirgozar/files/zgz-common.sh" && ok 'UDP sockets have their own visibility check' || bad 'UDP visibility is missing'
 
 echo "== the bridge port is only the balancer's door in a combination"
 use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=reverse'
@@ -399,10 +409,29 @@ for line in 'combo.kind=combo' 'combo.active=1' 'tor.mode=chain' 'psiphon.mode=c
  'probe.strategy=leastPing' 'probe.fallback=combo-warp' 'guard.enabled=1' 'helper.psiphon=1'; do
 	grep -qx "$line" "$WORK/diag.out" && ok "diag reports $line" || bad "diag is missing $line"
 done
-grep -Eq '^port\.1081[012]=(free|in-use)$' "$WORK/diag.out" && ok 'diag states whether each listener is free' || bad 'diag omits listener state'
+grep -Eq '^tcp\.1081[012]=(free|in-use)$' "$WORK/diag.out" && ok 'diag states whether each TCP listener is free' || bad 'diag omits TCP listener state'
+grep -Eq '^udp\.1081[012]=(free|in-use)$' "$WORK/diag.out" && ok 'diag separates UDP sockets from TCP listeners' || bad 'diag omits UDP state'
+grep -qx 'listener.protocol=tcp' "$WORK/diag.out" && ok 'diag names the listener protocol' || bad 'diag does not name the protocol'
+grep -qx 'fallback.mode=combo-warp' "$WORK/diag.out" && ok 'diag states the configured fallback' || bad 'diag omits the fallback'
+grep -q '^fallback.impact=' "$WORK/diag.out" && ok 'diag explains what the fallback protects' || bad 'diag has no fallback impact'
+grep -Eq '^remediation\.|^hint\.' "$WORK/diag.out" && ok 'diag carries remediation hints' || bad 'diag has no remediation hints'
 "$ZGZ_LIB/zgz-aether" health > "$WORK/health.out" 2>"$WORK/health.err"; rc=$?
 [ "$rc" = 2 ] && ok 'health exits 2 when combo-warp does not answer' || bad "health returned $rc, expected 2"
 grep -Eq '^health\.warp=(down|unknown)' "$WORK/health.out" && ok 'health names the WARP exit it could not reach' || bad 'health output is not actionable'
+grep -qx 'fallback.mode=combo-warp' "$WORK/health.out" && ok 'health states the active fallback mode' || bad 'health omits the fallback mode'
+grep -q 'fallback.impact=unprotected' "$WORK/health.out" && ok 'health says the tunnel is unprotected when no exit answers' || bad 'health does not explain the loss'
+rig_set aether_combo_fallback none
+"$ZGZ_LIB/zgz-aether" health > "$WORK/health-none.out" 2>/dev/null; rc=$?
+[ "$rc" = 2 ] && ok 'with fallback none and no listener, health still reports WARP down first' || bad "health with fallback none returned $rc"
+grep -qx 'fallback.mode=none' "$WORK/health-none.out" && ok 'fallback none is reported by name' || bad 'fallback none is not reported'
+grep -Fq 'exit 4' "$RIG_SRC/package/zirgozar/files/zgz-aether" && grep -Fq 'fail-closed' "$RIG_SRC/package/zirgozar/files/zgz-aether" && ok 'a degraded exit under fail-closed has its own exit code' || bad 'exit 4 contract is missing'
+rig_set aether_combo_fallback combo-warp
+grep -q 'fallback.reverse=' "$WORK/diag.out" 2>/dev/null || { rig_set a1.note 'noop'; }
+# A reverse carrier cannot be rescued by WARP; diag must say so when relevant.
+use_link 'protocol=masque&transport=h2&tor=reverse&psiphon=chain'
+"$ZGZ_LIB/zgz-aether" diag > "$WORK/diag-rev.out" 2>/dev/null
+grep -q '^fallback.reverse=' "$WORK/diag-rev.out" && ok 'diag warns that WARP cannot replace a reverse carrier' || bad 'reverse carrier fallback limit is not explained'
+use_link "$COMBO_LINK"
 
 echo "== restart guard: a crash loop waits instead of hammering procd"
 unset ZGZ_AETHER_RESTART_GUARD
@@ -416,6 +445,15 @@ run_aether; run_aether; run_aether
 _count="$(awk '{print $2}' "$ZGZ_RUN/aether-restart.state" 2>/dev/null)"
 [ "${_count:-0}" -ge 3 ] && ok 'rapid starts are counted in the guard state' || bad "guard state count is '${_count:-}'"
 grep -Fq 'rapid restart' "$ZGZ_LOG" && ok 'the guard writes an actionable restart warning' || bad 'the guard did not warn about the loop'
+# The guard runs only after every check and after the argv is final.
+_guard_line="$(grep -n '^aether_restart_guard$' "$RIG_SRC/package/zirgozar/files/zgz-aether" | head -1 | cut -d: -f1)"
+_api_line="$(grep -n 'API_ADDRESS\" \"$API_FLAG\|\"$API_FLAG\" \"$API_ADDRESS' "$RIG_SRC/package/zirgozar/files/zgz-aether" | tail -1 | cut -d: -f1)"
+if [ -n "$_guard_line" ] && [ -n "$_api_line" ] && [ "$_guard_line" -gt "$_api_line" ]; then ok 'the guard runs after the command is fully validated'; else bad 'the guard can sleep before validation'; fi
+grep -Fq '0|false|no|off) return 0' "$RIG_SRC/package/zirgozar/files/zgz-aether" && ok 'the environment toggle accepts true/false as well as 1/0' || bad 'the environment toggle is numeric only'
+# Turning it off must not write state.
+rm -f "$ZGZ_RUN/aether-restart.state"
+ZGZ_AETHER_RESTART_GUARD=false run_aether
+[ ! -e "$ZGZ_RUN/aether-restart.state" ] && ok 'a false environment toggle writes no restart state' || bad 'guard state was written while disabled'
 unset ZGZ_AETHER_RESTART_SLEEP_MAX
 rig_set aether_combo_restart_guard 1
 export ZGZ_AETHER_RESTART_GUARD=0
