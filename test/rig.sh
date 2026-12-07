@@ -14,10 +14,17 @@
 # that reimplements what it is testing proves only that two things agree.
 
 RIG_SRC="$(cd "$(dirname "$0")/.." && pwd)"
-RIG="${RIG_ROOT:-${TMPDIR:-/tmp}/zgz-rig}"
+# The default root is per user: a suite run under sudo leaves a root-owned tree
+# behind, and a later suite run as an ordinary user could neither remove nor
+# rewrite it ("Permission denied" on every file). One tree per uid cannot clash.
+RIG="${RIG_ROOT:-${TMPDIR:-/tmp}/zgz-rig-$(id -u 2>/dev/null || echo 0)}"
 
 rig_setup() {
-	rm -rf "$RIG"
+	rm -rf "$RIG" 2>/dev/null || true
+	if [ -e "$RIG" ] && [ ! -w "$RIG" ]; then
+		# A tree we cannot remove (left by another user): start a fresh one.
+		RIG="$(mktemp -d "${TMPDIR:-/tmp}/zgz-rig.XXXXXX")"
+	fi
 	mkdir -p "$RIG/lib" "$RIG/etc" "$RIG/run" "$RIG/bin" "$RIG/core" "$RIG/var/etc"
 
 	for f in "$RIG_SRC"/package/zirgozar/files/zgz-*; do

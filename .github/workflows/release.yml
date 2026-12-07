@@ -335,7 +335,7 @@ jobs:
       - name: Test dpi diagnosis
         run: |
           set -euo pipefail
-          timeout -k 5 90 sh test/test-dpi.sh
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-dpi" timeout -k 5 90 sh test/test-dpi.sh
 
       - name: Test exit-cache
         run: |
