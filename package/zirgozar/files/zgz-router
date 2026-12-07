@@ -550,7 +550,7 @@ cmd_restore() {
 		return 1
 	fi
 	# Unpacked in memory beside the file itself.
-	_size="$(printf '%s\n' "$_list" | awk '$3 ~ /^[0-9]+$/ { s += $3 } END { print s + 0 }')"
+	_size="$(printf '%s\n' "$_list" | awk '$3 ~ /^[0-9]+$/ { s += $3 } END { printf "%.0f\n", s + 0 }')"
 	_need=$(( _size + ZGZ_SPACE_MARGIN ))
 	_free="$(free_bytes "$(dirname "$_in")")"
 	if [ "$_free" -lt "$_need" ]; then

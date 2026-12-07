@@ -332,6 +332,11 @@ jobs:
             PATH="$PATH" \
             timeout -k 5 90 sh test/test-l2tp.sh
 
+      - name: Test dpi diagnosis
+        run: |
+          set -euo pipefail
+          timeout -k 5 90 sh test/test-dpi.sh
+
       - name: Test exit-cache
         run: |
           set -euo pipefail

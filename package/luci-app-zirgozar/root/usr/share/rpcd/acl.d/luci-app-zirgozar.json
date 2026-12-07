@@ -7,7 +7,8 @@
 				"luci-rpc": [ "getHostHints" ]
 			},
 			"file": {
-				"/tmp/zirgozar-backup.tar": [ "read" ]
+				"/tmp/zirgozar-backup.tar": [ "read" ],
+				"/var/run/zirgozar/dpi.json": [ "read" ]
 			},
 			"uci": [ "zirgozar", "zirgozar_server" ]
 		},

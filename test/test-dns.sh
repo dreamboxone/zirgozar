@@ -196,6 +196,7 @@ rig_clear
 rig_set route_ir 1
 rig_set route_ir_pre 1
 rig_set dns_mode dnsmasq
+rig_set firewall_backend nft
 rig_set direct_dns_protocol udp
 rig_set direct_dns 192.0.2.53
 rig_set encrypted_dns_policy proxy

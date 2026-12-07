@@ -1799,7 +1799,7 @@ free_bytes() {
 		_p="$_q"
 	done
 	[ -n "$_p" ] || _p=/
-	df -k "$_p" 2>/dev/null | awk 'NR > 1 && $4 ~ /^[0-9]+$/ { print $4 * 1024; f = 1; exit } END { if (!f) print 0 }'
+	df -k "$_p" 2>/dev/null | awk 'NR > 1 && $4 ~ /^[0-9]+$/ { printf "%.0f\n", $4 * 1024; f = 1; exit } END { if (!f) print 0 }'
 	return 0
 }
 
