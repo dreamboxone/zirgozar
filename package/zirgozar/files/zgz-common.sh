@@ -1249,13 +1249,16 @@ aether_health_state_write() {
 	return 0
 }
 
-# A directory lock with the holder's pid inside. mkdir is atomic; a lock
-# whose holder is gone is taken over by renaming it away first (only one
-# contender's rename can succeed), and a lock that cannot be had in TRIES
-# seconds is reported, never broken while its holder is alive.
+# A directory lock with the holder's pid inside. mkdir is atomic. A lock whose
+# holder is gone is removed only by the one contender that holds DIR.reap, and
+# only after it has read the pid AGAIN inside that mutex: between "I saw a dead
+# holder" and "I remove the lock" the lock may have been released and taken by
+# somebody else, and removing (or renaming away) that one would put two
+# holders in the critical section and silently lose a count. A lock that cannot
+# be had in TRIES seconds is reported, never broken while its holder is alive.
 # aether_lock_acquire DIR [TRIES]   0 got it, 1 did not
 aether_lock_acquire() {
-	local _lk_d="$1" _lk_tries="${2:-5}" _lk_p _lk_n=0 _lk_old
+	local _lk_d="$1" _lk_tries="${2:-5}" _lk_p _lk_q _lk_n=0 _lk_v=0
 	case "$_lk_tries" in ''|*[!0-9]*) _lk_tries=5 ;; esac
 	while :; do
 		if mkdir "$_lk_d" 2>/dev/null; then
@@ -1263,16 +1266,28 @@ aether_lock_acquire() {
 			rm -f "$_lk_d/pid" 2>/dev/null; rmdir "$_lk_d" 2>/dev/null
 			return 1
 		fi
-		[ -d "$_lk_d" ] && [ ! -L "$_lk_d" ] || return 1
+		# Something that is not a directory (or a link) in the way is final.
+		if [ -L "$_lk_d" ] || { [ -e "$_lk_d" ] && [ ! -d "$_lk_d" ]; }; then return 1; fi
+		# Released between our mkdir and this test: just try again (bounded,
+		# in case the parent directory is what is missing).
+		if [ ! -d "$_lk_d" ]; then
+			_lk_v=$((_lk_v + 1)); [ "$_lk_v" -le 50 ] || return 1
+			continue
+		fi
 		_lk_p="$(cat "$_lk_d/pid" 2>/dev/null)"
 		case "$_lk_p" in ''|*[!0-9]*) _lk_p='' ;; esac
 		if { [ -n "$_lk_p" ] && ! kill -0 "$_lk_p" 2>/dev/null; } || { [ -z "$_lk_p" ] && [ "$_lk_n" -ge 2 ]; }; then
-			if mv "$_lk_d" "$_lk_d.stale.$$" 2>/dev/null; then
-				_lk_old="$(cat "$_lk_d.stale.$$/pid" 2>/dev/null)"
-				if [ "$_lk_old" = "$_lk_p" ]; then rm -rf "$_lk_d.stale.$$"
-				else mv "$_lk_d.stale.$$" "$_lk_d" 2>/dev/null || rm -rf "$_lk_d.stale.$$"; fi
+			if mkdir "$_lk_d.reap" 2>/dev/null; then
+				_lk_q="$(cat "$_lk_d/pid" 2>/dev/null)"
+				case "$_lk_q" in ''|*[!0-9]*) _lk_q='' ;; esac
+				if [ -d "$_lk_d" ] && [ ! -L "$_lk_d" ] && { { [ -n "$_lk_q" ] && ! kill -0 "$_lk_q" 2>/dev/null; } || { [ -z "$_lk_q" ] && [ "$_lk_n" -ge 2 ]; }; }; then
+					rm -f "$_lk_d/pid" 2>/dev/null; rmdir "$_lk_d" 2>/dev/null
+				fi
+				rmdir "$_lk_d.reap" 2>/dev/null
 				continue
 			fi
+			# A reaper that died leaves its mutex behind; one a minute old is not working.
+			if [ -n "$(find "$_lk_d.reap" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$_lk_d.reap" 2>/dev/null; fi
 		fi
 		[ "$_lk_n" -lt "$_lk_tries" ] || return 1
 		_lk_n=$((_lk_n + 1)); sleep 1

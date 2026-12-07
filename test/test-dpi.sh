@@ -220,6 +220,53 @@ rig_set enabled 0
 "$DPI" auto >/dev/null
 [ ! -e "$ZGZ_RUN/initd.calls" ] && ok 'a switched-off tunnel is not started by auto' || bad 'auto restarted a switched-off tunnel'
 
+# severity: a filter that cuts nearly everything by name asks for the
+# aggressive fragment profile; a few cut sites keep the balanced one.
+prof() { sed -n 's/.*"profile":"\([a-z]*\)".*/\1/p' "$ZGZ_RUN/dpi.json"; }
+"$DPI" diagnose ok.example >/dev/null;                                         check "$(prof)" none 'a healthy network asks for no profile'
+"$DPI" diagnose ok.example sni.example >/dev/null;                             check "$(prof)" balanced 'one cut site in two keeps the balanced profile'
+"$DPI" diagnose sni.example sni.example ok.example ok.example >/dev/null;       check "$(prof)" balanced 'half of the sites cut is still balanced'
+"$DPI" diagnose sni.example sni.example >/dev/null;                            check "$(prof)" balanced 'two sites are too few to call it severe'
+"$DPI" diagnose sni.example sni.example sni.example ok.example >/dev/null;      check "$(prof)" aggressive 'three in four cut by name is severe'
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["profile"]=="aggressive" and d["recommend"]["fragment"]==1' "$ZGZ_RUN/dpi.json" 2>/dev/null && ok 'and the result is still valid JSON' || bad 'profile broke the JSON'
+
+# apply: the profile is a step up from the shipped default, and only from it.
+rig_set dpi_auto 0; rig_set enabled 1; rig_set fragment 0; rig_set dpi_profile auto
+rig_set fragment_lengths '3-5,6-8,10-20'; rig_set fragment_delays '10-20'; rig_set fragment_maxSplit '3-6'
+rm -f "$ZGZ_RUN/uci.calls" "$ZGZ_RUN/initd.calls"
+out="$("$DPI" apply)"
+case "$out" in *'"changed":["fragment","fragment_profile"]'*) ok 'severe filtering turns on the fragment and raises the profile' ;; *) bad "severe apply: $out" ;; esac
+grep -q 'set zirgozar.config.fragment_lengths=1-2,2-4,4-8' "$ZGZ_RUN/uci.calls" && grep -q 'set zirgozar.config.fragment_delays=20-40' "$ZGZ_RUN/uci.calls" && grep -q 'set zirgozar.config.fragment_maxSplit=6-10' "$ZGZ_RUN/uci.calls" && ok 'all three profile options are written' || bad 'profile options not written'
+rm -f "$ZGZ_RUN/uci.calls"; rig_set fragment 1
+out="$("$DPI" apply)"
+case "$out" in *'"changed":["fragment_profile"]'*) ok 'with the fragment already on, only the profile moves' ;; *) bad "profile-only apply: $out" ;; esac
+rm -f "$ZGZ_RUN/uci.calls"
+rig_set fragment_lengths '7-9'
+out="$("$DPI" apply)"
+case "$out" in *'"changed":[]'*) ok 'a value the owner typed is never overwritten' ;; *) bad "custom apply: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and nothing is written' || bad 'wrote over a custom value'
+rig_set fragment_lengths '1-2,2-4,4-8'; rig_set fragment_delays '20-40'; rig_set fragment_maxSplit '6-10'
+out="$("$DPI" apply)"
+case "$out" in *'"changed":[]'*) ok 'the profile is never lowered or repeated' ;; *) bad "repeat apply: $out" ;; esac
+rig_set fragment_lengths '3-5,6-8,10-20'; rig_set fragment_delays '10-20'; rig_set fragment_maxSplit '3-6'
+rig_set dpi_profile off
+out="$("$DPI" apply)"
+case "$out" in *'"changed":[]'*) ok 'dpi_profile off keeps the profile where it is' ;; *) bad "profile off: $out" ;; esac
+rig_set dpi_profile auto
+
+# auto: a raised profile is applied on repeated evidence too, with a restart.
+rig_set dpi_auto 1; rig_set dpi_auto_confirm 1; rig_set fragment 1; rig_set enabled 1
+rm -f "$ZGZ_RUN/uci.calls" "$ZGZ_RUN/initd.calls" "$ZGZ_RUN/dpi.strikes"
+rig_set dpi_domains 'sni.example sni.example sni.example ok.example'
+out="$("$DPI" auto)"
+case "$out" in *'"changed":["fragment_profile"]'*) ok 'auto raises the profile although the fragment is already on' ;; *) bad "auto profile: $out" ;; esac
+check "$(cat "$ZGZ_RUN/initd.calls" 2>/dev/null)" restart 'and restarts the tunnel so that it is read'
+rm -f "$ZGZ_RUN/uci.calls" "$ZGZ_RUN/initd.calls"
+rig_set dpi_domains 'sni.example ok.example'
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"idle"'*) ok 'a mild filter with the fragment on stays idle' ;; *) bad "mild auto: $out" ;; esac
+rig_set dpi_auto 0; rig_set fragment 0; rig_set dpi_auto_confirm 2
+
 # history: one entry per measurement, valid JSON, bounded, oldest first.
 rm -f "$ZGZ_RUN/dpi.history"
 check "$("$DPI" history)" '[]' 'history is an empty array before any measurement'

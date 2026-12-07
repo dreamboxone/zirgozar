@@ -78,3 +78,43 @@ prints them as a JSON array, and LuCI's JSON-RPC answers `action dpi_history`
 the same. A filter that comes and goes (a bad evening, one uplink of two) looks
 different there from one that is always present. The file is in RAM, so it costs
 the flash nothing and is gone at reboot.
+
+## Severity-aware fragment profile
+
+A filter that cuts one site in seven and a filter that cuts nearly everything
+by name are not the same problem, and the same split is not always enough for
+both. Every measurement therefore also records `"profile"`:
+
+| `profile` | When |
+|---|---|
+| `none` | no site was cut by name |
+| `balanced` | some were, but fewer than three in four, or fewer than three sites were measured |
+| `aggressive` | at least three sites were measured and at least three in four of them were cut by name |
+
+`apply` (and `auto`, on the same repeated evidence as the fragment itself)
+turns the fragment on as before and, on `aggressive`, also moves the three
+fragment options from the shipped default
+
+```
+fragment_lengths  3-5,6-8,10-20     fragment_delays  10-20     fragment_maxSplit  3-6
+```
+
+to smaller pieces with a longer pause between them
+
+```
+fragment_lengths  1-2,2-4,4-8       fragment_delays  20-40     fragment_maxSplit  6-10
+```
+
+(`changed` then lists `"fragment_profile"`). It is deliberately cautious:
+
+* it acts only while all three options still hold the shipped default — a value
+  you typed is never overwritten;
+* it only goes up, never back down, and never repeats;
+* `option dpi_profile 'off'` (default `auto`) keeps it from happening at all;
+* like the fragment, it restarts the tunnel only from `auto`, only when the
+  main switch is on and the tunnel is running.
+
+The profile values are a heuristic for stateful filters that look only at the
+first segments of the hello; they are not measured, because the router's own
+measurement does not go through the fragment. If the aggressive profile is too
+slow on your uplink, set the three options yourself — that is then respected.
