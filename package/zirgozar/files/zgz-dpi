@@ -12,6 +12,14 @@
 #   zgz-dpi auto                    diagnose, and apply on repeated evidence
 #   zgz-dpi history                 the last measurements, as a JSON array
 #
+# Severity-aware fragment profile: when the filter cuts nearly every site by
+# name (at least three measured, three in four of them cut) the wider default
+# split is less likely to be enough, so `apply` also moves the fragment to the
+# `aggressive` profile - smaller pieces, a longer pause between them. It does
+# that only while the three fragment options still hold a built-in profile (a
+# value the owner typed is never overwritten), only upwards, and `option
+# dpi_profile 'off'` turns it off.
+#
 # "It does not work" has four very different causes, and each one has a
 # different cure:
 #
@@ -58,6 +66,42 @@ DPI_DOH="${ZGZ_DPI_DOH:-https://1.1.1.1/dns-query https://8.8.8.8/resolve https:
 # Chosen to be what the filters in question are known to act on, and to sit
 # on different networks, so one blocked address does not read as a verdict.
 DPI_DEFAULT_DOMAINS="www.cloudflare.com www.google.com www.youtube.com x.com www.instagram.com www.wikipedia.org telegram.org"
+
+# The two built-in fragment profiles: lengths|delays|maxSplit. `balanced` is
+# the shipped default of zirgozar.config.
+DPI_PROF_BALANCED="3-5,6-8,10-20|10-20|3-6"
+DPI_PROF_AGGRESSIVE="1-2,2-4,4-8|20-40|6-10"
+
+# dpi_profile_wanted <sni> <checked> -> none | balanced | aggressive
+dpi_profile_wanted() {
+	if [ "$1" -le 0 ]; then echo none
+	elif [ "$2" -ge 3 ] && [ $(($1 * 4)) -ge $(($2 * 3)) ]; then echo aggressive
+	else echo balanced; fi
+}
+
+# What the three options hold now: balanced, aggressive or custom. Unset is
+# the shipped default, which is balanced.
+dpi_profile_current() {
+	_pc_v="$(cfg fragment_lengths 3-5,6-8,10-20)|$(cfg fragment_delays 10-20)|$(cfg fragment_maxSplit 3-6)"
+	case "$_pc_v" in
+		"$DPI_PROF_BALANCED") echo balanced ;;
+		"$DPI_PROF_AGGRESSIVE") echo aggressive ;;
+		*) echo custom ;;
+	esac
+}
+
+# The profile the last measurement asks for, or "none".
+dpi_profile_recorded() {
+	_pr_p="$(sed -n 's/.*"profile":"\([a-z]*\)".*/\1/p' "$DPI_OUT" 2>/dev/null | head -n 1)"
+	case "$_pr_p" in balanced|aggressive) echo "$_pr_p" ;; *) echo none ;; esac
+}
+
+# 0 when the recorded profile is a step up that may be taken, 1 otherwise.
+dpi_profile_pending() {
+	[ "$(cfg dpi_profile auto)" != off ] || return 1
+	[ "$(dpi_profile_recorded)" = aggressive ] || return 1
+	[ "$(dpi_profile_current)" = balanced ]
+}
 
 # An address that is not the site. Private (a block page is served from
 # 10.10.34.x by Iranian ISPs), shared, loopback, link-local, multicast and
@@ -247,7 +291,8 @@ cmd_diagnose() {
 		_dg_advice="$_dg_advice$_dg_asep\"route_through_tunnel\""; _dg_asep=","
 	fi
 	_dg_now="$(date +%s)"
-	_dg_json="{\"time\":$_dg_now,\"summary\":{\"checked\":$((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)),\"ok\":$_dg_ok,\"dns_poisoned\":$_dg_dns,\"sni_filtered\":$_dg_sni,\"ip_blocked\":$_dg_ip,\"unclear\":$_dg_unc},\"recommend\":{\"fragment\":$_dg_frag},\"advice\":[$_dg_advice],\"results\":[$_dg_rows]}"
+	_dg_prof="$(dpi_profile_wanted "$_dg_sni" $((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)))"
+	_dg_json="{\"time\":$_dg_now,\"summary\":{\"checked\":$((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)),\"ok\":$_dg_ok,\"dns_poisoned\":$_dg_dns,\"sni_filtered\":$_dg_sni,\"ip_blocked\":$_dg_ip,\"unclear\":$_dg_unc},\"recommend\":{\"fragment\":$_dg_frag},\"profile\":\"$_dg_prof\",\"advice\":[$_dg_advice],\"results\":[$_dg_rows]}"
 
 	_dg_tmp="$DPI_OUT.$$"
 	printf '%s\n' "$_dg_json" > "$_dg_tmp" && mv -f "$_dg_tmp" "$DPI_OUT"
@@ -283,16 +328,27 @@ cmd_apply() {
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
 		return 1
 	fi
-	_ap_changed=""
+	_ap_changed=""; _ap_sep=""
 	if grep -q '"recommend":{"fragment":1}' "$DPI_OUT"; then
 		if [ "$(cfg_bool fragment 0)" = 1 ]; then
-			_ap_changed=""
+			:
 		elif uci -q set zirgozar.config.fragment=1 && uci -q commit zirgozar; then
-			_ap_changed='"fragment"'
+			_ap_changed='"fragment"'; _ap_sep=","
 			log "dpi: TCP fragment turned on - the TLS hello is being cut by name"
 		else
 			printf '{"ok":false,"error":"The setting could not be saved."}\n'
 			return 1
+		fi
+		if dpi_profile_pending; then
+			_ap_v="$DPI_PROF_AGGRESSIVE"
+			_ap_l="${_ap_v%%|*}"; _ap_r="${_ap_v#*|}"; _ap_d="${_ap_r%%|*}"; _ap_m="${_ap_r#*|}"
+			if uci -q set zirgozar.config.fragment_lengths="$_ap_l" && uci -q set zirgozar.config.fragment_delays="$_ap_d" && uci -q set zirgozar.config.fragment_maxSplit="$_ap_m" && uci -q commit zirgozar; then
+				_ap_changed="$_ap_changed$_ap_sep\"fragment_profile\""
+				log "dpi: fragment profile raised to aggressive - nearly every site is cut by name"
+			else
+				printf '{"ok":false,"error":"The setting could not be saved."}\n'
+				return 1
+			fi
 		fi
 	fi
 	printf '{"ok":true,"changed":[%s]}\n' "$_ap_changed"
@@ -323,7 +379,7 @@ cmd_auto() {
 		printf '{"ok":false,"error":"The measurement could not be made."}\n'
 		return 1
 	fi
-	if ! grep -q '"recommend":{"fragment":1}' "$DPI_OUT" || [ "$(cfg_bool fragment 0)" = 1 ]; then
+	if ! grep -q '"recommend":{"fragment":1}' "$DPI_OUT" || { [ "$(cfg_bool fragment 0)" = 1 ] && ! dpi_profile_pending; }; then
 		rm -f "$DPI_STRIKES"
 		printf '{"ok":true,"auto":"idle"}\n'
 		return 0
@@ -342,7 +398,7 @@ cmd_auto() {
 	rm -f "$DPI_STRIKES"
 	_au_res="$(cmd_apply)" || { printf '%s\n' "$_au_res"; return 1; }
 	case "$_au_res" in
-		*'"fragment"'*)
+		*'"fragment'*)
 			if [ "$(cfg_bool enabled 0)" = 1 ] && tunnel_running; then
 				log "dpi: restarting the tunnel to apply the fragment"
 				bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || true
