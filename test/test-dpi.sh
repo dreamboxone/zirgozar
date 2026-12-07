@@ -220,5 +220,19 @@ rig_set enabled 0
 "$DPI" auto >/dev/null
 [ ! -e "$ZGZ_RUN/initd.calls" ] && ok 'a switched-off tunnel is not started by auto' || bad 'auto restarted a switched-off tunnel'
 
+# history: one entry per measurement, valid JSON, bounded, oldest first.
+rm -f "$ZGZ_RUN/dpi.history"
+check "$("$DPI" history)" '[]' 'history is an empty array before any measurement'
+"$DPI" diagnose ok.example >/dev/null
+"$DPI" diagnose sni.example >/dev/null
+"$DPI" history > "$RIG/hist.json"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert len(d)==2 and d[0]["ok"]==1 and d[1]["sni_filtered"]==1 and d[0]["time"]<=d[1]["time"]' "$RIG/hist.json" 2>/dev/null && ok 'history holds each measurement, oldest first, as valid JSON' || bad "history wrong: $(cat "$RIG/hist.json")"
+i=0; while [ "$i" -lt 30 ]; do "$DPI" diagnose ok.example >/dev/null; i=$((i + 1)); done
+check "$("$DPI" history | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 24 'history keeps only the newest 24'
+ls "$ZGZ_RUN"/dpi.history.* >/dev/null 2>&1 && bad 'history left a scratch file' || ok 'and leaves no scratch file behind'
+# The extra resolver answers on its own too.
+ZGZ_DPI_DOH="https://8.8.4.4/resolve" "$DPI" diagnose sni.example >/dev/null
+check "$(verdict sni.example)" sni_filtered 'the second Google address answers too'
+
 check "$("$DPI" bogus 2>&1 | head -c 6)" "usage:" 'an unknown command prints usage'
 rig_report
