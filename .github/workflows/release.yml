@@ -44,6 +44,7 @@ jobs:
     timeout-minutes: 12
     outputs:
       xray_version: ${{ steps.xray-version.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
     permissions:
       contents: read
       actions: write
@@ -69,6 +70,33 @@ jobs:
           set -eu
           version="$(sh build/xray-version.sh)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Explains in the run summary why the release job below runs or is
+      # skipped, and lets a push to master publish a new package version
+      # without a hand-written commit message. An already published version
+      # is never rebuilt over, so the job is skipped on every other push.
+      - name: Plan the release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
+          revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
+          tag="v${version}-r${revision}"
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/master ]; then
+            if gh release view "$tag" >/dev/null 2>&1; then
+              note="Release \`$tag\` is already published, so the release job is skipped on purpose. Raise RELEASE or VERSION in build/packages.inc.sh to publish a new one."
+            else
+              publish=true
+              note="Release \`$tag\` does not exist yet and will be published after the build."
+            fi
+          else
+            note="Packages are only published from master, a version tag or a manual run, so the release job is skipped on purpose."
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          printf '### Release plan\n\n%s\n' "$note" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Test the download badge script
         run: python3 test/test-download-badge.py
@@ -631,11 +659,12 @@ jobs:
             dist/*.ipk
 
   release:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-24.04
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release ')) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+        (needs.test.outputs.publish == 'true' || startsWith(github.event.head_commit.message, 'Release '))) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish)
     steps:
       - name: Check out the repository
