@@ -146,6 +146,12 @@ cmd_schedule_sync() {
 		   uci -q show zirgozar 2>/dev/null | grep -q "\.enable_autoswitch='1'"; then
 			echo "* * * * * $ZGZ_LIB/zgz-router schedule socksw >/dev/null 2>&1" >> "$CRONTAB.zgz"
 		fi
+		# Unattended censorship diagnosis, when Other Settings has it on.
+		if [ "$(cfg_bool dpi_auto 0)" = "1" ]; then
+			_dh="$(cfg dpi_auto_hours 6)"
+			case "$_dh" in 1|2|3|4|6|8|12|24) : ;; *) _dh=6 ;; esac
+			echo "17 */$_dh * * * $ZGZ_LIB/zgz-router schedule dpi >/dev/null 2>&1" >> "$CRONTAB.zgz"
+		fi
 		for _w in stop start restart; do
 			_week="$(cfg "${_w}_week_mode" '')"
 			[ -n "$_week" ] || continue
@@ -224,6 +230,9 @@ cmd_schedule() {
 		socksw)
 			cmd_socksw
 			;;
+		dpi)
+			bounded 400 "$ZGZ_LIB/zgz-dpi" auto >/dev/null 2>&1 || true
+			;;
 		sync)
 			cmd_schedule_sync
 			;;
@@ -274,7 +283,7 @@ cmd_schedule() {
 			log "Scheduled update of subscription $2"
 			"$ZGZ_LIB/zgz-nodes" update "$2" >/dev/null 2>&1 || true
 			;;
-		*) echo "usage: $0 schedule sync|stop|start|restart|geo|socksw|sub <section>" >&2; return 1 ;;
+		*) echo "usage: $0 schedule sync|stop|start|restart|geo|socksw|dpi|sub <section>" >&2; return 1 ;;
 	esac
 	return 0
 }
@@ -550,7 +559,7 @@ cmd_restore() {
 		return 1
 	fi
 	# Unpacked in memory beside the file itself.
-	_size="$(printf '%s\n' "$_list" | awk '$3 ~ /^[0-9]+$/ { s += $3 } END { print s + 0 }')"
+	_size="$(printf '%s\n' "$_list" | awk '$3 ~ /^[0-9]+$/ { s += $3 } END { printf "%.0f\n", s + 0 }')"
 	_need=$(( _size + ZGZ_SPACE_MARGIN ))
 	_free="$(free_bytes "$(dirname "$_in")")"
 	if [ "$_free" -lt "$_need" ]; then

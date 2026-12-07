@@ -1031,6 +1031,16 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			# makes it usable as "the file changed, catch up".
 			detach "$NODES" build
 			;;
+		dpi_diagnose)
+			# What the network is doing to an ordinary connection, measured
+			# from the router: a minute at most, so it is a job the page
+			# watches, and the answer is read from dpi.json when it is done.
+			run_job "Checking how the network filters" "$ZGZ_LIB/zgz-dpi diagnose"
+			;;
+		dpi_apply)
+			"$ZGZ_LIB/zgz-dpi" apply
+			return
+			;;
 		measure_all)
 			# The first pass on its own: one handshake to every server on the
 			# list, and nothing else. It fills in the Reachable column for a

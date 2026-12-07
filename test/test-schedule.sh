@@ -43,6 +43,17 @@ check "$(grep -c 'schedule health' "$ZGZ_CRONTAB")" 1 'health jobs are not dupli
 rig_set start_daemon 0
 sh "$RIG/lib/zgz-router" schedule sync >/dev/null 2>&1
 check "$(grep -c 'schedule health' "$ZGZ_CRONTAB")" 0 'disabled daemon removes its health job'
+rig_set dpi_auto 1
+rig_set dpi_auto_hours 12
+sh "$RIG/lib/zgz-router" schedule sync >/dev/null 2>&1
+check "$(grep 'schedule dpi' "$ZGZ_CRONTAB" | cut -d' ' -f1-3)" '17 */12 *' 'unattended censorship diagnosis has its own schedule'
+rig_set dpi_auto_hours 5
+sh "$RIG/lib/zgz-router" schedule sync >/dev/null 2>&1
+check "$(grep 'schedule dpi' "$ZGZ_CRONTAB" | cut -d' ' -f1-3)" '17 */6 *' 'an unsupported interval falls back to six hours'
+check "$(grep -c 'schedule dpi' "$ZGZ_CRONTAB")" 1 'the diagnosis job is not duplicated'
+rig_set dpi_auto 0
+sh "$RIG/lib/zgz-router" schedule sync >/dev/null 2>&1
+check "$(grep -c 'schedule dpi' "$ZGZ_CRONTAB")" 0 'switching it off removes the job'
 cat > "$RIG/lib/zgz-nodes" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$ZGZ_RUN/fetched"

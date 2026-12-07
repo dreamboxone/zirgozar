@@ -1,0 +1,328 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+# Part of Zirgozar - https://github.com/dreamboxone/zirgozar
+#
+# zgz-dpi - find out *how* the network is filtering, and say what to turn on.
+#
+#   zgz-dpi diagnose [domain ...]   measure, write $ZGZ_RUN/dpi.json, print it
+#   zgz-dpi status                  print the last result
+#   zgz-dpi apply                   turn on what the last result recommends
+#   zgz-dpi auto                    diagnose, and apply on repeated evidence
+#
+# "It does not work" has four very different causes, and each one has a
+# different cure:
+#
+#   dns_poisoned   the resolver answers with an address nobody can use - a
+#                  private, loopback or reserved one, which is how a block
+#                  page is served - or with nothing at all while an
+#                  independent resolver has an answer.        -> encrypted DNS
+#   sni_filtered   the TCP connection is fine, and the TLS hello is cut the
+#                  moment it names the site, while the same server answers a
+#                  hello that names nothing.               -> TCP fragment
+#   ip_blocked     nothing reaches the address at all, with or without a
+#                  name.                                       -> the tunnel
+#   unclear        something failed, but not in a way that tells these apart.
+#                  Nothing is recommended on a result like that.
+#
+# Everything is measured from the router itself, which does not go through
+# the tunnel: what the uplink really does to an ordinary connection. The
+# independent answers come from a DoH resolver reached by *address*, so there
+# is no name to poison and no plain-text query to rewrite.
+#
+# Conservative on purpose. A recommendation is made only on a measured
+# contrast (the real name fails, the nameless control works), never on a
+# failure alone: a server that refuses a nameless hello, or a CDN that
+# answers different clients with different addresses, must not be mistaken
+# for a censor. Nothing here restarts the tunnel and nothing is changed
+# without `apply`.
+
+set -u
+. "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+
+DPI_OUT="$ZGZ_RUN/dpi.json"
+DPI_TIMEOUT="${ZGZ_DPI_TIMEOUT:-4}"
+DPI_MAX_DOMAINS=12
+# Reached by address: the certificate carries the address, so there is no
+# name to poison, and no hello that names anything for a filter to read.
+# Several, on different operators: when one address is itself blocked or
+# rewritten the next one still answers, and only silence from all of them is
+# read as "no independent answer".
+DPI_DOH="${ZGZ_DPI_DOH:-https://1.1.1.1/dns-query https://8.8.8.8/resolve https://9.9.9.9:5053/dns-query https://1.0.0.1/dns-query}"
+# Chosen to be what the filters in question are known to act on, and to sit
+# on different networks, so one blocked address does not read as a verdict.
+DPI_DEFAULT_DOMAINS="www.cloudflare.com www.google.com www.youtube.com x.com www.instagram.com www.wikipedia.org telegram.org"
+
+# An address that is not the site. Private (a block page is served from
+# 10.10.34.x by Iranian ISPs), shared, loopback, link-local, multicast and
+# reserved space, and 0.0.0.0. The documentation ranges are not in here.
+dpi_bogon() {
+	case "$1" in
+		0.*|10.*|127.*|169.254.*|192.168.*|192.0.0.*|198.1[89].*|22[4-9].*|23?.*|24?.*|25[0-5].*) return 0 ;;
+		172.1[6-9].*|172.2?.*|172.3[01].*) return 0 ;;
+		100.6[4-9].*|100.[7-9]?.*|100.1[01]?.*|100.12[0-7].*) return 0 ;;
+	esac
+	return 1
+}
+
+dpi_valid_domain() {
+	case "$1" in
+		''|.*|*.|*..*|*[!A-Za-z0-9.-]*|-*) return 1 ;;
+		*.*) : ;;
+		*) return 1 ;;
+	esac
+	[ "${#1}" -le 253 ] || return 1
+	# Every label is at most 63 characters.
+	_dv_rest="$1"
+	while [ -n "$_dv_rest" ]; do
+		_dv_l="${_dv_rest%%.*}"
+		[ "${#_dv_l}" -le 63 ] || return 1
+		case "$_dv_rest" in *.*) _dv_rest="${_dv_rest#*.}" ;; *) _dv_rest="" ;; esac
+	done
+	return 0
+}
+
+# curl's exit status, as one of: reached (the server answered at some layer
+# above TCP, certificate errors included), reset (the connection was cut or
+# went quiet after TCP), refused (no TCP connection), other.
+dpi_class() {
+	case "$1" in
+		0|22|58|60|51|53|54|59|77|83|90|91) echo reached ;;
+		28|35|52|55|56) echo reset ;;
+		7) echo refused ;;
+		*) echo other ;;
+	esac
+}
+
+# dpi_curl <insecure 0|1> <resolve-arg|-> <url> -> the class of the result
+dpi_curl() {
+	_dc_k=""; [ "$1" = 1 ] && _dc_k="-k"
+	_dc_t="$DPI_TIMEOUT"
+	if [ "$2" = "-" ]; then
+		# shellcheck disable=SC2086
+		bounded $((_dc_t * 2 + 2)) curl -s $_dc_k -I -o /dev/null --connect-timeout "$_dc_t" -m $((_dc_t * 2)) "$3" >/dev/null 2>&1
+	else
+		# shellcheck disable=SC2086
+		bounded $((_dc_t * 2 + 2)) curl -s $_dc_k -I -o /dev/null --connect-timeout "$_dc_t" -m $((_dc_t * 2)) --resolve "$2" "$3" >/dev/null 2>&1
+	fi
+	dpi_class "$?"
+}
+
+# What an independent resolver says, one IPv4 per line.
+dpi_doh() {
+	for _dd_u in $DPI_DOH; do
+		_dd_a="$(bounded $((DPI_TIMEOUT * 2 + 2)) curl -s --connect-timeout "$DPI_TIMEOUT" -m $((DPI_TIMEOUT * 2)) \
+			-H 'accept: application/dns-json' "$_dd_u?name=$1&type=A" 2>/dev/null |
+			grep -o '"data" *: *"[0-9.]*"' | sed 's/.*: *"\([0-9.]*\)"$/\1/' |
+			grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$')"
+		if [ -n "$_dd_a" ]; then printf '%s\n' "$_dd_a"; return 0; fi
+	done
+	return 1
+}
+
+# One site, written as a line of "domain|verdict|detail|dns" into $1.
+dpi_site() {
+	_ds_out="$1"; _ds_d="$2"
+	_ds_sys="$(resolve_direct_all "$_ds_d" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 4)"
+	_ds_doh="$(dpi_doh "$_ds_d" 2>/dev/null | head -n 4)"
+
+	_ds_dns=ok; _ds_sysgood=""
+	for _ds_i in $_ds_sys; do
+		if dpi_bogon "$_ds_i"; then _ds_dns=poisoned; else [ -n "$_ds_sysgood" ] || _ds_sysgood="$_ds_i"; fi
+	done
+	if [ -z "$_ds_sys" ] && [ -n "$_ds_doh" ]; then _ds_dns=empty; fi
+	if [ -z "$_ds_sys" ] && [ -z "$_ds_doh" ]; then _ds_dns=unknown; fi
+
+	# Tested against an address an independent resolver gave, so that a
+	# poisoned answer does not stand in for a blocked site.
+	_ds_ip="$(printf '%s\n' "$_ds_doh" | head -n 1)"
+	[ -n "$_ds_ip" ] || _ds_ip="$_ds_sysgood"
+	if [ -z "$_ds_ip" ] || dpi_bogon "$_ds_ip"; then
+		case "$_ds_dns" in
+			poisoned|empty) printf '%s|dns_poisoned|no usable address from the resolver|%s\n' "$_ds_d" "$_ds_dns" > "$_ds_out" ;;
+			*) printf '%s|unclear|no address to test|%s\n' "$_ds_d" "$_ds_dns" > "$_ds_out" ;;
+		esac
+		return 0
+	fi
+
+	_ds_real="$(dpi_curl 0 "$_ds_d:443:$_ds_ip" "https://$_ds_d/")"
+	if [ "$_ds_real" = reached ]; then
+		case "$_ds_dns" in
+			poisoned|empty) printf '%s|dns_poisoned|the site answers at %s, the resolver did not give it|%s\n' "$_ds_d" "$_ds_ip" "$_ds_dns" > "$_ds_out" ;;
+			*) printf '%s|ok|reached %s|%s\n' "$_ds_d" "$_ds_ip" "$_ds_dns" > "$_ds_out" ;;
+		esac
+		return 0
+	fi
+	# An address literal in the URL: the hello names nothing.
+	_ds_ctl="$(dpi_curl 1 - "https://$_ds_ip/")"
+	if [ "$_ds_ctl" = reached ] && [ "$_ds_real" = reset ]; then
+		printf '%s|sni_filtered|%s answers a hello that names nothing, and cuts the one that names the site|%s\n' "$_ds_d" "$_ds_ip" "$_ds_dns" > "$_ds_out"
+	elif [ "$_ds_ctl" = refused ] && [ "$_ds_real" = refused ]; then
+		printf '%s|ip_blocked|no connection to %s|%s\n' "$_ds_d" "$_ds_ip" "$_ds_dns" > "$_ds_out"
+	elif [ "$_ds_ctl" = reset ] && [ "$_ds_real" = reset ]; then
+		# Both cut, or both silent: a dead address and a filter that
+		# drops everything look the same from here.
+		printf '%s|unclear|%s cuts every hello, named or not|%s\n' "$_ds_d" "$_ds_ip" "$_ds_dns" > "$_ds_out"
+	else
+		printf '%s|unclear|real=%s control=%s|%s\n' "$_ds_d" "$_ds_real" "$_ds_ctl" "$_ds_dns" > "$_ds_out"
+	fi
+	return 0
+}
+
+cmd_diagnose() {
+	command -v curl >/dev/null 2>&1 || { echo "curl is required" >&2; return 1; }
+	_dg_list=""; _dg_n=0
+	if [ "$#" -eq 0 ]; then
+		# shellcheck disable=SC2046
+		set -- $(cfg dpi_domains "$DPI_DEFAULT_DOMAINS")
+	fi
+	for _dg_d in "$@"; do
+		dpi_valid_domain "$_dg_d" || { echo "invalid domain: $_dg_d" >&2; return 1; }
+		_dg_n=$((_dg_n + 1))
+		[ "$_dg_n" -le "$DPI_MAX_DOMAINS" ] || break
+		_dg_list="$_dg_list $_dg_d"
+	done
+	[ "$_dg_n" -gt 0 ] || { echo "no domains to check" >&2; return 1; }
+
+	mkdir -p "$ZGZ_RUN" 2>/dev/null || true
+	_dg_work="$(mktemp -d "$ZGZ_RUN/dpi.XXXXXX")" || return 1
+	trap 'rm -rf "$_dg_work"' EXIT
+	trap 'rm -rf "$_dg_work"; exit 1' HUP INT TERM
+
+	# All sites at once: the worst case for one is under a minute.
+	_dg_i=0
+	for _dg_d in $_dg_list; do
+		_dg_i=$((_dg_i + 1))
+		dpi_site "$_dg_work/$_dg_i" "$_dg_d" &
+	done
+	wait
+
+	_dg_ok=0; _dg_dns=0; _dg_sni=0; _dg_ip=0; _dg_unc=0; _dg_rows=""; _dg_sep=""
+	_dg_j=1
+	while [ "$_dg_j" -le "$_dg_i" ]; do
+		_dg_line="$(cat "$_dg_work/$_dg_j" 2>/dev/null)"
+		_dg_j=$((_dg_j + 1))
+		[ -n "$_dg_line" ] || continue
+		_dg_dom="${_dg_line%%|*}"; _dg_rest="${_dg_line#*|}"
+		_dg_ver="${_dg_rest%%|*}"; _dg_rest="${_dg_rest#*|}"
+		_dg_det="${_dg_rest%%|*}"; _dg_dnsv="${_dg_rest#*|}"
+		case "$_dg_ver" in
+			ok) _dg_ok=$((_dg_ok + 1)) ;;
+			dns_poisoned) _dg_dns=$((_dg_dns + 1)) ;;
+			sni_filtered) _dg_sni=$((_dg_sni + 1)) ;;
+			ip_blocked) _dg_ip=$((_dg_ip + 1)) ;;
+			*) _dg_unc=$((_dg_unc + 1)) ;;
+		esac
+		_dg_rows="$_dg_rows$_dg_sep{\"domain\":\"$(json_escape "$_dg_dom")\",\"verdict\":\"$_dg_ver\",\"dns\":\"$(json_escape "$_dg_dnsv")\",\"detail\":\"$(json_escape "$_dg_det")\"}"
+		_dg_sep=","
+	done
+
+	_dg_frag=0; _dg_advice=""; _dg_asep=""
+	if [ "$_dg_sni" -gt 0 ]; then
+		_dg_frag=1
+		_dg_advice="$_dg_advice$_dg_asep\"enable_fragment\""; _dg_asep=","
+	fi
+	if [ "$_dg_dns" -gt 0 ]; then
+		_dg_advice="$_dg_advice$_dg_asep\"use_encrypted_dns\""; _dg_asep=","
+	fi
+	if [ "$_dg_ip" -gt 0 ]; then
+		_dg_advice="$_dg_advice$_dg_asep\"route_through_tunnel\""; _dg_asep=","
+	fi
+	_dg_json="{\"time\":$(date +%s),\"summary\":{\"checked\":$((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)),\"ok\":$_dg_ok,\"dns_poisoned\":$_dg_dns,\"sni_filtered\":$_dg_sni,\"ip_blocked\":$_dg_ip,\"unclear\":$_dg_unc},\"recommend\":{\"fragment\":$_dg_frag},\"advice\":[$_dg_advice],\"results\":[$_dg_rows]}"
+
+	_dg_tmp="$DPI_OUT.$$"
+	printf '%s\n' "$_dg_json" > "$_dg_tmp" && mv -f "$_dg_tmp" "$DPI_OUT"
+	rm -f "$_dg_tmp"
+	log "dpi: $_dg_ok ok, $_dg_dns dns, $_dg_sni sni, $_dg_ip ip, $_dg_unc unclear"
+	printf '%s\n' "$_dg_json"
+	return 0
+}
+
+cmd_status() {
+	if [ -s "$DPI_OUT" ]; then cat "$DPI_OUT"; else printf '{"summary":{"checked":0},"recommend":{"fragment":0},"advice":[],"results":[]}\n'; fi
+}
+
+# Only what the last measurement found, and only switching something on.
+cmd_apply() {
+	if [ ! -s "$DPI_OUT" ]; then
+		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
+		return 1
+	fi
+	_ap_changed=""
+	if grep -q '"recommend":{"fragment":1}' "$DPI_OUT"; then
+		if [ "$(cfg_bool fragment 0)" = 1 ]; then
+			_ap_changed=""
+		elif uci -q set zirgozar.config.fragment=1 && uci -q commit zirgozar; then
+			_ap_changed='"fragment"'
+			log "dpi: TCP fragment turned on - the TLS hello is being cut by name"
+		else
+			printf '{"ok":false,"error":"The setting could not be saved."}\n'
+			return 1
+		fi
+	fi
+	printf '{"ok":true,"changed":[%s]}\n' "$_ap_changed"
+	return 0
+}
+
+# The unattended form, run from cron when `dpi_auto` is on. A filter that
+# is found once may be a bad minute on the uplink, so the fragment is turned
+# on only after `dpi_auto_confirm` measurements in a row (two by default)
+# have each found the TLS hello cut by name. Anything else - a healthy
+# network, an unclear result, a failed measurement - starts the count again.
+# It only ever switches the fragment on, and restarts the tunnel when that
+# changed something and the tunnel is running, so the setting is read.
+DPI_STRIKES="$ZGZ_RUN/dpi.strikes"
+
+cmd_auto() {
+	if [ "$(cfg_bool dpi_auto 0)" != 1 ]; then
+		printf '{"ok":true,"auto":"off"}\n'
+		return 0
+	fi
+	_au_need="$(cfg dpi_auto_confirm 2)"
+	case "$_au_need" in ''|*[!0-9]*) _au_need=2 ;; esac
+	[ "$_au_need" -ge 1 ] 2>/dev/null || _au_need=2
+	[ "$_au_need" -le 10 ] || _au_need=10
+
+	if ! cmd_diagnose >/dev/null 2>&1; then
+		rm -f "$DPI_STRIKES"
+		printf '{"ok":false,"error":"The measurement could not be made."}\n'
+		return 1
+	fi
+	if ! grep -q '"recommend":{"fragment":1}' "$DPI_OUT" || [ "$(cfg_bool fragment 0)" = 1 ]; then
+		rm -f "$DPI_STRIKES"
+		printf '{"ok":true,"auto":"idle"}\n'
+		return 0
+	fi
+
+	_au_n="$(cat "$DPI_STRIKES" 2>/dev/null)"
+	case "$_au_n" in ''|*[!0-9]*) _au_n=0 ;; esac
+	_au_n=$((_au_n + 1))
+	if [ "$_au_n" -lt "$_au_need" ]; then
+		mkdir -p "$ZGZ_RUN" 2>/dev/null || true
+		printf '%s\n' "$_au_n" > "$DPI_STRIKES"
+		log "dpi: SNI filtering seen $_au_n of $_au_need times - waiting for confirmation"
+		printf '{"ok":true,"auto":"waiting","seen":%s,"need":%s}\n' "$_au_n" "$_au_need"
+		return 0
+	fi
+	rm -f "$DPI_STRIKES"
+	_au_res="$(cmd_apply)" || { printf '%s\n' "$_au_res"; return 1; }
+	case "$_au_res" in
+		*'"fragment"'*)
+			if [ "$(cfg_bool enabled 0)" = 1 ] && tunnel_running; then
+				log "dpi: restarting the tunnel to apply the fragment"
+				bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || true
+			fi
+			;;
+	esac
+	printf '%s\n' "$_au_res"
+	return 0
+}
+
+case "${1:-}" in
+	diagnose) shift; cmd_diagnose "$@" ;;
+	status) cmd_status ;;
+	apply) cmd_apply ;;
+	auto) cmd_auto ;;
+	*) echo "usage: $0 diagnose [domain ...]|status|apply" >&2; exit 1 ;;
+esac
