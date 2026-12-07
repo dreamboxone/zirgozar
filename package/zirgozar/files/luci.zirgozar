@@ -1041,6 +1041,10 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			"$ZGZ_LIB/zgz-dpi" apply
 			return
 			;;
+		dpi_history)
+			"$ZGZ_LIB/zgz-dpi" history
+			return
+			;;
 		measure_all)
 			# The first pass on its own: one handshake to every server on the
 			# list, and nothing else. It fills in the Reachable column for a

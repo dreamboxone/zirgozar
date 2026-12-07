@@ -9,6 +9,8 @@ ordinary connection.
 zgz-dpi diagnose [domain ...]   measure; writes /var/run/zirgozar/dpi.json and prints it
 zgz-dpi status                  print the last result
 zgz-dpi apply                   turn on what the last result recommends
+zgz-dpi auto                    the unattended form (see below)
+zgz-dpi history                 the last 24 measurements, as a JSON array
 ```
 
 | Verdict | What was measured | Cure |
@@ -64,6 +66,15 @@ hours (1, 2, 3, 4, 6, 8, 12 or 24; six by default), at minute 17.
 ## Resolvers
 
 The independent answers come from DoH resolvers reached by address
-(`1.1.1.1`, `8.8.8.8`, `9.9.9.9:5053`, `1.0.0.1`), tried in turn: when one of them is
+(`1.1.1.1`, `8.8.8.8`, `9.9.9.9:5053`, `1.0.0.1`, `8.8.4.4`), tried in turn: when one of them is
 itself blocked the next one answers. Both compact (Cloudflare) and pretty-printed
 (`dns.google`) JSON are read. `ZGZ_DPI_DOH` replaces the list.
+
+## History
+
+Every measurement leaves one line (time and the five counts) in
+`/var/run/zirgozar/dpi.history`; the newest 24 are kept. `zgz-dpi history`
+prints them as a JSON array, and LuCI's JSON-RPC answers `action dpi_history`
+the same. A filter that comes and goes (a bad evening, one uplink of two) looks
+different there from one that is always present. The file is in RAM, so it costs
+the flash nothing and is gone at reboot.
