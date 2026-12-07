@@ -24,7 +24,9 @@ install_dnsmasq_full() { bounded 180 opkg install dnsmasq-full; }
 ''')
     common = source.with_name('zgz-common.sh').read_text()
     helpers = '\n'.join(re.search(r'^' + name + r'\(\) \{[\s\S]*?^\}', common, re.M).group(0)
-                        for name in ['pkg_lock', 'pkg_unlock', 'pkg_failure', 'pkg_refresh'])
+                        for name in ['aether_pid_start', 'aether_lock_identity', 'aether_lock_owner_state',
+                 'aether_lock_acquire', 'aether_lock_release', 'pkg_lock', 'pkg_unlock',
+                 'pkg_failure', 'pkg_refresh'])
     with (root / 'zgz-common.sh').open('a') as stream:
         stream.write('\n' + helpers + '\n')
     (root / 'uci').write_text('#!/bin/sh\nexit 0\n')
