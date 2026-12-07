@@ -226,7 +226,7 @@ check "$(field state.health "$WORK/l2.txt")" locked 'a lock held by a live proce
 cmp -s "$HS" "$WORK/held.state" && ok 'and the history is neither read nor written meanwhile' || bad 'the state changed under a live lock'
 [ -d "$ZGZ_RUN/aether-health.lock" ] && ok 'and the live holder lock is not broken' || bad 'a live lock was broken'
 kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null; rm -rf "$ZGZ_RUN/aether-health.lock"
-grep -F 'aether-health.lock' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -rf' && ok 'stopping the service removes the lock' || bad 'stop leaves the lock'
+grep -F 'aether-health.lock' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -rf' && bad 'stopping the service removes a possibly active lock' || ok 'stopping the service leaves lock ownership to its holder'
 grep -F 'aether-health.state' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -f' && ok 'and the health history' || bad 'stop leaves the history'
 
 echo "== recovery and failure classes"
