@@ -137,8 +137,8 @@ method_state() {
 	if [ "$running" = 1 ] && [ "$active" = 1 ] && [ -n "$_identity" ]; then
 		_ex="$ZGZ_RUN/exit"
 		if [ "$connected" = 1 ] && { [ "$(sed -n 's/^identity=//p' "$_ex" 2>/dev/null)" != "$_identity" ] ||
-		   [ -n "$(find "$_ex" -mmin +15 2>/dev/null)" ] ||
-		   { ! grep -q '^cc=..$' "$_ex" 2>/dev/null && [ -n "$(find "$_ex" -mmin +1 2>/dev/null)" ]; }; }; then
+		   file_age_gte "$_ex" 900 ||
+		   { ! grep -q '^cc=..$' "$_ex" 2>/dev/null && file_age_gte "$_ex" 60; }; }; then
 			[ -d "$_ex.lock" ] || detach "$TEST" exit
 		fi
 		# The answer about another node is not shown at all.
@@ -674,11 +674,10 @@ save_routing_setting() {
 		*) fail 'Invalid routing setting.'; return 1 ;;
 	esac
 	lock="$ZGZ_RUN/routing-save.lock"
-	[ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
-	mkdir "$lock" 2>/dev/null || { fail 'Routing settings are busy. Try again.'; return 1; }
+	aether_lock_acquire "$lock" 0 || { fail 'Routing settings are busy. Try again.'; return 1; }
 	savedir="$ZGZ_RUN/routing-uci.$$"
 	if ! mkdir -m 700 "$savedir"; then
-		rmdir "$lock"; fail 'Could not save settings.'; return 1
+		aether_lock_release "$lock"; fail 'Could not save settings.'; return 1
 	fi
 	# Work on a uniquely named copy of the committed file. Normal LuCI UCI
 	# deltas must neither be read nor committed by these immediate controls.
@@ -686,7 +685,8 @@ save_routing_setting() {
 	package="zgz_routing_$$"
 	next="$configdir/.zirgozar-routing.$$"
 	if ! mkdir "$savedir/delta" || ! cp -p "$configdir/zirgozar" "$savedir/$package"; then
-		rmdir "$savedir/delta" "$savedir" "$lock" 2>/dev/null || true
+		rmdir "$savedir/delta" "$savedir" 2>/dev/null || true
+		aether_lock_release "$lock"
 		fail 'Could not save settings.'; return 1
 	fi
 	if [ "$key" = game_domain ]; then
@@ -704,11 +704,13 @@ save_routing_setting() {
 	if [ "$count" = -1 ] || ! uci -c "$savedir" -t "$savedir/delta" commit "$package" ||
 	   ! cp -p "$savedir/$package" "$next" || ! mv -f "$next" "$configdir/zirgozar"; then
 		rm -f "$next" "$savedir/$package" "$savedir/delta/$package"
-		rmdir "$savedir/delta" "$savedir" "$lock" 2>/dev/null || true
+		rmdir "$savedir/delta" "$savedir" 2>/dev/null || true
+		aether_lock_release "$lock"
 		fail 'Could not save settings.'; return 1
 	fi
 	rm -f "$savedir/$package" "$savedir/delta/$package"
-	rmdir "$savedir/delta" "$savedir" "$lock" 2>/dev/null || true
+	rmdir "$savedir/delta" "$savedir" 2>/dev/null || true
+	aether_lock_release "$lock"
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then detach /etc/init.d/zirgozar reload; fi
 }
 

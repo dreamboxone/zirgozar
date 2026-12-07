@@ -9,6 +9,9 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 DPI="$RIG/lib/zgz-dpi"
+# Extract the definitions for direct boundary tests without triggering CLI dispatch.
+sed '/^case "${1:-}"/,$d' "$DPI" > "$RIG/dpi-functions.sh"
+dpi_function() { sh -c '. "$1"; shift; "$@"' sh "$RIG/dpi-functions.sh" "$@"; }
 
 # nslookup: the resolver the router's own uplink gives out.
 cat > "$RIG/bin/nslookup" <<'NS'
@@ -80,6 +83,42 @@ esac
 exit 0
 CURL
 chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl"
+
+# The router has ucode as a package dependency. Keep the test host independent
+# of that binary while exercising the same strict JSON field/type contract.
+cat > "$RIG/bin/ucode" <<'UCODE'
+#!/bin/sh
+[ "$1" = -e ] || exit 2
+mode="$3"; file="$4"
+exec python3 - "$mode" "$file" <<'PY'
+import json, sys
+mode, path = sys.argv[1:]
+try:
+    with open(path, encoding='utf-8') as stream:
+        doc = json.load(stream)
+    if not isinstance(doc, dict):
+        raise ValueError('root is not an object')
+    if mode == 'fragment':
+        value = doc['recommend']['fragment']
+        if type(value) not in (int, bool) or value not in (0, 1, False, True):
+            raise ValueError('fragment is not boolean-like')
+        print('1' if value else '0')
+    elif mode == 'profile':
+        value = doc['profile']
+        if value not in ('none', 'balanced', 'aggressive'):
+            raise ValueError('invalid profile')
+        print(value)
+    elif mode == 'restart':
+        if doc.get('ok') is not True or not isinstance(doc.get('changed'), list):
+            raise ValueError('invalid apply result')
+        sys.exit(0 if any(v in ('fragment', 'fragment_profile') for v in doc['changed']) else 1)
+    else:
+        raise ValueError('unknown query')
+except Exception:
+    sys.exit(2)
+PY
+UCODE
+chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl" "$RIG/bin/ucode"
 
 ZGZ_DDNS="udp 192.0.2.53 53"
 ZGZ_DPI_TIMEOUT=1
@@ -223,6 +262,17 @@ rig_set enabled 0
 # severity: a filter that cuts nearly everything by name asks for the
 # aggressive fragment profile; a few cut sites keep the balanced one.
 prof() { sed -n 's/.*"profile":"\([a-z]*\)".*/\1/p' "$ZGZ_RUN/dpi.json"; }
+check "$(dpi_function dpi_profile_wanted 0 0)" none '0/0 selects none without dividing by zero'
+check "$(dpi_function dpi_profile_wanted 0 3)" none '0/3 selects none'
+check "$(dpi_function dpi_profile_wanted 1 3)" balanced '1/3 stays balanced below the threshold'
+check "$(dpi_function dpi_profile_wanted 2 3)" balanced '2/3 stays balanced below the threshold'
+check "$(dpi_function dpi_profile_wanted 3 3)" aggressive '3/3 is aggressive'
+check "$(dpi_function dpi_profile_wanted 3 4)" aggressive '3/4 is aggressive at the inclusive boundary'
+check "$(dpi_function dpi_profile_wanted 4 5)" aggressive '4/5 is aggressive'
+for invalid in '' -1 abc '1 2' 13 99999999999999999999; do
+	check "$(dpi_function dpi_profile_wanted "$invalid" 12)" none "invalid or out-of-range SNI count '$invalid' is rejected"
+done
+check "$(dpi_function dpi_profile_wanted 2 1)" none 'an impossible SNI count greater than checked is rejected'
 "$DPI" diagnose ok.example >/dev/null;                                         check "$(prof)" none 'a healthy network asks for no profile'
 "$DPI" diagnose ok.example sni.example >/dev/null;                             check "$(prof)" balanced 'one cut site in two keeps the balanced profile'
 "$DPI" diagnose sni.example sni.example ok.example ok.example >/dev/null;       check "$(prof)" balanced 'half of the sites cut is still balanced'
@@ -266,6 +316,19 @@ rig_set dpi_domains 'sni.example ok.example'
 out="$("$DPI" auto)"
 case "$out" in *'"auto":"idle"'*) ok 'a mild filter with the fragment on stays idle' ;; *) bad "mild auto: $out" ;; esac
 rig_set dpi_auto 0; rig_set fragment 0; rig_set dpi_auto_confirm 2
+
+# Decisions use parsed JSON fields, not substring lookalikes or partial JSON.
+printf '{"ok":true,"changed":["fragment_profile_extra"]}\n' > "$RIG/apply-lookalike.json"
+dpi_function dpi_json_query restart "$RIG/apply-lookalike.json" && bad 'a similarly named change triggered a restart' || ok 'similar JSON property names do not trigger a restart'
+printf '{"ok":true,"changed":["fragment_profile"]}\n' > "$RIG/apply-profile.json"
+dpi_function dpi_json_query restart "$RIG/apply-profile.json" && ok 'an exact profile change is recognized for restart' || bad 'profile change was not recognized'
+printf '{"recommend":{"fragment_profile":1},"profile":"aggressive"}\n' > "$ZGZ_RUN/dpi.json"
+rm -f "$ZGZ_RUN/uci.calls"
+out="$("$DPI" apply 2>/dev/null)"; rc=$?
+check "$rc" 1 'a lookalike recommendation without the exact key is rejected'
+case "$out" in *'not valid JSON'*) ok 'a malformed decision produces a clean error result' ;; *) bad "invalid measurement response: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'invalid measurements never mutate configuration' || bad 'invalid measurement changed UCI'
+"$DPI" diagnose sni.example >/dev/null
 
 # history: one entry per measurement, valid JSON, bounded, oldest first.
 rm -f "$ZGZ_RUN/dpi.history"

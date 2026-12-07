@@ -415,8 +415,7 @@ cmd_connectivity() {
 	local identity lock result code port now
 	identity="$(connectivity_identity)" || return 1
 	lock="$ZGZ_RUN/connectivity.lock"
-	[ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
-	mkdir "$lock" 2>/dev/null || return 0
+	aether_lock_acquire "$lock" 0 || return 0
 	port="$(cfg node_socks_port 1070)"
 	result=0
 	case "$port" in
@@ -434,7 +433,7 @@ cmd_connectivity() {
 		printf '%s %s %s\n' "$identity" "$now" "$result" > "$ZGZ_RUN/connectivity.$$"
 		mv -f "$ZGZ_RUN/connectivity.$$" "$ZGZ_RUN/connectivity"
 	fi
-	rmdir "$lock" 2>/dev/null || true
+	aether_lock_release "$lock"
 }
 
 # ------------------------------------------------------------------ exit
@@ -449,9 +448,9 @@ EXIT="$ZGZ_RUN/exit"
 
 cmd_exit() {
 	_identity="$(exit_identity)" || return 0
-	# A lock left by a run that was killed is not one anybody holds.
-	[ -z "$(find "$EXIT.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$EXIT.lock" 2>/dev/null || true
-	mkdir "$EXIT.lock" 2>/dev/null || return 0
+	# A lock left by a killed run is recovered only after a valid, dead owner
+	# is confirmed by the shared lock protocol.
+	aether_lock_acquire "$EXIT.lock" 0 || return 0
 	_sp="$(cfg node_socks_port 1070)"
 	_tr=""
 	case "$_sp" in
@@ -467,13 +466,13 @@ cmd_exit() {
 		if [ -z "$_cc" ] && [ "$(sed -n 's/^identity=//p' "$EXIT" 2>/dev/null)" = "$_identity" ] &&
 		   grep -q '^cc=[A-Z][A-Z]$' "$EXIT" 2>/dev/null; then
 			touch "$EXIT"
-			rmdir "$EXIT.lock" 2>/dev/null || true
+			aether_lock_release "$EXIT.lock"
 			return 0
 		fi
 		printf 'identity=%s\ncc=%s\nip=%s\n' "$_identity" "$_cc" "$_ip" > "$EXIT.$$"
 		mv -f "$EXIT.$$" "$EXIT"
 	fi
-	rmdir "$EXIT.lock" 2>/dev/null || true
+	aether_lock_release "$EXIT.lock"
 	return 0
 }
 

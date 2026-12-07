@@ -72,11 +72,53 @@ DPI_DEFAULT_DOMAINS="www.cloudflare.com www.google.com www.youtube.com x.com www
 DPI_PROF_BALANCED="3-5,6-8,10-20|10-20|3-6"
 DPI_PROF_AGGRESSIVE="1-2,2-4,4-8|20-40|6-10"
 
-# dpi_profile_wanted <sni> <checked> -> none | balanced | aggressive
+# dpi_profile_wanted <sni> <checked> -> none | balanced | aggressive.
+# Measurements are bounded by DPI_MAX_DOMAINS. Reject malformed or impossible
+# counters before arithmetic so bad state cannot trigger shell arithmetic
+# errors, overflow on 32-bit BusyBox ash, or select an unsafe profile.
 dpi_profile_wanted() {
-	if [ "$1" -le 0 ]; then echo none
-	elif [ "$2" -ge 3 ] && [ $(($1 * 4)) -ge $(($2 * 3)) ]; then echo aggressive
+	_dpw_sni="${1:-}"
+	_dpw_checked="${2:-}"
+	case "$_dpw_sni:$_dpw_checked" in *[!0-9:]*) echo none; return 0 ;; esac
+	while [ "${_dpw_sni#0}" != "$_dpw_sni" ]; do _dpw_sni="${_dpw_sni#0}"; done
+	while [ "${_dpw_checked#0}" != "$_dpw_checked" ]; do _dpw_checked="${_dpw_checked#0}"; done
+	[ -n "$_dpw_sni" ] || _dpw_sni=0
+	[ -n "$_dpw_checked" ] || _dpw_checked=0
+	case "$_dpw_sni" in 0|1|2|3|4|5|6|7|8|9|10|11|12) : ;; *) echo none; return 0 ;; esac
+	case "$_dpw_checked" in 0|1|2|3|4|5|6|7|8|9|10|11|12) : ;; *) echo none; return 0 ;; esac
+	[ "$_dpw_sni" -le "$_dpw_checked" ] || { echo none; return 0; }
+	if [ "$_dpw_sni" -eq 0 ]; then echo none
+	elif [ "$_dpw_checked" -ge 3 ] && [ $((_dpw_sni * 4)) -ge $((_dpw_checked * 3)) ]; then echo aggressive
 	else echo balanced; fi
+	return 0
+}
+
+# Parse fields used to make decisions from the saved measurement with the
+# project's required ucode JSON parser. Malformed JSON, wrong types and
+# missing fields fail closed; substring matches are not accepted as data.
+dpi_json_query() {
+	ucode -e '
+		import { readfile } from "fs";
+		let mode = ARGV[0], d;
+		try { d = json(readfile(ARGV[1])); } catch (e) { exit(2); }
+		if (type(d) != "object") exit(2);
+		if (mode == "fragment") {
+			if (type(d.recommend) != "object") exit(2);
+			let v = d.recommend.fragment;
+			if (type(v) == "bool") printf("%s\\n", v ? "1" : "0");
+			else if (type(v) == "int" && (v == 0 || v == 1)) printf("%s\\n", v);
+			else exit(2);
+		} else if (mode == "profile") {
+			if (type(d.profile) != "string") exit(2);
+			if (d.profile != "none" && d.profile != "balanced" && d.profile != "aggressive") exit(2);
+			printf("%s\\n", d.profile);
+		} else if (mode == "restart") {
+			if (type(d.ok) != "bool" || !d.ok || type(d.changed) != "array") exit(2);
+			for (let v in d.changed)
+				if (v == "fragment" || v == "fragment_profile") exit(0);
+			exit(1);
+		} else exit(2);
+	' "$1" "$2" 2>/dev/null
 }
 
 # What the three options hold now: balanced, aggressive or custom. Unset is
@@ -92,7 +134,7 @@ dpi_profile_current() {
 
 # The profile the last measurement asks for, or "none".
 dpi_profile_recorded() {
-	_pr_p="$(sed -n 's/.*"profile":"\([a-z]*\)".*/\1/p' "$DPI_OUT" 2>/dev/null | head -n 1)"
+	_pr_p="$(dpi_json_query profile "$DPI_OUT")" || _pr_p=none
 	case "$_pr_p" in balanced|aggressive) echo "$_pr_p" ;; *) echo none ;; esac
 }
 
@@ -328,8 +370,12 @@ cmd_apply() {
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
 		return 1
 	fi
+	_ap_fragment="$(dpi_json_query fragment "$DPI_OUT")" || {
+		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
+		return 1
+	}
 	_ap_changed=""; _ap_sep=""
-	if grep -q '"recommend":{"fragment":1}' "$DPI_OUT"; then
+	if [ "$_ap_fragment" = 1 ]; then
 		if [ "$(cfg_bool fragment 0)" = 1 ]; then
 			:
 		elif uci -q set zirgozar.config.fragment=1 && uci -q commit zirgozar; then
@@ -379,7 +425,12 @@ cmd_auto() {
 		printf '{"ok":false,"error":"The measurement could not be made."}\n'
 		return 1
 	fi
-	if ! grep -q '"recommend":{"fragment":1}' "$DPI_OUT" || { [ "$(cfg_bool fragment 0)" = 1 ] && ! dpi_profile_pending; }; then
+	_au_fragment="$(dpi_json_query fragment "$DPI_OUT")" || {
+		rm -f "$DPI_STRIKES"
+		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
+		return 1
+	}
+	if [ "$_au_fragment" != 1 ] || { [ "$(cfg_bool fragment 0)" = 1 ] && ! dpi_profile_pending; }; then
 		rm -f "$DPI_STRIKES"
 		printf '{"ok":true,"auto":"idle"}\n'
 		return 0
@@ -396,15 +447,19 @@ cmd_auto() {
 		return 0
 	fi
 	rm -f "$DPI_STRIKES"
-	_au_res="$(cmd_apply)" || { printf '%s\n' "$_au_res"; return 1; }
-	case "$_au_res" in
-		*'"fragment'*)
-			if [ "$(cfg_bool enabled 0)" = 1 ] && tunnel_running; then
-				log "dpi: restarting the tunnel to apply the fragment"
-				bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || true
-			fi
-			;;
-	esac
+	_au_apply_file="$ZGZ_RUN/dpi.apply.$$"
+	if cmd_apply > "$_au_apply_file"; then
+		_au_res="$(cat "$_au_apply_file" 2>/dev/null)"
+	else
+		cat "$_au_apply_file" 2>/dev/null
+		rm -f "$_au_apply_file"
+		return 1
+	fi
+	if dpi_json_query restart "$_au_apply_file" && [ "$(cfg_bool enabled 0)" = 1 ] && tunnel_running; then
+		log "dpi: restarting the tunnel to apply the changed fragment settings"
+		bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || true
+	fi
+	rm -f "$_au_apply_file"
 	printf '%s\n' "$_au_res"
 	return 0
 }

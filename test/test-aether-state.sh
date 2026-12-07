@@ -15,6 +15,12 @@ export ZGZ_AETHER_RESTART_GUARD=0 ZGZ_AETHER_PORT_WAIT=0
 WORK="$RIG/state-test"; mkdir -p "$WORK"
 aether() { "$ZGZ_LIB/zgz-aether" "$@"; }
 
+# Epoch-second age checks use stat/date rather than find -mmin.
+printf test > "$WORK/age"
+file_age_gte "$WORK/age" 0 && ok 'a current file meets a zero-second age threshold' || bad 'current file failed age check'
+file_age_gte "$WORK/age" 3600 && bad 'a current file appeared an hour old' || ok 'a current file is younger than an hour'
+file_age_gte "$WORK/missing" 0 && bad 'a missing file appeared old' || ok 'a missing file fails the age check safely'
+
 echo "== probe timeout: one helper, 1-120 seconds"
 check "$(aether_probe_timeout)" "5 default" 'unset: the default'
 for pair in 0:'1 clamped-min' 000:'1 clamped-min' 1:'1 ok' 2:'2 ok' 30:'30 ok' 120:'120 ok' 121:'120 clamped-max' 999:'120 clamped-max' 0007:'7 ok' 99999999999999999999:'120 clamped-max' \
@@ -226,7 +232,34 @@ check "$(field state.health "$WORK/l2.txt")" locked 'a lock held by a live proce
 cmp -s "$HS" "$WORK/held.state" && ok 'and the history is neither read nor written meanwhile' || bad 'the state changed under a live lock'
 [ -d "$ZGZ_RUN/aether-health.lock" ] && ok 'and the live holder lock is not broken' || bad 'a live lock was broken'
 kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null; rm -rf "$ZGZ_RUN/aether-health.lock"
-grep -F 'aether-health.lock' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -rf' && ok 'stopping the service removes the lock' || bad 'stop leaves the lock'
+# Reproduce the mkdir-to-pid publication window with an actual delayed owner.
+LOCK="$ZGZ_RUN/aether-health.lock"; READY="$WORK/lock-ready"
+sh -c 'mkdir "$1" || exit 1; : > "$2"; sleep 2; echo "$$" > "$1/pid"; sleep 2' sh "$LOCK" "$READY" & HOLD=$!
+while [ ! -e "$READY" ]; do sleep 0.02; done
+if aether_lock_acquire "$LOCK" 1; then bad 'an incomplete live lock was taken over'; aether_lock_release "$LOCK"; else ok 'an empty pid during initialization is not mistaken for stale'; fi
+[ -d "$LOCK" ] && ok 'the delayed lock directory remains in place' || bad 'the empty lock was removed'
+wait "$HOLD" 2>/dev/null
+check "$(awk '{print $1}' "$LOCK/pid" 2>/dev/null)" "$HOLD" 'the delayed owner published its pid'
+kill "$HOLD" 2>/dev/null || true
+rm -rf "$LOCK"
+mkdir "$LOCK"; echo 'not-a-pid' > "$LOCK/pid"
+if aether_lock_acquire "$LOCK" 1; then bad 'a malformed owner was reclaimed'; aether_lock_release "$LOCK"; else ok 'a malformed owner fails closed'; fi
+[ -d "$LOCK" ] && ok 'malformed lock remains for safe manual recovery' || bad 'malformed lock was deleted'
+rm -rf "$LOCK"
+mkdir "$LOCK" "$LOCK.reap"; printf '%s\n' 999999 > "$LOCK/pid"; printf '%s\n' 999999 > "$LOCK.reap/pid"
+if aether_lock_acquire "$LOCK" 1; then bad 'a stale reaper marker was unsafely reclaimed'; aether_lock_release "$LOCK"; else ok 'a dead reaper marker causes a bounded fail-closed timeout'; fi
+[ -d "$LOCK" ] && [ -d "$LOCK.reap" ] && ok 'failed recovery leaves both lock directories intact' || bad 'failed recovery removed lock state'
+grep -Eq '^[[:space:]]*[^#].*find[[:space:]].*-mmin' "$RIG_SRC/package/zirgozar/files"/* && bad 'runtime code relies on nonportable find -mmin' || ok 'runtime code does not rely on find -mmin'
+rm -rf "$LOCK" "$LOCK.reap"
+mkdir "$ZGZ_RUN/package.lock"; echo 999999 > "$ZGZ_RUN/package.lock/pid"
+pkg_lock && ok 'package lock uses shared dead-owner recovery' || bad 'package lock did not recover a dead owner'
+check "$(awk '{print $1}' "$ZGZ_RUN/package.lock/pid" 2>/dev/null)" "$$" 'package lock records this process as owner'
+pkg_unlock; [ ! -d "$ZGZ_RUN/package.lock" ] && ok 'package lock release is owner-checked' || bad 'package lock was not released'
+# A live PID with a different proc start tick is an old owner after PID reuse.
+mkdir "$LOCK"; echo "$$ 1" > "$LOCK/pid"
+if aether_lock_acquire "$LOCK" 1; then ok 'a reused PID is distinguished by its process start time'; aether_lock_release "$LOCK"; else bad 'a reused PID was treated as the live lock owner'; fi
+rm -rf "$LOCK" "$LOCK.reap"
+grep -F 'aether-health.lock' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -rf' && bad 'stopping the service removes a possibly active lock' || ok 'stopping the service leaves lock ownership to its holder'
 grep -F 'aether-health.state' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -f' && ok 'and the health history' || bad 'stop leaves the history'
 
 echo "== recovery and failure classes"

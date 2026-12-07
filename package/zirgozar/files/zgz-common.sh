@@ -183,6 +183,19 @@ connectivity_identity() {
 # process, the first time a ceiling is needed.
 ZGZ_HAVE_TIMEOUT=""
 
+# A portable age test for cache files. BusyBox find commonly lacks -mmin;
+# stat -c %Y and date +%s are available on supported OpenWrt images. Invalid
+# timestamps, unreadable files and backwards clock changes fail as "not old".
+file_age_gte() {
+	local _fa_path="$1" _fa_limit="$2" _fa_now _fa_mtime
+	case "$_fa_limit" in ''|*[!0-9]*) return 1 ;; esac
+	_fa_now="$(date +%s 2>/dev/null)" || return 1
+	_fa_mtime="$(stat -c %Y "$_fa_path" 2>/dev/null)" || return 1
+	case "$_fa_now:$_fa_mtime" in *[!0-9:]*) return 1 ;; esac
+	awk -v now="$_fa_now" -v then="$_fa_mtime" -v age="$_fa_limit" \
+		'BEGIN { exit !(now >= then && now - then >= age) }'
+}
+
 bounded() {
 	_bd_secs="$1"
 	shift
@@ -1251,18 +1264,65 @@ aether_health_state_write() {
 
 # A directory lock with the holder's pid inside. mkdir is atomic. A lock whose
 # holder is gone is removed only by the one contender that holds DIR.reap, and
-# only after it has read the pid AGAIN inside that mutex: between "I saw a dead
-# holder" and "I remove the lock" the lock may have been released and taken by
-# somebody else, and removing (or renaming away) that one would put two
-# holders in the critical section and silently lose a count. A lock that cannot
-# be had in TRIES seconds is reported, never broken while its holder is alive.
+# only after re-reading a valid pid inside that mutex. Empty/malformed owner
+# files and abandoned reaper directories fail closed: shell and BusyBox find
+# offer no portable atomic compare-and-remove operation, so age-based recovery
+# could evict a live process paused by the scheduler. Acquisition is bounded.
+# Process start ticks distinguish a live PID from a different process that
+# reused that PID. /proc is standard on Linux/OpenWrt; if it is temporarily
+# unreadable, liveness falls back conservatively to kill -0.
+aether_pid_start() {
+	local _ps_line _ps_rest _ps_field _ps_i=1
+	case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+	[ -r "/proc/$1/stat" ] || return 1
+	_ps_line="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+	case "$_ps_line" in *') '*) _ps_rest="${_ps_line##*) }" ;; *) return 1 ;; esac
+	set -- $_ps_rest
+	for _ps_field do
+		if [ "$_ps_i" -eq 20 ]; then
+			case "$_ps_field" in ''|*[!0-9]*) return 1 ;; esac
+			printf '%s\n' "$_ps_field"
+			return 0
+		fi
+		_ps_i=$((_ps_i + 1))
+	done
+	return 1
+}
+
+aether_lock_identity() {
+	local _li_start
+	_li_start="$(aether_pid_start "$$" 2>/dev/null)" || _li_start=""
+	if [ -n "$_li_start" ]; then printf '%s %s\n' "$$" "$_li_start"; else printf '%s\n' "$$"; fi
+}
+
+# State of a lock owner file: live, dead, or invalid. Legacy PID-only locks
+# remain readable, but new locks include /proc start ticks to detect PID reuse.
+aether_lock_owner_state() {
+	local _lo_raw="$1" _lo_pid _lo_start _lo_actual
+	_lo_raw="$(cat "$_lo_raw/pid" 2>/dev/null)" || { echo invalid; return 0; }
+	case "$_lo_raw" in ''|*[!0-9\ ]*) echo invalid; return 0 ;; esac
+	set -- $_lo_raw
+	[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo invalid; return 0; }
+	_lo_pid="$1"; _lo_start="${2:-}"
+	[ "${#_lo_pid}" -le 10 ] || { echo invalid; return 0; }
+	[ -z "$_lo_start" ] || [ "${#_lo_start}" -le 20 ] || { echo invalid; return 0; }
+	if ! kill -0 "$_lo_pid" 2>/dev/null; then echo dead; return 0; fi
+	if [ -n "$_lo_start" ]; then
+		_lo_actual="$(aether_pid_start "$_lo_pid" 2>/dev/null)" || _lo_actual=""
+		# An unavailable proc entry while kill -0 succeeds is treated as live;
+		# only a positively observed different start tick proves PID reuse.
+		[ -z "$_lo_actual" ] || [ "$_lo_actual" = "$_lo_start" ] || { echo dead; return 0; }
+	fi
+	echo live
+}
+
 # aether_lock_acquire DIR [TRIES]   0 got it, 1 did not
 aether_lock_acquire() {
 	local _lk_d="$1" _lk_tries="${2:-5}" _lk_p _lk_q _lk_n=0 _lk_v=0
 	case "$_lk_tries" in ''|*[!0-9]*) _lk_tries=5 ;; esac
 	while :; do
 		if mkdir "$_lk_d" 2>/dev/null; then
-			if { printf '%s\n' "$$" > "$_lk_d/pid"; } 2>/dev/null; then return 0; fi
+			if aether_lock_identity > "$_lk_d/pid" 2>/dev/null; then return 0; fi
 			rm -f "$_lk_d/pid" 2>/dev/null; rmdir "$_lk_d" 2>/dev/null
 			return 1
 		fi
@@ -1274,30 +1334,41 @@ aether_lock_acquire() {
 			_lk_v=$((_lk_v + 1)); [ "$_lk_v" -le 50 ] || return 1
 			continue
 		fi
-		_lk_p="$(cat "$_lk_d/pid" 2>/dev/null)"
-		case "$_lk_p" in ''|*[!0-9]*) _lk_p='' ;; esac
-		if { [ -n "$_lk_p" ] && ! kill -0 "$_lk_p" 2>/dev/null; } || { [ -z "$_lk_p" ] && [ "$_lk_n" -ge 2 ]; }; then
+		_lk_state="$(aether_lock_owner_state "$_lk_d")"
+		# An empty or malformed owner is an incomplete lock, not proof of a
+		# dead owner. Never infer staleness from a delay or a coarse mtime.
+		if [ "$_lk_state" = dead ]; then
 			if mkdir "$_lk_d.reap" 2>/dev/null; then
-				_lk_q="$(cat "$_lk_d/pid" 2>/dev/null)"
-				case "$_lk_q" in ''|*[!0-9]*) _lk_q='' ;; esac
-				if [ -d "$_lk_d" ] && [ ! -L "$_lk_d" ] && { { [ -n "$_lk_q" ] && ! kill -0 "$_lk_q" 2>/dev/null; } || { [ -z "$_lk_q" ] && [ "$_lk_n" -ge 2 ]; }; }; then
-					rm -f "$_lk_d/pid" 2>/dev/null; rmdir "$_lk_d" 2>/dev/null
+				# Reapers carry the same PID/start-time identity as owners.
+				# Abandoned reaper directories fail closed: portable shells lack
+				# an atomic compare-and-remove primitive for safe reclamation.
+				aether_lock_identity > "$_lk_d.reap/pid" 2>/dev/null || {
+					rmdir "$_lk_d.reap" 2>/dev/null
+					return 1
+				}
+				_lk_q="$(aether_lock_owner_state "$_lk_d")"
+				if [ -d "$_lk_d" ] && [ ! -L "$_lk_d" ] && [ "$_lk_q" = dead ]; then
+					rm -f "$_lk_d/pid" 2>/dev/null
+					rmdir "$_lk_d" 2>/dev/null && log "lock: recovered a dead owner"
 				fi
-				rmdir "$_lk_d.reap" 2>/dev/null
+				aether_lock_release "$_lk_d.reap"
 				continue
 			fi
-			# A reaper that died leaves its mutex behind; one a minute old is not working.
-			if [ -n "$(find "$_lk_d.reap" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$_lk_d.reap" 2>/dev/null; fi
+			_lk_r="$(aether_lock_owner_state "$_lk_d.reap")"
+			if [ "$_lk_r" = dead ]; then
+				warn "lock: stale reaper marker found; refusing unsafe age-based removal"
+			fi
 		fi
-		[ "$_lk_n" -lt "$_lk_tries" ] || return 1
+		[ "$_lk_n" -lt "$_lk_tries" ] || { warn "lock: acquisition timed out"; return 1; }
 		_lk_n=$((_lk_n + 1)); sleep 1
 	done
 }
 # Releases the lock only when this process holds it.
 aether_lock_release() {
-	local _lr_p
+	local _lr_p _lr_identity
 	_lr_p="$(cat "$1/pid" 2>/dev/null)"
-	[ "$_lr_p" = "$$" ] || return 0
+	_lr_identity="$(aether_lock_identity)"
+	[ "$_lr_p" = "$_lr_identity" ] || [ "$_lr_p" = "$$" ] || return 0
 	rm -f "$1/pid" 2>/dev/null; rmdir "$1" 2>/dev/null
 	return 0
 }
@@ -3029,29 +3100,19 @@ install_dnsmasq_full() (
 )
 
 # One package transaction across all entry points, including direct CLI calls.
+# Use the shared guarded directory-lock implementation so package operations
+# get the same bounded wait and fail-closed handling of incomplete owners.
 pkg_lock() {
-	local lock="$ZGZ_RUN/package.lock" pid
-	if ! mkdir "$lock" 2>/dev/null; then
-		if mkdir "$lock.reap" 2>/dev/null; then
-			pid="$(cat "$lock/pid" 2>/dev/null)" || pid=
-			case "$pid" in '')
-				if [ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null || true; fi ;;
-				*[!0-9]*) : ;; *)
-				if ! kill -0 "$pid" 2>/dev/null; then rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null || true; fi ;;
-			esac
-			rmdir "$lock.reap" 2>/dev/null || true
-		fi
-		mkdir "$lock" 2>/dev/null || { echo "Another package operation is still running." >&2; return 1; }
-	fi
-	printf '%s\n' "$$" > "$lock/pid"
+	local lock="$ZGZ_RUN/package.lock"
+	aether_lock_acquire "$lock" 5 || { echo "Another package operation is still running." >&2; return 1; }
 	ZGZ_PACKAGE_LOCKED=1
 	return 0
 }
 
 pkg_unlock() {
-	if [ "${ZGZ_PACKAGE_LOCKED:-0}" = 1 ] && [ "$(cat "$ZGZ_RUN/package.lock/pid" 2>/dev/null)" = "$$" ]; then
-		rm -f "$ZGZ_RUN/package.lock/pid"
-		rmdir "$ZGZ_RUN/package.lock" 2>/dev/null || true
+	if [ "${ZGZ_PACKAGE_LOCKED:-0}" = 1 ]; then
+		aether_lock_release "$ZGZ_RUN/package.lock"
+		ZGZ_PACKAGE_LOCKED=0
 	fi
 	return 0
 }

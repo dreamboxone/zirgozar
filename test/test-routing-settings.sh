@@ -7,10 +7,14 @@ fi
 SOURCE="${ZGZ_RPC_SOURCE:-$(dirname "$0")/../package/zirgozar/files/luci.zirgozar}"
 WORK="$(mktemp -d /tmp/zgz-routing-test.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir "$WORK/config" "$WORK/staged" "$WORK/empty" "$WORK/run"
+mkdir "$WORK/config" "$WORK/staged" "$WORK/empty" "$WORK/run" "$WORK/etc"
 printf "config zirgozar 'config'\n option enabled '0'\n option route_ir '0'\n option block_ads '0'\n" > "$WORK/config/zirgozar"
 ZGZ_RUN="$WORK/run"
+ZGZ_ETC="$WORK/etc"
 ZGZ_ROUTING_CONFIG_DIR="$WORK/config"
+ZGZ_LIB="$(dirname "$SOURCE")"
+export ZGZ_RUN ZGZ_ETC ZGZ_LIB
+. "$ZGZ_LIB/zgz-common.sh"
 . /usr/share/libubox/jshn.sh
 sed -n '/^save_routing_setting() {/,/^method_action() {/p' "$SOURCE" | sed '$d' > "$WORK/function.sh"
 . "$WORK/function.sh"

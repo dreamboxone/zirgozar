@@ -60,7 +60,10 @@ hours (1, 2, 3, 4, 6, 8, 12 or 24; six by default), at minute 17.
   does not change anything.
 * It only ever switches the fragment **on**. When that changed something, and the
   main switch is on and the tunnel is running, the tunnel is restarted so the
-  setting is read.
+  setting is read. The apply response is parsed as JSON and only exact
+  `fragment` or `fragment_profile` entries in its `changed` array qualify; a
+  similarly named property, malformed JSON, or diagnostic output cannot trigger
+  a restart.
 * It is off by default, because it restarts the tunnel when it acts.
 
 ## Resolvers
@@ -93,19 +96,25 @@ both. Every measurement therefore also records `"profile"`:
 
 `apply` (and `auto`, on the same repeated evidence as the fragment itself)
 turns the fragment on as before and, on `aggressive`, also moves the three
-fragment options from the shipped default
+fragment options from the shipped default to smaller pieces with a longer pause
+between them:
 
 ```
 fragment_lengths  3-5,6-8,10-20     fragment_delays  10-20     fragment_maxSplit  3-6
 ```
 
-to smaller pieces with a longer pause between them
+becomes
 
 ```
 fragment_lengths  1-2,2-4,4-8       fragment_delays  20-40     fragment_maxSplit  6-10
 ```
 
-(`changed` then lists `"fragment_profile"`). It is deliberately cautious:
+Profile counts are validated against the bounded 12-domain measurement size
+before integer arithmetic; malformed, impossible, or overflowing values select
+no profile. The saved recommendation and apply response are parsed as JSON
+through the package's `ucode` dependency, with exact key and type checks;
+malformed measurement data fails closed without changing UCI. The change
+response then lists `"fragment_profile"`. It is deliberately cautious:
 
 * it acts only while all three options still hold the shipped default — a value
   you typed is never overwritten;
