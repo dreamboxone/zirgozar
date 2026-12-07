@@ -8,7 +8,8 @@
 				"luci.zirgozar_clients": [ "getStatus", "getClients", "getClientDetail", "getWifiInterfaces", "getFirewallRules", "getBandwidth", "getSpeedLimits" ]
 			},
 			"file": {
-				"/tmp/zirgozar-backup.tar": [ "read" ]
+				"/tmp/zirgozar-backup.tar": [ "read" ],
+				"/usr/share/zirgozar/rebind-domains": [ "read" ]
 			},
 			"uci": [ "zirgozar", "zirgozar_server" ]
 		},

@@ -440,7 +440,7 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 | Block advertising / `block_ads` | Выключено, список `category-ads-all`. |
 | Block BitTorrent / `block_torrent` | Выключено. |
 | Refuse QUIC / `block_quic` | Выключено; помогает перейти на TCP при проблемном UDP. |
-| Rebind exceptions / `rebind_domain` | Иранские банки/службы и другие разрешённые имена с частными адресами, включая поддомены. |
+| Rebind exceptions / `rebind_domain` | Выпадающий список встроенных и пользовательских доменов. Удалять можно пользовательские записи. Исключения распространяются на поддомены. |
 | Direct IP List / `direct_ip` | Прямые адреса в обход ядра. |
 | Direct domains / `direct_domain` | Имя с поддоменами, также `full:`, `regexp:`, `keyword:`. |
 
@@ -493,7 +493,6 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 | `test_timeout` | 6 секунд на полный запрос. |
 | `fresh_seconds` | Повторно использовать измерение моложе 3600 секунд. |
 | `https_probe` | Небольшой файл GitHub для проверки HTTPS. |
-| `rebind_seeded` | `1`: исходные исключения добавлены один раз и не восстанавливаются поверх изменений. |
 | `subs_scheduled` | `1`: подписки переведены на независимые расписания. |
 
 Ручные узлы и подписки имеют стабильные ID `n…` / `s…`, поэтому перестановка/удаление не меняет другие ссылки. Для обновления с 1.0.x: вместо `stats_flush_seconds` используйте `stats_flush_minutes`, `ir_dns` заменён Direct DNS, `autostart` — главным переключателем. Стандартная подписка сохраняет 15-минутное обновление, остальные — своё расписание.

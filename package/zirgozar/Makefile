@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.9.15
+PKG_VERSION:=5.9.16
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
@@ -54,6 +54,7 @@ define Package/zirgozar/install
 	$(INSTALL_DATA) ./files/zirgozar_server.config $(1)/etc/config/zirgozar_server
 	$(INSTALL_DIR) $(1)/usr/share/zirgozar
 	$(INSTALL_DATA) ./files/zirgozar.config $(1)/usr/share/zirgozar/zirgozar.config
+	$(INSTALL_DATA) ./files/rebind-domains $(1)/usr/share/zirgozar/rebind-domains
 	if [ -s ./files/psiphon-server-entries ]; then \
 		$(INSTALL_DATA) ./files/psiphon-server-entries $(1)/usr/share/zirgozar/psiphon-server-entries; \
 	fi
@@ -264,20 +265,6 @@ if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc
 		fi
 	done
 	touch /etc/zirgozar/.from-passwall-plus
-fi
-# Add each set of packaged exceptions once, preserving edits to earlier sets.
-case "$$(uci -q get zirgozar.config.rebind_seeded)" in
-	'') rebind_defaults='banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir qmehr724.com tamin.ir meedc.net ntp.faraborddi.com portaltvto.com' ;;
-	1) rebind_defaults='portaltvto.com' ;;
-	*) rebind_defaults='' ;;
-esac
-if [ -n "$$rebind_defaults" ]; then
-	rebind_have="$$(uci -q get zirgozar.config.rebind_domain || true)"
-	for d in $$rebind_defaults; do
-		case " $$rebind_have " in *" $$d "*) ;; *) uci -q add_list zirgozar.config.rebind_domain="$$d" ;; esac
-	done
-	uci -q set zirgozar.config.rebind_seeded='2'
-	uci -q commit zirgozar
 fi
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root

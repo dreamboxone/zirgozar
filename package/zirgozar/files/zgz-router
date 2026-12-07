@@ -24,6 +24,7 @@ DNSMASQ='dhcp.@dnsmasq[0]'
 # What this program added, as opposed to what was there before it. Only these
 # are ever taken out again: an exception the reader made by hand is theirs.
 APPLIED="$ZGZ_ETC/rebind.applied"
+REBIND_DEFAULTS=/usr/share/zirgozar/rebind-domains
 
 NTP_SERVERS="ntp.day.ir ntp.faraborddi.com ntp.time.ir"
 TZ_VALUE='<+0330>-3:30'
@@ -37,7 +38,8 @@ in_list() {
 }
 
 cmd_rebind() {
-	_want="$(uci -q get zirgozar.config.rebind_domain 2>/dev/null)" || _want=""
+	[ -s "$REBIND_DEFAULTS" ] || return 1
+	_want="$(tr '\n' ' ' < "$REBIND_DEFAULTS") $(uci -q get zirgozar.config.rebind_domain 2>/dev/null || true)"
 	_have="$(uci -q get "$DNSMASQ.rebind_domain" 2>/dev/null)" || _have=""
 	_ours="$(cat "$APPLIED" 2>/dev/null | tr '\n' ' ')"
 	_changed=0
@@ -56,6 +58,7 @@ cmd_rebind() {
 	for _d in $_want; do
 		if ! in_list "$_d" "$_have"; then
 			uci -q add_list "$DNSMASQ.rebind_domain=$_d"
+			_have="$_have $_d"
 			_changed=1
 			in_list "$_d" "$_keep" || _keep="$_keep $_d"
 		fi

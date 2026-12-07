@@ -17,6 +17,7 @@
 'use strict';
 'require view';
 'require form';
+'require fs';
 'require rpc';
 'require poll';
 'require uci';
@@ -268,6 +269,64 @@ function hostname(v) {
 	return /^[A-Za-z0-9_]([A-Za-z0-9_-]{0,62}\.)*[A-Za-z0-9_-]{1,63}\.?$/.test(v);
 }
 
+function renderRebindDomains(option, defaults, cfgvalue) {
+	function normalize(domain) { return domain.trim().toLowerCase().replace(/\.$/, ''); }
+	var configured = Array.isArray(cfgvalue) ? cfgvalue : (cfgvalue || '').split(/\s+/);
+	var custom = Array.from(new Set(configured.map(normalize).filter(function(domain) {
+		return domain && defaults.indexOf(domain) === -1;
+	})));
+	var readonly = option.readonly != null ? option.readonly : option.map.readonly;
+	var select = E('select', { 'aria-label': _('Domains'), 'dir': 'ltr' });
+	var input = E('input', { 'type': 'text', 'dir': 'ltr', 'placeholder': 'example.ir',
+		'aria-label': _('Custom domains') });
+	var status = E('p', { 'role': 'status', 'class': 'zgz-routing-status' });
+	var remove = pui.btn(_('Remove'), 'danger mk-small', function() {
+		var index = custom.indexOf(select.value);
+		if (index === -1) return;
+		custom.splice(index, 1);
+		refresh(custom[index] || custom[index - 1] || '');
+		select.focus();
+	}, 'trash');
+	function refresh(selected) {
+		function group(label, domains) {
+			return E('optgroup', { 'label': _(label) }, domains.map(function(domain) {
+				return E('option', { 'value': domain }, domain);
+			}));
+		}
+		while (select.firstChild) select.removeChild(select.firstChild);
+		select.appendChild(E('option', { 'value': '' }, _('Select a domain')));
+		select.appendChild(group('Built-in domains', defaults));
+		if (custom.length) select.appendChild(group('Custom domains', custom));
+		select.value = selected;
+		showRemove();
+	}
+	function showRemove() { remove.hidden = readonly || custom.indexOf(select.value) === -1; }
+	function addDomain() {
+		var domain = normalize(input.value);
+		if (!domain || domain.length > 253 || !hostname(domain)) {
+			status.textContent = _('That does not look like a domain name');
+			return;
+		}
+		if (defaults.indexOf(domain) === -1 && custom.indexOf(domain) === -1) custom.push(domain);
+		input.value = '';
+		status.textContent = '';
+		refresh(domain);
+	}
+	select.addEventListener('change', showRemove);
+	input.addEventListener('keydown', function(ev) {
+		if (ev.key === 'Enter') { ev.preventDefault(); addDomain(); }
+	});
+	option.formvalue = function() { return custom.slice(); };
+	refresh('');
+	return E('div', { 'class': 'zgz-rebind-domains' }, [
+		E('div', { 'class': 'zgz-rebind-row' }, [ select, remove ]),
+		readonly ? null : E('div', { 'class': 'zgz-rebind-row' }, [
+			input, pui.btn(_('Add'), 'primary mk-small', addDomain, 'plus')
+		]),
+		status
+	]);
+}
+
 var routingSaved = {};
 
 function routingManager() {
@@ -367,7 +426,9 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('zirgozar').catch(function() { return null; }),
-			Promise.resolve({})
+			fs.read('/usr/share/zirgozar/rebind-domains').then(function(content) {
+				return content.trim().split(/\s+/).filter(Boolean);
+			}).catch(function() { return []; })
 		]);
 	},
 
@@ -485,12 +546,12 @@ return view.extend({
 		pui.collapseSection(s, 'rebind');
 		s.anonymous = true;
 
-		o = s.option(form.DynamicList, 'rebind_domain', _('Domains'));
+		var rebindDefaults = data[1];
+		o = s.option(rebindDefaults.length ? form.DynamicList : form.DummyValue, 'rebind_domain', _('Domains'));
 		o.description = _('Some sites answer with a private address — Iranian banks and government services among them, which resolve to 10.x addresses inside the country. The router’s DNS protection against rebind attacks refuses those answers, and the site simply does not open. Every name listed here is excused from that protection, together with everything under it.');
-		o.placeholder = 'example.ir';
-		o.validate = function(section_id, value) {
-			if (!value || hostname(value)) return true;
-			return _('That does not look like a domain name');
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			return rebindDefaults.length ? renderRebindDomains(this, rebindDefaults, cfgvalue) :
+				E('p', { 'role': 'status' }, _('Could not load settings. Reload this page to retry.'));
 		};
 
 		/* --------------------------------------------------- direct names */

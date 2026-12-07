@@ -146,8 +146,9 @@ if ('awg_masquerade' in LX) die('lx.awg_masquerade was removed; use quic_sniff_d
 if (length(keys(LX.wg ?? {}))) die('lx.wg idle controls require a mobile build and cannot run on this router.\n');
 if (type(LX.quic_sniff_decoy) == 'string') LX.quic_sniff_decoy = { mode: LX.quic_sniff_decoy };
 else if (type(LX.quic_sniff_decoy) == 'bool') LX.quic_sniff_decoy = { mode: LX.quic_sniff_decoy ? 'all' : 'off' };
-// lx.34 replaced the decoy option with protocol-specific sniff guards.
-let lxver = match(args.lxversion ?? '', /^1\.14\.4-lx\.([0-9]+)/);
+// The LX revision continues across upstream patches in the 1.14 series.
+// The 1.15 preview uses a separate configuration schema.
+let lxver = match(args.lxversion ?? '', /^v?1\.14\.[0-9]+-lx\.([0-9]+)(-rc\.[0-9]+)?$/);
 if (lxver && int(lxver[1]) >= 37 && 'mtu_align' in LX) {
 	let legacy = LX.mtu_align;
 	if (LX.detour != false) {

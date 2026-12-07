@@ -102,6 +102,8 @@ assert convert(plain, modern+['lx='+json.dumps(configured)])[2]['lx']['detour'] 
     'strip':False,'mtu_align':'off','except_outbounds':['proxy']}
 assert convert(plain, modern+['lx='+json.dumps(dict(options, detour=False))])[2]['lx']['detour'] is False
 assert convert(plain, modern+['lx={"detour":true}'])[2]['lx'] == {'detour':True}
+current = convert(plain, ['lxcore=1','lxversion=1.14.7-lx.50','lx='+json.dumps(options)])[2]
+assert current['lx'] == convert(plain, modern+['lx='+json.dumps(options)])[2]['lx']
 try: convert(plain, ['lxcore=1','lxversion=1.14.4-lx.36','lx={"detour":false}'])
 except subprocess.CalledProcessError as error: assert '1.14.4-lx.37' in error.stderr
 else: raise AssertionError('new detour controls accepted by an older LX core')
@@ -129,7 +131,8 @@ for candidate, extra in [(endpoint, []), (masque, ['newmasque=1'])]:
     else: raise AssertionError('incompatible MASQUE schema accepted')
 
 guard_config = convert(plain, ['lxcore=1', 'lxversion=1.14.4-lx.35', 'lx='+json.dumps(options)])[2]
-for binary, config in [(os.environ.get('RIG_LX_GUARD'), guard_config), (os.environ.get('RIG_LX_STABLE'), lx_config), (os.environ.get('RIG_LX_NEW'), new_config)]:
+for binary, config in [(os.environ.get('RIG_LX_GUARD'), guard_config), (os.environ.get('RIG_LX_STABLE'), lx_config),
+                       (os.environ.get('RIG_LX_CURRENT'), current), (os.environ.get('RIG_LX_NEW'), new_config)]:
     if binary:
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'config.json'

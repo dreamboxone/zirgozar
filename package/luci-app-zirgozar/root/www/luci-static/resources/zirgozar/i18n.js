@@ -1111,6 +1111,9 @@ var FA = {
 		'بعضی سایت‌های ایرانی، مثل بانک‌ها و سرویس‌های دولتی، آدرس داخلی (⁦10.x.x.x⁩) دارند. روتر برای امنیت این جواب‌ها را رد می‌کند و سایت باز نمی‌شود. سایت‌هایی که اینجا بنویسید، با زیردامنه‌هایشان، از این محدودیت معاف می‌شوند.',
 	'Domains': 'دامنه‌ها',
 	'That does not look like a domain name': 'این شبیه یک نام دامنه نیست',
+	'Built-in domains': 'دامنه‌های پیش‌فرض',
+	'Custom domains': 'دامنه‌های افزوده‌شده',
+	'Select a domain': 'یک دامنه را انتخاب کنید',
 	'Direct addresses': 'IPهای مستقیم',
 	'These addresses always go straight out, never through the tunnel. One address or one range per entry.':
 		'این آدرس‌ها همیشه مستقیم می‌روند و هیچ‌وقت از تونل رد نمی‌شوند. در هر ردیف یک آدرس یا یک رنج.',

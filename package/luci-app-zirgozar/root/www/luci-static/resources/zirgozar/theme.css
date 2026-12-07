@@ -1097,6 +1097,9 @@ body.pwp-follow #modal_overlay:where(body.pwp-active *)>.modal .cbi-button{backg
 .zgz-game-domain,.zgz-game-domain-add{display:flex;align-items:center;gap:10px;margin-block:10px;width:min(100%,460px)}
 .zgz-game-domain code{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere;flex:0 1 auto;min-width:0}
 .zgz-game-domain-add input{flex:1;min-width:0}
+.zgz-rebind-row{display:flex;align-items:center;gap:10px;margin-block:8px;width:min(100%,460px)}
+.zgz-rebind-row :is(input,select){flex:1;min-width:0}
+.zgz-rebind-row [hidden]{display:none}
 .zgz-routing-status{min-height:1.5em}
 
 .mk .zgz-routing-title.zgz-has-help{display:inline-flex!important;align-items:center;gap:6px}

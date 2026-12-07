@@ -8,6 +8,7 @@ function E(tag,attrs={},children=[]) {
  const node={tag,attrs,children:[],value:attrs.value || '',checked:false,hidden:false,
   appendChild(child){this.children.push(child);return child;},
   removeChild(child){this.children.splice(this.children.indexOf(child),1);},
+  focus(){},
   setAttribute(key,value){this.attrs[key]=value;},getAttribute(key){return this.attrs[key];},
   addEventListener(key,fn){this.attrs[key]=fn;},
   querySelectorAll(selector){const tags=selector.split(',').map(v=>v.trim());return this.children.flatMap(child=>typeof child==='object'?[...(tags.includes(child.tag)?[child]:[]),...child.querySelectorAll(selector)]:[]);}
@@ -21,6 +22,37 @@ function E(tag,attrs={},children=[]) {
 const calls=[],config={route_ir:'1',route_ru:'0',route_cn:'0',route_games:'0',block_ads:'0',block_quic:'auto'};
 let rejectNext=false;
 const helpers=source.slice(source.indexOf('var routingSaved ='),source.indexOf('return view.extend({'));
+const rebindHelpers=source.slice(source.indexOf('function hostname('),source.indexOf('var routingSaved ='));
+const renderRebindDomains=new Function('E','pui','_',rebindHelpers+';return renderRebindDomains;')(
+ E,{btn:(label,tone,click,icon)=>E('button',{tone,click,icon},label)},text=>text
+);
+const rebindOption={map:{readonly:false}};
+const rebind=renderRebindDomains(rebindOption,['gov.ir','ttac.ir'],['Gov.IR.','local.example']);
+const [rebindSelect]=rebind.querySelectorAll('select');
+const [rebindInput]=rebind.querySelectorAll('input');
+const [rebindRemove,rebindAdd]=rebind.querySelectorAll('button');
+assert.deepEqual(rebindOption.formvalue(),['local.example'],'legacy built-ins are recognized and kept out of custom values');
+assert.equal(rebindRemove.hidden,true,'the closed dropdown initially has no removal action');
+rebindSelect.value='ttac.ir';rebindSelect.attrs.change();
+assert.equal(rebindRemove.hidden,true,'built-ins cannot be removed');
+rebindRemove.attrs.click();
+assert.deepEqual(rebindOption.formvalue(),['local.example']);
+rebindInput.value='https://invalid.example/path';rebindAdd.attrs.click();
+assert.deepEqual(rebindOption.formvalue(),['local.example'],'invalid inputs are never saved');
+rebindInput.value='TTAC.IR.';rebindAdd.attrs.click();
+assert.deepEqual(rebindOption.formvalue(),['local.example'],'adding a built-in does not duplicate it');
+rebindInput.value='New.Example.';rebindAdd.attrs.click();
+assert.deepEqual(rebindOption.formvalue(),['local.example','new.example']);
+assert.equal(rebindSelect.value,'new.example');
+assert.equal(rebindRemove.hidden,false);
+assert.equal(rebindRemove.attrs.icon,'trash');
+assert.match(rebindRemove.attrs.tone,/danger/);
+rebindRemove.attrs.click();
+rebindRemove.attrs.click();
+assert.deepEqual(rebindOption.formvalue(),[],'removing the final custom entry leaves the built-ins');
+assert.deepEqual(rebindSelect.querySelectorAll('option').map(node=>node.value),['','gov.ir','ttac.ir']);
+assert.equal(rebindRemove.hidden,true);
+
 const {routingManager}=new Function('uci','E','pui','_','callAction',helpers+';return {routingManager};')(
  {get:(pkg,section,key)=>config[key]}, E,
  {btn:(label,tone,fn)=>E('button',{click:fn},label)},text=>text,

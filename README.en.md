@@ -783,7 +783,7 @@ exactly the other traffic. A `rule-set:local:` or `rule-set:remote:` line
 | **Block advertising** | `block_ads` | off | For every device. The names come from `category-ads-all` in the same routing data |
 | **Block BitTorrent** | `block_torrent` | off | BitTorrent gets a VPN server blocked and your config cut off for good |
 | **Refuse QUIC** | `block_quic` | off | When the config cannot carry UDP, browsers are made to use TCP. Off by default: where UDP works, QUIC is faster |
-| **Sites with a rebind weakness** | `rebind_domain` | Iranian banks and services | Some sites answer with a private address — Iranian banks and government services among them. The router's rebind protection refuses those answers and the site does not open; every name here is excused, with everything under it |
+| **Sites with a rebind weakness** | `rebind_domain` | Iranian banks and services | The dropdown shows built-in and custom domains. The remove button applies to custom entries. Each listed domain and its subdomains are exempt from rebind protection |
 | **Direct IP List** | `direct_ip` | — | Addresses that connect directly and never enter the core |
 | **Direct domains** | `direct_domain` | — | Sites that always go straight out. A name covers everything under it; `full:`, `regexp:`, `keyword:` are accepted as written |
 
@@ -895,7 +895,6 @@ wrong is quiet.
 | `test_timeout` | 6 s | How long each full request is given |
 | `fresh_seconds` | 3600 s | A measurement younger than this is not taken again |
 | `https_probe` | a small file on GitHub | What the Dependencies check fetches to prove the router can reach HTTPS |
-| `rebind_seeded` | 1 | The Iranian rebind list has been added once and is never added back behind your back |
 | `subs_scheduled` | 1 | Set once subscriptions got schedules of their own |
 
 Configs you add by hand and subscriptions are given a name of their own

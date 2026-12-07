@@ -440,7 +440,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 | Block advertising / `block_ads` | 关闭；使用 `category-ads-all`。 |
 | Block BitTorrent / `block_torrent` | 关闭。 |
 | Refuse QUIC / `block_quic` | 关闭；可让不能正常转发 UDP 的连接改用 TCP。 |
-| Rebind exceptions / `rebind_domain` | 伊朗银行/服务等允许返回私有地址的域名及子域。 |
+| Rebind exceptions / `rebind_domain` | 下拉列表显示内置域名和自定义域名。删除按钮适用于自定义域名。例外规则也适用于子域名。 |
 | Direct IP List / `direct_ip` | 直接绕过核心的地址。 |
 | Direct domains / `direct_domain` | 域名含子域，支持 `full:`、`regexp:`、`keyword:`。 |
 
@@ -493,7 +493,6 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 | `test_timeout` | 完整请求 6 秒。 |
 | `fresh_seconds` | 3600 秒内的测量复用。 |
 | `https_probe` | 依赖检查下载的 GitHub 小文件。 |
-| `rebind_seeded` | `1`，初始 rebind 列表已添加，不反复覆盖用户修改。 |
 | `subs_scheduled` | `1`，已迁移独立订阅计划。 |
 
 手动配置和订阅以稳定的 `n…` / `s…` ID 引用，增删排序不改变其他项引用。1.0.x 升级：`stats_flush_seconds` 改用 `stats_flush_minutes`，`ir_dns` 改 Direct DNS，`autostart` 改主开关；默认订阅仍每 15 分钟更新，其他订阅各有计划。

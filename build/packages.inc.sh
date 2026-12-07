@@ -10,7 +10,7 @@
 # VERSION follows the Solar Hijri date: 1405/08/26 becomes 5.8.26.
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
-VERSION=5.9.15
+VERSION=5.9.16
 RELEASE=1
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
@@ -77,6 +77,7 @@ stage_zgz() {
 	# /etc/config is the reader's from the first save on.
 	install -d "$i/usr/share/zirgozar"
 	install -m 0644 "$f/zirgozar.config"   "$i/usr/share/zirgozar/zirgozar.config"
+	install -m 0644 "$f/rebind-domains"    "$i/usr/share/zirgozar/rebind-domains"
 	if [ -s "$f/psiphon-server-entries" ]; then
 		install -m 0644 "$f/psiphon-server-entries" "$i/usr/share/zirgozar/psiphon-server-entries"
 	fi
@@ -188,20 +189,6 @@ if [ -f /usr/libexec/zirgozar/xray.keep ]; then
 fi
 if [ -f /usr/libexec/zirgozar/sing-box.keep ]; then
 	mv -f /usr/libexec/zirgozar/sing-box.keep /usr/libexec/zirgozar/sing-box
-fi
-# Add each set of packaged exceptions once, preserving edits to earlier sets.
-case "\$(uci -q get zirgozar.config.rebind_seeded)" in
-	'') rebind_defaults='banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir qmehr724.com tamin.ir meedc.net ntp.faraborddi.com portaltvto.com' ;;
-	1) rebind_defaults='portaltvto.com' ;;
-	*) rebind_defaults='' ;;
-esac
-if [ -n "\$rebind_defaults" ]; then
-	rebind_have="\$(uci -q get zirgozar.config.rebind_domain || true)"
-	for d in \$rebind_defaults; do
-		case " \$rebind_have " in *" \$d "*) ;; *) uci -q add_list zirgozar.config.rebind_domain="\$d" ;; esac
-	done
-	uci -q set zirgozar.config.rebind_seeded='2'
-	uci -q commit zirgozar
 fi
 postinst_step 15 /usr/libexec/zgz-router rebind
 # one set of crontab entries, however often this package is reinstalled
