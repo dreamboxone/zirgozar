@@ -9,6 +9,7 @@
 #   zgz-dpi diagnose [domain ...]   measure, write $ZGZ_RUN/dpi.json, print it
 #   zgz-dpi status                  print the last result
 #   zgz-dpi apply                   turn on what the last result recommends
+#   zgz-dpi auto                    diagnose, and apply on repeated evidence
 #
 # "It does not work" has four very different causes, and each one has a
 # different cure:
@@ -45,7 +46,10 @@ DPI_TIMEOUT="${ZGZ_DPI_TIMEOUT:-4}"
 DPI_MAX_DOMAINS=12
 # Reached by address: the certificate carries the address, so there is no
 # name to poison, and no hello that names anything for a filter to read.
-DPI_DOH="${ZGZ_DPI_DOH:-https://1.1.1.1/dns-query https://8.8.8.8/resolve}"
+# Several, on different operators: when one address is itself blocked or
+# rewritten the next one still answers, and only silence from all of them is
+# read as "no independent answer".
+DPI_DOH="${ZGZ_DPI_DOH:-https://1.1.1.1/dns-query https://8.8.8.8/resolve https://9.9.9.9:5053/dns-query https://1.0.0.1/dns-query}"
 # Chosen to be what the filters in question are known to act on, and to sit
 # on different networks, so one blocked address does not read as a verdict.
 DPI_DEFAULT_DOMAINS="www.cloudflare.com www.google.com www.youtube.com x.com www.instagram.com www.wikipedia.org telegram.org"
@@ -55,7 +59,7 @@ DPI_DEFAULT_DOMAINS="www.cloudflare.com www.google.com www.youtube.com x.com www
 # reserved space, and 0.0.0.0. The documentation ranges are not in here.
 dpi_bogon() {
 	case "$1" in
-		0.*|10.*|127.*|169.254.*|192.168.*|22[4-9].*|23?.*|24?.*|25[0-5].*) return 0 ;;
+		0.*|10.*|127.*|169.254.*|192.168.*|192.0.0.*|198.1[89].*|22[4-9].*|23?.*|24?.*|25[0-5].*) return 0 ;;
 		172.1[6-9].*|172.2?.*|172.3[01].*) return 0 ;;
 		100.6[4-9].*|100.[7-9]?.*|100.1[01]?.*|100.12[0-7].*) return 0 ;;
 	esac
@@ -68,7 +72,15 @@ dpi_valid_domain() {
 		*.*) : ;;
 		*) return 1 ;;
 	esac
-	[ "${#1}" -le 253 ]
+	[ "${#1}" -le 253 ] || return 1
+	# Every label is at most 63 characters.
+	_dv_rest="$1"
+	while [ -n "$_dv_rest" ]; do
+		_dv_l="${_dv_rest%%.*}"
+		[ "${#_dv_l}" -le 63 ] || return 1
+		case "$_dv_rest" in *.*) _dv_rest="${_dv_rest#*.}" ;; *) _dv_rest="" ;; esac
+	done
+	return 0
 }
 
 # curl's exit status, as one of: reached (the server answered at some layer
@@ -102,7 +114,8 @@ dpi_doh() {
 	for _dd_u in $DPI_DOH; do
 		_dd_a="$(bounded $((DPI_TIMEOUT * 2 + 2)) curl -s --connect-timeout "$DPI_TIMEOUT" -m $((DPI_TIMEOUT * 2)) \
 			-H 'accept: application/dns-json' "$_dd_u?name=$1&type=A" 2>/dev/null |
-			grep -o '"data":"[0-9.]*"' | cut -d'"' -f4)"
+			grep -o '"data" *: *"[0-9.]*"' | sed 's/.*: *"\([0-9.]*\)"$/\1/' |
+			grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$')"
 		if [ -n "$_dd_a" ]; then printf '%s\n' "$_dd_a"; return 0; fi
 	done
 	return 1
@@ -177,7 +190,7 @@ cmd_diagnose() {
 	trap 'rm -rf "$_dg_work"' EXIT
 	trap 'rm -rf "$_dg_work"; exit 1' HUP INT TERM
 
-	# All sites at once: the worst case for one is about half a minute.
+	# All sites at once: the worst case for one is under a minute.
 	_dg_i=0
 	for _dg_d in $_dg_list; do
 		_dg_i=$((_dg_i + 1))
@@ -252,9 +265,64 @@ cmd_apply() {
 	return 0
 }
 
+# The unattended form, run from cron when `dpi_auto` is on. A filter that
+# is found once may be a bad minute on the uplink, so the fragment is turned
+# on only after `dpi_auto_confirm` measurements in a row (two by default)
+# have each found the TLS hello cut by name. Anything else - a healthy
+# network, an unclear result, a failed measurement - starts the count again.
+# It only ever switches the fragment on, and restarts the tunnel when that
+# changed something and the tunnel is running, so the setting is read.
+DPI_STRIKES="$ZGZ_RUN/dpi.strikes"
+
+cmd_auto() {
+	if [ "$(cfg_bool dpi_auto 0)" != 1 ]; then
+		printf '{"ok":true,"auto":"off"}\n'
+		return 0
+	fi
+	_au_need="$(cfg dpi_auto_confirm 2)"
+	case "$_au_need" in ''|*[!0-9]*) _au_need=2 ;; esac
+	[ "$_au_need" -ge 1 ] 2>/dev/null || _au_need=2
+	[ "$_au_need" -le 10 ] || _au_need=10
+
+	if ! cmd_diagnose >/dev/null 2>&1; then
+		rm -f "$DPI_STRIKES"
+		printf '{"ok":false,"error":"The measurement could not be made."}\n'
+		return 1
+	fi
+	if ! grep -q '"recommend":{"fragment":1}' "$DPI_OUT" || [ "$(cfg_bool fragment 0)" = 1 ]; then
+		rm -f "$DPI_STRIKES"
+		printf '{"ok":true,"auto":"idle"}\n'
+		return 0
+	fi
+
+	_au_n="$(cat "$DPI_STRIKES" 2>/dev/null)"
+	case "$_au_n" in ''|*[!0-9]*) _au_n=0 ;; esac
+	_au_n=$((_au_n + 1))
+	if [ "$_au_n" -lt "$_au_need" ]; then
+		mkdir -p "$ZGZ_RUN" 2>/dev/null || true
+		printf '%s\n' "$_au_n" > "$DPI_STRIKES"
+		log "dpi: SNI filtering seen $_au_n of $_au_need times - waiting for confirmation"
+		printf '{"ok":true,"auto":"waiting","seen":%s,"need":%s}\n' "$_au_n" "$_au_need"
+		return 0
+	fi
+	rm -f "$DPI_STRIKES"
+	_au_res="$(cmd_apply)" || { printf '%s\n' "$_au_res"; return 1; }
+	case "$_au_res" in
+		*'"fragment"'*)
+			if [ "$(cfg_bool enabled 0)" = 1 ] && tunnel_running; then
+				log "dpi: restarting the tunnel to apply the fragment"
+				bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || true
+			fi
+			;;
+	esac
+	printf '%s\n' "$_au_res"
+	return 0
+}
+
 case "${1:-}" in
 	diagnose) shift; cmd_diagnose "$@" ;;
 	status) cmd_status ;;
 	apply) cmd_apply ;;
+	auto) cmd_auto ;;
 	*) echo "usage: $0 diagnose [domain ...]|status|apply" >&2; exit 1 ;;
 esac

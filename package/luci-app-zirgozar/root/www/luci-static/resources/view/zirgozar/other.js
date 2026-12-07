@@ -231,6 +231,26 @@ return view.extend({
 		o.placeholder = '3-6';
 		o.depends('fragment', '1');
 
+		o = s.option(form.Flag, 'dpi_auto', _('Automatic censorship check'),
+			_('Measures from time to time how the network filters, and turns Fragment on by itself when the TLS hello is repeatedly found being cut by name. The tunnel restarts when it does.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'dpi_auto_hours', _('Check every'));
+		[ '1', '2', '3', '4', '6', '8', '12', '24' ].forEach(function(h) {
+			o.value(h, h + ' ' + _('hours'));
+		});
+		o.default = '6';
+		o.depends('dpi_auto', '1');
+
+		o = s.option(form.ListValue, 'dpi_auto_confirm', _('Confirm with'),
+			_('How many checks in a row must find the filter before anything is changed.'));
+		[ '1', '2', '3', '5' ].forEach(function(n) {
+			o.value(n, n);
+		});
+		o.default = '2';
+		o.depends('dpi_auto', '1');
+
 		o = s.option(form.Flag, 'noise', _('Noise'),
 			_('Only affects mKCP configs and xhttp over HTTP/3. The packets are defined in the table below.'));
 		o.default = '0';

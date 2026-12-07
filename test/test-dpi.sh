@@ -55,7 +55,11 @@ case "$url" in
 			cgnat.example)   d=151.101.3.3 ;;
 			*) exit 0 ;;
 		esac
-		printf '{"Status":0,"Answer":[{"name":"%s","type":1,"TTL":60,"data":"%s"}]}' "$name" "$d"
+		case "$url" in
+			*/resolve\?*) # dns.google pretty-prints: a space after every colon
+				printf '{\n  "Status": 0,\n  "Answer": [ {"name": "%s.", "type": 5, "TTL": 60, "data": "edge.%s."}, {"name": "edge.%s.", "type": 1, "TTL": 60, "data": "%s"} ]\n}\n' "$name" "$name" "$name" "$d" ;;
+			*) printf '{"Status":0,"Answer":[{"name":"%s","type":1,"TTL":60,"data":"%s"}]}' "$name" "$d" ;;
+		esac
 		exit 0 ;;
 esac
 if [ "$k" = 1 ]; then
@@ -111,10 +115,27 @@ case "$(cat "$ZGZ_RUN/dpi.json")" in *'"recommend":{"fragment":0}'*'"advice":[]'
 "$DPI" diagnose quiet.example nosni.example >/dev/null
 case "$(cat "$ZGZ_RUN/dpi.json")" in *'"recommend":{"fragment":0}'*) ok 'unclear results recommend nothing' ;; *) bad 'recommended on unclear results' ;; esac
 
+# A resolver that writes its JSON with spaces (dns.google) is read too, and a
+# CNAME in front of the address is not mistaken for one.
+ZGZ_DPI_DOH="https://8.8.8.8/resolve" "$DPI" diagnose sni.example >/dev/null
+check "$(verdict sni.example)" sni_filtered 'a spaced DoH answer is read'
+grep -q '^0 sni.example:443:104.16.0.1 ' "$ZGZ_RUN/curl.calls" && ok 'and its address is the one tested' || bad 'spaced DoH answer not used'
+ZGZ_DPI_DOH="https://8.8.8.8/resolve" "$DPI" diagnose poison.example >/dev/null
+check "$(verdict poison.example)" dns_poisoned 'poisoning is found with a spaced DoH answer too'
+
+# Benchmarking space is not a site.
+printf '%s\n' 198.18.0.5 198.19.255.1 192.0.0.8 | while read -r ip; do
+	( . "$RIG/lib/zgz-common.sh"; sed -n '/^dpi_bogon()/,/^}/p' "$DPI" > "$RIG/bogon.sh"; . "$RIG/bogon.sh"; dpi_bogon "$ip" ) && echo "bogon $ip"
+done > "$RIG/bogons.txt"
+check "$(wc -l < "$RIG/bogons.txt" | tr -d ' ')" 3 'benchmarking and protocol-assignment space is not a site'
+( . "$RIG/bogon.sh"; dpi_bogon 198.20.0.1 ) && bad '198.20.0.1 taken for a bogon' || ok 'the address next to benchmarking space is a site'
+
 # Input is validated, and the list is bounded.
 "$DPI" diagnose 'a.example;rm -rf /' >/dev/null 2>&1; check "$?" 1 'a domain with shell syntax in it is refused'
 "$DPI" diagnose nodots >/dev/null 2>&1; check "$?" 1 'a single label is refused'
 "$DPI" diagnose '-x.example' >/dev/null 2>&1; check "$?" 1 'a name starting with a dash is refused'
+longlabel="$(i=0; while [ $i -lt 64 ]; do printf a; i=$((i+1)); done)"
+"$DPI" diagnose "$longlabel.example" >/dev/null 2>&1; check "$?" 1 'a label longer than 63 characters is refused'
 "$DPI" diagnose >/dev/null 2>&1; check "$?" 0 'the built-in list runs without arguments'
 check "$(sed -n 's/.*"checked":\([0-9]*\).*/\1/p' "$ZGZ_RUN/dpi.json")" 7 'the built-in list has seven sites'
 rig_set dpi_domains 'ok.example sni.example'
@@ -152,6 +173,52 @@ rig_set fragment 0
 rm -f "$ZGZ_RUN/uci.calls"
 "$DPI" apply >/dev/null
 [ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'a healthy result turns nothing on' || bad 'applied without a recommendation'
+
+# auto: off by default, and the fragment only on repeated evidence.
+cat > "$RIG/bin/pgrep" <<'PG'
+#!/bin/sh
+exit 0
+PG
+cat > "$RIG/initd" <<'INIT'
+#!/bin/sh
+echo "$*" >> "$ZGZ_RUN/initd.calls"
+INIT
+chmod +x "$RIG/bin/pgrep" "$RIG/initd"
+ZGZ_INITD="$RIG/initd"; export ZGZ_INITD
+rm -f "$ZGZ_RUN/uci.calls" "$ZGZ_RUN/initd.calls" "$ZGZ_RUN/dpi.strikes"
+rig_set fragment 0
+rig_set enabled 1
+rig_set dpi_domains 'ok.example sni.example'
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"off"'*) ok 'auto does nothing while it is off' ;; *) bad "auto while off: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and measures nothing' || bad 'auto off wrote settings'
+rig_set dpi_auto 1
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"waiting","seen":1,"need":2'*) ok 'the first sighting only waits' ;; *) bad "first auto: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and changes nothing' || bad 'applied on a single sighting'
+rig_set dpi_domains 'ok.example'
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"idle"'*) ok 'a clean measurement is idle' ;; *) bad "clean auto: $out" ;; esac
+[ ! -e "$ZGZ_RUN/dpi.strikes" ] && ok 'and clears the count, so sightings must be consecutive' || bad 'count survived a clean measurement'
+rig_set dpi_domains 'ok.example sni.example'
+"$DPI" auto >/dev/null
+out="$("$DPI" auto)"
+case "$out" in *'"changed":["fragment"]'*) ok 'the second consecutive sighting turns the fragment on' ;; *) bad "second auto: $out" ;; esac
+grep -q 'set zirgozar.config.fragment=1' "$ZGZ_RUN/uci.calls" && ok 'auto saves the setting' || bad 'auto did not save'
+check "$(cat "$ZGZ_RUN/initd.calls" 2>/dev/null)" restart 'and restarts the tunnel so that it is read'
+rm -f "$ZGZ_RUN/uci.calls" "$ZGZ_RUN/initd.calls"
+rig_set fragment 1
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"idle"'*) ok 'nothing more is done once the fragment is on' ;; *) bad "auto after fragment: $out" ;; esac
+[ ! -e "$ZGZ_RUN/initd.calls" ] && ok 'and the tunnel is left alone' || bad 'restarted needlessly'
+rig_set fragment 0
+rig_set dpi_auto_confirm 1
+"$DPI" auto >/dev/null
+check "$(cat "$ZGZ_RUN/initd.calls" 2>/dev/null)" restart 'a confirm count of one acts at once'
+rm -f "$ZGZ_RUN/initd.calls"
+rig_set enabled 0
+"$DPI" auto >/dev/null
+[ ! -e "$ZGZ_RUN/initd.calls" ] && ok 'a switched-off tunnel is not started by auto' || bad 'auto restarted a switched-off tunnel'
 
 check "$("$DPI" bogus 2>&1 | head -c 6)" "usage:" 'an unknown command prints usage'
 rig_report

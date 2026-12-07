@@ -43,3 +43,27 @@ From LuCI's JSON-RPC: `action dpi_diagnose` starts the measurement as a job
 turns on the recommendation and answers `{"ok":true,"changed":["fragment"]}`.
 
 Tested by `test/test-dpi.sh` with stand-ins for `curl`, `nslookup` and `uci`.
+
+## Unattended mode
+
+`zgz-dpi auto` is what the router runs by itself when **Other Settings → Automatic
+censorship check** (`dpi_auto`) is on. Cron starts it every `dpi_auto_hours`
+hours (1, 2, 3, 4, 6, 8, 12 or 24; six by default), at minute 17.
+
+* It makes the same measurement as `diagnose`.
+* One sighting is not enough. The fragment is turned on only after
+  `dpi_auto_confirm` measurements in a row (two by default, one to ten) have each
+  found the TLS hello being cut by name. A healthy network, an unclear result or
+  a failed measurement starts the count again, so a bad minute on the uplink
+  does not change anything.
+* It only ever switches the fragment **on**. When that changed something, and the
+  main switch is on and the tunnel is running, the tunnel is restarted so the
+  setting is read.
+* It is off by default, because it restarts the tunnel when it acts.
+
+## Resolvers
+
+The independent answers come from DoH resolvers reached by address
+(`1.1.1.1`, `8.8.8.8`, `9.9.9.9:5053`, `1.0.0.1`), tried in turn: when one of them is
+itself blocked the next one answers. Both compact (Cloudflare) and pretty-printed
+(`dns.google`) JSON are read. `ZGZ_DPI_DOH` replaces the list.

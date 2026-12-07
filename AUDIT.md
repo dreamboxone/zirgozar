@@ -284,3 +284,27 @@ had been passing only on machines whose free space fit in 31 bits.
 **Also:** `test/test-dns.sh` asked the real `nft` which firewall backend to
 expect, so it failed (three checks) on a machine without nftables for a reason
 that has nothing to do with DNS. It now pins the backend it is testing.
+
+---
+
+## Found afterwards: a resolver nobody could read, and a diagnosis nobody ran
+
+**Severity: the independent DNS answer silently vanished on the second resolver, and the
+diagnosis only ran when somebody pressed a button.**
+
+`dpi_doh` read the answer with `grep -o '"data":"[0-9.]*"'`. Cloudflare writes its JSON
+compact, but `dns.google` (the fallback) writes `"data": "1.2.3.4"` with a space, so
+whenever Cloudflare's address was itself blocked - which is exactly the case this tool
+exists for - the fallback answered and nothing was read from it. The site was then tested
+only against the resolver the censor controls, and a poisoned site read as `unclear`.
+
+**Fixed:** the parser accepts whitespace around the colon and keeps only dotted IPv4
+addresses, so a CNAME in front of the address is not taken for one. Two more resolvers
+(`9.9.9.9:5053`, `1.0.0.1`) join the list. Benchmarking space (`198.18.0.0/15`) and
+`192.0.0.0/24` are no longer taken for a site, and a label of more than 63 characters is
+refused up front.
+
+**Added:** `zgz-dpi auto` and the `dpi_auto` setting - the measurement on a cron schedule,
+acting only after `dpi_auto_confirm` consecutive sightings, restarting the tunnel only when
+it changed something. Covered by `test/test-dpi.sh` and `test/test-schedule.sh`.
+

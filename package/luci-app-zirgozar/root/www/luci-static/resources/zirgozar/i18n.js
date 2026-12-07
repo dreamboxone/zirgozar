@@ -1089,6 +1089,13 @@ var FA = {
 	'Fragmentation interval (ms)': 'فاصله بین تکه‌ها (م‌ثانیه)',
 	'Max Split': 'حداکثر تکه',
 	'Limit the maximum number of splits.': 'حداکثر تعداد تکه‌ها را محدود می‌کند.',
+	'Automatic censorship check': 'بررسی خودکار فیلترینگ',
+	'Measures from time to time how the network filters, and turns Fragment on by itself when the TLS hello is repeatedly found being cut by name. The tunnel restarts when it does.':
+		'هر چند ساعت یک بار بررسی می‌کند که شبکه چگونه فیلتر می‌کند و اگر چند بار پشت سر هم دیده شود که پیام شروع TLS بر اساس نام سایت قطع می‌شود، فرگمنت را خودش روشن می‌کند. در این حالت تونل دوباره راه‌اندازی می‌شود.',
+	'Check every': 'بررسی هر',
+	'hours': 'ساعت',
+	'Confirm with': 'تایید با',
+	'How many checks in a row must find the filter before anything is changed.': 'چند بررسی پشت سر هم باید فیلتر را ببیند تا چیزی تغییر کند.',
 	'Noise': 'نویز',
 	'Only affects mKCP configs and xhttp over HTTP/3. The packets are defined in the table below.':
 		'فقط روی کانفیگ‌های mKCP و xhttp با HTTP/3 اثر دارد. بسته‌ها در جدول پایین تعریف می‌شوند.',
