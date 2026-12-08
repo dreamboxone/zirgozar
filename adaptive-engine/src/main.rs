@@ -135,11 +135,14 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             io::stdout().lock().write_all(state.encode().as_bytes())?;
         }
         Some("status-json") if args.len() == 1 => status_json()?,
+        Some("version") if args.len() == 1 => {
+            writeln!(io::stdout().lock(), "zgz-adaptive {}", env!("CARGO_PKG_VERSION"))?;
+        }
         Some("run") if args.len() == 1 => run_daemon(&state_path)?,
         Some("library") if args.len() >= 2 => library_command(&args[1..])?,
         _ => {
             return Err(
-                "usage: zgz-adaptive observe|recommend|status|status-json|run|library; see README for syntax"
+                "usage: zgz-adaptive observe|recommend|status|status-json|run|library|version; see README for syntax"
                     .into(),
             );
         }

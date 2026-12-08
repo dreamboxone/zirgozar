@@ -5,12 +5,18 @@ on:
     paths:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
+      - 'package/zirgozar-adaptive/**'
+      - 'test/test-adaptive-install.sh'
+      - 'test/rig.sh'
       - 'test/test-dpi.sh'
       - '.github/workflows/adaptive-engine.yml'
   pull_request:
     paths:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
+      - 'package/zirgozar-adaptive/**'
+      - 'test/test-adaptive-install.sh'
+      - 'test/rig.sh'
       - 'test/test-dpi.sh'
       - '.github/workflows/adaptive-engine.yml'
 
@@ -34,6 +40,10 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Unit tests
         run: cargo test --all-targets
+      - name: Dependency audit
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
       - name: Release build and size report
         run: |
           cargo build --release
@@ -75,3 +85,48 @@ jobs:
           export ZGZ_TEST_REAL_UCODE=1
           ucode -e 'exit(0)'
           sh test/test-dpi.sh
+
+  cross:
+    # Static musl cross-builds with rustc's bundled rust-lld (no C toolchain).
+    # Only targets that actually build here are advertised by the release.
+    runs-on: ubuntu-latest
+    needs: rust
+    defaults:
+      run:
+        working-directory: adaptive-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cross-build ARMv7 (Google WiFi AC-1304), AArch64 and x86_64
+        run: ./build-cross.sh
+      - name: Verify static linkage (no interpreter, no shared libraries)
+        run: |
+          for f in dist/*/zgz-adaptive; do
+            test "$(readelf -lW "$f" | grep -c INTERP)" = 0
+            test "$(readelf -dW "$f" 2>/dev/null | grep -c NEEDED)" = 0
+            echo "$f: $(stat -c %s "$f") bytes"
+          done
+      - name: Smoke-run foreign architectures under qemu (functional only)
+        run: |
+          sudo apt-get update && sudo apt-get install -y qemu-user-static
+          qemu-arm-static dist/arm_cortex-a7_neon-vfpv4/zgz-adaptive version
+          qemu-aarch64-static dist/aarch64_generic/zgz-adaptive version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zgz-adaptive-dist
+          path: adaptive-engine/dist
+
+  installer:
+    runs-on: ubuntu-latest
+    needs: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: ShellCheck the new scripts
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck -s sh -S warning adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+      - name: Installer regression tests
+        run: |
+          (cd adaptive-engine && cargo build --release)
+          sh test/test-adaptive-install.sh

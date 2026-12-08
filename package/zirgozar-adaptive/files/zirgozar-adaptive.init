@@ -1,0 +1,82 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+# Part of Zirgozar - https://github.com/dreamboxone/zirgozar
+#
+# procd service for the local adaptive failover engine. It starts only when
+# explicitly enabled and given an explicit profile allowlist, is respawned by
+# procd if it dies, and refuses to run twice (a kernel flock in the engine).
+
+START=96
+STOP=14
+USE_PROCD=1
+
+CONF=zirgozar_adaptive
+RUN_DIR=/var/run/zirgozar
+FLASH_STATE=/etc/zirgozar/adaptive.state
+
+start_service() {
+	local enabled interval profiles targets dns_server dns_name explore persist socks
+
+	config_load "$CONF"
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = 1 ] || return 0
+
+	profiles=""
+	config_list_foreach main profile _zga_add_profile
+	[ -n "$profiles" ] || {
+		logger -t zirgozar-adaptive "enabled but no 'list profile' is authorized; not starting"
+		return 0
+	}
+	targets=""
+	config_list_foreach main probe_target _zga_add_target
+	config_get interval main interval 60
+	config_get dns_server main dns_server ''
+	config_get dns_name main dns_name ''
+	config_get explore main explore 1
+	config_get_bool persist main persist 1
+	socks="$(uci -q get zirgozar.config.node_socks_port 2>/dev/null)"
+
+	# 0700 root-owned run directory: the engine refuses an unsafe one.
+	mkdir -p "$RUN_DIR" && chmod 0700 "$RUN_DIR" || return 1
+
+	procd_open_instance adaptive
+	procd_set_param command /usr/libexec/zgz-adaptive run
+	procd_set_param env \
+		ZGZ_ADAPTIVE_ALLOWED="$profiles" \
+		ZGZ_ADAPTIVE_INTERVAL="$interval" \
+		ZGZ_ADAPTIVE_EXPLORE="$explore" \
+		ZGZ_ADAPTIVE_TARGETS="$targets"
+	[ -z "$socks" ] || procd_append_param env ZGZ_ADAPTIVE_SOCKS="127.0.0.1:$socks"
+	if [ -n "$dns_server" ] && [ -n "$dns_name" ]; then
+		procd_append_param env ZGZ_ADAPTIVE_DNS="$dns_server" ZGZ_ADAPTIVE_DNS_NAME="$dns_name"
+	fi
+	[ "$persist" != 1 ] || procd_append_param env ZGZ_ADAPTIVE_PERSIST="$FLASH_STATE"
+	[ ! -r /etc/zirgozar/adaptive-keys ] || procd_append_param env ZGZ_ADAPTIVE_KEYS=/etc/zirgozar/adaptive-keys
+	procd_set_param respawn 3600 5 0
+	procd_set_param term_timeout 10
+	# A hard ceiling on the engine itself: 128 MiB of address space, 64 fds.
+	procd_set_param limits as="134217728 134217728" nofile="64 64"
+	procd_set_param file /etc/config/$CONF
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+_zga_add_profile() {
+	case "$1" in ''|*[!A-Za-z0-9._-]*) return 0 ;; esac
+	profiles="${profiles:+$profiles,}$1"
+}
+
+_zga_add_target() {
+	case "$1" in ''|*[!0-9.:]*) return 0 ;; esac
+	targets="${targets:+$targets,}$1"
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
+}
+
+status() {
+	/usr/libexec/zgz-adaptive status-json
+}
