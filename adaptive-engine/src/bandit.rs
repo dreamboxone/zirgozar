@@ -1,10 +1,10 @@
-//! Thompson sampling over Beta posteriors (real posterior sampling).
+//! Approximate Thompson-style selection over Beta posteriors.
 //!
 //! Each arm has a Beta(successes + 1, failures + 1) posterior. Sampling uses
 //! exact Gamma sums for small shapes and a bounded normal approximation
-//! for large ones (less accurate for highly skewed posteriors). The generator is a seedable xorshift64*, so
-//! tests are deterministic. Used only to *order exploration candidates*; the
-//! machine still requires verification before any promotion.
+//! for large ones (less accurate for highly skewed posteriors). The generator
+//! is a seedable xorshift64*, so tests are deterministic. Used only to *order
+//! exploration candidates*; the machine requires verification before promotion.
 
 pub struct Rng(u64);
 

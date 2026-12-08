@@ -436,7 +436,7 @@ cmd_apply() {
 	_ap_savedir="$ZGZ_RUN/dpi-apply"
 	_ap_backup="$_ap_savedir/zirgozar.backup"
 
-	# Recover a transaction interrupted by a crash or a power loss BEFORE
+	# Recover a transaction interrupted by a process crash BEFORE
 	# anything else, including the "nothing to change" early return below: a
 	# half-applied configuration must be repaired even when this invocation
 	# turns out to be a no-op.
@@ -531,7 +531,7 @@ cmd_apply() {
 		_ap_key="${_ap_pair%%=*}"
 		_ap_val="${_ap_pair#*=}"
 		if ! uci -q set "zirgozar.config.$_ap_key=$_ap_val" >/dev/null 2>&1; then
-			log "dpi: staging $_ap_key failed - the whole change was rolled back"
+			log "dpi: staging $_ap_key failed - attempting rollback"
 			dpi_apply_restore "$_ap_savedir"
 			printf '{"ok":false,"error":"The setting could not be saved."}\n'
 			return 1
@@ -540,7 +540,7 @@ cmd_apply() {
 
 	# ---- Commit exactly once. This is the transaction boundary ----
 	if ! uci -q commit zirgozar >/dev/null 2>&1; then
-		log "dpi: the commit failed - the whole change was rolled back"
+		log "dpi: the commit failed - attempting rollback"
 		dpi_apply_restore "$_ap_savedir"
 		printf '{"ok":false,"error":"The setting could not be saved."}\n'
 		return 1

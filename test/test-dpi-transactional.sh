@@ -397,17 +397,29 @@ fi
 exec "$REAL_CP" "$@"
 COPY
 chmod +x "$RIG/bin/cp"
-for fault in copy revert; do
+REAL_MV="$(command -v mv)"; export REAL_MV
+cat > "$RIG/bin/mv" <<'MOVE'
+#!/bin/sh
+if [ "${ZGZ_TEST_FAIL_REPLACE:-0}" = 1 ]; then
+	for arg do
+		case "$arg" in */.zirgozar-restore.*) exit 1 ;; esac
+	done
+fi
+exec "$REAL_MV" "$@"
+MOVE
+chmod +x "$RIG/bin/mv"
+for fault in copy replace revert; do
 	seed_config
 	rm -rf "$ZGZ_RUN/dpi-apply"
 	rm -f "$ZGZ_RUN/uci.delta"
 	"$DPI" diagnose sni.example sni.example sni.example ok.example >/dev/null 2>&1
-	ZGZ_TEST_FAIL_RESTORE=0; ZGZ_TEST_FAIL_REVERT=0
+	ZGZ_TEST_FAIL_RESTORE=0; ZGZ_TEST_FAIL_REPLACE=0; ZGZ_TEST_FAIL_REVERT=0
 	case "$fault" in
 		copy) ZGZ_TEST_FAIL_RESTORE=1 ;;
+		replace) ZGZ_TEST_FAIL_REPLACE=1 ;;
 		revert) ZGZ_TEST_FAIL_REVERT=1 ;;
 	esac
-	export ZGZ_TEST_FAIL_RESTORE ZGZ_TEST_FAIL_REVERT
+	export ZGZ_TEST_FAIL_RESTORE ZGZ_TEST_FAIL_REPLACE ZGZ_TEST_FAIL_REVERT
 	ZGZ_TEST_FAIL_AT='get' "$DPI" apply >/dev/null 2>&1
 	[ "$?" = 1 ] && ok "$fault rollback failure is reported" || bad "$fault rollback reported success"
 	[ -s "$ZGZ_RUN/dpi-apply/zirgozar.backup" ] &&
@@ -415,7 +427,7 @@ for fault in copy revert; do
 	"$DPI" apply >/dev/null 2>&1
 	[ "$?" = 1 ] && ok "$fault failed recovery blocks new apply" || bad "$fault failed recovery was ignored"
 	[ -s "$ZGZ_RUN/dpi-apply/zirgozar.backup" ] || bad "$fault recovery lost backup"
-	unset ZGZ_TEST_FAIL_RESTORE ZGZ_TEST_FAIL_REVERT
+	unset ZGZ_TEST_FAIL_RESTORE ZGZ_TEST_FAIL_REPLACE ZGZ_TEST_FAIL_REVERT
 	# A healthy measurement means recovery cannot be disguised by another apply.
 	"$DPI" diagnose ok.example >/dev/null 2>&1
 	"$DPI" apply >/dev/null 2>&1
