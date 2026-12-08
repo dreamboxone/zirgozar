@@ -28,6 +28,7 @@ python3 test/test-rpcd-reload.py || rc=1
 python3 test/test-adaptive-dependencies.py || rc=1
 sh test/test-adaptive-cross.sh || rc=1
 sh test/test-dpi-transactional.sh || rc=1
+sh test/test-dpi-trend.sh || rc=1
 sh test/test-nodes-reload.sh || rc=1
 sh test/test-inuse.sh || rc=1
 sh test/test-openconnect.sh || rc=1

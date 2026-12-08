@@ -198,6 +198,23 @@ fn integer_sqrt(value: u64) -> u64 {
     x
 }
 
+/// One explainable row: the evidence behind a recommendation, and the reason
+/// this profile did or did not win. Read-only; it never changes state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Explanation {
+    pub profile: String,
+    pub trials: u64,
+    pub successes: u64,
+    pub latency_ewma_ms: u32,
+    pub loss_ewma_basis_points: u16,
+    pub failure_streak: u16,
+    pub promotable: bool,
+    pub score_milli: i64,
+    /// `chosen`, `kept-incumbent`, `outranked`, `insufficient-evidence`, or
+    /// `untested`.
+    pub verdict: &'static str,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EngineState {
     profiles: BTreeMap<String, ProfileStats>,
@@ -286,6 +303,45 @@ impl EngineState {
             }
             _ => Some(best_id.to_owned()),
         }
+    }
+
+    /// Explain the current recommendation rather than only naming it: every
+    /// retained profile is reported with its evidence and a verdict saying why
+    /// it did or did not win. The verdicts are derived from [`Self::recommend`],
+    /// so an explanation can never disagree with the decision it describes.
+    /// Rows are ordered by profile ID, so the output is diffable.
+    pub fn explain(&self, current: Option<&str>, switch_margin_milli: i64) -> Vec<Explanation> {
+        let total_trials = self
+            .profiles
+            .values()
+            .map(|stats| stats.trials)
+            .fold(0_u64, u64::saturating_add);
+        let chosen = self.recommend(current, switch_margin_milli);
+        self.profiles
+            .iter()
+            .map(|(profile, stats)| {
+                let promotable = stats.is_promotable();
+                let selected = chosen.as_deref() == Some(profile.as_str());
+                let verdict = match (promotable, stats.trials, selected) {
+                    (false, 0, _) => "untested",
+                    (false, _, _) => "insufficient-evidence",
+                    (true, _, false) => "outranked",
+                    (true, _, true) if current == Some(profile.as_str()) => "kept-incumbent",
+                    (true, _, true) => "chosen",
+                };
+                Explanation {
+                    profile: profile.clone(),
+                    trials: stats.trials,
+                    successes: stats.successes,
+                    latency_ewma_ms: stats.latency_ewma_ms,
+                    loss_ewma_basis_points: stats.loss_ewma_basis_points,
+                    failure_streak: stats.failure_streak,
+                    promotable,
+                    score_milli: stats.score_milli(total_trials),
+                    verdict,
+                }
+            })
+            .collect()
     }
 
     /// Best promotable profile other than `exclude`, skipping `skip`ped IDs
@@ -727,5 +783,72 @@ mod tests {
         assert!(stats.trials <= MAX_TRIALS);
         assert!(stats.successes <= stats.trials);
         assert!(stats.loss_ewma_basis_points <= 10_000);
+    }
+
+    #[test]
+    fn explanation_agrees_with_the_recommendation_and_labels_every_profile() {
+        let mut state = EngineState::default();
+        for _ in 0..4 {
+            state
+                .observe("fast", &observation(true, 40, 0, FailureKind::None))
+                .expect("id");
+            state
+                .observe("slow", &observation(true, 900, 500, FailureKind::None))
+                .expect("id");
+        }
+        state
+            .observe(
+                "flaky",
+                &observation(false, 900, 9000, FailureKind::Timeout),
+            )
+            .expect("id");
+        state
+            .observe("unseen", &observation(true, 10, 0, FailureKind::None))
+            .expect("id");
+
+        let rows = state.explain(None, DEFAULT_SWITCH_MARGIN_MILLI);
+        assert_eq!(rows.len(), 4, "every retained profile is explained");
+        let chosen: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.verdict == "chosen")
+            .map(|row| row.profile.as_str())
+            .collect();
+        assert_eq!(
+            chosen,
+            vec![state
+                .recommend(None, DEFAULT_SWITCH_MARGIN_MILLI)
+                .expect("a promotable profile")
+                .as_str()],
+            "exactly the recommended profile is marked chosen"
+        );
+        let verdict = |id: &str| {
+            rows.iter()
+                .find(|row| row.profile == id)
+                .map(|row| row.verdict)
+                .expect("profile is explained")
+        };
+        assert_eq!(verdict("flaky"), "insufficient-evidence");
+        assert_eq!(verdict("slow"), "outranked");
+        assert_eq!(verdict("unseen"), "insufficient-evidence");
+        assert_eq!(chosen.len(), 1, "only one profile can be chosen");
+
+        // The incumbent keeps the choice inside the hysteresis margin, and the
+        // explanation says so instead of pretending nothing else was scored.
+        let rows = state.explain(Some("slow"), i64::MAX / 2);
+        assert_eq!(
+            rows.iter()
+                .find(|row| row.profile == "slow")
+                .map(|row| row.verdict),
+            Some("kept-incumbent")
+        );
+        assert_eq!(
+            rows.iter()
+                .find(|row| row.profile == "fast")
+                .map(|row| row.verdict),
+            Some("outranked")
+        );
+
+        // An empty state explains nothing and recommends nothing.
+        assert!(EngineState::default().explain(None, 0).is_empty());
     }
 }

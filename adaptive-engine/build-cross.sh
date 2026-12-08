@@ -6,13 +6,20 @@
 #   ./build-cross.sh                       # all tier-2 targets
 #   ./build-cross.sh armv7-unknown-linux-musleabihf
 #
-# Output: dist/<openwrt-arch>/zgz-adaptive, plus a SHA256SUMS file. The
-# Google WiFi AC-1304 (ipq40xx/chromium, ARCH_PACKAGES arm_cortex-a7_neon-vfpv4)
-# uses armv7-unknown-linux-musleabihf (hard-float ABI, static musl).
+# Output: dist/<openwrt-arch>/zgz-adaptive, plus a SHA256SUMS file covering
+# exactly the targets built by this invocation.
 #
-# MIPS (mips/mipsel-unknown-linux-musl) is tier 3 in Rust and needs a nightly
-# toolchain with -Zbuild-std and an OpenWrt SDK. This script does not
-# implement that tier-3 build and rejects MIPS rather than claiming support.
+# The Google WiFi AC-1304 (ipq40xx/chromium, ARCH_PACKAGES
+# arm_cortex-a7_neon-vfpv4) runs an OpenWrt `muslgnueabi` userland, so the
+# default ARM target is the soft-float EABI `armv7-unknown-linux-musleabi`,
+# which matches both the platform ABI and `.cargo/config.toml`. The hard-float
+# spelling `armv7-unknown-linux-musleabihf` is still accepted for boards that
+# need it; both map to the same OpenWrt architecture directory.
+#
+# MIPS (mips/mipsel-unknown-linux-musl) is tier 3 in Rust: no prebuilt std is
+# distributed, so it needs a nightly toolchain with -Zbuild-std, rust-src and an
+# OpenWrt SDK musl toolchain. This driver does not implement that build and
+# rejects MIPS rather than advertising a target it cannot produce.
 #
 # Linking uses rustc's bundled rust-lld and self-contained musl, so no C
 # cross-compiler is required. Nothing is compiled on the router.
@@ -22,15 +29,15 @@ cd "$(dirname "$0")"
 
 arch_of() {
 	case "$1" in
-		armv7-unknown-linux-musleabihf) echo arm_cortex-a7_neon-vfpv4 ;;
+		armv7-unknown-linux-musleabi|armv7-unknown-linux-musleabihf) echo arm_cortex-a7_neon-vfpv4 ;;
 		aarch64-unknown-linux-musl) echo aarch64_generic ;;
 		x86_64-unknown-linux-musl) echo x86_64 ;;
 		*) echo "unsupported target $1" >&2; return 1 ;;
 	esac
 }
 
-TARGETS="${*:-armv7-unknown-linux-musleabihf aarch64-unknown-linux-musl x86_64-unknown-linux-musl}"
-# Validate the complete request before touching any existing artifacts.
+TARGETS="${*:-armv7-unknown-linux-musleabi aarch64-unknown-linux-musl x86_64-unknown-linux-musl}"
+# Validate the complete request before touching any existing artifact.
 for t in $TARGETS; do arch_of "$t" >/dev/null; done
 mkdir -p dist
 : > dist/BUILD.log

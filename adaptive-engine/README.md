@@ -143,8 +143,8 @@ with a direct `curve25519-dalek` constraint to enforce the patched version floor
 LTO, one codegen unit, panic-abort, and stripping. Actual binary size and RSS
 must be measured from the resulting target binary; the requested size/RAM/CPU
 budgets are goals, not measured results. Candidate Rust target triples include
-`armv7-unknown-linux-musleabihf`, `aarch64-unknown-linux-musl`,
-`mipsel-unknown-linux-musl`, and `mips-unknown-linux-musl`; their Rust standard
+`armv7-unknown-linux-musleabi` (the AC-1304 default), `aarch64-unknown-linux-musl`
+and `armv7-unknown-linux-musleabihf`; their Rust standard
 libraries, OpenWrt ABI compatibility, and static linking are not asserted here.
 A matching OpenWrt SDK and cross-linker are required, and some triples may not
 be supported by the chosen Rust release. The project CI builds and tests the
@@ -166,6 +166,7 @@ export ZGZ_ADAPTIVE_ALLOWED=profile-a,profile-b
 zgz-adaptive observe profile-a success 120 0 none
 zgz-adaptive observe profile-b failure 3000 4000 timeout
 zgz-adaptive recommend profile-b
+zgz-adaptive explain profile-b
 zgz-adaptive status
 ```
 
@@ -188,18 +189,91 @@ evidence.
 
 ## Integration boundary
 
-The existing package has well-established shell, UCI, procd, Xray and sing-box
-interfaces. This crate is not wired into the service lifecycle or the DPI
-`auto` path yet. A production integration must first provide:
+The control plane is wired into Zirgozar's existing lifecycle:
 
-1. an OpenWrt SDK/toolchain matching each supported ABI and static libc;
-2. a reviewed mapping from profile IDs to existing, valid configurations;
-3. canary verification and transactional rollback using Zirgozar's existing
-   configuration and service APIs;
-4. authenticated, signed profile/update metadata with a project-controlled
-   verification key and a key-rotation/revocation policy;
-5. real target measurements and device-level failure/recovery tests.
+* `package/zirgozar-adaptive` installs `/usr/libexec/zgz-adaptive` and a procd
+  service (`zirgozar-adaptive.init`) that starts only when `enabled=1` and an
+  explicit `list profile` allowlist is present, respawns on exit, and refuses a
+  second instance via a kernel `flock`.
+* The applier changes only `zirgozar.config.node`: journal the previous value,
+  stage, commit once, read back, restart the tunnel, and restore + verify the
+  previous value on any failure. An interrupted switch is recovered at start.
+* A signed, declarative profile library (Ed25519, strict bounds, anti-rollback,
+  key rotation/revocation) narrows the UCI allowlist. If a configured library
+  fails verification the engine fails closed: it keeps the current connection
+  and makes no autonomous switch until a valid library loads.
+* Decisions are local: bounded EWMA scoring, real Thompson sampling over Beta
+  posteriors for ordering exploration, one-sided CUSUM change detection, and a
+  conservative evidence classifier that never reports filtering as certain.
+* State lives on tmpfs and is batched to flash at most every six hours; learning
+  and exploration pause under memory/CPU pressure.
 
-Until those gates exist, this component only produces a local recommendation.
-It cannot guarantee reachability or evade all filtering techniques. Test
-network-policy changes only on networks and profiles you are authorized to use.
+Two supervisor binaries exist in this crate. `zgz-adaptive` (src/main.rs +
+src/supervisor.rs) is the one the package installs and procd runs.
+`zgz-adaptive-core` (src/bin/zgz-adaptive-core.rs + src/adaptive/) is an alternate
+implementation preserved from a parallel line of development; it is compiled and
+tested but is not installed by the package. They are not both run.
+
+### Remaining limitations (stated honestly)
+
+* No measurement on real IPQ4019 / Google WiFi AC-1304 hardware was performed in
+  this environment; CPU/RSS/throughput figures must be benchmarked on the device.
+* MIPS (`mips`/`mipsel-unknown-linux-musl`) is tier 3 in Rust and is not built or
+  advertised by `build-cross.sh`; it needs nightly `-Zbuild-std`, `rust-src` and
+  an OpenWrt SDK musl toolchain. Passing such a triple is rejected explicitly.
+* `build-cross.sh` produces static musl binaries and CI uploads them as an
+  artifact, but the `zirgozar-adaptive` package's `prebuilt/<arch>/` input is not
+  yet folded into `release.yml`'s package matrix; the offline installer is the
+  supported path until that wiring lands.
+* Candidate verification is verify-after-switch with automatic rollback. A
+  separate parallel canary tunnel is not available for every transport, so the
+  conservative validate-then-promote method is used instead.
+* No solution can guarantee reachability or evade every filtering technique.
+  Test network-policy changes only on networks and profiles you are authorized
+  to use.
+
+## Hardening pass v0.3
+
+Every defect below is repaired with a regression test or a CI gate that would
+have caught it.
+
+* `luci.zirgozar save_routing_setting` preserved the config mode with GNU-only
+  `chmod --reference`, which BusyBox does not support; every routing save failed
+  on a real router with "Could not save settings". It now reads the mode with
+  `stat -c '%a'` and applies it numerically.
+* `store.rs` used the asm-generic `O_NONBLOCK`, which is `O_NOCTTY` on MIPS: a
+  FIFO planted at the state path could block `open` forever there. The flag is
+  now chosen per `target_arch` (`0o200` on the MIPS targets, `0o4000`
+  elsewhere) and unit-tested.
+* `build-cross.sh` defaulted to the hard-float `musleabihf` ABI while the
+  AC-1304 runs `muslgnueabi` (soft-float EABI); it now defaults to `musleabi`,
+  matching `.cargo/config.toml` and the platform, and still accepts `musleabihf`.
+* A torn or interrupted signed-library install previously left the daemon
+  running with no library restrictions (fail-open). The engine now records the
+  failure (`set_library_broken(true)`), refuses autonomous switches while it
+  lasts, and reports `"library_broken":true` in the status document.
+* CI runs the transactional-DPI, trend and aether-state/lock shell suites, the
+  cross-build failure suite, the dependency-floor check and the installer suite;
+  `cargo fmt --check` is the first gate, because the previous pass shipped a
+  hand-reflowed line that failed it.
+* The `rust` job builds with `--locked` everywhere, so a dependency change must
+  arrive with its lockfile, and `cargo check` runs before the lints.
+
+## Explainable recommendations
+
+`recommend` names a profile; `explain` shows why. It prints one row per retained
+profile with the evidence behind it, and a verdict derived from the same decision
+function, so an explanation can never disagree with the decision it describes:
+
+```sh
+$ zgz-adaptive explain node-b
+profile  trials  successes  latency_ewma_ms  loss_basis_points  failure_streak  promotable  score_milli  verdict
+node-a   6       6          95               0                  0               true        158616       outranked
+node-b   4       3          180              250                1               true        121314       kept-incumbent
+node-c   1       1          40               0                  0               false       -1000        insufficient-evidence
+```
+
+The verdicts are `chosen`, `kept-incumbent` (the incumbent is within the
+hysteresis margin, so nothing changes), `outranked` (scored, but did not win),
+`insufficient-evidence` (too few trials, or a failure streak) and `untested`.
+Explaining is read-only: it takes no lock and writes nothing.

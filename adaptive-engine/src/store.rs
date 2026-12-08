@@ -18,6 +18,18 @@ use crate::EngineState;
 
 pub const MAX_STATE_BYTES: u64 = 16 * 1024;
 
+/// `O_NONBLOCK` is architecture-specific on Linux. The asm-generic value
+/// (`0o4000`) is `O_NOCTTY` on MIPS, where `O_NONBLOCK` is `0o200`. Using the
+/// generic constant on a MIPS router would let a FIFO placed at the state path
+/// block `open` forever instead of failing fast. `O_NOFOLLOW` (`0o400000`) is
+/// the same on MIPS and asm-generic, so it is not adjusted here.
+pub fn o_nonblock_flag(target_arch: &str) -> i32 {
+    match target_arch {
+        "mips" | "mips32r6" | "mips64" | "mips64r6" => 0o200,
+        _ => 0o4000,
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub fn ensure_private_parent(metadata: &std::fs::Metadata) -> Result<(), Box<dyn Error>> {
     if metadata.file_type().is_symlink()
@@ -131,7 +143,7 @@ pub fn load_state(path: &Path) -> Result<EngineState, Box<dyn Error>> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(target_os = "linux")]
-    options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK; metadata is checked on the fd.
+    options.custom_flags(0o400000 | o_nonblock_flag(std::env::consts::ARCH)); // O_NOFOLLOW | O_NONBLOCK (arch-correct); metadata is checked on the fd.
     let file = match options.open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -232,4 +244,22 @@ pub fn write_text_atomic(path: &Path, text: &str) -> Result<(), Box<dyn Error>> 
         let _ = fs::remove_file(&temp_path);
     }
     result.map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn o_nonblock_flag_is_arch_correct() {
+        assert_eq!(o_nonblock_flag("x86_64"), 0o4000);
+        assert_eq!(o_nonblock_flag("arm"), 0o4000);
+        assert_eq!(o_nonblock_flag("aarch64"), 0o4000);
+        assert_eq!(o_nonblock_flag("riscv64"), 0o4000);
+        assert_eq!(o_nonblock_flag("mips"), 0o200);
+        assert_eq!(o_nonblock_flag("mips64"), 0o200);
+        assert_eq!(o_nonblock_flag("mips32r6"), 0o200);
+        assert_eq!(o_nonblock_flag("mips64r6"), 0o200);
+        assert_ne!(o_nonblock_flag("mips"), 0o4000);
+    }
 }

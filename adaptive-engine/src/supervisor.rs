@@ -125,6 +125,7 @@ pub struct Supervisor<P: Platform> {
     pub platform: P,
     pub events: EventLog,
     library: Option<Library>,
+    library_broken: bool,
     rng: Rng,
     cusum: Cusum,
     last_verdict: Option<(Verdict, u64)>,
@@ -149,6 +150,7 @@ impl<P: Platform> Supervisor<P> {
             platform,
             events: EventLog::default(),
             library: None,
+            library_broken: false,
             rng: Rng::new(seed),
             cusum: Cusum::standard(),
             last_verdict: None,
@@ -169,8 +171,17 @@ impl<P: Platform> Supervisor<P> {
         self.library = library;
     }
 
+    /// Mark the configured signed library as unverifiable. While broken, no
+    /// profile is permitted, so the engine keeps the current connection and
+    /// makes no autonomous switch (fail-closed) until a valid library loads,
+    /// instead of silently dropping the library's revocations.
+    pub fn set_library_broken(&mut self, broken: bool) {
+        self.library_broken = broken;
+    }
+
     pub fn permitted(&self, id: &str) -> bool {
-        self.settings.allowed.iter().any(|a| a == id)
+        !self.library_broken
+            && self.settings.allowed.iter().any(|a| a == id)
             && self.library.as_ref().is_none_or(|l| l.permits(id))
     }
 
@@ -455,8 +466,9 @@ impl<P: Platform> Supervisor<P> {
         }
         let _ = write!(
             out,
-            ",\"managed\":{},\"pressure\":\"{}\",\"uptime_s\":{now},\"ticks\":{},\"recent_failed_switches\":{}",
+            ",\"managed\":{},\"library_broken\":{},\"pressure\":\"{}\",\"uptime_s\":{now},\"ticks\":{},\"recent_failed_switches\":{}",
             self.managed,
+            self.library_broken,
             self.last_pressure.as_str(),
             self.ticks,
             self.machine.recent_failures()
@@ -676,6 +688,19 @@ mod tests {
             now += d.max(1);
         }
         now
+    }
+
+    #[test]
+    fn broken_library_is_fail_closed() {
+        let (_w, mut s, _p) = rig(&["a", "b"]);
+        assert!(s.permitted("a"));
+        s.set_library_broken(true);
+        assert!(!s.permitted("a"));
+        assert!(!s.permitted("b"));
+        assert!(s.status_json(0).contains("\"library_broken\":true"));
+        s.set_library_broken(false);
+        assert!(s.permitted("a"));
+        assert!(s.status_json(0).contains("\"library_broken\":false"));
     }
 
     #[test]

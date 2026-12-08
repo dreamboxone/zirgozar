@@ -6,12 +6,14 @@ on:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
       - 'package/zirgozar/files/zgz-common.sh'
+      - 'package/zirgozar/files/luci.zirgozar'
       - 'test/test-aether-state.sh'
       - 'package/zirgozar-adaptive/**'
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
       - 'test/test-dpi.sh'
       - 'test/test-dpi-transactional.sh'
+      - 'test/test-dpi-trend.sh'
       - 'test/test-adaptive-cross.sh'
       - 'test/test-adaptive-dependencies.py'
       - '.github/workflows/adaptive-engine.yml'
@@ -20,12 +22,14 @@ on:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
       - 'package/zirgozar/files/zgz-common.sh'
+      - 'package/zirgozar/files/luci.zirgozar'
       - 'test/test-aether-state.sh'
       - 'package/zirgozar-adaptive/**'
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
       - 'test/test-dpi.sh'
       - 'test/test-dpi-transactional.sh'
+      - 'test/test-dpi-trend.sh'
       - 'test/test-adaptive-cross.sh'
       - 'test/test-adaptive-dependencies.py'
       - '.github/workflows/adaptive-engine.yml'
@@ -92,13 +96,13 @@ jobs:
         run: |
           cmake --build "$RUNNER_TEMP/ucode-build" --parallel 2
           cmake --install "$RUNNER_TEMP/ucode-build"
-      - name: Run DPI regression suite with real ucode
+      - name: Run DPI regression suites with real ucode
         run: |
           export PATH="$RUNNER_TEMP/ucode-install/bin:$PATH"
           export LD_LIBRARY_PATH="$RUNNER_TEMP/ucode-install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export ZGZ_TEST_REAL_UCODE=1
           ucode -e 'exit(0)'
-          for suite in test/test-dpi.sh test/test-dpi-transactional.sh test/test-aether-state.sh; do
+          for suite in test/test-dpi.sh test/test-dpi-transactional.sh test/test-dpi-trend.sh test/test-aether-state.sh; do
             log="$RUNNER_TEMP/$(basename "$suite").log"
             if sh "$suite" > "$log" 2>&1; then
               cat "$log"
@@ -126,6 +130,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # Preinstall exactly the targets build-cross.sh builds, so the job
+          # fails loudly instead of silently retrying `rustup target add`.
+          targets: armv7-unknown-linux-musleabi,aarch64-unknown-linux-musl,x86_64-unknown-linux-musl
       - name: Cross-build ARMv7 (Google WiFi AC-1304), AArch64 and x86_64
         run: ./build-cross.sh
       - name: Verify static linkage (no interpreter, no shared libraries)
@@ -135,6 +143,9 @@ jobs:
             test "$(readelf -dW "$f" 2>/dev/null | grep -c NEEDED)" = 0
             echo "$f: $(stat -c %s "$f") bytes"
           done
+          # A manifest is published only when every requested target built.
+          test -s dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
       - name: Smoke-run foreign architectures under qemu (functional only)
         run: |
           # qemu-user-static became a virtual package on Ubuntu 26.04.
@@ -159,7 +170,8 @@ jobs:
       - name: ShellCheck the new scripts
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
-          shellcheck -s sh -S warning adaptive-engine/build-cross.sh test/test-adaptive-cross.sh adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+          shellcheck -s sh -S warning adaptive-engine/build-cross.sh test/test-adaptive-cross.sh \
+            test/test-dpi-trend.sh adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
           shellcheck -s sh -S warning test/test-dpi-transactional.sh
           # OpenWrt uses BusyBox ash, which implements local.
           shellcheck -s sh -S warning -e SC3043 package/zirgozar/files/zgz-dpi
@@ -172,3 +184,46 @@ jobs:
         run: |
           (cd adaptive-engine && cargo build --release --locked)
           sh test/test-adaptive-install.sh
+
+  shell-regression:
+    # Pure-shell regression suites driven by the rig mocks. They need no router,
+    # no OpenWrt uci/jshn and no real network, so they run on a plain runner and
+    # cover the transactional DPI apply, the trend verdict and the lock/state
+    # lifecycle directly.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the router's shell and awk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y busybox
+      - name: DPI, trend and aether shell suites
+        run: |
+          mkdir -p "$RUNNER_TEMP/bbin"
+          printf '#!/bin/sh\nexec busybox awk "$@"\n' > "$RUNNER_TEMP/bbin/awk"
+          chmod +x "$RUNNER_TEMP/bbin/awk"
+          rc=0
+          # Every suite runs, and every failing assertion is surfaced through the
+          # API as an annotation: the raw job log is not always retrievable, and
+          # an annotation names the check that failed instead of only the shell.
+          run_suite() {
+            name="$1"
+            shift
+            log="$RUNNER_TEMP/$name.log"
+            if "$@" > "$log" 2>&1; then
+              cat "$log"
+              return 0
+            fi
+            cat "$log"
+            while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              line="${line//$'\r'/'%0D'}"
+              printf '::error file=%s::%s\n' "$name" "$line"
+            done < <(grep -E 'FAIL|Error|error|not found' "$log" || true)
+            rc=1
+          }
+          run_suite dpi-transactional sh test/test-dpi-transactional.sh
+          run_suite dpi-trend sh test/test-dpi-trend.sh
+          PATH="$RUNNER_TEMP/bbin:$PATH" run_suite dpi-trend-busybox busybox sh test/test-dpi-trend.sh
+          run_suite aether-state sh test/test-aether-state.sh
+          exit "$rc"

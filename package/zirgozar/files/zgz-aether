@@ -533,15 +533,89 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 	# History, per exit, for this mode (see aether_health_state_read). A file
 	# that is missing, cut short, from another schema or from another mode
 	# gives no counters and is named in state.health: missing, corrupt,
-	# version or mode. The lock is held to the end so two checks never
-	# lose each other's counts; when it cannot be had in ten seconds nothing is
-	# read or written (state.health=locked) - a count is skipped, never garbled.
+	# version or mode.
+	#
+	# The lock is NOT held across the probes. Holding it for a whole check meant
+	# that two overlapping checks could only run one after the other, and a check
+	# that could not get the lock in ten seconds dropped its observation: with a
+	# combination of three exits a single check can take fifteen seconds, so two
+	# are already more than the budget. A burst of checks therefore lost counts
+	# even though nothing was wrong with the network.
+	#
+	# What actually needs mutual exclusion is one read-modify-write of a small
+	# file, so the lock is taken twice, briefly: to read the history here, and to
+	# merge this check's observations at the end. A lock that genuinely cannot be
+	# had is still reported (state.health=locked) and nothing is read or written -
+	# a count is skipped, never garbled.
 	_hs="$ZGZ_RUN/aether-health.state"
 	_hmode="$_kind:$_tor:$_psi"
+	_hwait="${ZGZ_AETHER_LOCK_WAIT:-10}"
 	_hist='|'; _st_health=missing; _recovered_list=''; _dep_fail=0
-	if aether_lock_acquire "$_hlock" "${ZGZ_AETHER_LOCK_WAIT:-10}"; then
-		_hlocked=1
+	_pending=''; _pending_names=''
+	# Merge this check's observations into the history as it is now, under one
+	# short lock hold. Rows this check did not measure (another mode's, or one
+	# written meanwhile) are kept as they are; only the measured exits are
+	# rewritten, with the count recomputed from the file that is on disk now.
+	_health_commit() {
+		local _hc_rows _hc_rc _hc_new _hc_name _hc_out _hc_prev _hc_count
+		local _hc_pn _hc_pc _hc_pt _hc_t _hc_now
+		if ! aether_lock_acquire "$_hlock" "$_hwait"; then
+			note 'aether-health.lock is held by another check - this observation was not written to the failure history'
+			return 0
+		fi
+		# Read and stamp at the time of the merge, not at the time this check
+		# started: a check that began first can finish last, and the rows another
+		# overlapping check wrote meanwhile are in *its* future, not in the past.
+		# Validating them against a stale clock would drop them - and dropping a
+		# row that was just written is a lost count, the very thing this merge is
+		# for. A clock that cannot be read falls back to the start time.
+		_hc_now="$(date +%s 2>/dev/null)"
+		case "$_hc_now" in ''|*[!0-9]*) _hc_now="$_now" ;; esac
+		_hc_rc=0
+		_hc_rows="$(aether_health_state_read "$_hs" "$_hmode" "$_hc_now")" || _hc_rc=$?
+		case "$_hc_rc" in
+			0|2) : ;;
+			*) _hc_rows='' ;;
+		esac
+		_hc_new=''
+		while read -r _hc_name _hc_count _hc_t; do
+			[ -n "$_hc_name" ] || continue
+			case " $_pending_names " in *" $_hc_name "*) continue ;; esac
+			_hc_new="$_hc_new$_hc_name $_hc_count $_hc_t
+"
+		done <<EOF
+$_hc_rows
+EOF
+		while read -r _hc_name _hc_out; do
+			[ -n "$_hc_name" ] || continue
+			# The previous streak count comes from the file as it is now, so a
+			# check that ran concurrently is added to, not overwritten.
+			_hc_prev=0
+			while read -r _hc_pn _hc_pc _hc_pt; do
+				[ -n "$_hc_pn" ] || continue
+				[ "$_hc_pn" = "$_hc_name" ] || continue
+				case "$_hc_pc" in ''|*[!0-9]*) _hc_pc=0 ;; esac
+				_hc_prev="$_hc_pc"
+			done <<EOF2
+$_hc_rows
+EOF2
+			case "$_hc_out" in
+				failed) _hc_count=$((_hc_prev + 1)); [ "$_hc_count" -le 1000 ] || _hc_count=1000 ;;
+				dep) _hc_count="$_hc_prev" ;;
+				*) _hc_count=0 ;;
+			esac
+			_hc_new="$_hc_new$_hc_name $_hc_count $_hc_now
+"
+		done <<EOF
+$_pending
+EOF
+		printf '%s' "$_hc_new" | aether_health_state_write "$_hs" "$_hmode" || note 'aether-health.state could not be written - the failure history was not kept'
+		aether_lock_release "$_hlock"
+		return 0
+	}
+	if aether_lock_acquire "$_hlock" "$_hwait"; then
 		_hrc=0; _hrows="$(aether_health_state_read "$_hs" "$_hmode" "$_now")" || _hrc=$?
+		aether_lock_release "$_hlock"
 		case "$_hrc" in 0) _st_health=valid ;; 2) _st_health=missing ;; 3) _st_health=version ;; 4) _st_health=mode ;; *) _st_health=corrupt ;; esac
 		if [ "$_hrc" = 0 ]; then
 			while read -r _hn _hc _ht; do
@@ -619,8 +693,18 @@ EOF
 			_pe_n=0
 			if [ "$_pe_prev" -gt 0 ]; then _recovered_list="${_recovered_list:+$_recovered_list,}$_pe_name"; fi
 		fi
-		_newhist="$_newhist$_pe_name $_pe_n $_now
-"
+		# What this check measured, remembered for the merge at the end. The
+		# counts reported above come from the history as it was before the
+		# probes; the file itself is written by the merge below.
+		_pending_names="$_pending_names $_pe_name"
+		case "$_pe_failed$_pe_dep" in
+			10) _pending="$_pending$_pe_name failed
+" ;;
+			01) _pending="$_pending$_pe_name dep
+" ;;
+			*) _pending="$_pending$_pe_name ok
+" ;;
+		esac
 		_e "health.$_pe_name" "$_pe_line"
 		_e "health.$_pe_name.status" "$_pe_st"
 		_e "health.$_pe_name.class" "$_pe_class"
@@ -666,9 +750,12 @@ EOF
 		_e fallback.impact 'unknown: curl could not be run, nothing was measured'
 		_status=missing-dependency; _finish 2
 	fi
-	# Written whole or not at all, and only while the lock is held.
-	if [ "$_hlocked" = 1 ]; then
-		printf '%s' "$_newhist" | aether_health_state_write "$_hs" "$_hmode" || note 'aether-health.state could not be written - the failure history was not kept'
+	# Merged into the history and written whole or not at all. The probes are
+	# already finished, so this lock hold lasts one read-modify-write: an
+	# overlapping check waits milliseconds instead of a whole measurement, and
+	# keeps its own observation instead of dropping it.
+	if [ "$_hlocked" != 1 ]; then
+		_health_commit
 	fi
 	_e health.recovered "${_recovered_list:-none}"
 	_e health.persistence "$_pers_worst"
