@@ -49,6 +49,21 @@ pub struct Observation {
     pub failure: FailureKind,
 }
 
+impl Observation {
+    /// Validate the public observation contract before it can affect state.
+    /// Successful samples have no failure cause; failed samples must carry a
+    /// cause, and loss is expressed in basis points in the range 0..=10000.
+    pub fn validate(&self) -> Result<(), StateError> {
+        if self.loss_basis_points > 10_000
+            || (self.success && self.failure != FailureKind::None)
+            || (!self.success && self.failure == FailureKind::None)
+        {
+            return Err(StateError::InvalidObservation);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProfileStats {
     pub trials: u64,
@@ -59,7 +74,8 @@ pub struct ProfileStats {
 }
 
 impl ProfileStats {
-    pub fn observe(&mut self, sample: &Observation) {
+    pub fn observe(&mut self, sample: &Observation) -> Result<(), StateError> {
+        sample.validate()?;
         let first_sample = self.trials == 0;
         if self.trials >= MAX_TRIALS {
             // Keep persisted state bounded and prevent integer overflow. At the
@@ -78,9 +94,10 @@ impl ProfileStats {
         self.latency_ewma_ms = ewma_u32(self.latency_ewma_ms, sample.latency_ms, first_sample);
         self.loss_ewma_basis_points = ewma_u16(
             self.loss_ewma_basis_points,
-            sample.loss_basis_points.min(10_000),
+            sample.loss_basis_points,
             first_sample,
         );
+        Ok(())
     }
 
     /// Return a deterministic fixed-point UCB score. Higher is better.
@@ -157,6 +174,7 @@ pub enum StateError {
     InvalidFormat,
     InvalidProfileId,
     InvalidNumber,
+    InvalidObservation,
     TooManyProfiles,
 }
 
@@ -166,6 +184,7 @@ impl fmt::Display for StateError {
             Self::InvalidFormat => write!(f, "invalid adaptive state format"),
             Self::InvalidProfileId => write!(f, "invalid profile identifier"),
             Self::InvalidNumber => write!(f, "invalid numeric state value"),
+            Self::InvalidObservation => write!(f, "inconsistent or out-of-range observation"),
             Self::TooManyProfiles => write!(f, "profile count exceeds configured limit"),
         }
     }
@@ -185,13 +204,14 @@ impl EngineState {
 
     pub fn observe(&mut self, profile: &str, sample: &Observation) -> Result<(), StateError> {
         validate_profile_id(profile)?;
+        sample.validate()?;
         if !self.profiles.contains_key(profile) && self.profiles.len() >= MAX_PROFILES {
             return Err(StateError::TooManyProfiles);
         }
         self.profiles
             .entry(profile.to_owned())
             .or_default()
-            .observe(sample);
+            .observe(sample)?;
         Ok(())
     }
 
@@ -323,40 +343,47 @@ pub fn validate_profile_id(profile: &str) -> Result<(), StateError> {
     Ok(())
 }
 
-/// Return a coarse, evidence-based classification. It deliberately avoids
-/// claiming censorship from a single failed request.
+/// Return a conservative classification of a complete observation batch.
+/// A cause is emitted only when it explains a strict majority of every sample;
+/// ties and mixed causes are unknown. Successful samples' failure labels are
+/// ignored so inconsistent callers cannot manufacture failure evidence.
 pub fn classify(samples: &[Observation]) -> FailureKind {
-    if samples.is_empty() {
+    let total = samples.len();
+    if total == 0 {
         return FailureKind::Unknown;
     }
+    let half = total / 2;
     let failures = samples.iter().filter(|sample| !sample.success).count();
-    let majority = samples.len().div_ceil(2);
-    if failures < majority {
+    let successes = total - failures;
+
+    if successes > half {
         return FailureKind::None;
     }
-    if samples.len() < 3 {
+    if failures <= half || total < 3 {
+        // In an even-sized batch, equal successes and failures are ambiguous;
+        // for one or two observations there is not enough evidence to name a
+        // cause even if every observation failed.
         return FailureKind::Unknown;
     }
+
     let dns = samples
         .iter()
-        .filter(|sample| sample.failure == FailureKind::Dns)
+        .filter(|sample| !sample.success && sample.failure == FailureKind::Dns)
         .count();
     let reset = samples
         .iter()
-        .filter(|sample| sample.failure == FailureKind::Reset)
+        .filter(|sample| !sample.success && sample.failure == FailureKind::Reset)
         .count();
     let timeout = samples
         .iter()
-        .filter(|sample| sample.failure == FailureKind::Timeout)
+        .filter(|sample| !sample.success && sample.failure == FailureKind::Timeout)
         .count();
-    // Require a cause to explain a majority of all samples, not merely a
-    // majority of the (possibly tiny) subset that failed.
-    let majority = samples.len().div_ceil(2);
-    if dns >= majority {
+
+    if dns > half {
         FailureKind::Dns
-    } else if reset >= majority {
+    } else if reset > half {
         FailureKind::Reset
-    } else if timeout >= majority {
+    } else if timeout > half {
         FailureKind::Timeout
     } else {
         FailureKind::Unknown
@@ -424,8 +451,12 @@ mod tests {
     #[test]
     fn zero_first_sample_is_not_mistaken_for_uninitialized_ewma() {
         let mut stats = ProfileStats::default();
-        stats.observe(&observation(true, 0, 0, FailureKind::None));
-        stats.observe(&observation(true, 100, 400, FailureKind::None));
+        stats
+            .observe(&observation(true, 0, 0, FailureKind::None))
+            .expect("valid sample");
+        stats
+            .observe(&observation(true, 100, 400, FailureKind::None))
+            .expect("valid sample");
         assert_eq!(stats.latency_ewma_ms, 25);
         assert_eq!(stats.loss_ewma_basis_points, 100);
     }
@@ -508,6 +539,110 @@ mod tests {
     }
 
     #[test]
+    fn classify_requires_strict_majority_of_all_samples_and_ignores_success_labels() {
+        let failed = |kind| observation(false, 1000, 1000, kind);
+        let success = |misleading_kind| observation(true, 100, 0, misleading_kind);
+
+        assert_eq!(classify(&[]), FailureKind::Unknown);
+        assert_eq!(classify(&[failed(FailureKind::Dns)]), FailureKind::Unknown);
+        assert_eq!(
+            classify(&[failed(FailureKind::Dns), success(FailureKind::None)]),
+            FailureKind::Unknown
+        );
+        assert_eq!(
+            classify(&[
+                failed(FailureKind::Reset),
+                failed(FailureKind::Reset),
+                success(FailureKind::None),
+                success(FailureKind::None),
+            ]),
+            FailureKind::Unknown,
+            "two failures out of four are a tie, not a majority"
+        );
+        assert_eq!(
+            classify(&[
+                failed(FailureKind::Dns),
+                failed(FailureKind::Dns),
+                failed(FailureKind::Dns),
+                success(FailureKind::None),
+            ]),
+            FailureKind::Dns,
+            "three consistent failures out of four are a strict majority"
+        );
+        assert_eq!(
+            classify(&[
+                failed(FailureKind::Dns),
+                failed(FailureKind::Dns),
+                success(FailureKind::None),
+                success(FailureKind::None),
+            ]),
+            FailureKind::Unknown,
+            "two DNS failures cannot outweigh two successes"
+        );
+        assert_eq!(
+            classify(&[
+                success(FailureKind::Dns),
+                success(FailureKind::Reset),
+                success(FailureKind::Timeout),
+            ]),
+            FailureKind::None,
+            "failure labels on successes are ignored"
+        );
+        assert_eq!(
+            classify(&[
+                failed(FailureKind::Dns),
+                failed(FailureKind::Reset),
+                failed(FailureKind::Timeout),
+                success(FailureKind::None),
+            ]),
+            FailureKind::Unknown,
+            "mixed causes do not become a diagnosis"
+        );
+        assert_eq!(
+            classify(&[
+                failed(FailureKind::Dns),
+                failed(FailureKind::Dns),
+                failed(FailureKind::Reset),
+                success(FailureKind::None),
+            ]),
+            FailureKind::Unknown,
+            "a majority of failures is not enough without a majority cause"
+        );
+        assert_eq!(
+            classify(&[
+                failed(FailureKind::Timeout),
+                failed(FailureKind::Timeout),
+                failed(FailureKind::Timeout),
+                success(FailureKind::None),
+                success(FailureKind::None),
+            ]),
+            FailureKind::Timeout
+        );
+    }
+
+    #[test]
+    fn public_observation_api_rejects_inconsistent_and_out_of_range_samples() {
+        let mut state = EngineState::default();
+        assert_eq!(
+            state.observe("p", &observation(true, 1, 0, FailureKind::Dns)),
+            Err(StateError::InvalidObservation)
+        );
+        assert_eq!(
+            state.observe("p", &observation(false, 1, 0, FailureKind::None)),
+            Err(StateError::InvalidObservation)
+        );
+        assert_eq!(
+            state.observe("p", &observation(true, 1, 10_001, FailureKind::None)),
+            Err(StateError::InvalidObservation)
+        );
+        assert_eq!(
+            state.stats("p"),
+            None,
+            "invalid input must not mutate state"
+        );
+    }
+
+    #[test]
     fn profile_limit_and_saturating_counters_are_enforced() {
         let mut state = EngineState::default();
         for index in 0..MAX_PROFILES {
@@ -527,12 +662,9 @@ mod tests {
             successes: MAX_TRIALS,
             ..ProfileStats::default()
         };
-        stats.observe(&observation(
-            false,
-            u32::MAX,
-            u16::MAX,
-            FailureKind::Unknown,
-        ));
+        stats
+            .observe(&observation(false, u32::MAX, 10_000, FailureKind::Unknown))
+            .expect("valid bounded sample");
         assert!(stats.trials <= MAX_TRIALS);
         assert!(stats.successes <= stats.trials);
         assert!(stats.loss_ewma_basis_points <= 10_000);

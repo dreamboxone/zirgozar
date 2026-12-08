@@ -79,18 +79,21 @@ zgz-adaptive status
 ```
 
 The state file is a strict, versioned, bounded TSV format under the chosen path;
-updates are serialized with a bounded five-second lock wait, written to a
-mode-0600 temporary file and atomically renamed. Observation loss values must be
-in the inclusive range 0–10000 basis points. Both recommendations and status
-output are filtered against the current explicit allowlist. The default is
-`/var/run/zirgozar/adaptive.state` (normally tmpfs, so it does not wear flash
-and does not persist reboot-to-reboot). Corrupt, symlink, oversized, or
-unknown-version state is rejected. A process killed while holding the lock can
-leave `.adaptive.lock`; the binary intentionally does not remove a lock based
-only on its age. Confirm the recorded PID is no longer the holder before
-manually removing that stale lock directory. The caller must supply
-observations; the component does not invent filtering classifications from
-insufficient evidence.
+updates are serialized with a bounded five-second Linux `flock` wait, written
+to a mode-0600 unique temporary file, flushed, atomically renamed and followed
+by a parent-directory sync. The persistent `.adaptive.flock` inode is never
+unlinked; Linux releases the kernel lock automatically when a process exits,
+including after SIGKILL, so stale directory locks cannot wedge future updates.
+Observation loss values must be in the inclusive range 0–10000 basis points,
+and inconsistent public API observations are rejected before changing state.
+Both recommendations and status output are filtered against the current explicit
+allowlist. The default is `/var/run/zirgozar/adaptive.state` (normally tmpfs, so
+it does not wear flash and does not persist reboot-to-reboot). State and lock
+files are opened with `O_NOFOLLOW`, validated using metadata from the opened
+file descriptor, and reject unsafe ownership/permissions, malformed,
+oversized, or unknown-version data. The caller must supply observations; the
+component does not invent filtering classifications from insufficient
+evidence.
 
 ## Integration boundary
 

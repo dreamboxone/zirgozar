@@ -4,10 +4,14 @@ on:
   push:
     paths:
       - 'adaptive-engine/**'
+      - 'package/zirgozar/files/zgz-dpi'
+      - 'test/test-dpi.sh'
       - '.github/workflows/adaptive-engine.yml'
   pull_request:
     paths:
       - 'adaptive-engine/**'
+      - 'package/zirgozar/files/zgz-dpi'
+      - 'test/test-dpi.sh'
       - '.github/workflows/adaptive-engine.yml'
 
 permissions:
@@ -35,3 +39,29 @@ jobs:
           cargo build --release
           size target/release/zgz-adaptive || true
           stat -c 'release binary bytes=%s' target/release/zgz-adaptive
+
+  dpi-real-ucode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ucode build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libjson-c-dev
+      - name: Build pinned upstream ucode interpreter
+        run: |
+          git clone https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"
+          git -C "$RUNNER_TEMP/ucode-src" checkout be92ebd706339fd4a848b88ee516b1ac4eb62ef8
+          cmake -S "$RUNNER_TEMP/ucode-src" -B "$RUNNER_TEMP/ucode-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ucode-install" \
+            -DDEBUG_SUPPORT=OFF -DIO_SUPPORT=OFF -DMATH_SUPPORT=OFF \
+            -DNETADDR_SUPPORT=OFF -DRESOLV_SUPPORT=OFF -DSTRUCT_SUPPORT=OFF \
+            -DLOG_SUPPORT=OFF -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF
+          cmake --build "$RUNNER_TEMP/ucode-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/ucode-build"
+      - name: Run DPI regression suite with real ucode
+        run: |
+          export PATH="$RUNNER_TEMP/ucode-install/bin:$PATH"
+          export ZGZ_TEST_REAL_UCODE=1
+          sh test/test-dpi.sh

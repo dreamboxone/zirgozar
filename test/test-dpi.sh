@@ -84,9 +84,10 @@ exit 0
 CURL
 chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl"
 
-# The router has ucode as a package dependency. Keep the test host independent
-# of that binary while exercising the same strict JSON field/type contract.
-cat > "$RIG/bin/ucode" <<'UCODE'
+# Default host tests use a small stand-in. CI sets ZGZ_TEST_REAL_UCODE=1 and
+# runs the exact same cases using the real OpenWrt ucode interpreter.
+if [ "${ZGZ_TEST_REAL_UCODE:-0}" != 1 ]; then
+	cat > "$RIG/bin/ucode" <<'UCODE'
 #!/bin/sh
 [ "$1" = -e ] || exit 2
 mode="$3"; file="$4"
@@ -98,14 +99,20 @@ try:
         doc = json.load(stream)
     if not isinstance(doc, dict):
         raise ValueError('root is not an object')
-    if mode == 'fragment':
+    if mode == 'validate':
+        value = doc['recommend']['fragment']
+        profile = doc['profile']
+        if (type(value) not in (int, bool) or value not in (0, 1, False, True)
+                or type(profile) is not str or profile not in ('none', 'balanced', 'aggressive')):
+            raise ValueError('invalid measurement schema')
+    elif mode == 'fragment':
         value = doc['recommend']['fragment']
         if type(value) not in (int, bool) or value not in (0, 1, False, True):
             raise ValueError('fragment is not boolean-like')
         print('1' if value else '0')
     elif mode == 'profile':
         value = doc['profile']
-        if value not in ('none', 'balanced', 'aggressive'):
+        if type(doc.get('profile')) is not str or value not in ('none', 'balanced', 'aggressive'):
             raise ValueError('invalid profile')
         print(value)
     elif mode == 'restart':
@@ -118,7 +125,36 @@ except Exception:
     sys.exit(2)
 PY
 UCODE
-chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl" "$RIG/bin/ucode"
+	chmod +x "$RIG/bin/ucode"
+fi
+chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl"
+
+# Exercise Ucode's actual string escapes and strict field handling. In the CI
+# real-Ucode lane, command substitution must receive these exact strings (not
+# a literal backslash-n suffix).
+JSON_CASE="$RIG/parser.json"
+printf '{"recommend":{"fragment":true},"profile":"none"}\n' > "$JSON_CASE"
+check "$(dpi_function dpi_json_query fragment "$JSON_CASE")" 1 'Ucode emits exact fragment boolean output'
+printf '{"recommend":{"fragment":false},"profile":"balanced"}\n' > "$JSON_CASE"
+check "$(dpi_function dpi_json_query fragment "$JSON_CASE")" 0 'Ucode emits exact false fragment output'
+printf '{"recommend":{"fragment":1},"profile":"aggressive"}\n' > "$JSON_CASE"
+for profile in none balanced aggressive; do
+	printf '{"profile":"%s"}\n' "$profile" > "$JSON_CASE"
+	check "$(dpi_function dpi_json_query profile "$JSON_CASE")" "$profile" "Ucode emits exact '$profile' profile output"
+done
+printf '{"recommend":{"fragment":1},"profile":"aggressive"}\n' > "$JSON_CASE"
+check "$(dpi_function dpi_json_query fragment "$JSON_CASE")" 1 'Ucode accepts the exact integer fragment value'
+dpi_function dpi_json_query validate "$JSON_CASE" && ok 'Ucode validates the complete measurement schema' || bad 'Ucode rejected a complete measurement schema'
+for bad_json in '{"recommend":{"fragment":"1"},"profile":"none"}' '{"recommend":{"fragment":2},"profile":"balanced"}' '{not-json'; do
+	printf '%s\n' "$bad_json" > "$JSON_CASE"
+	dpi_function dpi_json_query fragment "$JSON_CASE" >/dev/null 2>&1 && bad 'Ucode accepted malformed or incorrectly typed fragment data' || ok 'Ucode rejects malformed or incorrectly typed fragment data'
+done
+printf '%s\n' '{"recommend":{"fragment":true},"profile":1}' > "$JSON_CASE"
+dpi_function dpi_json_query profile "$JSON_CASE" >/dev/null 2>&1 && bad 'Ucode accepted an incorrectly typed profile' || ok 'Ucode rejects an incorrectly typed profile'
+printf '{"ok":true,"changed":["fragment_profile"]}\n' > "$JSON_CASE"
+dpi_function dpi_json_query restart "$JSON_CASE" && ok 'Ucode recognizes an exact allowed restart identifier' || bad 'Ucode missed an allowed restart identifier'
+printf '{"ok":true,"changed":["fragment_profile_extra"]}\n' > "$JSON_CASE"
+dpi_function dpi_json_query restart "$JSON_CASE" && bad 'Ucode accepted a lookalike restart identifier' || ok 'Ucode rejects a lookalike restart identifier'
 
 ZGZ_DDNS="udp 192.0.2.53 53"
 ZGZ_DPI_TIMEOUT=1
@@ -370,6 +406,15 @@ out="$("$DPI" apply 2>/dev/null)"; rc=$?
 check "$rc" 1 'a lookalike recommendation without the exact key is rejected'
 case "$out" in *'not valid JSON'*) ok 'a malformed decision produces a clean error result' ;; *) bad "invalid measurement response: $out" ;; esac
 [ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'invalid measurements never mutate configuration' || bad 'invalid measurement changed UCI'
+printf '{"recommend":{"fragment":"1"},"profile":"balanced"}\n' > "$ZGZ_RUN/dpi.json"
+out="$("$DPI" apply 2>/dev/null)"; rc=$?
+check "$rc" 1 'an incorrectly typed fragment recommendation is rejected'
+case "$out" in *'not valid JSON'*) ok 'a wrong JSON type produces a safe error' ;; *) bad "wrong-type response: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'wrong-type decisions never mutate UCI' || bad 'wrong-type decision changed UCI'
+printf '{"recommend":{"fragment":1},"profile":1}\n' > "$ZGZ_RUN/dpi.json"
+out="$("$DPI" apply 2>/dev/null)"; rc=$?
+check "$rc" 1 'an incorrectly typed profile invalidates the full decision'
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'invalid profile types never mutate UCI' || bad 'invalid profile type changed UCI'
 "$DPI" diagnose sni.example >/dev/null
 
 # history: one entry per measurement, valid JSON, bounded, oldest first.

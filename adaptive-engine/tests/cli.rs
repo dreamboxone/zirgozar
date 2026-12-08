@@ -1,4 +1,6 @@
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,6 +18,17 @@ fn state_path(label: &str) -> (PathBuf, PathBuf) {
     ));
     fs::create_dir_all(&root).expect("create isolated state directory");
     (root.clone(), root.join("state"))
+}
+
+fn assert_persistent_private_lock(root: &Path) {
+    let path = root.join(".adaptive.flock");
+    let metadata = fs::symlink_metadata(path).expect("persistent lock file remains");
+    assert!(metadata.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(metadata.permissions().mode() & 0o077, 0);
+    }
 }
 
 fn observe(state: &Path, profile: &str) -> std::process::Child {
@@ -40,7 +53,98 @@ fn concurrent_observations_are_not_lost() {
     }
     let contents = fs::read_to_string(&state).expect("state file written");
     assert!(contents.contains("authorized-profile\t8\t8\t100\t0\t0\n"));
-    assert!(!root.join(".adaptive.lock").exists());
+    assert_persistent_private_lock(&root);
+    fs::remove_dir_all(root).expect("remove test fixture");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn symlinked_lock_is_rejected_without_following_or_replacing_target() {
+    let (root, state) = state_path("lock-symlink");
+    let target = root.join("protected-lock-target");
+    fs::write(&target, b"do not touch").expect("write protected target");
+    std::os::unix::fs::symlink(&target, root.join(".adaptive.flock")).expect("create lock symlink");
+
+    let result = Command::new(env!("CARGO_BIN_EXE_zgz-adaptive"))
+        .env("ZGZ_ADAPTIVE_STATE", &state)
+        .env("ZGZ_ADAPTIVE_ALLOWED", "authorized-profile")
+        .args([
+            "observe",
+            "authorized-profile",
+            "success",
+            "100",
+            "0",
+            "none",
+        ])
+        .output()
+        .expect("run lock symlink case");
+    assert!(!result.status.success());
+    assert_eq!(
+        fs::read(&target).expect("read protected target"),
+        b"do not touch"
+    );
+    assert!(!state.exists());
+    fs::remove_dir_all(root).expect("remove test fixture");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn flock_wait_is_bounded_and_persistent_inode_remains_reusable() {
+    unsafe extern "C" {
+        fn flock(fd: std::ffi::c_int, operation: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    let (root, state) = state_path("flock-bounded");
+    let lock = root.join(".adaptive.flock");
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&lock)
+        .expect("create persistent lock inode");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&lock, fs::Permissions::from_mode(0o600)).expect("protect lock file");
+    }
+    assert_eq!(unsafe { flock(holder.as_raw_fd(), 2 | 4) }, 0);
+
+    let started = std::time::Instant::now();
+    let blocked = Command::new(env!("CARGO_BIN_EXE_zgz-adaptive"))
+        .env("ZGZ_ADAPTIVE_STATE", &state)
+        .env("ZGZ_ADAPTIVE_ALLOWED", "authorized-profile")
+        .args([
+            "observe",
+            "authorized-profile",
+            "success",
+            "100",
+            "0",
+            "none",
+        ])
+        .output()
+        .expect("run contending updater");
+    assert!(!blocked.status.success());
+    assert!(started.elapsed() < std::time::Duration::from_secs(8));
+    assert!(!state.exists(), "a timed-out writer must not mutate state");
+
+    drop(holder); // Kernel releases flock on close, as it does after SIGKILL.
+    let recovered = Command::new(env!("CARGO_BIN_EXE_zgz-adaptive"))
+        .env("ZGZ_ADAPTIVE_STATE", &state)
+        .env("ZGZ_ADAPTIVE_ALLOWED", "authorized-profile")
+        .args([
+            "observe",
+            "authorized-profile",
+            "success",
+            "100",
+            "0",
+            "none",
+        ])
+        .output()
+        .expect("run after lock owner exits");
+    assert!(
+        recovered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&recovered.stderr)
+    );
+    assert_persistent_private_lock(&root);
     fs::remove_dir_all(root).expect("remove test fixture");
 }
 
@@ -62,7 +166,7 @@ fn loss_above_basis_point_range_is_rejected() {
         .expect("run loss range validation case");
     assert!(!result.status.success());
     assert!(!state.exists());
-    assert!(!root.join(".adaptive.lock").exists());
+    assert!(!root.join(".adaptive.flock").exists());
     fs::remove_dir_all(root).expect("remove test fixture");
 }
 
@@ -120,7 +224,7 @@ fn status_rejects_symlinked_and_oversized_state() {
         .output()
         .expect("run oversized state case");
     assert!(!result.status.success());
-    assert!(!root.join(".adaptive.lock").exists());
+    assert!(!root.join(".adaptive.flock").exists());
     fs::remove_dir_all(root).expect("remove test fixture");
 }
 
@@ -152,7 +256,7 @@ fn allowlist_size_and_profile_count_are_bounded() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("profile count exceeds"));
     assert!(!state.exists());
-    assert!(!root.join(".adaptive.lock").exists());
+    assert!(!root.join(".adaptive.flock").exists());
 
     let oversized = "a".repeat(zirgozar_adaptive_engine::MAX_PROFILES * 49 + 1);
     let result = Command::new(env!("CARGO_BIN_EXE_zgz-adaptive"))
@@ -164,7 +268,7 @@ fn allowlist_size_and_profile_count_are_bounded() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("size limit"));
     assert!(!state.exists());
-    assert!(!root.join(".adaptive.lock").exists());
+    assert!(!root.join(".adaptive.flock").exists());
     fs::remove_dir_all(root).expect("remove test fixture");
 }
 
@@ -186,6 +290,6 @@ fn invalid_observation_does_not_create_state_or_lock() {
         .expect("run validation case");
     assert!(!result.status.success());
     assert!(!state.exists());
-    assert!(!root.join(".adaptive.lock").exists());
+    assert!(!root.join(".adaptive.flock").exists());
     fs::remove_dir_all(root).expect("remove test fixture");
 }

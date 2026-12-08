@@ -136,16 +136,23 @@ dpi_json_query() {
 		let mode = ARGV[0], d;
 		try { d = json(readfile(ARGV[1])); } catch (e) { exit(2); }
 		if (type(d) != "object") exit(2);
-		if (mode == "fragment") {
+		if (mode == "validate") {
+			if (type(d.recommend) != "object") exit(2);
+			let f = d.recommend.fragment;
+			if (type(f) != "bool" && !(type(f) == "int" && (f == 0 || f == 1))) exit(2);
+			if (type(d.profile) != "string") exit(2);
+			if (d.profile != "none" && d.profile != "balanced" && d.profile != "aggressive") exit(2);
+			exit(0);
+		} else if (mode == "fragment") {
 			if (type(d.recommend) != "object") exit(2);
 			let v = d.recommend.fragment;
-			if (type(v) == "bool") printf("%s\\n", v ? "1" : "0");
-			else if (type(v) == "int" && (v == 0 || v == 1)) printf("%s\\n", v);
+			if (type(v) == "bool") printf("%s\n", v ? "1" : "0");
+			else if (type(v) == "int" && (v == 0 || v == 1)) printf("%s\n", v);
 			else exit(2);
 		} else if (mode == "profile") {
 			if (type(d.profile) != "string") exit(2);
 			if (d.profile != "none" && d.profile != "balanced" && d.profile != "aggressive") exit(2);
-			printf("%s\\n", d.profile);
+			printf("%s\n", d.profile);
 		} else if (mode == "restart") {
 			if (type(d.ok) != "bool" || !d.ok || type(d.changed) != "array") exit(2);
 			for (let v in d.changed)
@@ -394,7 +401,7 @@ cmd_diagnose() {
 }
 
 cmd_status() {
-	if [ -f "$DPI_OUT" ] && [ ! -L "$DPI_OUT" ] && [ -s "$DPI_OUT" ] && dpi_json_query fragment "$DPI_OUT" >/dev/null 2>&1; then
+	if [ -f "$DPI_OUT" ] && [ ! -L "$DPI_OUT" ] && [ -s "$DPI_OUT" ] && dpi_json_query validate "$DPI_OUT" >/dev/null 2>&1; then
 		cat "$DPI_OUT"
 	else
 		printf '{"summary":{"checked":0},"recommend":{"fragment":0},"advice":[],"results":[]}\n'
@@ -425,6 +432,10 @@ cmd_apply() {
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
 		return 1
 	fi
+	dpi_json_query validate "$DPI_OUT" >/dev/null 2>&1 || {
+		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
+		return 1
+	}
 	_ap_fragment="$(dpi_json_query fragment "$DPI_OUT")" || {
 		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
 		return 1
@@ -525,6 +536,11 @@ cmd_auto_run() {
 		printf '{"ok":false,"error":"The measurement could not be made."}\n'
 		return 1
 	fi
+	dpi_json_query validate "$DPI_OUT" >/dev/null 2>&1 || {
+		rm -f "$DPI_STRIKES"
+		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
+		return 1
+	}
 	_au_fragment="$(dpi_json_query fragment "$DPI_OUT")" || {
 		rm -f "$DPI_STRIKES"
 		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
