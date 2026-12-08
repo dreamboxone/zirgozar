@@ -103,7 +103,7 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let mut state = load_state(&state_path)?;
             state.observe(profile, &sample)?;
             save_state(&state_path, &state)?;
-            writeln!(io::stdout().lock(), "observed\t{}", profile)?;
+            writeln!(io::stdout().lock(), "observed\t{profile}")?;
         }
         Some("recommend") if args.len() == 2 || args.len() == 3 => {
             let allowed = allowed_profiles()?;
@@ -124,8 +124,46 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             let mut state = load_state(&state_path)?;
             state.retain_allowed(&allowed);
             match state.recommend(current, margin) {
-                Some(profile) => writeln!(io::stdout().lock(), "recommendation\t{}", profile)?,
+                Some(profile) => writeln!(io::stdout().lock(), "recommendation\t{profile}")?,
                 None => writeln!(io::stdout().lock(), "recommendation\tnone")?,
+            }
+        }
+        Some("explain") if args.len() == 2 || args.len() == 3 => {
+            let allowed = allowed_profiles()?;
+            let current = if args[1] == "-" {
+                None
+            } else {
+                validate_authorized(&args[1], &allowed)?;
+                Some(args[1].as_str())
+            };
+            let margin = if args.len() == 3 {
+                parse_i64(&args[2], "switch_margin_milli")?
+            } else {
+                DEFAULT_SWITCH_MARGIN_MILLI
+            };
+            if margin < 0 {
+                return Err("switch margin cannot be negative".into());
+            }
+            let mut state = load_state(&state_path)?;
+            state.retain_allowed(&allowed);
+            writeln!(
+                io::stdout().lock(),
+                "profile\ttrials\tsuccesses\tlatency_ewma_ms\tloss_basis_points\tfailure_streak\tpromotable\tscore_milli\tverdict"
+            )?;
+            for row in state.explain(current, margin) {
+                writeln!(
+                    io::stdout().lock(),
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    row.profile,
+                    row.trials,
+                    row.successes,
+                    row.latency_ewma_ms,
+                    row.loss_ewma_basis_points,
+                    row.failure_streak,
+                    row.promotable,
+                    row.score_milli,
+                    row.verdict
+                )?;
             }
         }
         Some("status") if args.len() == 1 => {
@@ -146,7 +184,7 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         Some("library") if args.len() >= 2 => library_command(&args[1..])?,
         _ => {
             return Err(
-                "usage: zgz-adaptive observe|recommend|status|status-json|run|library|version; see README for syntax"
+                "usage: zgz-adaptive observe|recommend|explain|status|status-json|run|library|version; see README for syntax"
                     .into(),
             );
         }
@@ -417,12 +455,21 @@ fn run_daemon(_cli_state: &Path) -> Result<(), Box<dyn Error>> {
         {
             last_library = Some(now);
             match pinned_keys().and_then(|keys| Ok(profiles::load_installed(&lib_dir, &keys)?)) {
-                Ok(Some(library)) => supervisor.set_library(Some(library)),
-                Ok(None) => {}
-                // Keep the last verified library in memory on any error.
-                Err(error) => supervisor
-                    .events
-                    .push(now, "library_invalid", &error.to_string()),
+                Ok(Some(library)) => {
+                    supervisor.set_library_broken(false);
+                    supervisor.set_library(Some(library));
+                }
+                Ok(None) => supervisor.set_library_broken(false),
+                // A configured library that fails verification is fail-closed:
+                // keep the last verified one in memory and stop switching until
+                // a valid library is installed, rather than silently dropping
+                // its revocations after an interrupted or torn install.
+                Err(error) => {
+                    supervisor.set_library_broken(true);
+                    supervisor
+                        .events
+                        .push(now, "library_invalid", &error.to_string());
+                }
             }
         }
         let (pressure, _) = resource::sample();

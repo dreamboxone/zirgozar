@@ -82,6 +82,36 @@ the same. A filter that comes and goes (a bad evening, one uplink of two) looks
 different there from one that is always present. The file is in RAM, so it costs
 the flash nothing and is gone at reboot.
 
+## Trend: one bad evening, or the network?
+
+Reading 24 lines to work that out is not something to do by eye at eleven at
+night, so `zgz-dpi trend` answers it directly:
+
+```sh
+zgz-dpi trend
+{"window":12,"measurements_with_filtering":11,"checked":36,"ok":4,
+ "dns_poisoned":0,"sni_filtered":29,"ip_blocked":0,"unclear":3,
+ "recent_measurements":6,"recent_with_filtering":6,
+ "verdict":"persistent","dominant":"sni_filtered"}
+```
+
+* `absent` — no retained measurement found filtering. Nothing to change.
+* `intermittent` — filtering was seen, but in fewer than three quarters of the
+  measurements. Wait for more evidence: a fragment turned on for one bad
+  evening tends to stay on.
+* `persistent` — filtered in at least three quarters of them. This is the
+  network, and changing a setting is justified.
+* `unknown` — there is no usable history yet (missing, symlinked, not a regular
+  file, larger than 16 KiB, or no well-formed line in it). Diagnostic data is
+  never trusted from an unsafe path.
+
+`dominant` names the cause the measurements agree on (`sni_filtered`,
+`dns_poisoned`, `ip_blocked`, or `none`), and `recent_*` describes only the last
+six measurements, so a filter that has stopped can be told apart from one that
+never stopped. The command reads the history and changes nothing: `apply` and
+`auto` remain the only things that touch UCI, and `auto` still requires its own
+consecutive confirmations.
+
 ## Severity-aware fragment profile
 
 A filter that cuts one site in seven and a filter that cuts nearly everything

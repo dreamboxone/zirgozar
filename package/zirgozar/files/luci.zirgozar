@@ -644,7 +644,7 @@ method_system() {
 
 save_routing_setting() {
 	local key value kind entry item keys count=0 savedir lock configdir package next failed=0
-	local live before_size before_mtime after_size after_mtime tmpfile
+	local live before_size before_mtime before_mode after_size after_mtime tmpfile
 
 	json_load "$1" 2>/dev/null || { fail 'Invalid routing setting.'; return 1; }
 	json_get_var key key
@@ -697,6 +697,9 @@ save_routing_setting() {
 	# ---- 3. Snapshot the LIVE file now, under the lock, and fingerprint it ----
 	before_size="$(wc -c < "$live" 2>/dev/null)" || before_size=""
 	before_mtime="$(date -r "$live" +%s 2>/dev/null)" || before_mtime=""
+	# BusyBox stat supports -c %a; GNU chmod --reference does not exist on
+	# OpenWrt, so capture the octal mode portably and reapply it numerically.
+	before_mode="$(stat -c '%a' "$live" 2>/dev/null)" || before_mode=""
 	if [ -z "$before_size" ]; then
 		rm -rf "$savedir" 2>/dev/null
 		aether_lock_release "$lock" || true
@@ -749,7 +752,7 @@ save_routing_setting() {
 		if cp -p "$savedir/$package" "$tmpfile" 2>/dev/null &&
 		   cp -p "$live" "$next" 2>/dev/null &&
 		   cat "$tmpfile" > "$next" 2>/dev/null &&
-		   chmod --reference="$live" "$next" 2>/dev/null; then
+		   { [ -z "$before_mode" ] || chmod "$before_mode" "$next" 2>/dev/null; }; then
 			if mv -f "$next" "$live" 2>/dev/null; then
 				failed=0
 			else
@@ -1107,6 +1110,13 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			;;
 		dpi_history)
 			"$ZGZ_LIB/zgz-dpi" history
+			return
+			;;
+		dpi_trend)
+			# Is the filtering always there, or was it one bad evening? The
+			# answer is what justifies changing a setting at all, and it
+			# costs nothing: the retained history is already on disk.
+			"$ZGZ_LIB/zgz-dpi" trend
 			return
 			;;
 		measure_all)

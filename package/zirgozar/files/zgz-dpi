@@ -11,6 +11,7 @@
 #   zgz-dpi apply                   turn on what the last result recommends
 #   zgz-dpi auto                    diagnose, and apply on repeated evidence
 #   zgz-dpi history                 the last measurements, as a JSON array
+#   zgz-dpi trend                   is the filtering persistent or intermittent?
 #
 # Severity-aware fragment profile: when the filter cuts nearly every site by
 # name (at least three measured, three in four of them cut) the wider default
@@ -326,6 +327,73 @@ dpi_history_add() {
 	return 0
 }
 
+# Is the filtering always there, or does it come and go? A filter that is
+# measured once may be a bad minute on the uplink; one that is measured again
+# and again is a property of the network. This reads the retained history and
+# says which it is - diagnostic only, it changes nothing and starts nothing.
+#
+# `persistent`  filtering was measured in at least three quarters of the
+#               retained measurements: a setting is worth changing.
+# `intermittent` it was measured, but not in most of them: wait for more
+#               evidence before touching anything.
+# `absent`      nothing was filtered in any retained measurement.
+# `unknown`     there is no usable history yet.
+cmd_trend() {
+	local _tr_out="" _tr_size=""
+	# Never read through a symlink, a non-regular file, or an unbounded file:
+	# history is diagnostic data, so an unsafe one is reported as unknown.
+	if [ -f "$DPI_HIST" ] && [ ! -L "$DPI_HIST" ]; then
+		_tr_size="$(head -c 16385 "$DPI_HIST" 2>/dev/null | wc -c | tr -d ' \t')"
+		case "$_tr_size" in ''|*[!0-9]*) _tr_size=16385 ;; esac
+		if [ "$_tr_size" -le 16384 ]; then
+			_tr_out="$(awk -v max="$DPI_HIST_MAX" -v recent=6 '
+		length($0) <= 256 && $0 ~ /^\{"time":[0-9]+,"checked":[0-9]+,"ok":[0-9]+,"dns_poisoned":[0-9]+,"sni_filtered":[0-9]+,"ip_blocked":[0-9]+,"unclear":[0-9]+\}$/ { line[++n] = $0 }
+		END {
+			start = n - max + 1
+			if (start < 1) start = 1
+			count = 0
+			for (i = start; i <= n; i++) {
+				count++
+				text = line[i]
+				gsub(/[{}"]/, "", text)
+				fields = split(text, f, ",")
+				for (j = 1; j <= fields; j++) {
+					name = f[j]
+					sub(/^[^:]*:/, "", name)
+					value[j] = name + 0
+				}
+				checked += value[2]
+				ok += value[3]
+				dns += value[4]
+				sni += value[5]
+				ip += value[6]
+				unclear += value[7]
+				filtered = (value[4] + value[5] + value[6]) > 0
+				if (filtered) hits++
+				hit_at[count] = filtered
+			}
+			recent_count = (count < recent) ? count : recent
+			for (k = count - recent_count + 1; k <= count; k++) {
+				if (k >= 1 && hit_at[k]) recent_hits++
+			}
+			if (count == 0) verdict = "unknown"
+			else if (hits == 0) verdict = "absent"
+			else if (hits * 4 >= count * 3) verdict = "persistent"
+			else verdict = "intermittent"
+			if (sni >= dns && sni >= ip && sni > 0) dominant = "sni_filtered"
+			else if (dns >= ip && dns > 0) dominant = "dns_poisoned"
+			else if (ip > 0) dominant = "ip_blocked"
+			else dominant = "none"
+			printf "{\"window\":%d,\"measurements_with_filtering\":%d,\"checked\":%d,\"ok\":%d,\"dns_poisoned\":%d,\"sni_filtered\":%d,\"ip_blocked\":%d,\"unclear\":%d,\"recent_measurements\":%d,\"recent_with_filtering\":%d,\"verdict\":\"%s\",\"dominant\":\"%s\"}\n", count, hits, checked, ok, dns, sni, ip, unclear, recent_count, recent_hits, verdict, dominant
+		}' "$DPI_HIST" 2>/dev/null)"
+		fi
+	fi
+	case "$_tr_out" in
+		'{"window":'*) printf '%s\n' "$_tr_out" ;;
+		*) printf '{"window":0,"measurements_with_filtering":0,"checked":0,"ok":0,"dns_poisoned":0,"sni_filtered":0,"ip_blocked":0,"unclear":0,"recent_measurements":0,"recent_with_filtering":0,"verdict":"unknown","dominant":"none"}\n' ;;
+	esac
+}
+
 cmd_diagnose() {
 	command -v curl >/dev/null 2>&1 || { echo "curl is required" >&2; return 1; }
 	_dg_list=""; _dg_n=0
@@ -430,17 +498,20 @@ cmd_history() {
 cmd_apply() {
 	local _ap_fragment _ap_changed _ap_sep _ap_v _ap_l _ap_r _ap_d _ap_m
 	local _ap_savedir _ap_backup _ap_configdir _ap_intent _ap_pair
-	local _ap_key _ap_val _ap_eff _ap_done
+	local _ap_key _ap_val _ap_eff _ap_done _ap_had_config=0
 
 	_ap_configdir="${ZGZ_UCI_CONFIG_DIR:-/etc/config}"
 	_ap_savedir="$ZGZ_RUN/dpi-apply"
 	_ap_backup="$_ap_savedir/zirgozar.backup"
 
-	# Recover a transaction interrupted by a crash or a power loss BEFORE
+	# Recover a transaction interrupted by a process crash BEFORE
 	# anything else, including the "nothing to change" early return below: a
 	# half-applied configuration must be repaired even when this invocation
 	# turns out to be a no-op.
-	dpi_apply_recover "$_ap_savedir"
+	dpi_apply_recover "$_ap_savedir" || {
+		printf '{"ok":false,"error":"Previous configuration recovery failed; backup retained."}\n'
+		return 1
+	}
 
 	if [ ! -f "$DPI_OUT" ] || [ -L "$DPI_OUT" ] || [ ! -s "$DPI_OUT" ]; then
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
@@ -509,6 +580,7 @@ cmd_apply() {
 		return 1
 	fi
 	if [ -f "$_ap_configdir/zirgozar" ]; then
+		_ap_had_config=1
 		if ! cp -p "$_ap_configdir/zirgozar" "$_ap_backup" 2>/dev/null; then
 			rm -rf "$_ap_savedir" 2>/dev/null
 			printf '{"ok":false,"error":"The setting could not be saved."}\n'
@@ -527,7 +599,7 @@ cmd_apply() {
 		_ap_key="${_ap_pair%%=*}"
 		_ap_val="${_ap_pair#*=}"
 		if ! uci -q set "zirgozar.config.$_ap_key=$_ap_val" >/dev/null 2>&1; then
-			log "dpi: staging $_ap_key failed - the whole change was rolled back"
+			log "dpi: staging $_ap_key failed - attempting rollback"
 			dpi_apply_restore "$_ap_savedir"
 			printf '{"ok":false,"error":"The setting could not be saved."}\n'
 			return 1
@@ -536,7 +608,7 @@ cmd_apply() {
 
 	# ---- Commit exactly once. This is the transaction boundary ----
 	if ! uci -q commit zirgozar >/dev/null 2>&1; then
-		log "dpi: the commit failed - the whole change was rolled back"
+		log "dpi: the commit failed - attempting rollback"
 		dpi_apply_restore "$_ap_savedir"
 		printf '{"ok":false,"error":"The setting could not be saved."}\n'
 		return 1
@@ -545,12 +617,17 @@ cmd_apply() {
 	# ---- Verify the effective configuration against the intent ----
 	# A successful commit is not by itself proof of the intended result: another
 	# writer can land between the commit and this read.
-	if [ -f "$_ap_configdir/zirgozar" ]; then
+	if [ "$_ap_had_config" = 1 ]; then
+		if [ ! -f "$_ap_configdir/zirgozar" ] || [ -L "$_ap_configdir/zirgozar" ]; then
+			dpi_apply_restore "$_ap_savedir"
+			printf '{"ok":false,"error":"The saved configuration is unavailable."}\n'
+			return 1
+		fi
 		for _ap_pair in $_ap_intent; do
 			_ap_key="${_ap_pair%%=*}"
 			_ap_val="${_ap_pair#*=}"
-			_ap_eff="$(uci -q get "zirgozar.config.$_ap_key" 2>/dev/null)"
-			if [ -n "$_ap_eff" ] && [ "$_ap_eff" != "$_ap_val" ]; then
+			if ! _ap_eff="$(uci -q get "zirgozar.config.$_ap_key" 2>/dev/null)" ||
+			   [ "$_ap_eff" != "$_ap_val" ]; then
 				log "dpi: verification failed for $_ap_key (intended $_ap_val, effective $_ap_eff)"
 				dpi_apply_restore "$_ap_savedir"
 				printf '{"ok":false,"error":"The setting could not be saved."}\n'
@@ -578,31 +655,43 @@ cmd_apply() {
 # once and be correct everywhere.
 dpi_apply_restore() {
 	local _dar_savedir="${1:-}" _dar_configdir="${ZGZ_UCI_CONFIG_DIR:-/etc/config}"
-	local _dar_backup
-	[ -n "$_dar_savedir" ] || return 1
+	local _dar_backup _dar_next
+	[ -n "$_dar_savedir" ] && [ -d "$_dar_savedir" ] && [ ! -L "$_dar_savedir" ] || return 1
 	_dar_backup="$_dar_savedir/zirgozar.backup"
-	if [ -f "$_dar_backup" ] && [ "$(head -c 8 "$_dar_backup" 2>/dev/null)" != "#absent" ]; then
-		if ! cp -p "$_dar_backup" "$_dar_configdir/zirgozar" 2>/dev/null; then
-			log "dpi: CRITICAL - could not restore $_dar_backup; manual recovery is required"
+	[ -f "$_dar_backup" ] && [ ! -L "$_dar_backup" ] || return 1
+	if [ "$(head -c 9 "$_dar_backup" 2>/dev/null)" != "#absent" ]; then
+		# Copy beside the destination, then rename: an interrupted copy must
+		# never truncate the live configuration. Retain the journal on failure.
+		_dar_next="$(mktemp "$_dar_configdir/.zirgozar-restore.XXXXXX")" || return 1
+		if ! cp -p "$_dar_backup" "$_dar_next" 2>/dev/null ||
+		   ! cmp -s "$_dar_backup" "$_dar_next" ||
+		   ! mv -f "$_dar_next" "$_dar_configdir/zirgozar" 2>/dev/null ||
+		   ! cmp -s "$_dar_backup" "$_dar_configdir/zirgozar"; then
+			rm -f "$_dar_next" 2>/dev/null
+			log "dpi: CRITICAL - restore failed; backup retained at $_dar_backup"
+			return 1
 		fi
 	fi
-	uci -q revert zirgozar >/dev/null 2>&1
+	if ! uci -q revert zirgozar >/dev/null 2>&1; then
+		log "dpi: CRITICAL - could not clear staged settings; backup retained at $_dar_backup"
+		return 1
+	fi
 	rm -rf "$_dar_savedir" 2>/dev/null
-	return 0
 }
 
-# Called at the start of every apply. If a previous run died between the backup
-# and the final cleanup, the backup is still on disk and the configuration is
-# restored before anything new is attempted.
+# Recovery failures are never treated as success. Keep the backup available for
+# a subsequent retry rather than attempting a new change on uncertain state.
 dpi_apply_recover() {
 	local _dapr_savedir="${1:-}"
 	[ -n "$_dapr_savedir" ] || return 0
+	[ ! -L "$_dapr_savedir" ] || return 1
 	[ -d "$_dapr_savedir" ] || return 0
 	if [ -f "$_dapr_savedir/zirgozar.backup" ]; then
 		log "dpi: an interrupted apply was found - restoring the previous configuration first"
-		dpi_apply_restore "$_dapr_savedir"
+		dpi_apply_restore "$_dapr_savedir" || return 1
 	else
-		rm -rf "$_dapr_savedir" 2>/dev/null
+		# No staged writes are made until the backup exists.
+		rmdir "$_dapr_savedir" 2>/dev/null || return 1
 	fi
 	return 0
 }
@@ -732,5 +821,6 @@ case "${1:-}" in
 	apply) dpi_with_lock cmd_apply ;;
 	auto) cmd_auto ;;
 	history) dpi_with_lock cmd_history ;;
-	*) echo "usage: $0 diagnose [domain ...]|status|apply|auto|history" >&2; exit 1 ;;
+	trend) cmd_trend ;;
+	*) echo "usage: $0 diagnose [domain ...]|status|apply|auto|history|trend" >&2; exit 1 ;;
 esac

@@ -17,4 +17,7 @@ panic = "abort"
 strip = true
 
 [dependencies]
-ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
+# Security floor: 5.0 and earlier include RUSTSEC-2026-0620. Keep this
+# direct constraint so regenerating the lockfile cannot reintroduce them.
+curve25519-dalek = { version = "5.1", default-features = false }
