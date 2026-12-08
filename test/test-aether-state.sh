@@ -73,6 +73,9 @@ jv() { printf '%s' "$1" > "$WORK/j.json"; printf '%s' "$(json_top_value "$WORK/j
 for A in $AWKS; do
 	case "$A" in busybox) awk() { busybox awk "$@"; } ;; *) awk() { command "$A" "$@"; } ;; esac
 	check "$(jt '{"k":"hello"}')" 68656c6c6f "[$A] English"
+	check "$(jt "$(printf '{\n  "k": "hello"\n}\n')")" 68656c6c6f "[$A] multiline JSON preserves separators"
+	check "$(jt '{"k":[{"x":[1,true,null]}]}')" 3c6e65737465643e "[$A] mixed nested arrays and objects"
+	check "$(jt "$(printf '{"k":"bad\ntext"}')")" '' "[$A] a raw newline inside a string is refused"
 	check "$(jt '{"k":"\u0627\u0644\u0633\u0644\u0627\u0645"}')" d8a7d984d8b3d984d8a7d985 "[$A] Persian written as escapes"
 	check "$(jt '{"k":"سلام"}')" d8b3d984d8a7d985 "[$A] Persian written as UTF-8 passes through"
 	check "$(jt '{"k":"\u0041\u00e9\u20ac"}')" 41c3a9e282ac "[$A] 1-, 2- and 3-byte characters"

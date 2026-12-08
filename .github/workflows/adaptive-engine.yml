@@ -73,7 +73,7 @@ jobs:
       - name: Install ucode build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake pkg-config libjson-c-dev
+          sudo apt-get install -y cmake pkg-config libjson-c-dev mawk gawk busybox
       - name: Fetch pinned upstream ucode interpreter
         run: |
           git clone --depth 1 --branch v0.0.20250529 https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"

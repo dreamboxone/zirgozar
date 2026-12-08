@@ -704,7 +704,10 @@ json_top_value() {
 				if (st == "O" && c == "]") { i++; d--; stk = substr(stk, 1, d); if (d == 0) return "<nested>"; st = "A"; continue }
 				if (c == "{" || c == "[") {
 					if (d >= 64) { bad = 1; return "" }
-					stk = stk (c == "{" ? "o" : "a"); d++; i++
+					# BusyBox awk 1.30 parses `variable (` as a function call,
+					# even with whitespace. Keep concatenations unambiguous.
+					if (c == "{") stk = stk "o"; else stk = stk "a"
+					d++; i++
 					st = (c == "{") ? "E" : "O"
 					continue
 				}
@@ -736,7 +739,12 @@ json_top_value() {
 	}
 	# Lines are joined with the newline that separated them: dropping it hid a
 	# raw newline inside a string, which is not JSON.
-	{ buf = buf (NR > 1 ? "\n" : "") $0 }
+	{
+		# Do not concatenate a variable directly with a parenthesized
+		# expression: old BusyBox awk misreads that as a function call.
+		if (NR > 1) buf = buf "\n"
+		buf = buf $0
+	}
 	END {
 		CTRL = ""
 		for (j = 1; j < 32; j++) CTRL = CTRL sprintf("%c", j)
