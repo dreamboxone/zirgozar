@@ -1326,10 +1326,49 @@ aether_lock_owner_state() {
 	echo live
 }
 
-# aether_lock_acquire DIR [TRIES]   0 got it, 1 did not
+# aether_sleep_ms <milliseconds>: sleep a sub-second interval. Returns 0 when the
+# requested time was (approximately) slept, and 1 when the platform's sleep only
+# understands whole seconds and a full second was used instead. Callers that
+# budget by time add the cost that was actually paid, so a coarse platform waits
+# less rather than ten times too long.
+aether_sleep_ms() {
+	local _sm_ms="${1:-0}" _sm_token
+	case "$_sm_ms" in ''|*[!0-9]*) _sm_ms=0 ;; esac
+	[ "$_sm_ms" -gt 0 ] || return 0
+	if [ "$_sm_ms" -ge 1000 ]; then
+		sleep $((_sm_ms / 1000))
+		return 0
+	fi
+	# 0.001 .. 0.999 without printf %f, which BusyBox is often built without.
+	if [ "$_sm_ms" -lt 10 ]; then
+		_sm_token="0.00$_sm_ms"
+	elif [ "$_sm_ms" -lt 100 ]; then
+		_sm_token="0.0$_sm_ms"
+	else
+		_sm_token="0.$_sm_ms"
+	fi
+	sleep "$_sm_token" 2>/dev/null && return 0
+	sleep 1
+	return 1
+}
+
+# aether_lock_acquire DIR [SECONDS]   0 got it, 1 did not
+#
+# The second argument is patience in seconds, which is what it always meant:
+# every retry used to cost one whole second of sleep. What a writer holds these
+# locks for is one read-modify-write, so waiting in one-second strides turned a
+# short burst of writers into a pile-up - each round only one contender could
+# win and the rest wasted the round - and counts were lost. The same budget is
+# now spent in 20 ms polls, so every writer in a burst gets its turn, while a
+# lock that is genuinely held still costs the caller the same bounded wait.
 aether_lock_acquire() {
-	local _lk_d="$1" _lk_tries="${2:-5}" _lk_q _lk_r _lk_state _lk_n=0 _lk_v=0
+	local _lk_d="$1" _lk_tries="${2:-5}" _lk_q _lk_r _lk_state _lk_v=0
+	local _lk_spent=0 _lk_steps=0 _lk_budget _lk_cap
 	case "$_lk_tries" in ''|*[!0-9]*) _lk_tries=5 ;; esac
+	_lk_budget=$((_lk_tries * 1000))
+	# A hard iteration cap so a sleep that returns instantly without sleeping
+	# (some builds truncate a fraction to zero) still terminates.
+	_lk_cap=$((_lk_tries * 200 + 1))
 	while :; do
 		if mkdir "$_lk_d" 2>/dev/null; then
 			if aether_lock_identity > "$_lk_d/pid" 2>/dev/null; then return 0; fi
@@ -1369,8 +1408,17 @@ aether_lock_acquire() {
 				warn "lock: stale reaper marker found; refusing unsafe age-based removal"
 			fi
 		fi
-		[ "$_lk_n" -lt "$_lk_tries" ] || { warn "lock: acquisition timed out"; return 1; }
-		_lk_n=$((_lk_n + 1)); sleep 1
+		if [ "$_lk_spent" -ge "$_lk_budget" ] || [ "$_lk_steps" -ge "$_lk_cap" ]; then
+			warn "lock: acquisition timed out"
+			return 1
+		fi
+		aether_sleep_ms 20
+		if [ "$?" = 1 ]; then
+			_lk_spent=$((_lk_spent + 1000))
+		else
+			_lk_spent=$((_lk_spent + 20))
+		fi
+		_lk_steps=$((_lk_steps + 1))
 	done
 }
 # Reports the observable state of a lock so a caller (ubus, LuCI, zgz-test) can
