@@ -278,6 +278,10 @@ case "$_op" in
 				printf "\toption %s '%s'\n" "$_k" "$_v" >> "$_conf"
 			fi
 		done < "$_delta"
+		case "$_fail" in
+			missing) sed -i '/option[[:space:]]*fragment_lengths[[:space:]]/d' "$_conf" ;;
+			empty) sed -i "s/option[[:space:]]*fragment_lengths.*/option fragment_lengths ''/" "$_conf" ;;
+		esac
 		: > "$_delta"
 		exit 0 ;;
 	get)
@@ -287,6 +291,7 @@ case "$_op" in
 		printf '%s\n' "$_v"
 		exit 0 ;;
 	revert)
+		[ "${ZGZ_TEST_FAIL_REVERT:-0}" = 1 ] && exit 1
 		: > "$_delta" 2>/dev/null
 		exit 0 ;;
 esac
@@ -371,7 +376,64 @@ run_case 'second profile set fails' 'set:fragment_delays'    fail severe
 run_case 'third profile set fails'  'set:fragment_maxSplit'  fail severe
 run_case 'commit fails'             'commit'                 fail severe
 run_case 'verification contradicts' 'get'                    fail severe
+run_case 'verification missing key' 'missing'                fail severe
+run_case 'verification empty key'   'empty'                  fail severe
 run_case 'severe apply succeeds'    ''                       ok   severe
+
+# A failed restore must leave its backup available; the next apply must not
+# proceed until recovery works. Inject copy and UCI-revert failures separately.
+REAL_CP="$(command -v cp)"; export REAL_CP
+cat > "$RIG/bin/cp" <<'COPY'
+#!/bin/sh
+if [ "${ZGZ_TEST_FAIL_RESTORE:-0}" = 1 ]; then
+	for arg do
+		case "$arg" in
+			-*) continue ;;
+			*/dpi-apply/zirgozar.backup) exit 1 ;;
+			*) break ;;
+		esac
+	done
+fi
+exec "$REAL_CP" "$@"
+COPY
+chmod +x "$RIG/bin/cp"
+REAL_MV="$(command -v mv)"; export REAL_MV
+cat > "$RIG/bin/mv" <<'MOVE'
+#!/bin/sh
+if [ "${ZGZ_TEST_FAIL_REPLACE:-0}" = 1 ]; then
+	for arg do
+		case "$arg" in */.zirgozar-restore.*) exit 1 ;; esac
+	done
+fi
+exec "$REAL_MV" "$@"
+MOVE
+chmod +x "$RIG/bin/mv"
+for fault in copy replace revert; do
+	seed_config
+	rm -rf "$ZGZ_RUN/dpi-apply"
+	rm -f "$ZGZ_RUN/uci.delta"
+	"$DPI" diagnose sni.example sni.example sni.example ok.example >/dev/null 2>&1
+	ZGZ_TEST_FAIL_RESTORE=0; ZGZ_TEST_FAIL_REPLACE=0; ZGZ_TEST_FAIL_REVERT=0
+	case "$fault" in
+		copy) ZGZ_TEST_FAIL_RESTORE=1 ;;
+		replace) ZGZ_TEST_FAIL_REPLACE=1 ;;
+		revert) ZGZ_TEST_FAIL_REVERT=1 ;;
+	esac
+	export ZGZ_TEST_FAIL_RESTORE ZGZ_TEST_FAIL_REPLACE ZGZ_TEST_FAIL_REVERT
+	ZGZ_TEST_FAIL_AT='get' "$DPI" apply >/dev/null 2>&1
+	[ "$?" = 1 ] && ok "$fault rollback failure is reported" || bad "$fault rollback reported success"
+	[ -s "$ZGZ_RUN/dpi-apply/zirgozar.backup" ] &&
+		ok "$fault rollback failure retains backup" || bad "$fault rollback lost backup"
+	"$DPI" apply >/dev/null 2>&1
+	[ "$?" = 1 ] && ok "$fault failed recovery blocks new apply" || bad "$fault failed recovery was ignored"
+	[ -s "$ZGZ_RUN/dpi-apply/zirgozar.backup" ] || bad "$fault recovery lost backup"
+	unset ZGZ_TEST_FAIL_RESTORE ZGZ_TEST_FAIL_REPLACE ZGZ_TEST_FAIL_REVERT
+	# A healthy measurement means recovery cannot be disguised by another apply.
+	"$DPI" diagnose ok.example >/dev/null 2>&1
+	"$DPI" apply >/dev/null 2>&1
+	[ "$?" = 0 ] && [ "$(config_value fragment)" = 0 ] &&
+		[ ! -d "$ZGZ_RUN/dpi-apply" ] && ok "$fault recovery succeeds on retry" || bad "$fault recovery retry failed"
+done
 
 # An interrupted apply: the transaction directory and its backup are left on
 # disk, exactly as they would be after a power loss between backup and cleanup.
@@ -433,5 +495,4 @@ else
 	ok 'a setting that is already on is not rewritten'
 fi
 
-rig_teardown 2>/dev/null
-exit 0
+rig_report

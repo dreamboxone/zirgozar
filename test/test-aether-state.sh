@@ -73,6 +73,9 @@ jv() { printf '%s' "$1" > "$WORK/j.json"; printf '%s' "$(json_top_value "$WORK/j
 for A in $AWKS; do
 	case "$A" in busybox) awk() { busybox awk "$@"; } ;; *) awk() { command "$A" "$@"; } ;; esac
 	check "$(jt '{"k":"hello"}')" 68656c6c6f "[$A] English"
+	check "$(jt "$(printf '{\n  "k": "hello"\n}\n')")" 68656c6c6f "[$A] multiline JSON preserves separators"
+	check "$(jt '{"k":[{"x":[1,true,null]}]}')" 3c6e65737465643e "[$A] mixed nested arrays and objects"
+	check "$(jt "$(printf '{"k":"bad\ntext"}')")" '' "[$A] a raw newline inside a string is refused"
 	check "$(jt '{"k":"\u0627\u0644\u0633\u0644\u0627\u0645"}')" d8a7d984d8b3d984d8a7d985 "[$A] Persian written as escapes"
 	check "$(jt '{"k":"سلام"}')" d8b3d984d8a7d985 "[$A] Persian written as UTF-8 passes through"
 	check "$(jt '{"k":"\u0041\u00e9\u20ac"}')" 41c3a9e282ac "[$A] 1-, 2- and 3-byte characters"
@@ -247,6 +250,10 @@ if aether_lock_acquire "$LOCK" 1; then bad 'a malformed owner was reclaimed'; ae
 [ -d "$LOCK" ] && ok 'malformed lock remains for safe manual recovery' || bad 'malformed lock was deleted'
 rm -rf "$LOCK"
 mkdir "$LOCK" "$LOCK.reap"; printf '%s\n' 999999 > "$LOCK/pid"; printf '%s\n' 999999 > "$LOCK.reap/pid"
+check "$(aether_lock_state "$LOCK")" wedged 'dead owner plus abandoned reaper is reported as wedged'
+aether_lock_identity > "$LOCK.reap/pid"
+check "$(aether_lock_state "$LOCK")" held 'live reaper is reported as held'
+printf '%s\n' 999999 > "$LOCK.reap/pid"
 if aether_lock_acquire "$LOCK" 1; then bad 'a stale reaper marker was unsafely reclaimed'; aether_lock_release "$LOCK"; else ok 'a dead reaper marker causes a bounded fail-closed timeout'; fi
 [ -d "$LOCK" ] && [ -d "$LOCK.reap" ] && ok 'failed recovery leaves both lock directories intact' || bad 'failed recovery removed lock state'
 grep -Eq '^[[:space:]]*[^#].*find[[:space:]].*-mmin' "$RIG_SRC/package/zirgozar/files"/* && bad 'runtime code relies on nonportable find -mmin' || ok 'runtime code does not rely on find -mmin'
@@ -281,6 +288,7 @@ aether_lock_release "$LOCK"
 [ -L "$LOCK/pid" ] && [ -f "$WORK/owner.pid" ] && ok 'release leaves symlinked owner metadata untouched' || bad 'release followed or removed symlinked metadata'
 rm -rf "$LOCK"
 mkdir "$WORK/lock-target"; aether_lock_identity > "$WORK/lock-target/pid"; ln -s "$WORK/lock-target" "$LOCK"
+check "$(aether_lock_state "$LOCK")" unknown 'a symlinked lock is not reported as free'
 [ "$(aether_lock_owner_state "$LOCK")" = invalid ] && ok 'a symlinked lock directory is invalid' || bad 'a symlinked lock directory was accepted'
 aether_lock_release "$LOCK"
 [ -L "$LOCK" ] && [ -f "$WORK/lock-target/pid" ] && ok 'release leaves a symlinked lock directory untouched' || bad 'release followed or removed a symlinked lock'

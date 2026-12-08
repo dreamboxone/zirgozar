@@ -11,8 +11,8 @@
 # uses armv7-unknown-linux-musleabihf (hard-float ABI, static musl).
 #
 # MIPS (mips/mipsel-unknown-linux-musl) is tier 3 in Rust and needs a nightly
-# toolchain with -Zbuild-std; set ZGZ_BUILD_MIPS=1 to attempt it. It is NOT
-# advertised unless that build actually succeeded.
+# toolchain with -Zbuild-std and an OpenWrt SDK. This script does not
+# implement that tier-3 build and rejects MIPS rather than claiming support.
 #
 # Linking uses rustc's bundled rust-lld and self-contained musl, so no C
 # cross-compiler is required. Nothing is compiled on the router.
@@ -25,27 +25,45 @@ arch_of() {
 		armv7-unknown-linux-musleabihf) echo arm_cortex-a7_neon-vfpv4 ;;
 		aarch64-unknown-linux-musl) echo aarch64_generic ;;
 		x86_64-unknown-linux-musl) echo x86_64 ;;
-		mipsel-unknown-linux-musl) echo mipsel_24kc ;;
-		mips-unknown-linux-musl) echo mips_24kc ;;
 		*) echo "unsupported target $1" >&2; return 1 ;;
 	esac
 }
 
 TARGETS="${*:-armv7-unknown-linux-musleabihf aarch64-unknown-linux-musl x86_64-unknown-linux-musl}"
+# Validate the complete request before touching any existing artifacts.
+for t in $TARGETS; do arch_of "$t" >/dev/null; done
 mkdir -p dist
 : > dist/BUILD.log
+# A failed retry must not leave a success manifest or a selected stale binary.
+rm -f dist/SHA256SUMS
 for t in $TARGETS; do
 	arch="$(arch_of "$t")"
-	rustup target add "$t" >/dev/null 2>&1 || true
+	rm -f "dist/$arch/zgz-adaptive"
+done
+manifest="$(mktemp dist/.SHA256SUMS.XXXXXX)"
+trap 'rm -f "$manifest"' EXIT
+trap 'exit 1' HUP INT TERM
+failed=0
+for t in $TARGETS; do
+	arch="$(arch_of "$t")"
+	if ! rustup target add "$t" >>dist/BUILD.log 2>&1; then
+		echo "FAILED  $t (target installation; see dist/BUILD.log)" >&2
+		failed=1
+		continue
+	fi
 	upper="$(echo "$t" | tr 'a-z-' 'A-Z_')"
 	if env "CARGO_TARGET_${upper}_LINKER=rust-lld" \
 		"CARGO_TARGET_${upper}_RUSTFLAGS=-C link-self-contained=yes -C linker-flavor=ld.lld" \
 		cargo build --release --locked --target "$t" >>dist/BUILD.log 2>&1; then
 		mkdir -p "dist/$arch"
 		cp "target/$t/release/zgz-adaptive" "dist/$arch/zgz-adaptive"
+		# Enumerate only this invocation, not stale files from another target set.
+		(cd dist && sha256sum "./$arch/zgz-adaptive") >> "$manifest"
 		echo "built   $t -> dist/$arch/zgz-adaptive ($(wc -c < "dist/$arch/zgz-adaptive") bytes)"
 	else
 		echo "FAILED  $t (see dist/BUILD.log)" >&2
+		failed=1
 	fi
 done
-(cd dist && find . -name zgz-adaptive -type f | sort | xargs sha256sum > SHA256SUMS)
+[ "$failed" -eq 0 ] || exit 1
+mv -f "$manifest" dist/SHA256SUMS

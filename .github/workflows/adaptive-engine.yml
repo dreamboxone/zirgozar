@@ -5,19 +5,29 @@ on:
     paths:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
+      - 'package/zirgozar/files/zgz-common.sh'
+      - 'test/test-aether-state.sh'
       - 'package/zirgozar-adaptive/**'
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
       - 'test/test-dpi.sh'
+      - 'test/test-dpi-transactional.sh'
+      - 'test/test-adaptive-cross.sh'
+      - 'test/test-adaptive-dependencies.py'
       - '.github/workflows/adaptive-engine.yml'
   pull_request:
     paths:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
+      - 'package/zirgozar/files/zgz-common.sh'
+      - 'test/test-aether-state.sh'
       - 'package/zirgozar-adaptive/**'
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
       - 'test/test-dpi.sh'
+      - 'test/test-dpi-transactional.sh'
+      - 'test/test-adaptive-cross.sh'
+      - 'test/test-adaptive-dependencies.py'
       - '.github/workflows/adaptive-engine.yml'
 
 permissions:
@@ -30,23 +40,27 @@ jobs:
       run:
         working-directory: adaptive-engine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Format
         run: cargo fmt --check
+      - name: Check committed dependency security floor
+        run: python3 ../test/test-adaptive-dependencies.py
+      - name: Check
+        run: cargo check --locked --all-targets
       - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Unit tests
-        run: cargo test --all-targets
+        run: cargo test --locked --all-targets
       - name: Dependency audit
         run: |
           cargo install cargo-audit --locked
           cargo audit
       - name: Release build and size report
         run: |
-          cargo build --release
+          cargo build --release --locked
           size target/release/zgz-adaptive || true
           stat -c 'release binary bytes=%s' target/release/zgz-adaptive
 
@@ -55,11 +69,11 @@ jobs:
     # the actual tested behavior is then independent of moving runner images.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install ucode build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake pkg-config libjson-c-dev
+          sudo apt-get install -y cmake pkg-config libjson-c-dev mawk gawk busybox
       - name: Fetch pinned upstream ucode interpreter
         run: |
           git clone --depth 1 --branch v0.0.20250529 https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"
@@ -84,7 +98,22 @@ jobs:
           export LD_LIBRARY_PATH="$RUNNER_TEMP/ucode-install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export ZGZ_TEST_REAL_UCODE=1
           ucode -e 'exit(0)'
-          sh test/test-dpi.sh
+          for suite in test/test-dpi.sh test/test-dpi-transactional.sh test/test-aether-state.sh; do
+            log="$RUNNER_TEMP/$(basename "$suite").log"
+            if sh "$suite" > "$log" 2>&1; then
+              cat "$log"
+            else
+              cat "$log"
+              # Surface assertions through the API too, not just archived logs.
+              # Escape workflow-command data so fixture text cannot add commands.
+              while IFS= read -r line; do
+                line="${line//'%'/'%25'}"
+                line="${line//$'\r'/'%0D'}"
+                printf '::error file=%s::%s\n' "$suite" "$line"
+              done < <(grep -E 'FAIL|Error|error|not found' "$log" || true)
+              exit 1
+            fi
+          done
 
   cross:
     # Static musl cross-builds with rustc's bundled rust-lld (no C toolchain).
@@ -95,7 +124,7 @@ jobs:
       run:
         working-directory: adaptive-engine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Cross-build ARMv7 (Google WiFi AC-1304), AArch64 and x86_64
         run: ./build-cross.sh
@@ -108,10 +137,15 @@ jobs:
           done
       - name: Smoke-run foreign architectures under qemu (functional only)
         run: |
-          sudo apt-get update && sudo apt-get install -y qemu-user-static
-          qemu-arm-static dist/arm_cortex-a7_neon-vfpv4/zgz-adaptive version
-          qemu-aarch64-static dist/aarch64_generic/zgz-adaptive version
-      - uses: actions/upload-artifact@v4
+          # qemu-user-static became a virtual package on Ubuntu 26.04.
+          # Only the target binary must be static, not the host emulator.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          command -v qemu-arm
+          command -v qemu-aarch64
+          qemu-arm dist/arm_cortex-a7_neon-vfpv4/zgz-adaptive version
+          qemu-aarch64 dist/aarch64_generic/zgz-adaptive version
+      - uses: actions/upload-artifact@v7
         with:
           name: zgz-adaptive-dist
           path: adaptive-engine/dist
@@ -120,16 +154,21 @@ jobs:
     runs-on: ubuntu-latest
     needs: rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: ShellCheck the new scripts
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
-          shellcheck -s sh -S warning adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+          shellcheck -s sh -S warning adaptive-engine/build-cross.sh test/test-adaptive-cross.sh adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+          shellcheck -s sh -S warning test/test-dpi-transactional.sh
+          # OpenWrt uses BusyBox ash, which implements local.
+          shellcheck -s sh -S warning -e SC3043 package/zirgozar/files/zgz-dpi
           # rc.common scripts: START/STOP/USE_PROCD are read by rc.common and
           # BusyBox ash supports `local`; those two codes are the only exclusions.
           shellcheck -s sh -S warning -e SC2034,SC3043 package/zirgozar-adaptive/files/zirgozar-adaptive.init
+      - name: Cross-build failure regression tests
+        run: sh test/test-adaptive-cross.sh
       - name: Installer regression tests
         run: |
-          (cd adaptive-engine && cargo build --release)
+          (cd adaptive-engine && cargo build --release --locked)
           sh test/test-adaptive-install.sh

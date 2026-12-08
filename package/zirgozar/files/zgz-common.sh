@@ -704,7 +704,10 @@ json_top_value() {
 				if (st == "O" && c == "]") { i++; d--; stk = substr(stk, 1, d); if (d == 0) return "<nested>"; st = "A"; continue }
 				if (c == "{" || c == "[") {
 					if (d >= 64) { bad = 1; return "" }
-					stk = stk (c == "{" ? "o" : "a"); d++; i++
+					# BusyBox awk 1.30 parses `variable (` as a function call,
+					# even with whitespace. Keep concatenations unambiguous.
+					if (c == "{") stk = stk "o"; else stk = stk "a"
+					d++; i++
 					st = (c == "{") ? "E" : "O"
 					continue
 				}
@@ -736,7 +739,12 @@ json_top_value() {
 	}
 	# Lines are joined with the newline that separated them: dropping it hid a
 	# raw newline inside a string, which is not JSON.
-	{ buf = buf (NR > 1 ? "\n" : "") $0 }
+	{
+		# Do not concatenate a variable directly with a parenthesized
+		# expression: old BusyBox awk misreads that as a function call.
+		if (NR > 1) buf = buf "\n"
+		buf = buf $0
+	}
 	END {
 		CTRL = ""
 		for (j = 1; j < 32; j++) CTRL = CTRL sprintf("%c", j)
@@ -1379,14 +1387,27 @@ aether_lock_acquire() {
 aether_lock_state() {
 	local _ls_dir="${1:-}" _ls_state
 	[ -n "$_ls_dir" ] || { echo unknown; return 0; }
-	if [ ! -d "$_ls_dir" ] || [ -L "$_ls_dir" ]; then
-		echo free
+	if [ -L "$_ls_dir" ] || { [ -e "$_ls_dir" ] && [ ! -d "$_ls_dir" ]; }; then
+		echo unknown
 		return 0
 	fi
+	if [ ! -e "$_ls_dir" ]; then echo free; return 0; fi
 	_ls_state="$(aether_lock_owner_state "$_ls_dir")"
 	case "$_ls_state" in
 		live) echo held ;;
-		dead) echo recoverable ;;
+		dead)
+			# Acquisition cannot recover a dead owner while an abandoned
+			# reaper exists. Report that accurately, without evicting either.
+			if [ -e "$_ls_dir.reap" ] || [ -L "$_ls_dir.reap" ]; then
+				if [ "$(aether_lock_owner_state "$_ls_dir.reap")" = live ]; then
+					echo held
+				else
+					echo wedged
+				fi
+			else
+				echo recoverable
+			fi ;;
+
 		*)
 			if [ -d "$_ls_dir.reap" ]; then echo wedged; else echo unknown; fi
 			;;

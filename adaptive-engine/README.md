@@ -6,6 +6,20 @@
 > unless it says "no daemon"; those statements describe v0.1 and are kept for
 > history.
 
+## Security maintenance (2026-12-08)
+
+The signature dependency graph now requires `ed25519-dalek` 3.x and
+`curve25519-dalek >=5.1,<6`, including the fix for **RUSTSEC-2026-0620**.
+The direct curve constraint is a security floor, not a new networking runtime.
+No advisory is ignored. Build/check/test CI uses the committed lockfile and
+Dependabot checks Cargo updates weekly (reviewed PRs, not automatic deployment).
+See [the repair report](../docs/ci-repair-2026-12-08.md) for tests and blockers.
+
+`build-cross.sh` now returns failure if **any requested target** fails, does not
+publish a checksum manifest on failure, and removes the failed target's stale
+binary before retrying. MIPS remains unsupported by this driver; the formerly
+mentioned `ZGZ_BUILD_MIPS` flag was not implemented and is not advertised.
+
 ## What v0.2 adds
 
 | Module | Role |
@@ -13,7 +27,7 @@
 | `collector` | Bounded probes: one SOCKS5 CONNECT through the tunnel per sample (x2); direct baseline, route and DNS probes only after a failure. Unavailable probes are *not* failures. |
 | `classify` | Evidence-based verdict with confidence. Causes: local network, DNS, upstream outage, tunnel service, handshake timeout, transport, *probable* filtering (confidence capped at 800/1000), unknown. Only the last four can trigger a profile change. |
 | `lib` scorer | EWMA, Bayesian reliability, deterministic UCB. A profile is promotable only with >=3 trials, >=2 successes, >=50% success and no 2-failure streak; exploration bonus is withheld from mostly-failing profiles. |
-| `bandit` | Real Thompson sampling (Beta posteriors, exact Gamma sums / normal approximation). Used only to order *untested* exploration candidates. |
+| `bandit` | Approximate Thompson-style selection: exact Beta draws via Gamma sums for small counts; normal approximation for larger counts (less accurate for skewed posteriors). Used only to order *untested* exploration candidates. |
 | `cusum` | Integer CUSUM change-point detector (events only). |
 | `machine` | NORMAL, DEGRADED, FAILOVER, VERIFYING, RECOVERING, SAFE_MODE with dwell, cooldown, bounded retries, exponential quarantine. Pure and unit-tested. |
 | `supervisor` | Wires everything; resource-aware cadence with jitter and back-off; wear-aware persistence (flash at most every 6 h, never under pressure). |
@@ -41,7 +55,11 @@ Honest limitations (not hidden):
   binaries were only smoke-run under qemu (`version`). All RSS/CPU figures below
   are from an x86_64 host and must not be read as router numbers.
 
-## Measured (x86_64 host, static musl release, NOT the router)
+## Historical measurements (before the 2026-12-08 dependency upgrade)
+
+These inherited measurements have **not** been revalidated for the new crypto
+dependencies. Do not use them as current binary-size or router-budget evidence.
+The original measurement environment was an x86_64 host, not the router.
 
 * Binary size: armv7 540,428 B, aarch64 555,024 B, x86_64 671,064 B (stripped).
 * Linkage: static, no `INTERP`, no `NEEDED` (checked with `readelf`).
@@ -120,7 +138,8 @@ cargo test --all-targets
 cargo build --release
 ```
 
-The only Cargo dependency is `ed25519-dalek` (default features off) for signed profile libraries. The release profile requests size optimization,
+Cargo uses `ed25519-dalek` (default features off) for signed profile libraries,
+with a direct `curve25519-dalek` constraint to enforce the patched version floor. The release profile requests size optimization,
 LTO, one codegen unit, panic-abort, and stripping. Actual binary size and RSS
 must be measured from the resulting target binary; the requested size/RAM/CPU
 budgets are goals, not measured results. Candidate Rust target triples include

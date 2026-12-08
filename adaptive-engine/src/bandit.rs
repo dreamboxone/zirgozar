@@ -1,10 +1,10 @@
-//! Thompson sampling over Beta posteriors (real posterior sampling).
+//! Approximate Thompson-style selection over Beta posteriors.
 //!
 //! Each arm has a Beta(successes + 1, failures + 1) posterior. Sampling uses
-//! exact Gamma sums for small shapes and the normal approximation (excellent
-//! for a + b > 64) for large ones. The generator is a seedable xorshift64*, so
-//! tests are deterministic. Used only to *order exploration candidates*; the
-//! machine still requires verification before any promotion.
+//! exact Gamma sums for small shapes and a bounded normal approximation
+//! for large ones (less accurate for highly skewed posteriors). The generator
+//! is a seedable xorshift64*, so tests are deterministic. Used only to *order
+//! exploration candidates*; the machine requires verification before promotion.
 
 pub struct Rng(u64);
 
@@ -28,7 +28,7 @@ impl Rng {
 
     /// Uniform in the open interval (0, 1).
     pub fn unit(&mut self) -> f64 {
-        ((self.next_u64() >> 11) as f64 + 0.5) / (1_u64 << 53) as f64
+        unit_from_bits(self.next_u64())
     }
 
     /// Uniform integer in 0..bound (bound > 0), modulo bias negligible here.
@@ -39,6 +39,12 @@ impl Rng {
             self.next_u64() % bound
         }
     }
+}
+
+// 52 rather than 53 bits: with 53, MAX + 0.5 rounds up to 2^53,
+// producing 1.0, contrary to the open-interval contract.
+fn unit_from_bits(bits: u64) -> f64 {
+    ((bits >> 12) as f64 + 0.5) / (1_u64 << 52) as f64
 }
 
 fn gamma_int(rng: &mut Rng, shape: u64) -> f64 {
@@ -59,7 +65,8 @@ pub fn sample_beta(rng: &mut Rng, alpha: u64, beta: u64) -> f64 {
         let b = gamma_int(rng, beta);
         return a / (a + b);
     }
-    let (a, b, nf) = (alpha as f64, beta as f64, n as f64);
+    let (a, b) = (alpha as f64, beta as f64);
+    let nf = a + b;
     let mean = a / nf;
     let sd = (a * b / (nf * nf * (nf + 1.0))).sqrt();
     let u1 = rng.unit();
@@ -73,7 +80,11 @@ pub fn thompson_pick<'a>(rng: &mut Rng, arms: &[(&'a str, u64, u64)]) -> Option<
     let mut best: Option<(&'a str, f64)> = None;
     for &(id, successes, trials) in arms {
         let successes = successes.min(trials);
-        let sample = sample_beta(rng, successes + 1, trials - successes + 1);
+        let sample = sample_beta(
+            rng,
+            successes.saturating_add(1),
+            (trials - successes).saturating_add(1),
+        );
         if best.is_none_or(|(_, b)| sample > b) {
             best = Some((id, sample));
         }
@@ -122,6 +133,27 @@ mod tests {
         let mut b = Rng::new(9);
         assert_eq!(thompson_pick(&mut a, &arms), thompson_pick(&mut b, &arms));
         assert_eq!(thompson_pick(&mut a, &[]), None);
+    }
+
+    #[test]
+    fn uniform_endpoints_are_strictly_open() {
+        for bits in [0, 1, u64::MAX - 1, u64::MAX] {
+            let x = unit_from_bits(bits);
+            assert!(x > 0.0 && x < 1.0, "{bits}: {x}");
+        }
+    }
+
+    #[test]
+    fn maximal_counters_do_not_panic_or_bias_equal_arms_to_one() {
+        let mut rng = Rng::new(17);
+        let x = sample_beta(&mut rng, u64::MAX, u64::MAX);
+        assert!((x - 0.5).abs() < 0.001, "{x}");
+        for successes in [0, 1, u64::MAX - 1, u64::MAX] {
+            assert_eq!(
+                thompson_pick(&mut rng, &[("x", successes, u64::MAX)]),
+                Some("x")
+            );
+        }
     }
 
     #[test]
