@@ -1,0 +1,37 @@
+name: Adaptive engine
+
+on:
+  push:
+    paths:
+      - 'adaptive-engine/**'
+      - '.github/workflows/adaptive-engine.yml'
+  pull_request:
+    paths:
+      - 'adaptive-engine/**'
+      - '.github/workflows/adaptive-engine.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adaptive-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --all-targets
+      - name: Release build and size report
+        run: |
+          cargo build --release
+          size target/release/zgz-adaptive || true
+          stat -c 'release binary bytes=%s' target/release/zgz-adaptive
