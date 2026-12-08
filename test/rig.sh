@@ -94,6 +94,81 @@ rig_set() {
 
 rig_clear() { : > "$RIG/uci.conf"; }
 
+# rig_stateful_uci - replace the stand-in `uci` with one that models UCI's
+# staged (delta) and committed state, and that can fail on demand:
+#
+#   $RIG/txn.fail.set      N   the Nth `uci set` fails (exit 1)
+#   $RIG/txn.fail.setfrom  N   every `uci set` from the Nth on fails
+#   $RIG/txn.fail.commit   once|always|partial|partialfail
+#   $RIG/txn.sig.set       "N SIG"  on the Nth set the stub signals its parent
+#   $RIG/txn.ops           running count of sets (delete the file to reset)
+#
+# Every set/delete/commit is still appended to $ZGZ_RUN/uci.calls as before.
+rig_stateful_uci() {
+	[ -x "$RIG/bin/uci.real" ] || mv "$RIG/bin/uci" "$RIG/bin/uci.real"
+	cat > "$RIG/bin/uci" <<'UCI'
+#!/bin/sh
+R="$(dirname "$ZGZ_TEST_UCI")"
+STG="$R/txn.staged"; CONF="$ZGZ_TEST_UCI"
+verb=""; arg=""
+for a in "$@"; do
+	case "$a" in
+		-*) ;;
+		set|get|commit|revert|delete) [ -n "$verb" ] || verb="$a" ;;
+		*) [ -z "$arg" ] && [ -n "$verb" ] && arg="$a" ;;
+	esac
+done
+key="${arg#zirgozar.config.}"; key="${key%%=*}"
+unstage() { [ -f "$STG" ] && { grep -v "^[a-z]* $key " "$STG" > "$STG.n"; mv "$STG.n" "$STG"; }; return 0; }
+case "$verb" in
+	set)
+		echo "$*" >> "$ZGZ_RUN/uci.calls"
+		n=$(cat "$R/txn.ops" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$R/txn.ops"
+		[ "$(cat "$R/txn.fail.set" 2>/dev/null)" = "$n" ] && exit 1
+		sf="$(cat "$R/txn.fail.setfrom" 2>/dev/null)"; [ -n "$sf" ] && [ "$n" -ge "$sf" ] && exit 1
+		if [ -f "$R/txn.sig.set" ]; then
+			set -- $(cat "$R/txn.sig.set")
+			if [ "$1" = "$n" ]; then kill -"$2" "$PPID"; sleep 1; [ "$2" = KILL ] && exit 1; fi
+		fi
+		unstage; printf 'set %s %s\n' "$key" "${arg#*=}" >> "$STG"; exit 0 ;;
+	delete)
+		echo "$*" >> "$ZGZ_RUN/uci.calls"; unstage; printf 'del %s \n' "$key" >> "$STG"; exit 0 ;;
+	revert) unstage; exit 0 ;;
+	get)
+		if [ -f "$STG" ]; then
+			line="$(grep "^[a-z]* $key " "$STG" | tail -n 1)"
+			case "$line" in
+				"set $key "*) printf '%s\n' "${line#set $key }"; exit 0 ;;
+				"del $key "*) exit 1 ;;
+			esac
+		fi
+		exec uci.real "$@" ;;
+	commit)
+		echo "$*" >> "$ZGZ_RUN/uci.calls"
+		fc="$(cat "$R/txn.fail.commit" 2>/dev/null)"
+		if [ "$fc" = always ]; then exit 1; fi
+		# partial / partialfail: the commit really writes, then reports failure
+		# (partialfail also fails every later commit, so a rollback cannot be written).
+		partial=""
+		if [ "$fc" = partial ]; then rm -f "$R/txn.fail.commit"; partial=1; fi
+		if [ "$fc" = partialfail ]; then echo always > "$R/txn.fail.commit"; partial=1; fi
+		if [ "$fc" = once ]; then rm -f "$R/txn.fail.commit"; exit 1; fi
+		if [ -f "$STG" ]; then
+			while read -r op k v; do
+				sed -i "/^$k=/d" "$CONF"
+				[ "$op" = set ] && printf '%s=%s\n' "$k" "$v" >> "$CONF"
+			done < "$STG"
+			: > "$STG"
+		fi
+		[ -z "$partial" ] || exit 1
+		exit 0 ;;
+esac
+exec uci.real "$@"
+UCI
+	chmod +x "$RIG/bin/uci"
+	: > "$RIG/txn.staged"
+}
+
 PASS=0
 FAIL=0
 
