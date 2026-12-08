@@ -48,16 +48,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake pkg-config libjson-c-dev
-      - name: Build pinned upstream ucode interpreter
+      - name: Fetch pinned upstream ucode interpreter
         run: |
-          git clone https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"
-          git -C "$RUNNER_TEMP/ucode-src" checkout be92ebd706339fd4a848b88ee516b1ac4eb62ef8
+          git clone --depth 1 --branch v0.0.20250529 https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"
+          test "$(git -C "$RUNNER_TEMP/ucode-src" rev-parse HEAD)" = be92ebd706339fd4a848b88ee516b1ac4eb62ef8
+      - name: Configure minimal ucode interpreter with filesystem module
+        run: |
           cmake -S "$RUNNER_TEMP/ucode-src" -B "$RUNNER_TEMP/ucode-build" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ucode-install" \
             -DDEBUG_SUPPORT=OFF -DIO_SUPPORT=OFF -DMATH_SUPPORT=OFF \
             -DNETADDR_SUPPORT=OFF -DRESOLV_SUPPORT=OFF -DSTRUCT_SUPPORT=OFF \
-            -DLOG_SUPPORT=OFF -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF
+            -DLOG_SUPPORT=OFF -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF \
+            -DFFI_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+            -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DULOOP_SUPPORT=OFF \
+            -DZLIB_SUPPORT=OFF -DDIGEST_SUPPORT=OFF
+      - name: Build and install ucode
+        run: |
           cmake --build "$RUNNER_TEMP/ucode-build" --parallel 2
           cmake --install "$RUNNER_TEMP/ucode-build"
       - name: Run DPI regression suite with real ucode
