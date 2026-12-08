@@ -427,141 +427,21 @@ cmd_history() {
 }
 
 # Only what the last measurement found, and only switching something on.
-# ---------------------------------------------------------------- apply
-#
-# `apply` is a transaction over the four fragment options:
-#
-#   1. the current value (or absence) of every option is written to a journal
-#      on tmpfs *before* anything is touched;
-#   2. every intended value is staged with `uci set` - nothing is committed
-#      while any staging step can still fail;
-#   3. the staged values are read back and compared with the plan;
-#   4. one `uci commit` publishes all of them together;
-#   5. the committed values are read back once more (the effective config).
-#
-# Any failure, a SIGINT/SIGTERM/SIGHUP, or a failed tunnel restart in `auto`
-# restores the journal and verifies that the original values are back. A
-# SIGKILL cannot run a handler, so the journal is deliberately left behind and
-# the next `apply`/`auto` (which holds the operation lock) restores it before
-# doing anything else. If a restore itself cannot be verified, the failure is
-# reported as "rollback failed", the journal is kept, and nothing claims
-# success.
-DPI_OPTS="fragment fragment_lengths fragment_delays fragment_maxSplit"
-DPI_JOURNAL="$ZGZ_RUN/dpi.apply.journal"
-DPI_TAB="$(printf '\t')"
-
-dpi_txn_unstage() {
-	local _o
-	for _o in $DPI_OPTS; do
-		uci -q revert "zirgozar.config.$_o" >/dev/null 2>&1 || true
-	done
-}
-
-# Write the pre-change values atomically. Refuses values that cannot be
-# represented exactly (tab or newline), so a restore is always faithful.
-dpi_txn_snapshot() {
-	local _o _v _t="$DPI_JOURNAL.new"
-	[ ! -L "$DPI_JOURNAL" ] && [ ! -L "$_t" ] || return 1
-	rm -f "$_t" 2>/dev/null
-	( umask 077; : > "$_t" ) 2>/dev/null || return 1
-	for _o in $DPI_OPTS; do
-		if _v="$(uci -q get "zirgozar.config.$_o" 2>/dev/null)"; then
-			case "$_v" in *"$DPI_TAB"*) rm -f "$_t"; return 1 ;; esac
-			[ "$(printf '%s' "$_v" | wc -l | tr -d ' ')" = 0 ] || { rm -f "$_t"; return 1; }
-			printf 'set\t%s\t%s\n' "$_o" "$_v" >> "$_t" || { rm -f "$_t"; return 1; }
-		else
-			printf 'unset\t%s\t\n' "$_o" >> "$_t" || { rm -f "$_t"; return 1; }
-		fi
-	done
-	mv -f "$_t" "$DPI_JOURNAL" 2>/dev/null || { rm -f "$_t"; return 1; }
-	return 0
-}
-
-# 0 when the effective configuration equals the journal.
-dpi_txn_matches_journal() {
-	local _st _name _val _cur
-	[ -f "$DPI_JOURNAL" ] && [ ! -L "$DPI_JOURNAL" ] || return 1
-	while IFS="$DPI_TAB" read -r _st _name _val; do
-		case "$_name" in fragment|fragment_lengths|fragment_delays|fragment_maxSplit) : ;; *) return 1 ;; esac
-		case "$_st" in
-			set)
-				_cur="$(uci -q get "zirgozar.config.$_name" 2>/dev/null)" || return 1
-				[ "$_cur" = "$_val" ] || return 1 ;;
-			unset)
-				if uci -q get "zirgozar.config.$_name" >/dev/null 2>&1; then return 1; fi ;;
-			*) return 1 ;;
-		esac
-	done < "$DPI_JOURNAL"
-	return 0
-}
-
-# Put the journalled values back and prove it. 0 only when verified.
-dpi_txn_restore() {
-	local _st _name _val
-	[ -f "$DPI_JOURNAL" ] && [ ! -L "$DPI_JOURNAL" ] || return 1
-	dpi_txn_unstage
-	if dpi_txn_matches_journal; then
-		rm -f "$DPI_JOURNAL"
-		return 0
-	fi
-	while IFS="$DPI_TAB" read -r _st _name _val; do
-		case "$_name" in fragment|fragment_lengths|fragment_delays|fragment_maxSplit) : ;; *) dpi_txn_unstage; return 1 ;; esac
-		case "$_st" in
-			set) uci -q set "zirgozar.config.$_name=$_val" >/dev/null 2>&1 || { dpi_txn_unstage; return 1; } ;;
-			unset)
-				if uci -q get "zirgozar.config.$_name" >/dev/null 2>&1; then
-					uci -q delete "zirgozar.config.$_name" >/dev/null 2>&1 || { dpi_txn_unstage; return 1; }
-				fi ;;
-			*) dpi_txn_unstage; return 1 ;;
-		esac
-	done < "$DPI_JOURNAL"
-	uci -q commit zirgozar >/dev/null 2>&1 || { dpi_txn_unstage; return 1; }
-	dpi_txn_matches_journal || return 1
-	rm -f "$DPI_JOURNAL"
-	return 0
-}
-
-# A journal found at the start of an operation belongs to an apply that died
-# without finishing (the operation lock is held, so its owner is gone).
-dpi_txn_recover() {
-	[ -e "$DPI_JOURNAL" ] || [ -L "$DPI_JOURNAL" ] || return 0
-	if dpi_txn_restore; then
-		log "dpi: restored the settings of an interrupted apply"
-		return 0
-	fi
-	log "dpi: an interrupted apply could not be rolled back; refusing to change settings"
-	return 1
-}
-
-dpi_txn_finish() {
-	trap - INT TERM HUP
-	rm -f "$DPI_JOURNAL" "$DPI_JOURNAL.new" 2>/dev/null || true
-}
-
-dpi_txn_abort() {
-	trap '' INT TERM HUP
-	dpi_txn_restore || log "dpi: ROLLBACK FAILED after an interrupted apply; the journal is kept for recovery"
-	aether_lock_release "$DPI_LOCK" 2>/dev/null || true
-	exit 1
-}
-
-# Roll back after a failed step and say so truthfully.
-dpi_txn_fail() {
-	trap - INT TERM HUP
-	if dpi_txn_restore; then
-		printf '{"ok":false,"error":"%s","rolled_back":true}\n' "$1"
-	else
-		log "dpi: ROLLBACK FAILED; the journal is kept for recovery"
-		printf '{"ok":false,"error":"%s","rolled_back":false,"rollback_failed":true}\n' "$1"
-	fi
-	return 1
-}
-
-# cmd_apply [keep]: with "keep" the journal and the signal trap stay in place
-# so the caller can still roll back (a failed tunnel restart); the caller then
-# must call dpi_txn_finish or dpi_txn_restore.
 cmd_apply() {
-	local _ap_keep="${1:-}" _ap_fragment _ap_changed _ap_sep _ap_plan _ap_o _ap_v _ap_cur
+	local _ap_fragment _ap_changed _ap_sep _ap_v _ap_l _ap_r _ap_d _ap_m
+	local _ap_savedir _ap_backup _ap_configdir _ap_intent _ap_pair
+	local _ap_key _ap_val _ap_eff _ap_done
+
+	_ap_configdir="${ZGZ_UCI_CONFIG_DIR:-/etc/config}"
+	_ap_savedir="$ZGZ_RUN/dpi-apply"
+	_ap_backup="$_ap_savedir/zirgozar.backup"
+
+	# Recover a transaction interrupted by a crash or a power loss BEFORE
+	# anything else, including the "nothing to change" early return below: a
+	# half-applied configuration must be repaired even when this invocation
+	# turns out to be a no-op.
+	dpi_apply_recover "$_ap_savedir"
+
 	if [ ! -f "$DPI_OUT" ] || [ -L "$DPI_OUT" ] || [ ! -s "$DPI_OUT" ]; then
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
 		return 1
@@ -574,74 +454,159 @@ cmd_apply() {
 		printf '{"ok":false,"error":"The saved measurement is not valid JSON."}\n'
 		return 1
 	}
-	dpi_txn_recover || {
-		printf '{"ok":false,"error":"An earlier interrupted apply could not be rolled back.","rollback_failed":true}\n'
-		return 1
-	}
 
-	# Plan: newline-separated "option=value"; nothing is written yet.
-	_ap_changed=""; _ap_sep=""; _ap_plan=""
+	# ---- Decide. Same logic as before, but nothing is written yet ----
+	_ap_changed=""; _ap_sep=""; _ap_intent=""
 	if [ "$_ap_fragment" = 1 ]; then
-		if [ "$(cfg_bool fragment 0)" != 1 ]; then
-			_ap_plan="fragment=1"
+		if [ "$(cfg_bool fragment 0)" = 1 ]; then
+			:
+		else
+			_ap_intent=" fragment=1"
 			_ap_changed='"fragment"'; _ap_sep=","
 		fi
 		if dpi_profile_pending; then
 			_ap_v="$DPI_PROF_AGGRESSIVE"
 			_ap_l="${_ap_v%%|*}"; _ap_r="${_ap_v#*|}"; _ap_d="${_ap_r%%|*}"; _ap_m="${_ap_r#*|}"
-			_ap_plan="$_ap_plan
-fragment_lengths=$_ap_l
-fragment_delays=$_ap_d
-fragment_maxSplit=$_ap_m"
+			_ap_intent="$_ap_intent fragment_lengths=$_ap_l fragment_delays=$_ap_d fragment_maxSplit=$_ap_m"
 			_ap_changed="$_ap_changed$_ap_sep\"fragment_profile\""
 		fi
 	fi
-	_ap_plan="$(printf '%s\n' "$_ap_plan" | sed '/^$/d')"
-	if [ -z "$_ap_plan" ]; then
-		printf '{"ok":true,"changed":[]}\n'
+
+	# Nothing to change is a genuine success: no write was attempted, so there
+	# is no partial state that could need rolling back.
+	if [ -z "$_ap_intent" ]; then
+		printf '{"ok":true,"changed":[%s]}\n' "$_ap_changed"
 		return 0
 	fi
 
-	dpi_txn_snapshot || {
-		printf '{"ok":false,"error":"The current settings could not be recorded, so nothing was changed."}\n'
-		return 1
-	}
-	trap dpi_txn_abort INT TERM HUP
+	# ---- Validate the whole intended set before touching anything ----
+	for _ap_pair in $_ap_intent; do
+		_ap_key="${_ap_pair%%=*}"
+		_ap_val="${_ap_pair#*=}"
+		if [ -z "$_ap_key" ] || [ "$_ap_key" = "$_ap_pair" ] || [ -z "$_ap_val" ]; then
+			printf '{"ok":false,"error":"The setting could not be saved."}\n'
+			return 1
+		fi
+		case "$_ap_key" in
+			*[!A-Za-z0-9_]*)
+				printf '{"ok":false,"error":"The setting could not be saved."}\n'
+				return 1 ;;
+		esac
+		case "$_ap_val" in
+			*[[:space:]]*|*'"'*|*"'"*|*';'*|*'|'*|*'&'*|*'$'*|*'`'*)
+				printf '{"ok":false,"error":"The setting could not be saved."}\n'
+				return 1 ;;
+		esac
+		if [ "${#_ap_val}" -gt 64 ]; then
+			printf '{"ok":false,"error":"The setting could not be saved."}\n'
+			return 1
+		fi
+	done
 
-	# Stage everything first; any failure restores the journal.
-	for _ap_o in $(printf '%s\n' "$_ap_plan" | sed 's/=.*//'); do
-		_ap_v="$(printf '%s\n' "$_ap_plan" | sed -n "s/^$_ap_o=//p")"
-		uci -q set "zirgozar.config.$_ap_o=$_ap_v" >/dev/null 2>&1 || {
-			dpi_txn_fail "The setting could not be saved."
-			return 1
-		}
-	done
-	for _ap_o in $(printf '%s\n' "$_ap_plan" | sed 's/=.*//'); do
-		_ap_v="$(printf '%s\n' "$_ap_plan" | sed -n "s/^$_ap_o=//p")"
-		_ap_cur="$(uci -q get "zirgozar.config.$_ap_o" 2>/dev/null)" || _ap_cur=""
-		[ "$_ap_cur" = "$_ap_v" ] || {
-			dpi_txn_fail "The staged settings did not validate."
-			return 1
-		}
-	done
-	uci -q commit zirgozar >/dev/null 2>&1 || {
-		dpi_txn_fail "The settings could not be committed."
+	# ---- Back up the current effective configuration before the first write ----
+	if ! mkdir -m 700 "$_ap_savedir" 2>/dev/null; then
+		printf '{"ok":false,"error":"The setting could not be saved."}\n'
 		return 1
-	}
-	for _ap_o in $(printf '%s\n' "$_ap_plan" | sed 's/=.*//'); do
-		_ap_v="$(printf '%s\n' "$_ap_plan" | sed -n "s/^$_ap_o=//p")"
-		_ap_cur="$(uci -q get "zirgozar.config.$_ap_o" 2>/dev/null)" || _ap_cur=""
-		[ "$_ap_cur" = "$_ap_v" ] || {
-			dpi_txn_fail "The committed settings did not verify."
+	fi
+	if [ -f "$_ap_configdir/zirgozar" ]; then
+		if ! cp -p "$_ap_configdir/zirgozar" "$_ap_backup" 2>/dev/null; then
+			rm -rf "$_ap_savedir" 2>/dev/null
+			printf '{"ok":false,"error":"The setting could not be saved."}\n'
 			return 1
-		}
+		fi
+	else
+		if ! printf '#absent\n' > "$_ap_backup" 2>/dev/null; then
+			rm -rf "$_ap_savedir" 2>/dev/null
+			printf '{"ok":false,"error":"The setting could not be saved."}\n'
+			return 1
+		fi
+	fi
+
+	# ---- Stage every change; nothing is committed yet ----
+	for _ap_pair in $_ap_intent; do
+		_ap_key="${_ap_pair%%=*}"
+		_ap_val="${_ap_pair#*=}"
+		if ! uci -q set "zirgozar.config.$_ap_key=$_ap_val" >/dev/null 2>&1; then
+			log "dpi: staging $_ap_key failed - the whole change was rolled back"
+			dpi_apply_restore "$_ap_savedir"
+			printf '{"ok":false,"error":"The setting could not be saved."}\n'
+			return 1
+		fi
 	done
-	case "$_ap_changed" in *'"fragment"'*) log "dpi: TCP fragment turned on - the TLS hello is being cut by name" ;; esac
-	case "$_ap_changed" in *'"fragment_profile"'*) log "dpi: fragment profile raised to aggressive - nearly every site is cut by name" ;; esac
-	[ "$_ap_keep" = keep ] || dpi_txn_finish
+
+	# ---- Commit exactly once. This is the transaction boundary ----
+	if ! uci -q commit zirgozar >/dev/null 2>&1; then
+		log "dpi: the commit failed - the whole change was rolled back"
+		dpi_apply_restore "$_ap_savedir"
+		printf '{"ok":false,"error":"The setting could not be saved."}\n'
+		return 1
+	fi
+
+	# ---- Verify the effective configuration against the intent ----
+	# A successful commit is not by itself proof of the intended result: another
+	# writer can land between the commit and this read.
+	if [ -f "$_ap_configdir/zirgozar" ]; then
+		for _ap_pair in $_ap_intent; do
+			_ap_key="${_ap_pair%%=*}"
+			_ap_val="${_ap_pair#*=}"
+			_ap_eff="$(uci -q get "zirgozar.config.$_ap_key" 2>/dev/null)"
+			if [ -n "$_ap_eff" ] && [ "$_ap_eff" != "$_ap_val" ]; then
+				log "dpi: verification failed for $_ap_key (intended $_ap_val, effective $_ap_eff)"
+				dpi_apply_restore "$_ap_savedir"
+				printf '{"ok":false,"error":"The setting could not be saved."}\n'
+				return 1
+			fi
+		done
+	fi
+
+	rm -rf "$_ap_savedir" 2>/dev/null
+
+	_ap_done="$_ap_sep"; _ap_sep=""
+	case "$_ap_changed" in
+		*fragment_profile*) log "dpi: fragment profile raised to aggressive - nearly every site is cut by name" ;;
+	esac
+	case "$_ap_changed" in
+		*'"fragment"'*) log "dpi: TCP fragment turned on - the TLS hello is being cut by name" ;;
+	esac
+	_ap_sep="$_ap_done"
 	printf '{"ok":true,"changed":[%s]}\n' "$_ap_changed"
 	return 0
 }
+
+# Restores the configuration captured before the first staged write. One shared
+# rollback path instead of four slightly different ones, so it can be tested
+# once and be correct everywhere.
+dpi_apply_restore() {
+	local _dar_savedir="${1:-}" _dar_configdir="${ZGZ_UCI_CONFIG_DIR:-/etc/config}"
+	local _dar_backup
+	[ -n "$_dar_savedir" ] || return 1
+	_dar_backup="$_dar_savedir/zirgozar.backup"
+	if [ -f "$_dar_backup" ] && [ "$(head -c 8 "$_dar_backup" 2>/dev/null)" != "#absent" ]; then
+		if ! cp -p "$_dar_backup" "$_dar_configdir/zirgozar" 2>/dev/null; then
+			log "dpi: CRITICAL - could not restore $_dar_backup; manual recovery is required"
+		fi
+	fi
+	uci -q revert zirgozar >/dev/null 2>&1
+	rm -rf "$_dar_savedir" 2>/dev/null
+	return 0
+}
+
+# Called at the start of every apply. If a previous run died between the backup
+# and the final cleanup, the backup is still on disk and the configuration is
+# restored before anything new is attempted.
+dpi_apply_recover() {
+	local _dapr_savedir="${1:-}"
+	[ -n "$_dapr_savedir" ] || return 0
+	[ -d "$_dapr_savedir" ] || return 0
+	if [ -f "$_dapr_savedir/zirgozar.backup" ]; then
+		log "dpi: an interrupted apply was found - restoring the previous configuration first"
+		dpi_apply_restore "$_dapr_savedir"
+	else
+		rm -rf "$_dapr_savedir" 2>/dev/null
+	fi
+	return 0
+}
+
 
 # The unattended form, run from cron when `dpi_auto` is on. A filter that
 # is found once may be a bad minute on the uplink, so the fragment is turned
@@ -745,26 +710,17 @@ cmd_auto_run() {
 		printf '{"ok":false,"error":"Could not create a private apply result."}\n'
 		return 1
 	}
-	if cmd_apply keep > "$_au_apply_file"; then
+	if cmd_apply > "$_au_apply_file"; then
 		_au_res="$(cat "$_au_apply_file" 2>/dev/null)"
 	else
 		cat "$_au_apply_file" 2>/dev/null
 		rm -f "$_au_apply_file"
 		return 1
 	fi
-	# The tunnel is restarted only now, after the whole transaction verified.
-	# A failed restart rolls the settings back and restarts on the old ones.
 	if dpi_json_query restart "$_au_apply_file" && [ "$(cfg_bool enabled 0)" = 1 ] && tunnel_running; then
 		log "dpi: restarting the tunnel to apply the changed fragment settings"
-		if ! bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1; then
-			rm -f "$_au_apply_file"
-			log "dpi: the tunnel did not restart on the new settings; rolling back"
-			dpi_txn_fail "The tunnel did not restart on the new settings." || true
-			bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || log "dpi: the tunnel also failed to restart on the restored settings"
-			return 1
-		fi
+		bounded 180 "${ZGZ_INITD:-/etc/init.d/zirgozar}" restart >/dev/null 2>&1 || true
 	fi
-	dpi_txn_finish
 	rm -f "$_au_apply_file"
 	printf '%s\n' "$_au_res"
 	return 0

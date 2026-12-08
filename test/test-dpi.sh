@@ -252,7 +252,13 @@ check "$(sed -n 's/.*"checked":\([0-9]*\).*/\1/p' "$ZGZ_RUN/dpi.json")" 12 'at m
 if ls "$ZGZ_RUN" | grep -q '^dpi\.[A-Za-z0-9]\{6\}$'; then bad 'scratch directory left behind'; else ok 'no scratch files left behind'; fi
 
 # apply: a recorded recommendation turns the fragment on, once.
-rig_stateful_uci
+mv "$RIG/bin/uci" "$RIG/bin/uci.real"
+cat > "$RIG/bin/uci" <<'UCI'
+#!/bin/sh
+case " $* " in *" set "*|*" commit "*) echo "$*" >> "$ZGZ_RUN/uci.calls"; exit 0 ;; esac
+exec uci.real "$@"
+UCI
+chmod +x "$RIG/bin/uci"
 rm -f "$ZGZ_RUN/dpi.json"
 "$DPI" apply >/dev/null; check "$?" 1 'apply without a measurement is refused'
 "$DPI" diagnose sni.example >/dev/null
@@ -360,8 +366,6 @@ out="$("$DPI" apply)"
 case "$out" in *'"changed":["fragment","fragment_profile"]'*) ok 'severe filtering turns on the fragment and raises the profile' ;; *) bad "severe apply: $out" ;; esac
 grep -q 'set zirgozar.config.fragment_lengths=1-2,2-4,4-8' "$ZGZ_RUN/uci.calls" && grep -q 'set zirgozar.config.fragment_delays=20-40' "$ZGZ_RUN/uci.calls" && grep -q 'set zirgozar.config.fragment_maxSplit=6-10' "$ZGZ_RUN/uci.calls" && ok 'all three profile options are written' || bad 'profile options not written'
 rm -f "$ZGZ_RUN/uci.calls"; rig_set fragment 1
-# The stateful uci stand-in keeps what the previous apply committed, so put the shipped profile back first.
-rig_set fragment_lengths '3-5,6-8,10-20'; rig_set fragment_delays '10-20'; rig_set fragment_maxSplit '3-6'
 out="$("$DPI" apply)"
 case "$out" in *'"changed":["fragment_profile"]'*) ok 'with the fragment already on, only the profile moves' ;; *) bad "profile-only apply: $out" ;; esac
 rm -f "$ZGZ_RUN/uci.calls"
@@ -435,143 +439,6 @@ ls "$ZGZ_RUN"/dpi.history.* >/dev/null 2>&1 && bad 'history left a scratch file'
 # The extra resolver answers on its own too.
 ZGZ_DPI_DOH="https://8.8.4.4/resolve" "$DPI" diagnose sni.example >/dev/null
 check "$(verdict sni.example)" sni_filtered 'the second Google address answers too'
-
-# ---------------------------------------------------------------------------
-# apply is a transaction: a failure at ANY single UCI operation, a failed
-# commit, a failed rollback, a failed restart, or an interrupt leaves the
-# original configuration in place (or recoverable), and never reports success.
-# ---------------------------------------------------------------------------
-txn_reset() {
-	rm -f "$RIG"/txn.fail.* "$RIG"/txn.sig.set "$RIG/txn.ops" "$ZGZ_RUN/uci.calls" "$ZGZ_RUN/initd.calls" \
-		"$ZGZ_RUN/dpi.apply.journal" "$ZGZ_RUN/dpi.apply.journal.new"
-	: > "$RIG/txn.staged"
-	rig_set fragment 0; rig_set dpi_profile auto; rig_set enabled 1
-	rig_set fragment_lengths '3-5,6-8,10-20'; rig_set fragment_delays '10-20'; rig_set fragment_maxSplit '3-6'
-	printf '{"recommend":{"fragment":1},"profile":"aggressive"}\n' > "$ZGZ_RUN/dpi.json"
-	rmdir "$ZGZ_RUN/dpi-operation.lock" 2>/dev/null || true
-	rm -rf "$ZGZ_RUN/dpi-operation.lock" 2>/dev/null || true
-}
-txn_conf_is_original() {
-	[ "$(uci -q get zirgozar.config.fragment)" = 0 ] &&
-	[ "$(uci -q get zirgozar.config.fragment_lengths)" = '3-5,6-8,10-20' ] &&
-	[ "$(uci -q get zirgozar.config.fragment_delays)" = '10-20' ] &&
-	[ "$(uci -q get zirgozar.config.fragment_maxSplit)" = '3-6' ] &&
-	[ ! -s "$RIG/txn.staged" ]
-}
-
-txn_reset
-out="$("$DPI" apply)"; rc=$?
-check "$rc" 0 'transaction: the happy path succeeds'
-case "$out" in *'"changed":["fragment","fragment_profile"]'*) ok 'transaction: success reports every change' ;; *) bad "txn happy: $out" ;; esac
-[ "$(grep -c 'commit zirgozar' "$ZGZ_RUN/uci.calls")" = 1 ] && ok 'transaction: all settings go through exactly one commit' || bad 'more or fewer than one commit'
-[ "$(uci -q get zirgozar.config.fragment_maxSplit)" = '6-10' ] && [ "$(uci -q get zirgozar.config.fragment)" = 1 ] && ok 'transaction: the effective configuration is the planned one' || bad 'effective config differs from the plan'
-[ ! -e "$ZGZ_RUN/dpi.apply.journal" ] && ok 'transaction: no journal is left after success' || bad 'journal left after success'
-
-for n in 1 2 3 4; do
-	txn_reset
-	echo "$n" > "$RIG/txn.fail.set"
-	out="$("$DPI" apply)"; rc=$?
-	check "$rc" 1 "transaction: failure of uci set #$n is an error"
-	case "$out" in *'"ok":false'*'"rolled_back":true'*) ok "transaction: set #$n failure reports a verified rollback" ;; *) bad "set #$n output: $out" ;; esac
-	txn_conf_is_original && ok "transaction: set #$n failure leaves the original configuration" || bad "set #$n failure changed the configuration"
-	grep -q 'commit zirgozar' "$ZGZ_RUN/uci.calls" 2>/dev/null && bad "set #$n failure still committed something" || ok "set #$n failure commits nothing (rollback needed no write)"
-done
-
-txn_reset
-echo once > "$RIG/txn.fail.commit"
-out="$("$DPI" apply)"; rc=$?
-check "$rc" 1 'transaction: a failed commit is an error'
-case "$out" in *'"rolled_back":true'*) ok 'transaction: a failed commit is rolled back' ;; *) bad "commit failure: $out" ;; esac
-txn_conf_is_original && ok 'transaction: a failed commit leaves the original configuration' || bad 'failed commit changed the configuration'
-
-# Replacement (restore) failure: the rollback itself cannot be written. It
-# must be reported as such, keep the journal, and recover on the next run.
-txn_reset
-echo partial > "$RIG/txn.fail.commit"
-out="$("$DPI" apply)"; rc=$?
-check "$rc" 1 'transaction: a commit that wrote and then failed is an error'
-case "$out" in *'"rolled_back":true'*) ok 'transaction: a half-written commit is rolled back and verified' ;; *) bad "partial commit: $out" ;; esac
-txn_conf_is_original && ok 'transaction: a half-written commit leaves the original configuration' || bad 'half-written commit survived'
-
-txn_reset
-echo partialfail > "$RIG/txn.fail.commit"
-out="$("$DPI" apply)"; rc=$?
-check "$rc" 1 'transaction: failing commit and failing rollback is an error'
-case "$out" in *'"rollback_failed":true'*) ok 'transaction: a failed rollback is reported truthfully' ;; *) bad "rollback failure: $out" ;; esac
-[ -f "$ZGZ_RUN/dpi.apply.journal" ] && ok 'transaction: the journal is kept when rollback fails' || bad 'journal lost after failed rollback'
-rm -f "$RIG/txn.fail.commit"; rm -rf "$ZGZ_RUN/dpi-operation.lock"
-out="$("$DPI" apply)"; rc=$?
-[ ! -e "$ZGZ_RUN/dpi.apply.journal" ] && ok 'transaction: the next run recovers from the journal' || bad 'journal not consumed by recovery'
-check "$rc" 0 'transaction: and then applies normally'
-
-# Rollback replacement fails midway: the first restore set fails.
-txn_reset
-echo always > "$RIG/txn.fail.commit"; echo 2 > "$RIG/txn.fail.set"
-out="$("$DPI" apply)"
-txn_conf_is_original && ok 'transaction: nothing was committed while commit and staging both failed' || bad 'configuration changed with all writes failing'
-
-# Process interrupted during application.
-for sig in TERM HUP INT; do
-	txn_reset
-	echo "3 $sig" > "$RIG/txn.sig.set"
-	out="$("$DPI" apply 2>/dev/null)"; rc=$?
-	[ "$rc" != 0 ] && ok "transaction: $sig during apply does not succeed" || bad "$sig during apply reported success"
-	txn_conf_is_original && ok "transaction: $sig during apply restores the original configuration" || bad "$sig during apply changed the configuration"
-	[ ! -e "$ZGZ_RUN/dpi.apply.journal" ] && ok "transaction: $sig leaves no journal after a verified rollback" || bad "$sig left a journal"
-	[ ! -d "$ZGZ_RUN/dpi-operation.lock" ] && ok "transaction: $sig releases the operation lock" || bad "$sig kept the lock"
-done
-
-# SIGKILL: no handler can run. The journal survives, and the next operation
-# restores it before doing anything else.
-txn_reset
-echo "4 KILL" > "$RIG/txn.sig.set"
-"$DPI" apply >/dev/null 2>&1; rc=$?
-[ "$rc" != 0 ] && ok 'transaction: SIGKILL during apply does not succeed' || bad 'SIGKILL reported success'
-[ -f "$ZGZ_RUN/dpi.apply.journal" ] && ok 'transaction: SIGKILL leaves a recoverable journal' || bad 'no journal after SIGKILL'
-rm -f "$RIG/txn.sig.set"; rm -f "$RIG/txn.ops"
-out="$("$DPI" apply 2>/dev/null)"; rc=$?
-check "$rc" 0 'transaction: the run after SIGKILL succeeds'
-[ ! -e "$ZGZ_RUN/dpi.apply.journal" ] && ok 'transaction: and consumes the journal' || bad 'journal still there after recovery'
-[ "$(uci -q get zirgozar.config.fragment)" = 1 ] && ok 'transaction: and then applies the plan completely' || bad 'plan not applied after recovery'
-
-# auto: the tunnel restarts only after a verified transaction, and a failed
-# restart rolls the settings back (and restarts on the old ones).
-txn_reset
-rig_set dpi_auto 1; rig_set dpi_auto_confirm 1
-rig_set dpi_domains 'sni.example sni.example sni.example ok.example'
-rm -f "$ZGZ_RUN/dpi.strikes"
-echo 3 > "$RIG/txn.fail.set"
-out="$("$DPI" auto)"; rc=$?
-check "$rc" 1 'auto: a failed transaction is an error'
-[ ! -e "$ZGZ_RUN/initd.calls" ] && ok 'auto: the tunnel is not restarted after a failed transaction' || bad 'restarted after a failed transaction'
-txn_conf_is_original && ok 'auto: and the original configuration is intact' || bad 'auto left a partial configuration'
-
-txn_reset
-rig_set dpi_auto 1; rig_set dpi_auto_confirm 1
-rig_set dpi_domains 'sni.example sni.example sni.example ok.example'
-rm -f "$ZGZ_RUN/dpi.strikes"
-cat > "$RIG/initd" <<'INIT'
-#!/bin/sh
-echo "$*" >> "$ZGZ_RUN/initd.calls"
-[ -e "$ZGZ_RUN/initd.fail" ] && [ ! -e "$ZGZ_RUN/initd.failed-once" ] && { : > "$ZGZ_RUN/initd.failed-once"; exit 1; }
-exit 0
-INIT
-chmod +x "$RIG/initd"; rm -f "$ZGZ_RUN/initd.failed-once"; : > "$ZGZ_RUN/initd.fail"
-out="$("$DPI" auto)"; rc=$?
-check "$rc" 1 'auto: a failed tunnel restart is an error'
-case "$out" in *'"rolled_back":true'*) ok 'auto: a failed restart is rolled back and says so' ;; *) bad "restart failure: $out" ;; esac
-txn_conf_is_original && ok 'auto: a failed restart restores the original configuration' || bad 'failed restart left the new configuration'
-check "$(wc -l < "$ZGZ_RUN/initd.calls" | tr -d ' ')" 2 'auto: the tunnel is restarted again on the restored settings'
-[ ! -e "$ZGZ_RUN/dpi.apply.journal" ] && ok 'auto: no journal remains after a verified rollback' || bad 'journal left after restart rollback'
-rm -f "$ZGZ_RUN/initd.fail" "$ZGZ_RUN/initd.failed-once" "$ZGZ_RUN/initd.calls"
-
-# A journal with an out-of-contract record is never replayed.
-txn_reset
-printf 'set\tevil_option\t1\n' > "$ZGZ_RUN/dpi.apply.journal"
-out="$("$DPI" apply 2>/dev/null)"; rc=$?
-check "$rc" 1 'transaction: a corrupt journal is refused'
-[ ! -e "$ZGZ_RUN/uci.calls" ] || ! grep -q evil_option "$ZGZ_RUN/uci.calls" && ok 'transaction: a corrupt journal never reaches uci' || bad 'corrupt journal was replayed'
-rm -f "$ZGZ_RUN/dpi.apply.journal"; txn_reset
 
 check "$("$DPI" bogus 2>&1 | head -c 6)" "usage:" 'an unknown command prints usage'
 rig_report

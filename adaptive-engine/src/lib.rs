@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 
+pub mod adaptive;
+
 pub mod applier;
 pub mod bandit;
 pub mod classify;
