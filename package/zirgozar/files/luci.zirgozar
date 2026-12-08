@@ -644,9 +644,13 @@ method_system() {
 
 save_routing_setting() {
 	local key value kind entry item keys count=0 savedir lock configdir package next failed=0
+	local live before_size before_mtime after_size after_mtime tmpfile
+
 	json_load "$1" 2>/dev/null || { fail 'Invalid routing setting.'; return 1; }
 	json_get_var key key
 	json_get_type kind value
+
+	# ---- 1. Validate first. No lock, no copy, no side effects on failure ----
 	case "$key" in
 		route_ir|route_games|block_ads|block_torrent)
 			[ "$kind" = string ] || { fail 'Invalid routing setting.'; return 1; }
@@ -666,29 +670,47 @@ save_routing_setting() {
 				count=$((count + 1))
 				if [ "$kind" != string ] || [ "$count" -gt 500 ] || [ "${#entry}" -gt 253 ] ||
 				   ! printf '%s\n' "$entry" | grep -Eq '^(geosite:[a-z0-9][a-z0-9-]*|([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$'; then
-					fail 'Invalid game domains.'; return 1
+					json_select ..
+					fail 'Invalid game domains.'
+					return 1
 				fi
 				value="${value:+$value }$entry"
 			done
 			json_select .. ;;
 		*) fail 'Invalid routing setting.'; return 1 ;;
 	esac
+
+	configdir="${ZGZ_ROUTING_CONFIG_DIR:-/etc/config}"
+	live="$configdir/zirgozar"
 	lock="$ZGZ_RUN/routing-save.lock"
+
+	# ---- 2. Shared lock. Every Zirgozar configuration writer uses this ----
 	aether_lock_acquire "$lock" 0 || { fail 'Routing settings are busy. Try again.'; return 1; }
+
 	savedir="$ZGZ_RUN/routing-uci.$$"
-	if ! mkdir -m 700 "$savedir"; then
-		aether_lock_release "$lock"
+	if ! mkdir -m 700 "$savedir" 2>/dev/null; then
+		aether_lock_release "$lock" || true
 		fail 'Could not save settings.'
 		return 1
 	fi
-	# Work on a uniquely named copy of the committed file. Normal LuCI UCI
-	# deltas must neither be read nor committed by these immediate controls.
-	configdir="${ZGZ_ROUTING_CONFIG_DIR:-/etc/config}"
+
+	# ---- 3. Snapshot the LIVE file now, under the lock, and fingerprint it ----
+	before_size="$(wc -c < "$live" 2>/dev/null)" || before_size=""
+	before_mtime="$(date -r "$live" +%s 2>/dev/null)" || before_mtime=""
+	if [ -z "$before_size" ]; then
+		rm -rf "$savedir" 2>/dev/null
+		aether_lock_release "$lock" || true
+		fail 'Could not read the current configuration.'
+		return 1
+	fi
+
 	package="zgz_routing_$$"
 	next="$configdir/.zirgozar-routing.$$"
-	if ! mkdir "$savedir/delta" || ! cp -p "$configdir/zirgozar" "$savedir/$package"; then
+	if ! mkdir "$savedir/delta" 2>/dev/null || ! cp -p "$live" "$savedir/$package" 2>/dev/null; then
 		failed=1
 	fi
+
+	# ---- 4. Apply the delta to the snapshot ----
 	if [ "$failed" = 0 ]; then
 		if [ "$key" = game_domain ]; then
 			uci -q -c "$savedir" -t "$savedir/delta" delete "$package.config.game_domain" || true
@@ -699,25 +721,60 @@ save_routing_setting() {
 					uci -c "$savedir" -t "$savedir/delta" add_list "$package.config.game_domain=$entry" || count=-1
 				done
 			fi
+			[ "$count" = -1 ] && failed=1
 		else
-			uci -c "$savedir" -t "$savedir/delta" set "$package.config.$key=$value" || count=-1
+			uci -c "$savedir" -t "$savedir/delta" set "$package.config.$key=$value" || failed=1
 		fi
-		if [ "$count" = -1 ] || ! uci -c "$savedir" -t "$savedir/delta" commit "$package" ||
-		   ! cp -p "$savedir/$package" "$next" || ! mv -f "$next" "$configdir/zirgozar"; then
+		if [ "$failed" = 0 ]; then
+			uci -c "$savedir" -t "$savedir/delta" commit "$package" || failed=1
+		fi
+	fi
+
+	# ---- 5. Detect a concurrent writer. Abort rather than clobber ----
+	if [ "$failed" = 0 ]; then
+		after_size="$(wc -c < "$live" 2>/dev/null)" || after_size=""
+		after_mtime="$(date -r "$live" +%s 2>/dev/null)" || after_mtime=""
+		if [ "$before_size" != "$after_size" ] || [ "$before_mtime" != "$after_mtime" ]; then
+			rm -rf "$savedir" 2>/dev/null
+			rm -f "$next" 2>/dev/null
+			aether_lock_release "$lock" || true
+			fail 'The configuration changed while saving. Try again.'
+			return 1
+		fi
+	fi
+
+	# ---- 6. Atomic replacement, preserving ownership and mode ----
+	if [ "$failed" = 0 ]; then
+		tmpfile="$savedir/result"
+		if cp -p "$savedir/$package" "$tmpfile" 2>/dev/null &&
+		   cp -p "$live" "$next" 2>/dev/null &&
+		   cat "$tmpfile" > "$next" 2>/dev/null &&
+		   chmod --reference="$live" "$next" 2>/dev/null; then
+			if mv -f "$next" "$live" 2>/dev/null; then
+				failed=0
+			else
+				failed=1
+			fi
+		else
 			failed=1
 		fi
 	fi
-	# All paths after lock acquisition converge here: discard staged files and
-	# the private work directory first, then release exactly the owned lock.
-	rm -f "$next" 2>/dev/null || true
-	rm -rf "$savedir" 2>/dev/null || true
+
+	# ---- 7. Clean up on every path. Never leave a partial write behind ----
+	rm -f "$next" 2>/dev/null
+	rm -rf "$savedir" 2>/dev/null
 	aether_lock_release "$lock" || true
-	if [ "$failed" = 1 ]; then
+
+	if [ "$failed" != 0 ]; then
 		fail 'Could not save settings.'
 		return 1
 	fi
+	# PRESERVED from the original: the tunnel must be reloaded so a routing
+	# change actually takes effect. Dropping this line would silently make the
+	# LuCI control a no-op on a running router.
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then detach /etc/init.d/zirgozar reload; fi
 }
+
 
 method_action() {
 	local name arg input

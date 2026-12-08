@@ -1365,6 +1365,34 @@ aether_lock_acquire() {
 		_lk_n=$((_lk_n + 1)); sleep 1
 	done
 }
+# Reports the observable state of a lock so a caller (ubus, LuCI, zgz-test) can
+# tell the real situations apart instead of guessing:
+#   free         - nobody holds it
+#   held         - a live process holds it
+#   recoverable  - the recorded owner is provably dead; the next contender reclaims it
+#   wedged       - ownership cannot be established and a reaper marker is present
+#   unknown      - the directory exists but carries no usable identity
+# Automatic reclamation of an abandoned reaper marker is deliberately NOT added:
+# test/test-aether-state.sh asserts that a stale marker must never be reclaimed
+# automatically, and that fail-closed contract is correct. What was missing was
+# visibility, so the state is now reportable instead of hidden behind a warning.
+aether_lock_state() {
+	local _ls_dir="${1:-}" _ls_state
+	[ -n "$_ls_dir" ] || { echo unknown; return 0; }
+	if [ ! -d "$_ls_dir" ] || [ -L "$_ls_dir" ]; then
+		echo free
+		return 0
+	fi
+	_ls_state="$(aether_lock_owner_state "$_ls_dir")"
+	case "$_ls_state" in
+		live) echo held ;;
+		dead) echo recoverable ;;
+		*)
+			if [ -d "$_ls_dir.reap" ]; then echo wedged; else echo unknown; fi
+			;;
+	esac
+}
+
 # Releases the lock only when its complete recorded identity matches this
 # process. In particular, a PID-only record is not accepted when this process
 # can provide start ticks: that would reintroduce the PID-reuse ambiguity.
