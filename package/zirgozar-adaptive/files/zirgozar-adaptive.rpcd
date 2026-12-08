@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+# Part of Zirgozar - https://github.com/dreamboxone/zirgozar
+#
+# rpcd plugin: exposes the engine as the ubus object `zirgozar-adaptive`.
+#   ubus call zirgozar-adaptive status
+# Read-only: it reports the current mode, active profile, last decision and
+# confidence, last failure classification and rollback/recovery events.
+
+case "$1" in
+	list)
+		printf '{"status":{}}\n'
+		;;
+	call)
+		case "$2" in
+			status)
+				/usr/libexec/zgz-adaptive status-json 2>/dev/null ||
+					printf '{"schema":1,"mode":"STOPPED"}\n'
+				;;
+			*)
+				printf '{"error":"unknown method"}\n'
+				exit 1
+				;;
+		esac
+		;;
+	*)
+		exit 1
+		;;
+esac

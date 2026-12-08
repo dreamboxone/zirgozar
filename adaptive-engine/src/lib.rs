@@ -9,16 +9,24 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 
-// -------------------------------------------------------------------------
-// Additive: the local adaptive control plane (v0.2). Everything below is new;
-// the scorer above and its CLI contract in `src/main.rs` are unchanged, so
-// `tests/cli.rs` keeps covering exactly what it covered before.
-// -------------------------------------------------------------------------
 pub mod adaptive;
+
+pub mod applier;
+pub mod bandit;
+pub mod classify;
+pub mod collector;
+pub mod cusum;
+pub mod events;
+pub mod machine;
+pub mod profiles;
+pub mod resource;
+pub mod store;
+pub mod supervisor;
 
 pub const MAX_PROFILES: usize = 32;
 pub const MAX_TRIALS: u64 = 1_000_000;
 pub const MIN_TRIALS_FOR_PROMOTION: u64 = 3;
+pub const MIN_SUCCESSES_FOR_PROMOTION: u64 = 2;
 pub const DEFAULT_SWITCH_MARGIN_MILLI: i64 = 75;
 const EWMA_DENOMINATOR: u64 = 4;
 
@@ -107,6 +115,18 @@ impl ProfileStats {
         Ok(())
     }
 
+    /// A profile may be *recommended* only with positive evidence: enough
+    /// trials, at least two successes, a raw success rate of at least one half
+    /// and no failure streak of two or more. Insufficient evidence therefore
+    /// never promotes a profile, and a consistently failing one is never
+    /// rescued by the exploration bonus.
+    pub fn is_promotable(&self) -> bool {
+        self.trials >= MIN_TRIALS_FOR_PROMOTION
+            && self.successes >= MIN_SUCCESSES_FOR_PROMOTION
+            && self.successes.saturating_mul(2) >= self.trials
+            && self.failure_streak < 2
+    }
+
     /// Return a deterministic fixed-point UCB score. Higher is better.
     /// Unseen profiles are excluded separately by the decision policy, so UCB
     /// exploration never causes an unverified connection to be selected.
@@ -125,7 +145,14 @@ impl ProfileStats {
         let latency_penalty = i64::from(self.latency_ewma_ms.min(60_000)) * 2;
         let loss_penalty = i64::from(self.loss_ewma_basis_points.min(10_000)) * 12;
         let streak_penalty = i64::from(self.failure_streak.min(20)) * 8_000;
-        let exploration = ucb_bonus_milli(total_trials, self.trials);
+        // Exploration only rewards profiles that have not shown failure; a
+        // profile that mostly fails gets no optimism for being under-sampled.
+        let exploration =
+            if self.failure_streak == 0 && self.successes.saturating_mul(2) >= self.trials {
+                ucb_bonus_milli(total_trials, self.trials)
+            } else {
+                0
+            };
         reliability + exploration - latency_penalty - loss_penalty - streak_penalty
     }
 }
@@ -232,12 +259,12 @@ impl EngineState {
             .fold(0_u64, u64::saturating_add);
         let current_score = current
             .and_then(|id| self.profiles.get(id))
-            .filter(|stats| stats.trials >= MIN_TRIALS_FOR_PROMOTION)
+            .filter(|stats| stats.is_promotable())
             .map(|stats| stats.score_milli(total_trials));
 
         let mut best: Option<(&str, i64)> = None;
         for (profile, stats) in &self.profiles {
-            if stats.trials < MIN_TRIALS_FOR_PROMOTION {
+            if !stats.is_promotable() {
                 continue;
             }
             let score = stats.score_milli(total_trials);
@@ -259,6 +286,31 @@ impl EngineState {
             }
             _ => Some(best_id.to_owned()),
         }
+    }
+
+    /// Best promotable profile other than `exclude`, skipping `skip`ped IDs
+    /// (quarantined or revoked). Deterministic: ties resolve by profile ID.
+    pub fn best_alternative(
+        &self,
+        exclude: Option<&str>,
+        skip: &dyn Fn(&str) -> bool,
+    ) -> Option<String> {
+        let total_trials = self
+            .profiles
+            .values()
+            .map(|stats| stats.trials)
+            .fold(0_u64, u64::saturating_add);
+        let mut best: Option<(&str, i64)> = None;
+        for (profile, stats) in &self.profiles {
+            if Some(profile.as_str()) == exclude || skip(profile) || !stats.is_promotable() {
+                continue;
+            }
+            let score = stats.score_milli(total_trials);
+            if best.is_none_or(|(_, current)| score > current) {
+                best = Some((profile.as_str(), score));
+            }
+        }
+        best.map(|(id, _)| id.to_owned())
     }
 
     /// Compact text format for tmpfs state. Unknown versions and malformed

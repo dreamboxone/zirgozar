@@ -1,3 +1,75 @@
+# Local adaptive reliability engine (v0.2)
+
+> **Status of this section (v0.2):** the scorer below is now one component of a
+> daemon (`zgz-adaptive run`) integrated with procd, UCI, rpcd/ubus and the
+> existing Zirgozar node selection. Everything older in this file still holds
+> unless it says "no daemon"; those statements describe v0.1 and are kept for
+> history.
+
+## What v0.2 adds
+
+| Module | Role |
+| --- | --- |
+| `collector` | Bounded probes: one SOCKS5 CONNECT through the tunnel per sample (x2); direct baseline, route and DNS probes only after a failure. Unavailable probes are *not* failures. |
+| `classify` | Evidence-based verdict with confidence. Causes: local network, DNS, upstream outage, tunnel service, handshake timeout, transport, *probable* filtering (confidence capped at 800/1000), unknown. Only the last four can trigger a profile change. |
+| `lib` scorer | EWMA, Bayesian reliability, deterministic UCB. A profile is promotable only with >=3 trials, >=2 successes, >=50% success and no 2-failure streak; exploration bonus is withheld from mostly-failing profiles. |
+| `bandit` | Real Thompson sampling (Beta posteriors, exact Gamma sums / normal approximation). Used only to order *untested* exploration candidates. |
+| `cusum` | Integer CUSUM change-point detector (events only). |
+| `machine` | NORMAL, DEGRADED, FAILOVER, VERIFYING, RECOVERING, SAFE_MODE with dwell, cooldown, bounded retries, exponential quarantine. Pure and unit-tested. |
+| `supervisor` | Wires everything; resource-aware cadence with jitter and back-off; wear-aware persistence (flash at most every 6 h, never under pressure). |
+| `applier` | The only mutator: sets `zirgozar.config.node` via journalled UCI transaction (stage, commit, read back, restart), verifies, restores and re-verifies on any failure, recovers an interrupted switch at start-up. No shell, fixed argv, hard deadlines. |
+| `profiles` | Ed25519-signed declarative library: pinned keys, key revocation/rotation, anti-rollback floor, strict bounds, atomic install, `revoke` entries enforced by the supervisor. Data only, never code. |
+| `resource` | MemAvailable/loadavg pressure levels: constrained (no exploration/learning/flash), critical (health check only, slower). |
+
+Honest limitations (not hidden):
+
+* **Not contextual.** No ISP/ASN/time-of-day features are collected, so nothing
+  here is called contextual learning.
+* **No isolated canary.** Zirgozar runs one tunnel; a switch is validated by
+  switching, verifying with consecutive healthy probes, and rolling back. It is
+  attempted only after *sustained* degradation, never to experiment while healthy.
+* The adaptive unit is a Zirgozar **node** (`option node`). Fragment/DPI tuning
+  stays in `zgz-dpi` (now a journalled, verified UCI transaction). Signed
+  *presets* are parsed and validated but not auto-applied.
+* No kernel/eBPF/XDP features, packet mutation or firewall changes.
+* The engine does nothing until `enabled=1` **and** at least one
+  `list profile` is configured; `explore` can be turned off.
+* "Probable filtering" is never certain; one vantage point cannot prove it.
+* MIPS: **not built** (Rust tier-3 target; no self-contained CRT objects, needs
+  an OpenWrt SDK musl toolchain). It is not advertised.
+* Not run on real hardware: no Google WiFi AC-1304 was available. ARM/AArch64
+  binaries were only smoke-run under qemu (`version`). All RSS/CPU figures below
+  are from an x86_64 host and must not be read as router numbers.
+
+## Measured (x86_64 host, static musl release, NOT the router)
+
+* Binary size: armv7 540,428 B, aarch64 555,024 B, x86_64 671,064 B (stripped).
+* Linkage: static, no `INTERP`, no `NEEDED` (checked with `readelf`).
+* Daemon idle, 10 s base interval, 90 s window: RSS 700 kB (HWM 704 kB),
+  1 thread, ~0 CPU ticks, startup to first status 65 ms.
+  Flash writes: none (state is tmpfs; the flash copy is optional and batched).
+* These are far under the 15 MB / 1 % targets *on x86_64*; the Cortex-A7 numbers
+  remain to be measured on the device.
+
+## Install (offline, idempotent)
+
+```sh
+# Build: adaptive-engine/build-cross.sh   (ARMv7 for Google WiFi AC-1304)
+# Bundle: SHA256SUMS signed with usign + per-arch binary + package/zirgozar-adaptive/files/*
+sh adaptive-engine/install.sh install --dir /path/to/bundle   # verifies usign signature + SHA-256
+uci add_list zirgozar_adaptive.main.profile='node_a'          # explicit allowlist
+uci add_list zirgozar_adaptive.main.probe_target='1.1.1.1:443'
+uci set zirgozar_adaptive.main.enabled=1 && uci commit zirgozar_adaptive
+/etc/init.d/zirgozar-adaptive restart
+ubus call zirgozar-adaptive status        # mode, active profile, decision + confidence, last failure, events
+```
+
+Rollback: `install.sh rollback` (previous binary) or `install.sh uninstall`
+(`--purge` also removes settings). Signed libraries:
+`zgz-adaptive library verify|install <manifest> <sig>`.
+
+---
+
 # Local adaptive reliability scorer
 
 ## What this is (and is not)
@@ -48,7 +120,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-There are no Cargo dependencies. The release profile requests size optimization,
+The only Cargo dependency is `ed25519-dalek` (default features off) for signed profile libraries. The release profile requests size optimization,
 LTO, one codegen unit, panic-abort, and stripping. Actual binary size and RSS
 must be measured from the resulting target binary; the requested size/RAM/CPU
 budgets are goals, not measured results. Candidate Rust target triples include

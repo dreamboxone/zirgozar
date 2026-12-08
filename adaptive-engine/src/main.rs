@@ -1,27 +1,33 @@
 use std::env;
 use std::error::Error;
-use std::fs::{self, File, OpenOptions};
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-#[cfg(target_os = "linux")]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::net::SocketAddrV4;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use zirgozar_adaptive_engine::applier::SystemPlatform;
+use zirgozar_adaptive_engine::collector::NetProber;
+use zirgozar_adaptive_engine::profiles;
+use zirgozar_adaptive_engine::resource;
+use zirgozar_adaptive_engine::store::{load_state, save_state, write_text_atomic, StateLock};
+use zirgozar_adaptive_engine::supervisor::{parse_v4_list, Settings, Supervisor};
 use zirgozar_adaptive_engine::{
     validate_profile_id, EngineState, FailureKind, Observation, DEFAULT_SWITCH_MARGIN_MILLI,
 };
 
 const DEFAULT_STATE: &str = "/var/run/zirgozar/adaptive.state";
-const MAX_STATE_BYTES: u64 = 16 * 1024;
+const DEFAULT_STATUS: &str = "/var/run/zirgozar/adaptive.status.json";
 const MAX_ALLOWED_BYTES: usize = zirgozar_adaptive_engine::MAX_PROFILES * 49;
+const LIBRARY_RELOAD_SECONDS: u64 = 1800;
+
+static STOP: AtomicBool = AtomicBool::new(false);
 
 fn main() -> ExitCode {
-    // Bound argument materialization even if a caller supplies an excessive
-    // argument vector. The ninth item is enough to make every command invalid.
-    match run(env::args().skip(1).take(8).collect()) {
+    match collect_args(env::args_os()).and_then(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let _ = writeln!(io::stderr().lock(), "zgz-adaptive: {error}");
@@ -30,13 +36,40 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    let state_path = env::var_os("ZGZ_ADAPTIVE_STATE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE));
-    if state_path.as_os_str().as_encoded_bytes().len() > 4096 {
-        return Err("state path exceeds its size limit".into());
+/// Bound argument materialization and reject non-UTF-8 without panicking
+/// (`env::args()` would abort the process on invalid Unicode).
+fn collect_args(args: impl Iterator<Item = OsString>) -> Result<Vec<String>, Box<dyn Error>> {
+    // The ninth item is enough to make every command invalid.
+    args.skip(1)
+        .take(8)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "arguments must be valid UTF-8".into())
+        })
+        .collect()
+}
+
+/// Read an environment variable; malformed Unicode is an error, not a panic.
+fn env_str(key: &str) -> Result<Option<String>, String> {
+    match env::var_os(key) {
+        None => Ok(None),
+        Some(value) => value
+            .into_string()
+            .map(Some)
+            .map_err(|_| format!("{key} is not valid UTF-8")),
     }
+}
+
+fn env_path(key: &str, default: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let value = env_str(key)?.unwrap_or_else(|| default.to_owned());
+    if value.len() > 4096 || value.is_empty() {
+        return Err(format!("{key} must be a non-empty path of at most 4096 bytes").into());
+    }
+    Ok(PathBuf::from(value))
+}
+
+fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let state_path = env_path("ZGZ_ADAPTIVE_STATE", DEFAULT_STATE)?;
     match args.first().map(String::as_str) {
         Some("observe") if args.len() == 6 => {
             let profile = &args[1];
@@ -101,9 +134,20 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             state.retain_allowed(&allowed);
             io::stdout().lock().write_all(state.encode().as_bytes())?;
         }
+        Some("status-json") if args.len() == 1 => status_json()?,
+        Some("version") if args.len() == 1 => {
+            writeln!(
+                io::stdout().lock(),
+                "zgz-adaptive {}",
+                env!("CARGO_PKG_VERSION")
+            )?;
+        }
+        Some("run") if args.len() == 1 => run_daemon(&state_path)?,
+        Some("library") if args.len() >= 2 => library_command(&args[1..])?,
         _ => {
             return Err(
-                "usage: zgz-adaptive observe|recommend|status; see README for syntax".into(),
+                "usage: zgz-adaptive observe|recommend|status|status-json|run|library|version; see README for syntax"
+                    .into(),
             );
         }
     }
@@ -111,8 +155,8 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 }
 
 fn allowed_profiles() -> Result<Vec<String>, Box<dyn Error>> {
-    let configured = env::var("ZGZ_ADAPTIVE_ALLOWED")
-        .map_err(|_| "ZGZ_ADAPTIVE_ALLOWED must list installed, authorized profile IDs")?;
+    let configured = env_str("ZGZ_ADAPTIVE_ALLOWED")?
+        .ok_or("ZGZ_ADAPTIVE_ALLOWED must list installed, authorized profile IDs")?;
     if configured.len() > MAX_ALLOWED_BYTES {
         return Err("authorized profile list exceeds its size limit".into());
     }
@@ -141,106 +185,6 @@ fn validate_authorized(profile: &str, allowed: &[String]) -> Result<(), Box<dyn 
     }
 }
 
-#[cfg(target_os = "linux")]
-fn ensure_private_parent(metadata: &std::fs::Metadata) -> Result<(), Box<dyn Error>> {
-    if metadata.file_type().is_symlink()
-        || !metadata.is_dir()
-        || metadata.uid() != unsafe { geteuid() }
-        || metadata.mode() & 0o022 != 0
-    {
-        return Err("state parent ownership or permissions are unsafe".into());
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn ensure_private_parent(_metadata: &std::fs::Metadata) -> Result<(), Box<dyn Error>> {
-    Err("crash-safe adaptive state requires Linux".into())
-}
-
-// Linux flock is associated with the open file description and released by the
-// kernel on process exit, including SIGKILL. Keep the lock inode permanently:
-// unlinking it while another process holds the old inode would permit split
-// locks and concurrent writers.
-struct StateLock {
-    file: File,
-}
-
-impl StateLock {
-    fn acquire(state_path: &Path) -> Result<Self, Box<dyn Error>> {
-        let parent = state_path
-            .parent()
-            .ok_or("state path has no parent directory")?;
-        fs::create_dir_all(parent)?;
-        let parent_meta = fs::symlink_metadata(parent)?;
-        ensure_private_parent(&parent_meta)?;
-
-        let lock_path = parent.join(".adaptive.flock");
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true);
-        #[cfg(target_os = "linux")]
-        options.mode(0o600).custom_flags(0o400000); // O_NOFOLLOW
-        #[cfg(not(target_os = "linux"))]
-        return Err("crash-safe adaptive locking requires Linux flock".into());
-
-        let file = options.open(&lock_path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file() {
-            return Err("adaptive lock must be a regular file".into());
-        }
-        #[cfg(target_os = "linux")]
-        {
-            if metadata.uid() != unsafe { geteuid() } || metadata.mode() & 0o077 != 0 {
-                return Err("adaptive lock ownership or permissions are unsafe".into());
-            }
-        }
-
-        let started = Instant::now();
-        loop {
-            // Check the deadline on every retry, including EINTR, so a signal
-            // storm cannot turn the bounded wait into an unbounded busy loop.
-            if started.elapsed() >= Duration::from_secs(5) {
-                return Err("adaptive state is locked; refusing a concurrent update".into());
-            }
-            // LOCK_EX | LOCK_NB. EINTR is retried; contention is bounded to
-            // five seconds, and no age-based stale-lock reclamation is used.
-            let rc = unsafe { flock(file.as_raw_fd(), 2 | 4) };
-            if rc == 0 {
-                return Ok(Self { file });
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                thread::sleep(Duration::from_millis(10));
-                continue;
-            }
-            if error.kind() != io::ErrorKind::WouldBlock {
-                return Err(error.into());
-            }
-            if started.elapsed() >= Duration::from_secs(5) {
-                return Err("adaptive state is locked; refusing a concurrent update".into());
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-
-impl Drop for StateLock {
-    fn drop(&mut self) {
-        // Closing the descriptor also releases the lock. Explicit unlock makes
-        // the normal path immediate; errors are harmless because close follows.
-        #[cfg(target_os = "linux")]
-        unsafe {
-            let _ = flock(self.file.as_raw_fd(), 8); // LOCK_UN
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-unsafe extern "C" {
-    fn flock(fd: std::ffi::c_int, operation: std::ffi::c_int) -> std::ffi::c_int;
-    fn geteuid() -> std::ffi::c_uint;
-}
-
 fn parse_u32(value: &str, name: &str) -> Result<u32, Box<dyn Error>> {
     value
         .parse::<u32>()
@@ -259,92 +203,260 @@ fn parse_i64(value: &str, name: &str) -> Result<i64, Box<dyn Error>> {
         .map_err(|_| format!("{name} must be a signed 64-bit integer").into())
 }
 
-fn load_state(path: &Path) -> Result<EngineState, Box<dyn Error>> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(target_os = "linux")]
-    options.custom_flags(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK; metadata is checked on the fd.
-    let file = match options.open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(EngineState::default());
+// ----------------------------------------------------------------- status
+
+fn status_json() -> Result<(), Box<dyn Error>> {
+    let path = env_path("ZGZ_ADAPTIVE_STATUS", DEFAULT_STATUS)?;
+    let mut text = String::new();
+    match std::fs::File::open(&path) {
+        Ok(file) => {
+            file.take(16 * 1024).read_to_string(&mut text)?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            text.push_str("{\"schema\":1,\"mode\":\"STOPPED\"}");
         }
         Err(error) => return Err(error.into()),
-    };
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err("state path must be a regular, non-symlink file".into());
     }
-    #[cfg(target_os = "linux")]
-    if metadata.uid() != unsafe { geteuid() } || metadata.mode() & 0o022 != 0 {
-        return Err("state file ownership or permissions are unsafe".into());
-    }
-    if metadata.len() > MAX_STATE_BYTES {
-        return Err("state file exceeds its size limit".into());
-    }
-    let mut text = String::with_capacity(metadata.len() as usize);
-    file.take(MAX_STATE_BYTES + 1).read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_STATE_BYTES {
-        return Err("state file exceeds its size limit".into());
-    }
-    Ok(EngineState::decode(&text)?)
+    writeln!(io::stdout().lock(), "{}", text.trim_end())?;
+    Ok(())
 }
 
-fn save_state(path: &Path, state: &EngineState) -> Result<(), Box<dyn Error>> {
-    let parent = path.parent().ok_or("state path has no parent directory")?;
-    fs::create_dir_all(parent)?;
-    let parent_meta = fs::symlink_metadata(parent)?;
-    ensure_private_parent(&parent_meta)?;
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            return Err("state destination must be a regular, non-symlink file".into());
+// ---------------------------------------------------------------- library
+
+fn pinned_keys() -> Result<Vec<profiles::PinnedKey>, Box<dyn Error>> {
+    let path = env_path("ZGZ_ADAPTIVE_KEYS", "/etc/zirgozar/adaptive-keys")?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read pinned keys {}: {e}", path.display()))?;
+    Ok(profiles::parse_keys(&text)?)
+}
+
+fn read_limited(path: &str, limit: u64) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut buf = Vec::new();
+    std::fs::File::open(path)?
+        .take(limit + 1)
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > limit {
+        return Err("input exceeds its size limit".into());
+    }
+    Ok(buf)
+}
+
+fn library_command(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let dir = env_path("ZGZ_ADAPTIVE_LIBDIR", "/etc/zirgozar/profiles")?;
+    match (args[0].as_str(), args.len()) {
+        ("verify", 3) | ("install", 3) => {
+            let manifest = read_limited(&args[1], profiles::MAX_MANIFEST_BYTES as u64)?;
+            let signature = String::from_utf8(read_limited(&args[2], 256)?)
+                .map_err(|_| "signature is not UTF-8")?;
+            let keys = pinned_keys()?;
+            let library = if args[0] == "verify" {
+                profiles::verify(
+                    &manifest,
+                    &signature,
+                    &keys,
+                    profiles::current_floor(&dir),
+                    true,
+                )?
+            } else {
+                profiles::install(&dir, &manifest, &signature, &keys)?
+            };
+            writeln!(
+                io::stdout().lock(),
+                "{}\tversion={}\tkey={}\tpresets={}\trevoked={}",
+                if args[0] == "verify" {
+                    "verified"
+                } else {
+                    "installed"
+                },
+                library.version,
+                library.key_id,
+                library.presets.len(),
+                library.revoke.len()
+            )?;
         }
-        #[cfg(target_os = "linux")]
-        Ok(metadata) if metadata.uid() != unsafe { geteuid() } || metadata.mode() & 0o022 != 0 => {
-            return Err("state destination ownership or permissions are unsafe".into());
+        ("show", 1) => match profiles::load_installed(&dir, &pinned_keys()?)? {
+            Some(l) => writeln!(
+                io::stdout().lock(),
+                "version={}\tkey={}\tallow={}\trevoke={}\tpresets={}",
+                l.version,
+                l.key_id,
+                l.allow.join(","),
+                l.revoke.join(","),
+                l.presets
+                    .iter()
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )?,
+            None => writeln!(io::stdout().lock(), "none")?,
+        },
+        _ => {
+            return Err(
+                "usage: library verify|install <manifest> <signature> | library show".into(),
+            )
         }
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    }
+    Ok(())
+}
+
+// ----------------------------------------------------------------- daemon
+
+extern "C" fn on_signal(_signal: std::ffi::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+#[cfg(target_os = "linux")]
+unsafe extern "C" {
+    fn signal(signum: std::ffi::c_int, handler: extern "C" fn(std::ffi::c_int)) -> usize;
+}
+
+fn install_signal_handlers() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // SIGINT = 2, SIGTERM = 15. The handler only stores an atomic flag.
+        signal(2, on_signal);
+        signal(15, on_signal);
+    }
+}
+
+fn seed() -> u64 {
+    let mut bytes = [0_u8; 8];
+    if std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_ok()
+    {
+        return u64::from_le_bytes(bytes);
+    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0x5eed, |d| d.as_nanos() as u64)
+}
+
+fn optional_v4(key: &str) -> Result<Option<SocketAddrV4>, Box<dyn Error>> {
+    match env_str(key)? {
+        Some(v) if !v.trim().is_empty() => Ok(parse_v4_list(&v, 1)?.into_iter().next()),
+        _ => Ok(None),
+    }
+}
+
+fn load_state_or_empty(path: &Path) -> EngineState {
+    match load_state(path) {
+        Ok(state) => state,
+        Err(error) => {
+            // Corrupted or unsafe persistent state is never trusted to train on.
+            let _ = writeln!(
+                io::stderr().lock(),
+                "zgz-adaptive: ignoring state {}: {error}",
+                path.display()
+            );
+            EngineState::default()
+        }
+    }
+}
+
+fn sleep_interruptibly(seconds: u64) {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    while !STOP.load(Ordering::SeqCst) && Instant::now() < deadline {
+        thread::sleep(Supervisor::<SystemPlatform>::sleep_slice());
+    }
+}
+
+fn run_daemon(_cli_state: &Path) -> Result<(), Box<dyn Error>> {
+    let settings = Settings::from_lookup(&env_str)?;
+    let run_dir = settings
+        .status_path
+        .parent()
+        .ok_or("status path has no parent directory")?
+        .to_path_buf();
+    // Exactly one instance: the kernel drops the lock if we are killed.
+    let _single =
+        StateLock::acquire_in(&run_dir, ".adaptive-run.flock", Duration::ZERO).map_err(|e| {
+            format!("another zgz-adaptive instance is running or the run directory is unsafe: {e}")
+        })?;
+
+    let socks = optional_v4("ZGZ_ADAPTIVE_SOCKS")?;
+    let targets = parse_v4_list(&env_str("ZGZ_ADAPTIVE_TARGETS")?.unwrap_or_default(), 4)?;
+    let dns = match (
+        optional_v4("ZGZ_ADAPTIVE_DNS")?,
+        env_str("ZGZ_ADAPTIVE_DNS_NAME")?,
+    ) {
+        (Some(server), Some(name)) if !name.is_empty() => Some((server, name)),
+        _ => None,
+    };
+    let mut prober = NetProber::new(socks, targets, dns);
+    let platform = SystemPlatform {
+        uci: env_path("ZGZ_ADAPTIVE_UCI", "uci")?,
+        initd: env_path("ZGZ_ADAPTIVE_INITD", "/etc/init.d/zirgozar")?,
+        journal: run_dir.join("adaptive.node.journal"),
+        restart_deadline: Duration::from_secs(180),
+    };
+    let ram_state = settings.ram_state.clone();
+    let flash_state = settings.flash_state.clone();
+    let status_path = settings.status_path.clone();
+    let keys_present = env_path("ZGZ_ADAPTIVE_KEYS", "/etc/zirgozar/adaptive-keys")?.exists();
+    let lib_dir = env_path("ZGZ_ADAPTIVE_LIBDIR", "/etc/zirgozar/profiles")?;
+
+    // Reboot recovery: prefer the RAM copy, fall back to the flash copy.
+    let state = if ram_state.exists() {
+        load_state_or_empty(&ram_state)
+    } else if let Some(flash) = flash_state.as_ref().filter(|p| p.exists()) {
+        load_state_or_empty(flash)
+    } else {
+        EngineState::default()
+    };
+    let mut supervisor = Supervisor::new(settings, platform, state, seed());
+    install_signal_handlers();
+    let started = Instant::now();
+    supervisor.recover_interrupted(0);
+    let mut last_library: Option<u64> = None;
+
+    while !STOP.load(Ordering::SeqCst) {
+        let now = started.elapsed().as_secs();
+        if keys_present
+            && last_library.is_none_or(|t| now.saturating_sub(t) >= LIBRARY_RELOAD_SECONDS)
+        {
+            last_library = Some(now);
+            match pinned_keys().and_then(|keys| Ok(profiles::load_installed(&lib_dir, &keys)?)) {
+                Ok(Some(library)) => supervisor.set_library(Some(library)),
+                Ok(None) => {}
+                // Keep the last verified library in memory on any error.
+                Err(error) => supervisor
+                    .events
+                    .push(now, "library_invalid", &error.to_string()),
+            }
+        }
+        let (pressure, _) = resource::sample();
+        let delay = supervisor.tick(&mut prober, now, pressure);
+        if let Err(error) = write_text_atomic(&status_path, &supervisor.status_json(now)) {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "zgz-adaptive: status not written: {error}"
+            );
+        }
+        if supervisor.is_dirty() {
+            if let Ok(_lock) = StateLock::acquire(&ram_state) {
+                let _ = save_state(&ram_state, &supervisor.state);
+            }
+            if supervisor.flash_due(now, pressure) {
+                if let Some(flash) = &flash_state {
+                    match save_state(flash, &supervisor.state) {
+                        Ok(()) => supervisor.mark_flash_written(now),
+                        Err(error) => {
+                            supervisor
+                                .events
+                                .push(now, "persist_failed", &error.to_string())
+                        }
+                    }
+                }
+            }
+        }
+        sleep_interruptibly(delay);
     }
 
-    // create_new prevents collisions and symlink following. Retry a bounded
-    // set of names so a stale file after a crash or PID reuse cannot block all
-    // later updates.
-    // One value holds the path and its handle together. The previous shape kept
-    // two independent `Option`s and then used `expect("... are paired")` to
-    // rejoin them; with `panic = "abort"` in the release profile that expect was
-    // a daemon kill on the persistence path, at the worst possible moment.
-    let mut temp_target: Option<(PathBuf, File)> = None;
-    for attempt in 0..32_u8 {
-        let candidate = parent.join(format!(".adaptive-{}-{attempt}.tmp", std::process::id()));
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(target_os = "linux")]
-        options.mode(0o600).custom_flags(0o400000);
-        match options.open(&candidate) {
-            Ok(file) => {
-                temp_target = Some((candidate, file));
-                break;
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.into()),
-        }
+    // Clean shutdown: one last batched flash write, then a STOPPED marker.
+    if let (true, Some(flash)) = (supervisor.is_dirty(), flash_state.as_ref()) {
+        let _ = save_state(flash, &supervisor.state);
     }
-    let (temp_path, mut file) =
-        temp_target.ok_or("could not allocate a unique state temporary file")?;
-    let result = (|| -> Result<(), Box<dyn Error>> {
-        file.write_all(state.encode().as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp_path, path)?;
-        // Persist the rename itself across a sudden power loss where the
-        // filesystem supports directory fsync.
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp_path);
-    }
-    result
+    let _ = write_text_atomic(&status_path, "{\"schema\":1,\"mode\":\"STOPPED\"}");
+    Ok(())
 }
