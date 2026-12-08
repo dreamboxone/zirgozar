@@ -247,6 +247,10 @@ if aether_lock_acquire "$LOCK" 1; then bad 'a malformed owner was reclaimed'; ae
 [ -d "$LOCK" ] && ok 'malformed lock remains for safe manual recovery' || bad 'malformed lock was deleted'
 rm -rf "$LOCK"
 mkdir "$LOCK" "$LOCK.reap"; printf '%s\n' 999999 > "$LOCK/pid"; printf '%s\n' 999999 > "$LOCK.reap/pid"
+check "$(aether_lock_state "$LOCK")" wedged 'dead owner plus abandoned reaper is reported as wedged'
+aether_lock_identity > "$LOCK.reap/pid"
+check "$(aether_lock_state "$LOCK")" held 'live reaper is reported as held'
+printf '%s\n' 999999 > "$LOCK.reap/pid"
 if aether_lock_acquire "$LOCK" 1; then bad 'a stale reaper marker was unsafely reclaimed'; aether_lock_release "$LOCK"; else ok 'a dead reaper marker causes a bounded fail-closed timeout'; fi
 [ -d "$LOCK" ] && [ -d "$LOCK.reap" ] && ok 'failed recovery leaves both lock directories intact' || bad 'failed recovery removed lock state'
 grep -Eq '^[[:space:]]*[^#].*find[[:space:]].*-mmin' "$RIG_SRC/package/zirgozar/files"/* && bad 'runtime code relies on nonportable find -mmin' || ok 'runtime code does not rely on find -mmin'
@@ -281,6 +285,7 @@ aether_lock_release "$LOCK"
 [ -L "$LOCK/pid" ] && [ -f "$WORK/owner.pid" ] && ok 'release leaves symlinked owner metadata untouched' || bad 'release followed or removed symlinked metadata'
 rm -rf "$LOCK"
 mkdir "$WORK/lock-target"; aether_lock_identity > "$WORK/lock-target/pid"; ln -s "$WORK/lock-target" "$LOCK"
+check "$(aether_lock_state "$LOCK")" unknown 'a symlinked lock is not reported as free'
 [ "$(aether_lock_owner_state "$LOCK")" = invalid ] && ok 'a symlinked lock directory is invalid' || bad 'a symlinked lock directory was accepted'
 aether_lock_release "$LOCK"
 [ -L "$LOCK" ] && [ -f "$WORK/lock-target/pid" ] && ok 'release leaves a symlinked lock directory untouched' || bad 'release followed or removed a symlinked lock'

@@ -5,6 +5,8 @@ on:
     paths:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
+      - 'package/zirgozar/files/zgz-common.sh'
+      - 'test/test-aether-state.sh'
       - 'package/zirgozar-adaptive/**'
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
@@ -17,6 +19,8 @@ on:
     paths:
       - 'adaptive-engine/**'
       - 'package/zirgozar/files/zgz-dpi'
+      - 'package/zirgozar/files/zgz-common.sh'
+      - 'test/test-aether-state.sh'
       - 'package/zirgozar-adaptive/**'
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
@@ -96,6 +100,7 @@ jobs:
           ucode -e 'exit(0)'
           sh test/test-dpi.sh
           sh test/test-dpi-transactional.sh
+          sh test/test-aether-state.sh
 
   cross:
     # Static musl cross-builds with rustc's bundled rust-lld (no C toolchain).
@@ -137,6 +142,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
           shellcheck -s sh -S warning adaptive-engine/build-cross.sh test/test-adaptive-cross.sh adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+          shellcheck -s sh -S warning test/test-dpi-transactional.sh
+          # OpenWrt uses BusyBox ash, which implements local.
+          shellcheck -s sh -S warning -e SC3043 package/zirgozar/files/zgz-dpi
           # rc.common scripts: START/STOP/USE_PROCD are read by rc.common and
           # BusyBox ash supports `local`; those two codes are the only exclusions.
           shellcheck -s sh -S warning -e SC2034,SC3043 package/zirgozar-adaptive/files/zirgozar-adaptive.init

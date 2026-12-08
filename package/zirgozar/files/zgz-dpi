@@ -430,7 +430,7 @@ cmd_history() {
 cmd_apply() {
 	local _ap_fragment _ap_changed _ap_sep _ap_v _ap_l _ap_r _ap_d _ap_m
 	local _ap_savedir _ap_backup _ap_configdir _ap_intent _ap_pair
-	local _ap_key _ap_val _ap_eff _ap_done
+	local _ap_key _ap_val _ap_eff _ap_done _ap_had_config=0
 
 	_ap_configdir="${ZGZ_UCI_CONFIG_DIR:-/etc/config}"
 	_ap_savedir="$ZGZ_RUN/dpi-apply"
@@ -440,7 +440,10 @@ cmd_apply() {
 	# anything else, including the "nothing to change" early return below: a
 	# half-applied configuration must be repaired even when this invocation
 	# turns out to be a no-op.
-	dpi_apply_recover "$_ap_savedir"
+	dpi_apply_recover "$_ap_savedir" || {
+		printf '{"ok":false,"error":"Previous configuration recovery failed; backup retained."}\n'
+		return 1
+	}
 
 	if [ ! -f "$DPI_OUT" ] || [ -L "$DPI_OUT" ] || [ ! -s "$DPI_OUT" ]; then
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
@@ -509,6 +512,7 @@ cmd_apply() {
 		return 1
 	fi
 	if [ -f "$_ap_configdir/zirgozar" ]; then
+		_ap_had_config=1
 		if ! cp -p "$_ap_configdir/zirgozar" "$_ap_backup" 2>/dev/null; then
 			rm -rf "$_ap_savedir" 2>/dev/null
 			printf '{"ok":false,"error":"The setting could not be saved."}\n'
@@ -545,12 +549,17 @@ cmd_apply() {
 	# ---- Verify the effective configuration against the intent ----
 	# A successful commit is not by itself proof of the intended result: another
 	# writer can land between the commit and this read.
-	if [ -f "$_ap_configdir/zirgozar" ]; then
+	if [ "$_ap_had_config" = 1 ]; then
+		if [ ! -f "$_ap_configdir/zirgozar" ] || [ -L "$_ap_configdir/zirgozar" ]; then
+			dpi_apply_restore "$_ap_savedir"
+			printf '{"ok":false,"error":"The saved configuration is unavailable."}\n'
+			return 1
+		fi
 		for _ap_pair in $_ap_intent; do
 			_ap_key="${_ap_pair%%=*}"
 			_ap_val="${_ap_pair#*=}"
-			_ap_eff="$(uci -q get "zirgozar.config.$_ap_key" 2>/dev/null)"
-			if [ -n "$_ap_eff" ] && [ "$_ap_eff" != "$_ap_val" ]; then
+			if ! _ap_eff="$(uci -q get "zirgozar.config.$_ap_key" 2>/dev/null)" ||
+			   [ "$_ap_eff" != "$_ap_val" ]; then
 				log "dpi: verification failed for $_ap_key (intended $_ap_val, effective $_ap_eff)"
 				dpi_apply_restore "$_ap_savedir"
 				printf '{"ok":false,"error":"The setting could not be saved."}\n'
@@ -578,31 +587,43 @@ cmd_apply() {
 # once and be correct everywhere.
 dpi_apply_restore() {
 	local _dar_savedir="${1:-}" _dar_configdir="${ZGZ_UCI_CONFIG_DIR:-/etc/config}"
-	local _dar_backup
-	[ -n "$_dar_savedir" ] || return 1
+	local _dar_backup _dar_next
+	[ -n "$_dar_savedir" ] && [ -d "$_dar_savedir" ] && [ ! -L "$_dar_savedir" ] || return 1
 	_dar_backup="$_dar_savedir/zirgozar.backup"
-	if [ -f "$_dar_backup" ] && [ "$(head -c 8 "$_dar_backup" 2>/dev/null)" != "#absent" ]; then
-		if ! cp -p "$_dar_backup" "$_dar_configdir/zirgozar" 2>/dev/null; then
-			log "dpi: CRITICAL - could not restore $_dar_backup; manual recovery is required"
+	[ -f "$_dar_backup" ] && [ ! -L "$_dar_backup" ] || return 1
+	if [ "$(head -c 9 "$_dar_backup" 2>/dev/null)" != "#absent" ]; then
+		# Copy beside the destination, then rename: an interrupted copy must
+		# never truncate the live configuration. Retain the journal on failure.
+		_dar_next="$(mktemp "$_dar_configdir/.zirgozar-restore.XXXXXX")" || return 1
+		if ! cp -p "$_dar_backup" "$_dar_next" 2>/dev/null ||
+		   ! cmp -s "$_dar_backup" "$_dar_next" ||
+		   ! mv -f "$_dar_next" "$_dar_configdir/zirgozar" 2>/dev/null ||
+		   ! cmp -s "$_dar_backup" "$_dar_configdir/zirgozar"; then
+			rm -f "$_dar_next" 2>/dev/null
+			log "dpi: CRITICAL - restore failed; backup retained at $_dar_backup"
+			return 1
 		fi
 	fi
-	uci -q revert zirgozar >/dev/null 2>&1
+	if ! uci -q revert zirgozar >/dev/null 2>&1; then
+		log "dpi: CRITICAL - could not clear staged settings; backup retained at $_dar_backup"
+		return 1
+	fi
 	rm -rf "$_dar_savedir" 2>/dev/null
-	return 0
 }
 
-# Called at the start of every apply. If a previous run died between the backup
-# and the final cleanup, the backup is still on disk and the configuration is
-# restored before anything new is attempted.
+# Recovery failures are never treated as success. Keep the backup available for
+# a subsequent retry rather than attempting a new change on uncertain state.
 dpi_apply_recover() {
 	local _dapr_savedir="${1:-}"
 	[ -n "$_dapr_savedir" ] || return 0
+	[ ! -L "$_dapr_savedir" ] || return 1
 	[ -d "$_dapr_savedir" ] || return 0
 	if [ -f "$_dapr_savedir/zirgozar.backup" ]; then
 		log "dpi: an interrupted apply was found - restoring the previous configuration first"
-		dpi_apply_restore "$_dapr_savedir"
+		dpi_apply_restore "$_dapr_savedir" || return 1
 	else
-		rm -rf "$_dapr_savedir" 2>/dev/null
+		# No staged writes are made until the backup exists.
+		rmdir "$_dapr_savedir" 2>/dev/null || return 1
 	fi
 	return 0
 }

@@ -1379,14 +1379,27 @@ aether_lock_acquire() {
 aether_lock_state() {
 	local _ls_dir="${1:-}" _ls_state
 	[ -n "$_ls_dir" ] || { echo unknown; return 0; }
-	if [ ! -d "$_ls_dir" ] || [ -L "$_ls_dir" ]; then
-		echo free
+	if [ -L "$_ls_dir" ] || { [ -e "$_ls_dir" ] && [ ! -d "$_ls_dir" ]; }; then
+		echo unknown
 		return 0
 	fi
+	if [ ! -e "$_ls_dir" ]; then echo free; return 0; fi
 	_ls_state="$(aether_lock_owner_state "$_ls_dir")"
 	case "$_ls_state" in
 		live) echo held ;;
-		dead) echo recoverable ;;
+		dead)
+			# Acquisition cannot recover a dead owner while an abandoned
+			# reaper exists. Report that accurately, without evicting either.
+			if [ -e "$_ls_dir.reap" ] || [ -L "$_ls_dir.reap" ]; then
+				if [ "$(aether_lock_owner_state "$_ls_dir.reap")" = live ]; then
+					echo held
+				else
+					echo wedged
+				fi
+			else
+				echo recoverable
+			fi ;;
+
 		*)
 			if [ -d "$_ls_dir.reap" ]; then echo wedged; else echo unknown; fi
 			;;
