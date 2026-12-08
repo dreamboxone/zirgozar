@@ -499,6 +499,8 @@ function blankNode() {
 		encryption: 'none', security: 'none', type: 'tcp', header_type: 'none',
 		alter_id: '0', vmess_security: 'auto', ss_method: 'aes-128-gcm', uot: '0', insecure: '0',
 		warp_mode: 'warp', warp_country: 'AT', warp_scan: '1', warp_noize: 'off', warp_mt: 'h2',
+		aether_protocol: 'masque', aether_transport: 'h2', aether_ip: 'v4', aether_scan: 'balanced',
+		aether_sni: 'chatgpt.com', aether_psiphon: 'chain', aether_region: 'DE',
 		snell_version: '4', oc_flavor: 'anyconnect', naive_quic: '0'
 	};
 }
@@ -1326,7 +1328,7 @@ return view.extend({
 				tor: _('Tor mode'), psiphon: _('Psiphon mode'), noize: _('Obfuscation profile'),
 				endpoint: _('Aether endpoint'), dns: _('Aether DNS'), exit_loc: _('Exit countries'),
 				fragment: _('TLS fragmentation'), fragment_size: _('Fragment size'), fragment_delay: _('Fragment delay'),
-				ech: 'ECH', ech_dns: _('ECH resolver'), ech_domain: _('ECH domain'), fingerprint: _('Fingerprint'), sni: 'SNI',
+				ech: 'ECH', ech_dns: _('ECH resolver'), ech_domain: _('ECH domain'), fingerprint: _('Fingerprint'), sni: 'MASQUE SNI',
 				api_address: _('WARP account API address'), api_ech: _('WARP account ECH'), api_ech_dns: _('WARP account ECH resolver'),
 				psiphon_mode: _('Psiphon connection mode'), region: _('Exit country'), tor_bridges: _('Tor bridges'),
 				tor_relays: _('Tor relay source'), bridges: _('Tor bridge lines'), psiphon_bundled: _('Psiphon bundled servers'),
@@ -1359,7 +1361,7 @@ return view.extend({
 				disable_ocsp_stapling: _('Disable OCSP stapling'), disable_sct: _('Disable certificate timestamps'),
 				disable_session_ticket: _('Disable TLS session tickets'), disable_extension_permutation: _('Keep TLS extension order')
 			});
-			var aetherBasic = [ 'protocol', 'transport', 'scan', 'ip', 'outer', 'inner', 'endpoint', 'tor', 'psiphon' ];
+			var aetherBasic = [ 'protocol', 'transport', 'scan', 'ip', 'outer', 'inner', 'endpoint', 'tor', 'psiphon', 'region', 'sni' ];
 			o = s.option(form.Flag, '_aether_advanced', _('Advanced Aether options'));
 			o.depends('_proto', 'aether');
 			o.cfgvalue = function() { return AETHER_FIELDS.some(function(k) { return aetherBasic.indexOf(k) < 0 && f['aether_' + k]; }) ? '1' : '0'; };
@@ -1407,6 +1409,13 @@ return view.extend({
 				if (k == 'api_ech') x.description = _('Used only to create WARP keys; it does not enable ECH on the tunnel.');
 				if (k == 'api_ech_dns') x.placeholder = 'udp://8.8.8.8';
 				if (k == 'api_address') x.placeholder = _('Auto');
+				if (k == 'sni') {
+					x.placeholder = 'chatgpt.com';
+					[ 'chatgpt.com', 'www.chatgpt.com', 'chat.openai.com', 'ws.chatgpt.com',
+					  'android.chat.openai.com', 'tcr9i.chat.openai.com', 'chess.com', 'openai.com' ].forEach(function(host) {
+						x.value(host, host);
+					});
+				}
 				if (k == 'api_host' || k == 'api_sni') x.placeholder = 'api.devices.cloudflare.com';
 				if (k == 'outer' || k == 'endpoint') x.description = _('Leave empty to scan automatically. A fixed endpoint disables automatic endpoint selection.');
 				if (aetherBasic.indexOf(k) >= 0) x.depends('_proto', 'aether');

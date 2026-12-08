@@ -160,6 +160,18 @@ for PROTOCOL in gool mim; do
 done
 rm -f "$ZGZ_RUN/aether-help"
 rig_set a1.aether_exit_node _direct
+for PROTOCOL in masque mim wg-over-masque wg gool; do
+	rig_set a1.link "aether://?protocol=$PROTOCOL&transport=h2#default-sni"
+	if "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1 && "$ZGZ_LIB/zgz-aether" run; then
+		SNI="$(awk '$0 == "--masque-sni" { getline; print; exit }' "$ZGZ_RUN/aether-argv")"
+		case "$PROTOCOL" in
+			masque|mim|wg-over-masque) check "$SNI" chatgpt.com "$PROTOCOL uses the default MASQUE SNI" ;;
+			*) check "$SNI" '' "$PROTOCOL does not receive a MASQUE SNI by default" ;;
+		esac
+	else
+		bad "$PROTOCOL could not be started for the SNI check"
+	fi
+done
 rig_set a1.link 'aether://?protocol=masque&transport=h2&fragment=0&psiphon=chain&psiphon_bundled=0#test'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 if "$ZGZ_LIB/zgz-aether" run; then ok 'core without negative switches runs with fragmentation and bundled list off'; else bad 'unsupported switches prevent execution'; fi

@@ -345,7 +345,11 @@ if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
 fi
 # Values are separate argv entries, never executable shell text.
 for KEY in dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noize region psiphon_mode cdn_ips cdn_sni cdn_sets api_host api_sni exit_loc_secs stats_secs h2_peer validate_secs startup_secs reconnect_secs tls_ciphers tls13_ciphers tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding keepalive tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token route_block route_direct routes perf log_level; do
-	VALUE="$(get "$KEY")"; [ -n "$VALUE" ] || continue
+	VALUE="$(get "$KEY")"
+	if [ -z "$VALUE" ] && [ "$TOR" != only ] && [ "$PSIPHON" != only ]; then
+		case "$KEY:$PROTO" in sni:masque|sni:mim|sni:wg-over-masque) VALUE=chatgpt.com ;; esac
+	fi
+	[ -n "$VALUE" ] || continue
 	case "$KEY" in
 		exit_loc) FLAG=exit-loc ;; fragment_size) FLAG=fragment-size ;; fragment_delay) FLAG=fragment-delay ;;
 		ech_dns) FLAG=ech-dns ;; ech_domain) FLAG=ech-domain ;; sni) FLAG=masque-sni ;;
