@@ -262,6 +262,14 @@ splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
 grep -q '/aparat.com/example.ir/ir/192.0.2.53#53' "$splitfile" && ok 'only Iranian zones have the direct upstream' || bad 'Iranian upstream missing'
 check "$(grep '^server=127' "$RIG/run/split.conf")" 'server=127.0.0.1#1053' 'foreign upstream remains core-only'
 if grep -q 'cloudflare.com' "$splitfile"; then bad 'foreign zone entered direct list'; else ok 'foreign names have no direct fallback'; fi
+printf 'meedc.net\n' >> "$RIG/etc/ir-domains.list"
+sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
+splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
+if grep -q '^server=.*/\*\.meedc\.net/' "$splitfile" && ! grep -q '^server=.*/meedc\.net/' "$splitfile"; then
+	ok 'split DNS leaves meedc.net to the core and retains its subdomains'
+else
+	bad 'split DNS overrides the core record or loses the subdomains'
+fi
 cp "$RIG/run/split.conf" "$RIG/run/split-first.conf"
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
 cmp -s "$RIG/run/split-first.conf" "$RIG/run/split.conf" && ok 'unchanged split data does not restart DNS' || bad 'split file path changes without data changes'

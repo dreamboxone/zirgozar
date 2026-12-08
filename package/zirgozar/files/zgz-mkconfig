@@ -1335,10 +1335,16 @@ cfg dns_hosts '' | tr '\r' '\n' | while read -r _hn _ha _rest; do
 	[ -n "$_hn" ] && [ -n "$_ha" ] || continue
 	printf '%s\t%s\n' "$_hn" "$_ha"
 done > "$ZGZ_RUN/dns_hosts.tsv" 2>/dev/null || true
+meedc_override=0
 while IFS="	" read -r _hn _ha; do
+	case "$_hn" in
+		[Mm][Ee][Ee][Dd][Cc].[Nn][Ee][Tt]) _hn=meedc.net; meedc_override=1 ;;
+	esac
 	[ -n "$_hn" ] && add_host "$_hn" "$_ha"
 done < "$ZGZ_RUN/dns_hosts.tsv"
 rm -f "$ZGZ_RUN/dns_hosts.tsv"
+# The portal frontend accepts meedc.net over TLS and redirects it to www.meedc.ir.
+[ "$meedc_override" = 1 ] || add_host meedc.net 78.38.228.130
 
 # What the Direct DNS answers for: the names that go straight out, and the
 # names of every node this configuration dials - its own, its pre-proxy's,

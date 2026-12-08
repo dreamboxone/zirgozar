@@ -1072,6 +1072,7 @@ for want in \
 	'"clientIp":"5.1.2.3"' \
 	'"dns.example.net":"9.9.9.9"' \
 	'"router.lan":"192.168.1.1"' \
+	'"meedc.net":"78.38.228.130"' \
 	'"inboundTag":["dns-remote"],"outboundTag":"proxy"'; do
 	if tr -d '\n' < "$WORK/xtab.json" | grep -qF "$want"; then
 		ok "carried through: $want"
@@ -1079,6 +1080,15 @@ for want in \
 		bad "carried through: $want"
 	fi
 done
+rig_set dns_hosts 'MEEDC.NET 192.0.2.9'
+sh "$RIG/lib/zgz-mkconfig" > "$WORK/meedc-host.json"
+if grep -q '"meedc.net":"192.0.2.9"' "$WORK/meedc-host.json" &&
+   ! grep -q '"meedc.net":"78.38.228.130"' "$WORK/meedc-host.json"; then
+	ok 'user DNS override takes priority for meedc.net'
+else
+	bad 'bundled meedc.net record overrides the user setting'
+fi
+rig_set dns_hosts 'router.lan 192.168.1.1'
 # The mask goes on the hop that meets the network: the pre-proxy, not the
 # node carried inside it.
 PROXY_LINE="$(grep '"tag":"proxy"' "$WORK/xtab.json")"
