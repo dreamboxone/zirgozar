@@ -41,7 +41,9 @@ jobs:
           stat -c 'release binary bytes=%s' target/release/zgz-adaptive
 
   dpi-real-ucode:
-    runs-on: ubuntu-latest
+    # Pin a mature compiler/CMake baseline for this upstream C interpreter;
+    # the actual tested behavior is then independent of moving runner images.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install ucode build dependencies
@@ -57,10 +59,9 @@ jobs:
           cmake -S "$RUNNER_TEMP/ucode-src" -B "$RUNNER_TEMP/ucode-build" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ucode-install" \
-            -DDEBUG_SUPPORT=OFF -DIO_SUPPORT=OFF -DMATH_SUPPORT=OFF \
-            -DNETADDR_SUPPORT=OFF -DRESOLV_SUPPORT=OFF -DSTRUCT_SUPPORT=OFF \
-            -DLOG_SUPPORT=OFF -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF \
-            -DFFI_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+            -DDEBUG_SUPPORT=OFF -DMATH_SUPPORT=OFF \
+            -DRESOLV_SUPPORT=OFF -DSTRUCT_SUPPORT=OFF -DLOG_SUPPORT=OFF \
+            -DSOCKET_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
             -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DULOOP_SUPPORT=OFF \
             -DZLIB_SUPPORT=OFF -DDIGEST_SUPPORT=OFF
       - name: Build and install ucode
