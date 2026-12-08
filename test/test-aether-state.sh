@@ -259,6 +259,32 @@ pkg_unlock; [ ! -d "$ZGZ_RUN/package.lock" ] && ok 'package lock release is owne
 mkdir "$LOCK"; echo "$$ 1" > "$LOCK/pid"
 if aether_lock_acquire "$LOCK" 1; then ok 'a reused PID is distinguished by its process start time'; aether_lock_release "$LOCK"; else bad 'a reused PID was treated as the live lock owner'; fi
 rm -rf "$LOCK" "$LOCK.reap"
+# Release requires the exact owner record; PID-only compatibility must not
+# bypass a recorded start tick, and a mismatched start tick is never released.
+mkdir "$LOCK"; aether_lock_identity > "$LOCK/pid"
+aether_lock_release "$LOCK"
+[ ! -e "$LOCK" ] && ok 'the exact PID/start-tick owner releases its lock' || bad 'the exact owner could not release its lock'
+mkdir "$LOCK"; printf '%s 1\n' "$$" > "$LOCK/pid"
+aether_lock_release "$LOCK"
+[ -d "$LOCK" ] && ok 'a reused-PID identity cannot release the lock' || bad 'a mismatched start tick released the lock'
+rm -rf "$LOCK"
+if aether_pid_start "$$" >/dev/null 2>&1; then
+	mkdir "$LOCK"; printf '%s\n' "$$" > "$LOCK/pid"
+	aether_lock_release "$LOCK"
+	[ -d "$LOCK" ] && ok 'PID-only legacy records do not bypass available start ticks' || bad 'PID-only record bypassed strict identity'
+	rm -rf "$LOCK"
+fi
+# Lock metadata must not be followed through symlinks during inspection or release.
+mkdir "$LOCK"; aether_lock_identity > "$WORK/owner.pid"; ln -s "$WORK/owner.pid" "$LOCK/pid"
+[ "$(aether_lock_owner_state "$LOCK")" = invalid ] && ok 'a symlinked owner record is invalid' || bad 'a symlinked owner record was accepted'
+aether_lock_release "$LOCK"
+[ -L "$LOCK/pid" ] && [ -f "$WORK/owner.pid" ] && ok 'release leaves symlinked owner metadata untouched' || bad 'release followed or removed symlinked metadata'
+rm -rf "$LOCK"
+mkdir "$WORK/lock-target"; aether_lock_identity > "$WORK/lock-target/pid"; ln -s "$WORK/lock-target" "$LOCK"
+[ "$(aether_lock_owner_state "$LOCK")" = invalid ] && ok 'a symlinked lock directory is invalid' || bad 'a symlinked lock directory was accepted'
+aether_lock_release "$LOCK"
+[ -L "$LOCK" ] && [ -f "$WORK/lock-target/pid" ] && ok 'release leaves a symlinked lock directory untouched' || bad 'release followed or removed a symlinked lock'
+rm -f "$LOCK"; rm -rf "$WORK/lock-target"
 grep -F 'aether-health.lock' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -rf' && bad 'stopping the service removes a possibly active lock' || ok 'stopping the service leaves lock ownership to its holder'
 grep -F 'aether-health.state' "$RIG_SRC/package/zirgozar/files/zirgozar.init" | grep -q 'rm -f' && ok 'and the health history' || bad 'stop leaves the history'
 

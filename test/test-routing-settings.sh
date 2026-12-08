@@ -18,7 +18,12 @@ export ZGZ_RUN ZGZ_ETC ZGZ_LIB
 . /usr/share/libubox/jshn.sh
 sed -n '/^save_routing_setting() {/,/^method_action() {/p' "$SOURCE" | sed '$d' > "$WORK/function.sh"
 . "$WORK/function.sh"
-uci() { command uci -c "$WORK/config" -t "$WORK/staged" "$@"; }
+uci() {
+ if [ "${ROUTING_TEST_FAIL_COMMIT:-0}" = 1 ]; then
+  for arg in "$@"; do [ "$arg" != commit ] || return 1; done
+ fi
+ command uci -c "$WORK/config" -t "$WORK/staged" "$@"
+}
 cfg_bool() { echo 0; }
 detach() { echo 'unexpected reload' >&2; return 1; }
 fail() { echo "error: $1"; }
@@ -38,4 +43,15 @@ for input in '{"key":"enabled","value":"0"}' '{"key":"route_ir","value":"2"}' '{
 done
 [ "$(committed route_ir)" = 1 ]
 [ "$(committed game_domain)" = none ]
-echo 'Routing persistence: isolated commit, validation, game list and empty list passed'
+# A failed UCI commit must leave the active file unchanged and clean all
+# operation-private state before releasing its owned lock.
+ROUTING_TEST_FAIL_COMMIT=1
+if save_routing_setting '{"key":"route_ir","value":"0"}' >/dev/null; then
+ echo 'failed commit was reported as success' >&2; exit 1
+fi
+unset ROUTING_TEST_FAIL_COMMIT
+[ "$(committed route_ir)" = 1 ]
+[ ! -e "$WORK/run/routing-uci.$$" ]
+[ ! -e "$WORK/run/routing-save.lock" ]
+[ ! -e "$WORK/config/.zirgozar-routing.$$" ]
+echo 'Routing persistence: isolated commit, validation, game list, empty list and failure cleanup passed'

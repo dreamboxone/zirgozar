@@ -1298,8 +1298,10 @@ aether_lock_identity() {
 # State of a lock owner file: live, dead, or invalid. Legacy PID-only locks
 # remain readable, but new locks include /proc start ticks to detect PID reuse.
 aether_lock_owner_state() {
-	local _lo_raw="$1" _lo_pid _lo_start _lo_actual
-	_lo_raw="$(cat "$_lo_raw/pid" 2>/dev/null)" || { echo invalid; return 0; }
+	local _lo_dir="$1" _lo_raw _lo_pid _lo_start _lo_actual
+	[ -d "$_lo_dir" ] && [ ! -L "$_lo_dir" ] || { echo invalid; return 0; }
+	[ -f "$_lo_dir/pid" ] && [ ! -L "$_lo_dir/pid" ] || { echo invalid; return 0; }
+	_lo_raw="$(cat "$_lo_dir/pid" 2>/dev/null)" || { echo invalid; return 0; }
 	case "$_lo_raw" in ''|*[!0-9\ ]*) echo invalid; return 0 ;; esac
 	set -- $_lo_raw
 	[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo invalid; return 0; }
@@ -1318,7 +1320,7 @@ aether_lock_owner_state() {
 
 # aether_lock_acquire DIR [TRIES]   0 got it, 1 did not
 aether_lock_acquire() {
-	local _lk_d="$1" _lk_tries="${2:-5}" _lk_p _lk_q _lk_n=0 _lk_v=0
+	local _lk_d="$1" _lk_tries="${2:-5}" _lk_q _lk_r _lk_state _lk_n=0 _lk_v=0
 	case "$_lk_tries" in ''|*[!0-9]*) _lk_tries=5 ;; esac
 	while :; do
 		if mkdir "$_lk_d" 2>/dev/null; then
@@ -1363,14 +1365,21 @@ aether_lock_acquire() {
 		_lk_n=$((_lk_n + 1)); sleep 1
 	done
 }
-# Releases the lock only when this process holds it.
+# Releases the lock only when its complete recorded identity matches this
+# process. In particular, a PID-only record is not accepted when this process
+# can provide start ticks: that would reintroduce the PID-reuse ambiguity.
 aether_lock_release() {
-	local _lr_p _lr_identity
-	_lr_p="$(cat "$1/pid" 2>/dev/null)"
-	_lr_identity="$(aether_lock_identity)"
-	[ "$_lr_p" = "$_lr_identity" ] || [ "$_lr_p" = "$$" ] || return 0
-	rm -f "$1/pid" 2>/dev/null; rmdir "$1" 2>/dev/null
-	return 0
+	local _lr_dir="${1:-}" _lr_identity
+	[ -n "$_lr_dir" ] || return 1
+	[ -d "$_lr_dir" ] && [ ! -L "$_lr_dir" ] || return 0
+	[ -f "$_lr_dir/pid" ] && [ ! -L "$_lr_dir/pid" ] || return 0
+	_lr_identity="$(aether_lock_identity)" || return 0
+	[ "$(cat "$_lr_dir/pid" 2>/dev/null)" = "$_lr_identity" ] || return 0
+	if rm -f "$_lr_dir/pid" 2>/dev/null && rmdir "$_lr_dir" 2>/dev/null; then
+		return 0
+	fi
+	warn "lock: failed to remove owned lock directory"
+	return 1
 }
 
 # Link settings and the older per-node options describe the same entry hop.

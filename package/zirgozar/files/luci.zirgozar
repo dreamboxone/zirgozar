@@ -643,7 +643,7 @@ method_system() {
 # -------------------------------------------------------------------- action
 
 save_routing_setting() {
-	local key value kind entry item keys count=0 savedir lock configdir package next
+	local key value kind entry item keys count=0 savedir lock configdir package next failed=0
 	json_load "$1" 2>/dev/null || { fail 'Invalid routing setting.'; return 1; }
 	json_get_var key key
 	json_get_type kind value
@@ -677,7 +677,9 @@ save_routing_setting() {
 	aether_lock_acquire "$lock" 0 || { fail 'Routing settings are busy. Try again.'; return 1; }
 	savedir="$ZGZ_RUN/routing-uci.$$"
 	if ! mkdir -m 700 "$savedir"; then
-		aether_lock_release "$lock"; fail 'Could not save settings.'; return 1
+		aether_lock_release "$lock"
+		fail 'Could not save settings.'
+		return 1
 	fi
 	# Work on a uniquely named copy of the committed file. Normal LuCI UCI
 	# deltas must neither be read nor committed by these immediate controls.
@@ -685,32 +687,35 @@ save_routing_setting() {
 	package="zgz_routing_$$"
 	next="$configdir/.zirgozar-routing.$$"
 	if ! mkdir "$savedir/delta" || ! cp -p "$configdir/zirgozar" "$savedir/$package"; then
-		rmdir "$savedir/delta" "$savedir" 2>/dev/null || true
-		aether_lock_release "$lock"
-		fail 'Could not save settings.'; return 1
+		failed=1
 	fi
-	if [ "$key" = game_domain ]; then
-		uci -q -c "$savedir" -t "$savedir/delta" delete "$package.config.game_domain" || true
-		if [ -z "$value" ]; then
-			uci -c "$savedir" -t "$savedir/delta" set "$package.config.game_domain=none" || count=-1
+	if [ "$failed" = 0 ]; then
+		if [ "$key" = game_domain ]; then
+			uci -q -c "$savedir" -t "$savedir/delta" delete "$package.config.game_domain" || true
+			if [ -z "$value" ]; then
+				uci -c "$savedir" -t "$savedir/delta" set "$package.config.game_domain=none" || count=-1
+			else
+				for entry in $value; do
+					uci -c "$savedir" -t "$savedir/delta" add_list "$package.config.game_domain=$entry" || count=-1
+				done
+			fi
 		else
-			for entry in $value; do
-				uci -c "$savedir" -t "$savedir/delta" add_list "$package.config.game_domain=$entry" || count=-1
-			done
+			uci -c "$savedir" -t "$savedir/delta" set "$package.config.$key=$value" || count=-1
 		fi
-	else
-		uci -c "$savedir" -t "$savedir/delta" set "$package.config.$key=$value" || count=-1
+		if [ "$count" = -1 ] || ! uci -c "$savedir" -t "$savedir/delta" commit "$package" ||
+		   ! cp -p "$savedir/$package" "$next" || ! mv -f "$next" "$configdir/zirgozar"; then
+			failed=1
+		fi
 	fi
-	if [ "$count" = -1 ] || ! uci -c "$savedir" -t "$savedir/delta" commit "$package" ||
-	   ! cp -p "$savedir/$package" "$next" || ! mv -f "$next" "$configdir/zirgozar"; then
-		rm -f "$next" "$savedir/$package" "$savedir/delta/$package"
-		rmdir "$savedir/delta" "$savedir" 2>/dev/null || true
-		aether_lock_release "$lock"
-		fail 'Could not save settings.'; return 1
+	# All paths after lock acquisition converge here: discard staged files and
+	# the private work directory first, then release exactly the owned lock.
+	rm -f "$next" 2>/dev/null || true
+	rm -rf "$savedir" 2>/dev/null || true
+	aether_lock_release "$lock" || true
+	if [ "$failed" = 1 ]; then
+		fail 'Could not save settings.'
+		return 1
 	fi
-	rm -f "$savedir/$package" "$savedir/delta/$package"
-	rmdir "$savedir/delta" "$savedir" 2>/dev/null || true
-	aether_lock_release "$lock"
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then detach /etc/init.d/zirgozar reload; fi
 }
 
