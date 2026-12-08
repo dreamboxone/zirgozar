@@ -16,6 +16,16 @@ cat > "$RIG/core/accepted" <<'EOF'
 [ "$XRAY_LOCATION_ASSET" = "$EXPECTED_GEO" ]
 EOF
 chmod +x "$RIG/core/rejected" "$RIG/core/accepted"
+rig_set core_dir "$RIG/core"
+rig_set core_engine xray
+rig_set core_xray "$RIG/core/xray-patterniha"
+check "$(xray_preferred)" '' 'automatic Xray ignores the old bundled Patterniha path'
+rig_set core_engine xray-patterniha
+check "$(xray_preferred)" "$RIG/core/xray-patterniha" 'an explicit Patterniha choice is preserved'
+rig_set core_engine xray
+rig_set core_xray '/opt/xray-custom'
+check "$(xray_preferred)" '/opt/xray-custom' 'an unrelated custom Xray path is preserved'
+rig_set core_xray ''
 xray_preferred() { :; }
 xray_by_version() { printf '%s\n' "$CHECK_CORES"; }
 geo_dir() { echo "$EXPECTED_GEO"; }

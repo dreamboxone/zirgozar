@@ -75,6 +75,18 @@ cmd_rebind() {
 	return 0
 }
 
+cmd_migrate_xray_path() (
+	local savedir engine path dir
+	savedir="$(mktemp -d "$ZGZ_RUN/xray-uci.XXXXXX")" || exit 1
+	trap 'rm -f "$savedir/zirgozar"; rmdir "$savedir"' EXIT
+	engine="$(uci -q -t "$savedir" get zirgozar.config.core_engine)" || engine=''
+	path="$(uci -q -t "$savedir" get zirgozar.config.core_xray)" || exit 0
+	dir="$(uci -q -t "$savedir" get zirgozar.config.core_dir)" || dir=''
+	legacy_patterniha_path "${engine:-xray}" "$path" "${dir:-$ZGZ_OWN_DIR}" || exit 0
+	uci -q -t "$savedir" delete zirgozar.config.core_xray &&
+		uci -q -t "$savedir" commit zirgozar
+)
+
 cmd_clock() {
 	uci -q get system.ntp >/dev/null 2>&1 || uci -q set system.ntp=timeserver
 
@@ -676,6 +688,7 @@ case "${1:-}" in
 	backup)   cmd_backup ;;
 	restore)  cmd_restore ;;
 	rebind)   cmd_rebind ;;
+	migrate-xray-path) cmd_migrate_xray_path ;;
 	dnsmove)  cmd_dnsmove ;;
 	quicmove) cmd_quicmove ;;
 	tcpmove)  cmd_tcpmove ;;
@@ -684,5 +697,5 @@ case "${1:-}" in
 	timesync) cmd_timesync ;;
 	hymove)   cmd_hymove ;;
 	schedule) cmd_schedule "${2:-}" "${3:-}" ;;
-	*) echo "usage: $0 reset|backup|restore|rebind|dnsmove|quicmove|tcpmove|defmove|clock|timesync|schedule sync|stop|start|restart|geo|sub <section>" >&2; exit 1 ;;
+	*) echo "usage: $0 reset|backup|restore|rebind|migrate-xray-path|dnsmove|quicmove|tcpmove|defmove|clock|timesync|schedule sync|stop|start|restart|geo|sub <section>" >&2; exit 1 ;;
 esac

@@ -11,7 +11,7 @@
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
 VERSION=5.9.17
-RELEASE=4
+RELEASE=5
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -190,6 +190,7 @@ fi
 if [ -f /usr/libexec/zirgozar/sing-box.keep ]; then
 	mv -f /usr/libexec/zirgozar/sing-box.keep /usr/libexec/zirgozar/sing-box
 fi
+postinst_step 15 /usr/libexec/zgz-router migrate-xray-path
 postinst_step 15 /usr/libexec/zgz-router rebind
 # one set of crontab entries, however often this package is reinstalled
 touch /etc/crontabs/root

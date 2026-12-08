@@ -339,16 +339,23 @@ require_client_xray() {
 	return 1
 }
 
-# The Xray the settings insist on: the path on the Update page, or
-# patterniha's build when the Active core names it - and then whichever is
-# newest only if it is not there.
+legacy_patterniha_path() {
+	[ "$1" = xray ] || return 1
+	[ "$2" = "${3%/}/xray-patterniha" ]
+}
+
+# Honor a custom path or the explicitly selected variant. Auto leaves the
+# bundled Patterniha build to the regular compatibility fallback.
 xray_preferred() {
-	_xp="$(cfg core_xray '')"
-	if [ -z "$_xp" ] && [ "$(cfg core_engine xray)" = "xray-patterniha" ]; then
-		_xp="$(core_dir)/xray-patterniha"
+	local path engine
+	path="$(cfg core_xray '')"
+	engine="$(cfg core_engine xray)"
+	if legacy_patterniha_path "$engine" "$path" "$(core_dir)"; then
+		path=''
+	elif [ -z "$path" ] && [ "$engine" = xray-patterniha ]; then
+		path="$(core_dir)/xray-patterniha"
 	fi
-	echo "$_xp"
-	return 0
+	printf '%s\n' "$path"
 }
 
 valid_dial_mode() {

@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
 PKG_VERSION:=5.9.17
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
 PKG_LICENSE:=AGPL-3.0-or-later
@@ -266,6 +266,7 @@ if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc
 	done
 	touch /etc/zirgozar/.from-passwall-plus
 fi
+/usr/libexec/zgz-router migrate-xray-path >/dev/null 2>&1 || true
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
