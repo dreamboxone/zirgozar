@@ -589,7 +589,7 @@ stop_service() {
 	# The Kill switch is not the tunnel's rules and is not taken down with them.
 	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters" "$ZGZ_RUN/aether-restart.state" "$ZGZ_RUN/aether-probe.state" "$ZGZ_RUN/aether-health.state" "$ZGZ_RUN/aether-restart.state.new" "$ZGZ_RUN/aether-probe.state.new" "$ZGZ_RUN/aether-health.state.new" "$ZGZ_RUN"/aether-health.state.*.new
 	# A health check may still own these locks; the owner releases them, and
-	# the next contender recovers a lock left by an interrupted owner.
+	# the next contender uses guarded recovery if an interrupted owner left one.
 	ks_on && log "Kill switch stays in place: devices have no way out by the uplink until the tunnel is back"
 	log "Clearing and closing related programs complete."
 	return 0

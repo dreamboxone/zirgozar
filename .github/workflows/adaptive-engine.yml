@@ -1,0 +1,77 @@
+name: Adaptive engine
+
+on:
+  push:
+    paths:
+      - 'adaptive-engine/**'
+      - 'package/zirgozar/files/zgz-dpi'
+      - 'test/test-dpi.sh'
+      - '.github/workflows/adaptive-engine.yml'
+  pull_request:
+    paths:
+      - 'adaptive-engine/**'
+      - 'package/zirgozar/files/zgz-dpi'
+      - 'test/test-dpi.sh'
+      - '.github/workflows/adaptive-engine.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adaptive-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --all-targets
+      - name: Release build and size report
+        run: |
+          cargo build --release
+          size target/release/zgz-adaptive || true
+          stat -c 'release binary bytes=%s' target/release/zgz-adaptive
+
+  dpi-real-ucode:
+    # Pin a mature compiler/CMake baseline for this upstream C interpreter;
+    # the actual tested behavior is then independent of moving runner images.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ucode build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libjson-c-dev
+      - name: Fetch pinned upstream ucode interpreter
+        run: |
+          git clone --depth 1 --branch v0.0.20250529 https://github.com/jow-/ucode.git "$RUNNER_TEMP/ucode-src"
+          test "$(git -C "$RUNNER_TEMP/ucode-src" rev-parse HEAD)" = be92ebd706339fd4a848b88ee516b1ac4eb62ef8
+      - name: Configure minimal ucode interpreter with filesystem module
+        run: |
+          cmake -S "$RUNNER_TEMP/ucode-src" -B "$RUNNER_TEMP/ucode-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ucode-install" \
+            -DDEBUG_SUPPORT=OFF -DMATH_SUPPORT=OFF \
+            -DRESOLV_SUPPORT=OFF -DSTRUCT_SUPPORT=OFF -DLOG_SUPPORT=OFF \
+            -DSOCKET_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+            -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DULOOP_SUPPORT=OFF \
+            -DZLIB_SUPPORT=OFF -DDIGEST_SUPPORT=OFF
+      - name: Build and install ucode
+        run: |
+          cmake --build "$RUNNER_TEMP/ucode-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/ucode-build"
+      - name: Run DPI regression suite with real ucode
+        run: |
+          export PATH="$RUNNER_TEMP/ucode-install/bin:$PATH"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/ucode-install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export ZGZ_TEST_REAL_UCODE=1
+          ucode -e 'exit(0)'
+          sh test/test-dpi.sh

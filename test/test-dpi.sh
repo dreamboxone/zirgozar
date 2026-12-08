@@ -9,6 +9,9 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 DPI="$RIG/lib/zgz-dpi"
+# Extract the definitions for direct boundary tests without triggering CLI dispatch.
+sed '/^case "${1:-}"/,$d' "$DPI" > "$RIG/dpi-functions.sh"
+dpi_function() { sh -c '. "$1"; shift; "$@"' sh "$RIG/dpi-functions.sh" "$@"; }
 
 # nslookup: the resolver the router's own uplink gives out.
 cat > "$RIG/bin/nslookup" <<'NS'
@@ -81,6 +84,78 @@ exit 0
 CURL
 chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl"
 
+# Default host tests use a small stand-in. CI sets ZGZ_TEST_REAL_UCODE=1 and
+# runs the exact same cases using the real OpenWrt ucode interpreter.
+if [ "${ZGZ_TEST_REAL_UCODE:-0}" != 1 ]; then
+	cat > "$RIG/bin/ucode" <<'UCODE'
+#!/bin/sh
+[ "$1" = -e ] || exit 2
+mode="$3"; file="$4"
+exec python3 - "$mode" "$file" <<'PY'
+import json, sys
+mode, path = sys.argv[1:]
+try:
+    with open(path, encoding='utf-8') as stream:
+        doc = json.load(stream)
+    if not isinstance(doc, dict):
+        raise ValueError('root is not an object')
+    if mode == 'validate':
+        value = doc['recommend']['fragment']
+        profile = doc['profile']
+        if (type(value) not in (int, bool) or value not in (0, 1, False, True)
+                or type(profile) is not str or profile not in ('none', 'balanced', 'aggressive')):
+            raise ValueError('invalid measurement schema')
+    elif mode == 'fragment':
+        value = doc['recommend']['fragment']
+        if type(value) not in (int, bool) or value not in (0, 1, False, True):
+            raise ValueError('fragment is not boolean-like')
+        print('1' if value else '0')
+    elif mode == 'profile':
+        value = doc['profile']
+        if type(doc.get('profile')) is not str or value not in ('none', 'balanced', 'aggressive'):
+            raise ValueError('invalid profile')
+        print(value)
+    elif mode == 'restart':
+        if doc.get('ok') is not True or not isinstance(doc.get('changed'), list):
+            raise ValueError('invalid apply result')
+        sys.exit(0 if any(v in ('fragment', 'fragment_profile') for v in doc['changed']) else 1)
+    else:
+        raise ValueError('unknown query')
+except Exception:
+    sys.exit(2)
+PY
+UCODE
+	chmod +x "$RIG/bin/ucode"
+fi
+chmod +x "$RIG/bin/nslookup" "$RIG/bin/curl"
+
+# Exercise Ucode's actual string escapes and strict field handling. In the CI
+# real-Ucode lane, command substitution must receive these exact strings (not
+# a literal backslash-n suffix).
+JSON_CASE="$RIG/parser.json"
+printf '{"recommend":{"fragment":true},"profile":"none"}\n' > "$JSON_CASE"
+check "$(dpi_function dpi_json_query fragment "$JSON_CASE")" 1 'Ucode emits exact fragment boolean output'
+printf '{"recommend":{"fragment":false},"profile":"balanced"}\n' > "$JSON_CASE"
+check "$(dpi_function dpi_json_query fragment "$JSON_CASE")" 0 'Ucode emits exact false fragment output'
+printf '{"recommend":{"fragment":1},"profile":"aggressive"}\n' > "$JSON_CASE"
+for profile in none balanced aggressive; do
+	printf '{"profile":"%s"}\n' "$profile" > "$JSON_CASE"
+	check "$(dpi_function dpi_json_query profile "$JSON_CASE")" "$profile" "Ucode emits exact '$profile' profile output"
+done
+printf '{"recommend":{"fragment":1},"profile":"aggressive"}\n' > "$JSON_CASE"
+check "$(dpi_function dpi_json_query fragment "$JSON_CASE")" 1 'Ucode accepts the exact integer fragment value'
+dpi_function dpi_json_query validate "$JSON_CASE" && ok 'Ucode validates the complete measurement schema' || bad 'Ucode rejected a complete measurement schema'
+for bad_json in '{"recommend":{"fragment":"1"},"profile":"none"}' '{"recommend":{"fragment":2},"profile":"balanced"}' '{not-json'; do
+	printf '%s\n' "$bad_json" > "$JSON_CASE"
+	dpi_function dpi_json_query fragment "$JSON_CASE" >/dev/null 2>&1 && bad 'Ucode accepted malformed or incorrectly typed fragment data' || ok 'Ucode rejects malformed or incorrectly typed fragment data'
+done
+printf '%s\n' '{"recommend":{"fragment":true},"profile":1}' > "$JSON_CASE"
+dpi_function dpi_json_query profile "$JSON_CASE" >/dev/null 2>&1 && bad 'Ucode accepted an incorrectly typed profile' || ok 'Ucode rejects an incorrectly typed profile'
+printf '{"ok":true,"changed":["fragment_profile"]}\n' > "$JSON_CASE"
+dpi_function dpi_json_query restart "$JSON_CASE" && ok 'Ucode recognizes an exact allowed restart identifier' || bad 'Ucode missed an allowed restart identifier'
+printf '{"ok":true,"changed":["fragment_profile_extra"]}\n' > "$JSON_CASE"
+dpi_function dpi_json_query restart "$JSON_CASE" && bad 'Ucode accepted a lookalike restart identifier' || ok 'Ucode rejects a lookalike restart identifier'
+
 ZGZ_DDNS="udp 192.0.2.53 53"
 ZGZ_DPI_TIMEOUT=1
 export ZGZ_DDNS ZGZ_DPI_TIMEOUT
@@ -107,6 +182,35 @@ case "$(cat "$ZGZ_RUN/dpi.json")" in *enable_fragment*use_encrypted_dns*route_th
 grep -q '^0 poison.example:443:151.101.1.1 ' "$ZGZ_RUN/curl.calls" && ok 'a poisoned answer is not what gets tested' || bad 'tested the poisoned address'
 if grep -q '10.10.34.35' "$ZGZ_RUN/curl.calls"; then bad 'a block-page address was dialled'; else ok 'a block-page address is never dialled'; fi
 python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$ZGZ_RUN/dpi.json" 2>/dev/null && ok 'the result is valid JSON' || bad 'the result is not valid JSON'
+
+# Caller-controlled durations and counters are normalized before arithmetic.
+for pair in ':4' '0:1' '0008:8' '11:10' '999999999999999:10' '-1:4' 'abc:4'; do
+	input=${pair%%:*}; expected=${pair#*:}
+	check "$(dpi_function dpi_timeout_normalize "$input")" "$expected" "DPI timeout '$input' is bounded"
+done
+for pair in ':2' '0:2' '08:8' '10:10' '11:10' '999999999999999:10' '-1:2'; do
+	input=${pair%%:*}; expected=${pair#*:}
+	check "$(dpi_function dpi_confirm_normalize "$input")" "$expected" "confirmation count '$input' is safe"
+done
+printf '08\n' > "$ZGZ_RUN/dpi.strikes"
+check "$(dpi_function dpi_strikes_read)" 8 'strike records with leading zeroes are decimal'
+printf '99999999999999999999\n' > "$ZGZ_RUN/dpi.strikes"
+check "$(dpi_function dpi_strikes_read)" 0 'oversized strike records reset without arithmetic overflow'
+printf 'protected\n' > "$RIG/strike-target"
+rm -f "$ZGZ_RUN/dpi.strikes"
+ln -s "$RIG/strike-target" "$ZGZ_RUN/dpi.strikes"
+check "$(dpi_function dpi_strikes_read)" 0 'symlinked strike state is not followed'
+dpi_function dpi_strikes_write 1
+check "$(cat "$RIG/strike-target")" protected 'atomic strike write does not modify a symlink target'
+[ ! -L "$ZGZ_RUN/dpi.strikes" ] && check "$(cat "$ZGZ_RUN/dpi.strikes")" 1 'atomic write replaces the symlink itself' || bad 'strike symlink was retained'
+
+# A malformed status symlink is not read or applied.
+cp "$ZGZ_RUN/dpi.json" "$RIG/dpi-known.json"
+rm -f "$ZGZ_RUN/dpi.json"; ln -s "$RIG/dpi-known.json" "$ZGZ_RUN/dpi.json"
+out="$("$DPI" status)"
+case "$out" in *'"checked":0'*) ok 'status fails closed on a symlinked measurement' ;; *) bad 'status read a symlinked measurement' ;; esac
+"$DPI" apply >/dev/null 2>&1; check "$?" 1 'apply refuses a symlinked measurement'
+rm -f "$ZGZ_RUN/dpi.json"; mv "$RIG/dpi-known.json" "$ZGZ_RUN/dpi.json"
 
 # Nothing wrong with the network: nothing is recommended.
 "$DPI" diagnose ok.example >/dev/null
@@ -193,6 +297,19 @@ out="$("$DPI" auto)"
 case "$out" in *'"auto":"off"'*) ok 'auto does nothing while it is off' ;; *) bad "auto while off: $out" ;; esac
 [ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and measures nothing' || bad 'auto off wrote settings'
 rig_set dpi_auto 1
+mkdir "$ZGZ_RUN/dpi-operation.lock"
+printf '%s\n' "$$" > "$ZGZ_RUN/dpi-operation.lock/pid"
+rm -f "$ZGZ_RUN/curl.calls"
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"busy"'*) ok 'an overlapping auto run is serialized' ;; *) bad "busy auto: $out" ;; esac
+[ ! -e "$ZGZ_RUN/curl.calls" ] && ok 'the busy run performs no probes' || bad 'busy auto launched probes'
+[ -d "$ZGZ_RUN/dpi-operation.lock" ] && ok 'the current owner lock is preserved' || bad 'busy run removed another owner lock'
+rm -rf "$ZGZ_RUN/dpi-operation.lock"
+printf '99999999999999999999\n' > "$ZGZ_RUN/dpi.strikes"
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"waiting","seen":1,"need":2'*) ok 'corrupt strike state restarts at one' ;; *) bad "corrupt strike recovery: $out" ;; esac
+check "$(cat "$ZGZ_RUN/dpi.strikes")" 1 'the recovered strike counter stays bounded'
+rm -f "$ZGZ_RUN/dpi.strikes"
 out="$("$DPI" auto)"
 case "$out" in *'"auto":"waiting","seen":1,"need":2'*) ok 'the first sighting only waits' ;; *) bad "first auto: $out" ;; esac
 [ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and changes nothing' || bad 'applied on a single sighting'
@@ -223,6 +340,17 @@ rig_set enabled 0
 # severity: a filter that cuts nearly everything by name asks for the
 # aggressive fragment profile; a few cut sites keep the balanced one.
 prof() { sed -n 's/.*"profile":"\([a-z]*\)".*/\1/p' "$ZGZ_RUN/dpi.json"; }
+check "$(dpi_function dpi_profile_wanted 0 0)" none '0/0 selects none without dividing by zero'
+check "$(dpi_function dpi_profile_wanted 0 3)" none '0/3 selects none'
+check "$(dpi_function dpi_profile_wanted 1 3)" balanced '1/3 stays balanced below the threshold'
+check "$(dpi_function dpi_profile_wanted 2 3)" balanced '2/3 stays balanced below the threshold'
+check "$(dpi_function dpi_profile_wanted 3 3)" aggressive '3/3 is aggressive'
+check "$(dpi_function dpi_profile_wanted 3 4)" aggressive '3/4 is aggressive at the inclusive boundary'
+check "$(dpi_function dpi_profile_wanted 4 5)" aggressive '4/5 is aggressive'
+for invalid in '' -1 abc '1 2' 13 99999999999999999999; do
+	check "$(dpi_function dpi_profile_wanted "$invalid" 12)" none "invalid or out-of-range SNI count '$invalid' is rejected"
+done
+check "$(dpi_function dpi_profile_wanted 2 1)" none 'an impossible SNI count greater than checked is rejected'
 "$DPI" diagnose ok.example >/dev/null;                                         check "$(prof)" none 'a healthy network asks for no profile'
 "$DPI" diagnose ok.example sni.example >/dev/null;                             check "$(prof)" balanced 'one cut site in two keeps the balanced profile'
 "$DPI" diagnose sni.example sni.example ok.example ok.example >/dev/null;       check "$(prof)" balanced 'half of the sites cut is still balanced'
@@ -267,6 +395,28 @@ out="$("$DPI" auto)"
 case "$out" in *'"auto":"idle"'*) ok 'a mild filter with the fragment on stays idle' ;; *) bad "mild auto: $out" ;; esac
 rig_set dpi_auto 0; rig_set fragment 0; rig_set dpi_auto_confirm 2
 
+# Decisions use parsed JSON fields, not substring lookalikes or partial JSON.
+printf '{"ok":true,"changed":["fragment_profile_extra"]}\n' > "$RIG/apply-lookalike.json"
+dpi_function dpi_json_query restart "$RIG/apply-lookalike.json" && bad 'a similarly named change triggered a restart' || ok 'similar JSON property names do not trigger a restart'
+printf '{"ok":true,"changed":["fragment_profile"]}\n' > "$RIG/apply-profile.json"
+dpi_function dpi_json_query restart "$RIG/apply-profile.json" && ok 'an exact profile change is recognized for restart' || bad 'profile change was not recognized'
+printf '{"recommend":{"fragment_profile":1},"profile":"aggressive"}\n' > "$ZGZ_RUN/dpi.json"
+rm -f "$ZGZ_RUN/uci.calls"
+out="$("$DPI" apply 2>/dev/null)"; rc=$?
+check "$rc" 1 'a lookalike recommendation without the exact key is rejected'
+case "$out" in *'not valid JSON'*) ok 'a malformed decision produces a clean error result' ;; *) bad "invalid measurement response: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'invalid measurements never mutate configuration' || bad 'invalid measurement changed UCI'
+printf '{"recommend":{"fragment":"1"},"profile":"balanced"}\n' > "$ZGZ_RUN/dpi.json"
+out="$("$DPI" apply 2>/dev/null)"; rc=$?
+check "$rc" 1 'an incorrectly typed fragment recommendation is rejected'
+case "$out" in *'not valid JSON'*) ok 'a wrong JSON type produces a safe error' ;; *) bad "wrong-type response: $out" ;; esac
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'wrong-type decisions never mutate UCI' || bad 'wrong-type decision changed UCI'
+printf '{"recommend":{"fragment":1},"profile":1}\n' > "$ZGZ_RUN/dpi.json"
+out="$("$DPI" apply 2>/dev/null)"; rc=$?
+check "$rc" 1 'an incorrectly typed profile invalidates the full decision'
+[ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'invalid profile types never mutate UCI' || bad 'invalid profile type changed UCI'
+"$DPI" diagnose sni.example >/dev/null
+
 # history: one entry per measurement, valid JSON, bounded, oldest first.
 rm -f "$ZGZ_RUN/dpi.history"
 check "$("$DPI" history)" '[]' 'history is an empty array before any measurement'
@@ -276,6 +426,15 @@ check "$("$DPI" history)" '[]' 'history is an empty array before any measurement
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert len(d)==2 and d[0]["ok"]==1 and d[1]["sni_filtered"]==1 and d[0]["time"]<=d[1]["time"]' "$RIG/hist.json" 2>/dev/null && ok 'history holds each measurement, oldest first, as valid JSON' || bad "history wrong: $(cat "$RIG/hist.json")"
 i=0; while [ "$i" -lt 30 ]; do "$DPI" diagnose ok.example >/dev/null; i=$((i + 1)); done
 check "$("$DPI" history | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 24 'history keeps only the newest 24'
+printf 'untrusted\n' >> "$ZGZ_RUN/dpi.history"
+check "$("$DPI" history | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 24 'history filters malformed records'
+cp "$ZGZ_RUN/dpi.history" "$RIG/history-target"
+cp "$RIG/history-target" "$RIG/history-backup"
+rm -f "$ZGZ_RUN/dpi.history"; ln -s "$RIG/history-target" "$ZGZ_RUN/dpi.history"
+check "$("$DPI" history)" '[]' 'history refuses a symlink'
+dpi_function dpi_history_add '{"time":1,"checked":1,"ok":1,"dns_poisoned":0,"sni_filtered":0,"ip_blocked":0,"unclear":0}'
+cmp -s "$RIG/history-target" "$RIG/history-backup" && ok 'history update leaves symlink target untouched' || bad 'history update followed symlink'
+rm -f "$ZGZ_RUN/dpi.history"; mv "$RIG/history-backup" "$ZGZ_RUN/dpi.history"
 ls "$ZGZ_RUN"/dpi.history.* >/dev/null 2>&1 && bad 'history left a scratch file' || ok 'and leaves no scratch file behind'
 # The extra resolver answers on its own too.
 ZGZ_DPI_DOH="https://8.8.4.4/resolve" "$DPI" diagnose sni.example >/dev/null

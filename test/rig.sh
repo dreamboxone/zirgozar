@@ -14,10 +14,9 @@
 # that reimplements what it is testing proves only that two things agree.
 
 RIG_SRC="$(cd "$(dirname "$0")/.." && pwd)"
-# The default root is per user: a suite run under sudo leaves a root-owned tree
-# behind, and a later suite run as an ordinary user could neither remove nor
-# rewrite it ("Permission denied" on every file). One tree per uid cannot clash.
-RIG="${RIG_ROOT:-${TMPDIR:-/tmp}/zgz-rig-$(id -u 2>/dev/null || echo 0)}"
+# A per-process default keeps independently launched suites from deleting or
+# overwriting one another's fixtures; UID in the name also avoids sudo leftovers.
+RIG="${RIG_ROOT:-${TMPDIR:-/tmp}/zgz-rig-$(id -u 2>/dev/null || echo 0)-$$}"
 
 rig_setup() {
 	rm -rf "$RIG" 2>/dev/null || true
