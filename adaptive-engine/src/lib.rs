@@ -139,7 +139,7 @@ fn integer_sqrt(value: u64) -> u64 {
         return value;
     }
     let mut x = value;
-    let mut y = x / 2 + x % 2;
+    let mut y = x.div_ceil(2);
     while y < x {
         x = y;
         y = (x + value / x) / 2;
@@ -330,7 +330,8 @@ pub fn classify(samples: &[Observation]) -> FailureKind {
         return FailureKind::Unknown;
     }
     let failures = samples.iter().filter(|sample| !sample.success).count();
-    if failures < samples.len() / 2 + samples.len() % 2 {
+    let majority = samples.len().div_ceil(2);
+    if failures < majority {
         return FailureKind::None;
     }
     if samples.len() < 3 {
@@ -350,7 +351,7 @@ pub fn classify(samples: &[Observation]) -> FailureKind {
         .count();
     // Require a cause to explain a majority of all samples, not merely a
     // majority of the (possibly tiny) subset that failed.
-    let majority = samples.len() / 2 + samples.len() % 2;
+    let majority = samples.len().div_ceil(2);
     if dns >= majority {
         FailureKind::Dns
     } else if reset >= majority {
