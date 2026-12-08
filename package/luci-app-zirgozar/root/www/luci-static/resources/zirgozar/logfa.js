@@ -91,6 +91,7 @@ var T = [
 	[ 'DNS protection failed: could not migrate the system resolver', 'حفاظت DNS ناموفق بود: انتقال تنظیمات سرویس DNS سیستم ممکن نشد' ],
 	[ 'DNS protection failed: could not prepare independent Iranian DNS', 'حفاظت DNS ناموفق بود: آماده‌سازی DNS مستقل ایران ممکن نشد' ],
 	[ 'DNS protection failed: could not prepare Iranian domain firewall sets', 'حفاظت DNS ناموفق بود: ساخت مجموعه‌های فایروال دامنه‌های ایران ممکن نشد' ],
+	[ 'DNS protection failed: could not remove the legacy domain firewall shortcut', 'حفاظت DNS ناموفق بود: حذف قواعد قدیمی عبور مستقیم دامنه‌ها از فایروال ممکن نشد' ],
 	[ 'DNS protection failed: could not stop the isolated resolver', 'حفاظت DNS ناموفق بود: توقف سرویس اختصاصی DNS ممکن نشد' ],
 	[ 'DNS protection failed: unknown DNS mode', 'حفاظت DNS ناموفق بود: حالت DNS ناشناخته است' ],
 	[ 'DNS protection failed: invalid DNS port', 'حفاظت DNS ناموفق بود: پورت DNS معتبر نیست' ],

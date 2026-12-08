@@ -1084,6 +1084,8 @@ return baseclass.extend({ strings: {
 	"Checking…": "检查中...",
 	"Problem detected!": "发现问题了!",
 	"Core": "内核",
+	"Traffic routing core": "流量分流核心",
+	"VPN core": "VPN 核心",
 	"Helper core": "辅助内核",
 	"Iranian site": "伊朗网站",
 	"Check": "检查",

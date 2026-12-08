@@ -1084,6 +1084,8 @@ return baseclass.extend({ strings: {
 	"Checking…": "Проверить...",
 	"Problem detected!": "Проблема обнаружена!",
 	"Core": "Ядро",
+	"Traffic routing core": "Ядро разделения трафика",
+	"VPN core": "Ядро VPN",
 	"Helper core": "Вспомогательное ядро",
 	"Iranian site": "Иранский сайт",
 	"Check": "Проверить",
