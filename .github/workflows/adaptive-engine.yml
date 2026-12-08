@@ -126,6 +126,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
           shellcheck -s sh -S warning adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+          # rc.common scripts: START/STOP/USE_PROCD are read by rc.common and
+          # BusyBox ash supports `local`; those two codes are the only exclusions.
+          shellcheck -s sh -S warning -e SC2034,SC3043 package/zirgozar-adaptive/files/zirgozar-adaptive.init
       - name: Installer regression tests
         run: |
           (cd adaptive-engine && cargo build --release)

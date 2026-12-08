@@ -136,7 +136,11 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         Some("status-json") if args.len() == 1 => status_json()?,
         Some("version") if args.len() == 1 => {
-            writeln!(io::stdout().lock(), "zgz-adaptive {}", env!("CARGO_PKG_VERSION"))?;
+            writeln!(
+                io::stdout().lock(),
+                "zgz-adaptive {}",
+                env!("CARGO_PKG_VERSION")
+            )?;
         }
         Some("run") if args.len() == 1 => run_daemon(&state_path)?,
         Some("library") if args.len() >= 2 => library_command(&args[1..])?,
