@@ -98,9 +98,22 @@ jobs:
           export LD_LIBRARY_PATH="$RUNNER_TEMP/ucode-install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export ZGZ_TEST_REAL_UCODE=1
           ucode -e 'exit(0)'
-          sh test/test-dpi.sh
-          sh test/test-dpi-transactional.sh
-          sh test/test-aether-state.sh
+          for suite in test/test-dpi.sh test/test-dpi-transactional.sh test/test-aether-state.sh; do
+            log="$RUNNER_TEMP/$(basename "$suite").log"
+            if sh "$suite" > "$log" 2>&1; then
+              cat "$log"
+            else
+              cat "$log"
+              # Surface assertions through the API too, not just archived logs.
+              # Escape workflow-command data so fixture text cannot add commands.
+              while IFS= read -r line; do
+                line="${line//'%'/'%25'}"
+                line="${line//$'\r'/'%0D'}"
+                printf '::error file=%s::%s\n' "$suite" "$line"
+              done < <(grep -E 'FAIL|Error|error|not found' "$log" || true)
+              exit 1
+            fi
+          done
 
   cross:
     # Static musl cross-builds with rustc's bundled rust-lld (no C toolchain).
@@ -124,9 +137,14 @@ jobs:
           done
       - name: Smoke-run foreign architectures under qemu (functional only)
         run: |
-          sudo apt-get update && sudo apt-get install -y qemu-user-static
-          qemu-arm-static dist/arm_cortex-a7_neon-vfpv4/zgz-adaptive version
-          qemu-aarch64-static dist/aarch64_generic/zgz-adaptive version
+          # qemu-user-static became a virtual package on Ubuntu 26.04.
+          # Only the target binary must be static, not the host emulator.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          command -v qemu-arm
+          command -v qemu-aarch64
+          qemu-arm dist/arm_cortex-a7_neon-vfpv4/zgz-adaptive version
+          qemu-aarch64 dist/aarch64_generic/zgz-adaptive version
       - uses: actions/upload-artifact@v7
         with:
           name: zgz-adaptive-dist
