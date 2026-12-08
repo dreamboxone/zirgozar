@@ -147,6 +147,35 @@ grep -q '^0 poison.example:443:151.101.1.1 ' "$ZGZ_RUN/curl.calls" && ok 'a pois
 if grep -q '10.10.34.35' "$ZGZ_RUN/curl.calls"; then bad 'a block-page address was dialled'; else ok 'a block-page address is never dialled'; fi
 python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$ZGZ_RUN/dpi.json" 2>/dev/null && ok 'the result is valid JSON' || bad 'the result is not valid JSON'
 
+# Caller-controlled durations and counters are normalized before arithmetic.
+for pair in ':4' '0:1' '0008:8' '11:10' '999999999999999:10' '-1:4' 'abc:4'; do
+	input=${pair%%:*}; expected=${pair#*:}
+	check "$(dpi_function dpi_timeout_normalize "$input")" "$expected" "DPI timeout '$input' is bounded"
+done
+for pair in ':2' '0:2' '08:8' '10:10' '11:10' '999999999999999:10' '-1:2'; do
+	input=${pair%%:*}; expected=${pair#*:}
+	check "$(dpi_function dpi_confirm_normalize "$input")" "$expected" "confirmation count '$input' is safe"
+done
+printf '08\n' > "$ZGZ_RUN/dpi.strikes"
+check "$(dpi_function dpi_strikes_read)" 8 'strike records with leading zeroes are decimal'
+printf '99999999999999999999\n' > "$ZGZ_RUN/dpi.strikes"
+check "$(dpi_function dpi_strikes_read)" 0 'oversized strike records reset without arithmetic overflow'
+printf 'protected\n' > "$RIG/strike-target"
+rm -f "$ZGZ_RUN/dpi.strikes"
+ln -s "$RIG/strike-target" "$ZGZ_RUN/dpi.strikes"
+check "$(dpi_function dpi_strikes_read)" 0 'symlinked strike state is not followed'
+dpi_function dpi_strikes_write 1
+check "$(cat "$RIG/strike-target")" protected 'atomic strike write does not modify a symlink target'
+[ ! -L "$ZGZ_RUN/dpi.strikes" ] && check "$(cat "$ZGZ_RUN/dpi.strikes")" 1 'atomic write replaces the symlink itself' || bad 'strike symlink was retained'
+
+# A malformed status symlink is not read or applied.
+cp "$ZGZ_RUN/dpi.json" "$RIG/dpi-known.json"
+rm -f "$ZGZ_RUN/dpi.json"; ln -s "$RIG/dpi-known.json" "$ZGZ_RUN/dpi.json"
+out="$("$DPI" status)"
+case "$out" in *'"checked":0'*) ok 'status fails closed on a symlinked measurement' ;; *) bad 'status read a symlinked measurement' ;; esac
+"$DPI" apply >/dev/null 2>&1; check "$?" 1 'apply refuses a symlinked measurement'
+rm -f "$ZGZ_RUN/dpi.json"; mv "$RIG/dpi-known.json" "$ZGZ_RUN/dpi.json"
+
 # Nothing wrong with the network: nothing is recommended.
 "$DPI" diagnose ok.example >/dev/null
 case "$(cat "$ZGZ_RUN/dpi.json")" in *'"recommend":{"fragment":0}'*'"advice":[]'*) ok 'a healthy network recommends nothing' ;; *) bad 'recommended something for a healthy network' ;; esac
@@ -232,6 +261,19 @@ out="$("$DPI" auto)"
 case "$out" in *'"auto":"off"'*) ok 'auto does nothing while it is off' ;; *) bad "auto while off: $out" ;; esac
 [ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and measures nothing' || bad 'auto off wrote settings'
 rig_set dpi_auto 1
+mkdir "$ZGZ_RUN/dpi-operation.lock"
+printf '%s\n' "$$" > "$ZGZ_RUN/dpi-operation.lock/pid"
+rm -f "$ZGZ_RUN/curl.calls"
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"busy"'*) ok 'an overlapping auto run is serialized' ;; *) bad "busy auto: $out" ;; esac
+[ ! -e "$ZGZ_RUN/curl.calls" ] && ok 'the busy run performs no probes' || bad 'busy auto launched probes'
+[ -d "$ZGZ_RUN/dpi-operation.lock" ] && ok 'the current owner lock is preserved' || bad 'busy run removed another owner lock'
+rm -rf "$ZGZ_RUN/dpi-operation.lock"
+printf '99999999999999999999\n' > "$ZGZ_RUN/dpi.strikes"
+out="$("$DPI" auto)"
+case "$out" in *'"auto":"waiting","seen":1,"need":2'*) ok 'corrupt strike state restarts at one' ;; *) bad "corrupt strike recovery: $out" ;; esac
+check "$(cat "$ZGZ_RUN/dpi.strikes")" 1 'the recovered strike counter stays bounded'
+rm -f "$ZGZ_RUN/dpi.strikes"
 out="$("$DPI" auto)"
 case "$out" in *'"auto":"waiting","seen":1,"need":2'*) ok 'the first sighting only waits' ;; *) bad "first auto: $out" ;; esac
 [ ! -e "$ZGZ_RUN/uci.calls" ] && ok 'and changes nothing' || bad 'applied on a single sighting'
@@ -339,6 +381,15 @@ check "$("$DPI" history)" '[]' 'history is an empty array before any measurement
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert len(d)==2 and d[0]["ok"]==1 and d[1]["sni_filtered"]==1 and d[0]["time"]<=d[1]["time"]' "$RIG/hist.json" 2>/dev/null && ok 'history holds each measurement, oldest first, as valid JSON' || bad "history wrong: $(cat "$RIG/hist.json")"
 i=0; while [ "$i" -lt 30 ]; do "$DPI" diagnose ok.example >/dev/null; i=$((i + 1)); done
 check "$("$DPI" history | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 24 'history keeps only the newest 24'
+printf 'untrusted\n' >> "$ZGZ_RUN/dpi.history"
+check "$("$DPI" history | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 24 'history filters malformed records'
+cp "$ZGZ_RUN/dpi.history" "$RIG/history-target"
+cp "$RIG/history-target" "$RIG/history-backup"
+rm -f "$ZGZ_RUN/dpi.history"; ln -s "$RIG/history-target" "$ZGZ_RUN/dpi.history"
+check "$("$DPI" history)" '[]' 'history refuses a symlink'
+dpi_function dpi_history_add '{"time":1,"checked":1,"ok":1,"dns_poisoned":0,"sni_filtered":0,"ip_blocked":0,"unclear":0}'
+cmp -s "$RIG/history-target" "$RIG/history-backup" && ok 'history update leaves symlink target untouched' || bad 'history update followed symlink'
+rm -f "$ZGZ_RUN/dpi.history"; mv "$RIG/history-backup" "$ZGZ_RUN/dpi.history"
 ls "$ZGZ_RUN"/dpi.history.* >/dev/null 2>&1 && bad 'history left a scratch file' || ok 'and leaves no scratch file behind'
 # The extra resolver answers on its own too.
 ZGZ_DPI_DOH="https://8.8.4.4/resolve" "$DPI" diagnose sni.example >/dev/null

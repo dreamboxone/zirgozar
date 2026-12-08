@@ -51,7 +51,8 @@ set -u
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
 DPI_OUT="$ZGZ_RUN/dpi.json"
-DPI_TIMEOUT="${ZGZ_DPI_TIMEOUT:-4}"
+DPI_LOCK="$ZGZ_RUN/dpi-operation.lock"
+DPI_MAX_TIMEOUT=10
 DPI_MAX_DOMAINS=12
 # One line per measurement, newest last. It lives under $ZGZ_RUN (tmpfs), so
 # it costs the flash nothing and is gone at reboot.
@@ -71,6 +72,39 @@ DPI_DEFAULT_DOMAINS="www.cloudflare.com www.google.com www.youtube.com x.com www
 # the shipped default of zirgozar.config.
 DPI_PROF_BALANCED="3-5,6-8,10-20|10-20|3-6"
 DPI_PROF_AGGRESSIVE="1-2,2-4,4-8|20-40|6-10"
+
+# Clamp caller-controlled durations before shell arithmetic or passing them to
+# curl. Keep a single site probe bounded even when environment configuration
+# is malformed or contains a huge integer.
+dpi_timeout_normalize() {
+	local _dtn_raw
+	_dtn_raw="${1:-4}"
+	case "$_dtn_raw" in ''|*[!0-9]*) echo 4; return 0 ;; esac
+	[ "${#_dtn_raw}" -le 4 ] || { echo "$DPI_MAX_TIMEOUT"; return 0; }
+	while [ "${_dtn_raw#0}" != "$_dtn_raw" ]; do _dtn_raw="${_dtn_raw#0}"; done
+	[ -n "$_dtn_raw" ] || _dtn_raw=0
+	[ "${#_dtn_raw}" -le 2 ] || { echo "$DPI_MAX_TIMEOUT"; return 0; }
+	[ "$_dtn_raw" -gt 0 ] 2>/dev/null || { echo 1; return 0; }
+	[ "$_dtn_raw" -le "$DPI_MAX_TIMEOUT" ] 2>/dev/null || _dtn_raw="$DPI_MAX_TIMEOUT"
+	echo "$_dtn_raw"
+}
+
+# Bound the confirmation count and normalize leading zeroes before test or
+# arithmetic builtins (BusyBox ash may otherwise interpret 08 as octal).
+dpi_confirm_normalize() {
+	local _dcn_raw
+	_dcn_raw="${1:-2}"
+	case "$_dcn_raw" in ''|*[!0-9]*) echo 2; return 0 ;; esac
+	[ "${#_dcn_raw}" -le 4 ] || { echo 10; return 0; }
+	while [ "${_dcn_raw#0}" != "$_dcn_raw" ]; do _dcn_raw="${_dcn_raw#0}"; done
+	[ -n "$_dcn_raw" ] || _dcn_raw=0
+	[ "$_dcn_raw" -gt 0 ] 2>/dev/null || { echo 2; return 0; }
+	[ "${#_dcn_raw}" -le 2 ] || { echo 10; return 0; }
+	[ "$_dcn_raw" -le 10 ] 2>/dev/null || _dcn_raw=10
+	echo "$_dcn_raw"
+}
+
+DPI_TIMEOUT="$(dpi_timeout_normalize "${ZGZ_DPI_TIMEOUT:-4}")"
 
 # dpi_profile_wanted <sni> <checked> -> none | balanced | aggressive.
 # Measurements are bounded by DPI_MAX_DOMAINS. Reject malformed or impossible
@@ -261,14 +295,26 @@ dpi_site() {
 	return 0
 }
 
-# dpi_history_add <json object>: append, and keep only the newest few.
+# dpi_history_add <json object>: atomically retain a bounded, validated history.
 dpi_history_add() {
-	printf '%s\n' "$1" >> "$DPI_HIST" 2>/dev/null || return 0
-	_dh_n="$(wc -l < "$DPI_HIST" 2>/dev/null | tr -d ' ')"
-	case "$_dh_n" in ''|*[!0-9]*) return 0 ;; esac
-	if [ "$_dh_n" -gt "$DPI_HIST_MAX" ]; then
-		tail -n "$DPI_HIST_MAX" "$DPI_HIST" > "$DPI_HIST.$$" 2>/dev/null && mv -f "$DPI_HIST.$$" "$DPI_HIST"
-		rm -f "$DPI_HIST.$$"
+	local _dh_tmp _dh_size
+	# Never append through a symlink or unbounded/corrupt file. History is
+	# diagnostic-only, so a bad history is discarded rather than trusted.
+	if [ -L "$DPI_HIST" ] || { [ -e "$DPI_HIST" ] && [ ! -f "$DPI_HIST" ]; }; then
+		warn "dpi: refusing unsafe history path"
+		return 0
+	fi
+	_dh_tmp="$(mktemp "$DPI_HIST.XXXXXX" 2>/dev/null)" || return 0
+	if [ -f "$DPI_HIST" ]; then
+		_dh_size="$(head -c 16385 "$DPI_HIST" 2>/dev/null | wc -c | tr -d ' \t')"
+		case "$_dh_size" in ''|*[!0-9]*) _dh_size=16385 ;; esac
+		if [ "$_dh_size" -le 16384 ]; then
+			awk 'length($0) <= 256 && $0 ~ /^\{"time":[0-9]+,"checked":[0-9]+,"ok":[0-9]+,"dns_poisoned":[0-9]+,"sni_filtered":[0-9]+,"ip_blocked":[0-9]+,"unclear":[0-9]+\}$/ { print }' "$DPI_HIST" 2>/dev/null | tail -n 23 >> "$_dh_tmp"
+		fi
+	fi
+	if ! printf '%s\n' "$1" >> "$_dh_tmp" || ! mv -f "$_dh_tmp" "$DPI_HIST" 2>/dev/null; then
+		rm -f "$_dh_tmp" 2>/dev/null || true
+		return 0
 	fi
 	return 0
 }
@@ -336,9 +382,11 @@ cmd_diagnose() {
 	_dg_prof="$(dpi_profile_wanted "$_dg_sni" $((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)))"
 	_dg_json="{\"time\":$_dg_now,\"summary\":{\"checked\":$((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)),\"ok\":$_dg_ok,\"dns_poisoned\":$_dg_dns,\"sni_filtered\":$_dg_sni,\"ip_blocked\":$_dg_ip,\"unclear\":$_dg_unc},\"recommend\":{\"fragment\":$_dg_frag},\"profile\":\"$_dg_prof\",\"advice\":[$_dg_advice],\"results\":[$_dg_rows]}"
 
-	_dg_tmp="$DPI_OUT.$$"
-	printf '%s\n' "$_dg_json" > "$_dg_tmp" && mv -f "$_dg_tmp" "$DPI_OUT"
-	rm -f "$_dg_tmp"
+	_dg_tmp="$(mktemp "$DPI_OUT.XXXXXX" 2>/dev/null)" || return 1
+	if ! printf '%s\n' "$_dg_json" > "$_dg_tmp" || ! mv -f "$_dg_tmp" "$DPI_OUT"; then
+		rm -f "$_dg_tmp" 2>/dev/null || true
+		return 1
+	fi
 	dpi_history_add "{\"time\":$_dg_now,\"checked\":$((_dg_ok + _dg_dns + _dg_sni + _dg_ip + _dg_unc)),\"ok\":$_dg_ok,\"dns_poisoned\":$_dg_dns,\"sni_filtered\":$_dg_sni,\"ip_blocked\":$_dg_ip,\"unclear\":$_dg_unc}"
 	log "dpi: $_dg_ok ok, $_dg_dns dns, $_dg_sni sni, $_dg_ip ip, $_dg_unc unclear"
 	printf '%s\n' "$_dg_json"
@@ -346,7 +394,11 @@ cmd_diagnose() {
 }
 
 cmd_status() {
-	if [ -s "$DPI_OUT" ]; then cat "$DPI_OUT"; else printf '{"summary":{"checked":0},"recommend":{"fragment":0},"advice":[],"results":[]}\n'; fi
+	if [ -f "$DPI_OUT" ] && [ ! -L "$DPI_OUT" ] && [ -s "$DPI_OUT" ] && dpi_json_query fragment "$DPI_OUT" >/dev/null 2>&1; then
+		cat "$DPI_OUT"
+	else
+		printf '{"summary":{"checked":0},"recommend":{"fragment":0},"advice":[],"results":[]}\n'
+	fi
 }
 
 # The last measurements, oldest first, as a JSON array: what tells a filter
@@ -354,19 +406,22 @@ cmd_status() {
 cmd_history() {
 	printf '['
 	_hy_sep=""
-	if [ -s "$DPI_HIST" ]; then
-		while IFS= read -r _hy_l; do
-			[ -n "$_hy_l" ] || continue
-			printf '%s%s' "$_hy_sep" "$_hy_l"
-			_hy_sep=","
-		done < "$DPI_HIST"
+	if [ -f "$DPI_HIST" ] && [ ! -L "$DPI_HIST" ]; then
+		_hy_size="$(head -c 16385 "$DPI_HIST" 2>/dev/null | wc -c | tr -d ' \t')"
+		case "$_hy_size" in ''|*[!0-9]*) _hy_size=16385 ;; esac
+		if [ "$_hy_size" -le 16384 ]; then
+			awk 'length($0) <= 256 && $0 ~ /^\{"time":[0-9]+,"checked":[0-9]+,"ok":[0-9]+,"dns_poisoned":[0-9]+,"sni_filtered":[0-9]+,"ip_blocked":[0-9]+,"unclear":[0-9]+\}$/ { print }' "$DPI_HIST" 2>/dev/null | tail -n "$DPI_HIST_MAX" | while IFS= read -r _hy_l; do
+				printf '%s%s' "$_hy_sep" "$_hy_l"
+				_hy_sep=","
+			done
+		fi
 	fi
 	printf ']\n'
 }
 
 # Only what the last measurement found, and only switching something on.
 cmd_apply() {
-	if [ ! -s "$DPI_OUT" ]; then
+	if [ ! -f "$DPI_OUT" ] || [ -L "$DPI_OUT" ] || [ ! -s "$DPI_OUT" ]; then
 		printf '{"ok":false,"error":"No measurement has been made yet."}\n'
 		return 1
 	fi
@@ -410,16 +465,61 @@ cmd_apply() {
 # changed something and the tunnel is running, so the setting is read.
 DPI_STRIKES="$ZGZ_RUN/dpi.strikes"
 
+# State in /var/run is normally private to root; these path checks also fail
+# closed in standalone test harnesses or deployments with unusual permissions.
+dpi_strikes_read() {
+	local _dsr_size _dsr_n
+	[ -f "$DPI_STRIKES" ] && [ ! -L "$DPI_STRIKES" ] || { echo 0; return 0; }
+	_dsr_n="$(head -c 4 "$DPI_STRIKES" 2>/dev/null)"
+	[ "${#_dsr_n}" -le 3 ] || { echo 0; return 0; }
+	case "$_dsr_n" in ''|*[!0-9]*) echo 0; return 0 ;; esac
+	while [ "${_dsr_n#0}" != "$_dsr_n" ]; do _dsr_n="${_dsr_n#0}"; done
+	[ -n "$_dsr_n" ] || _dsr_n=0
+	[ "${#_dsr_n}" -le 2 ] || { echo 0; return 0; }
+	[ "$_dsr_n" -le 10 ] 2>/dev/null || { echo 0; return 0; }
+	echo "$_dsr_n"
+}
+
+dpi_strikes_write() {
+	local _dsw_tmp
+	_dsw_tmp="$(mktemp "$DPI_STRIKES.XXXXXX" 2>/dev/null)" || return 1
+	(umask 077; printf '%s\n' "$1" > "$_dsw_tmp") 2>/dev/null || {
+		rm -f "$_dsw_tmp" 2>/dev/null || true
+		return 1
+	}
+	if mv -f "$_dsw_tmp" "$DPI_STRIKES" 2>/dev/null; then return 0; fi
+	rm -f "$_dsw_tmp" 2>/dev/null || true
+	return 1
+}
+
+# Serialize automatic measurements and their state updates, as well as manual
+# diagnose/apply/history operations. A held lock is handled fail-closed; the
+# shared PID/start-tick lock protocol repairs only confirmed-dead owners.
+dpi_with_lock() {
+	local _dwl_rc
+	aether_lock_acquire "$DPI_LOCK" 0 || { echo 'DPI operation is busy.' >&2; return 1; }
+	"$@"; _dwl_rc=$?
+	aether_lock_release "$DPI_LOCK" || true
+	return "$_dwl_rc"
+}
+
 cmd_auto() {
 	if [ "$(cfg_bool dpi_auto 0)" != 1 ]; then
 		printf '{"ok":true,"auto":"off"}\n'
 		return 0
 	fi
-	_au_need="$(cfg dpi_auto_confirm 2)"
-	case "$_au_need" in ''|*[!0-9]*) _au_need=2 ;; esac
-	[ "$_au_need" -ge 1 ] 2>/dev/null || _au_need=2
-	[ "$_au_need" -le 10 ] || _au_need=10
+	if ! aether_lock_acquire "$DPI_LOCK" 0; then
+		printf '{"ok":true,"auto":"busy"}\n'
+		return 0
+	fi
+	cmd_auto_run
+	_au_rc=$?
+	aether_lock_release "$DPI_LOCK" || true
+	return "$_au_rc"
+}
 
+cmd_auto_run() {
+	_au_need="$(dpi_confirm_normalize "$(cfg dpi_auto_confirm 2)")"
 	if ! cmd_diagnose >/dev/null 2>&1; then
 		rm -f "$DPI_STRIKES"
 		printf '{"ok":false,"error":"The measurement could not be made."}\n'
@@ -436,18 +536,23 @@ cmd_auto() {
 		return 0
 	fi
 
-	_au_n="$(cat "$DPI_STRIKES" 2>/dev/null)"
-	case "$_au_n" in ''|*[!0-9]*) _au_n=0 ;; esac
+	_au_n="$(dpi_strikes_read)"
 	_au_n=$((_au_n + 1))
 	if [ "$_au_n" -lt "$_au_need" ]; then
-		mkdir -p "$ZGZ_RUN" 2>/dev/null || true
-		printf '%s\n' "$_au_n" > "$DPI_STRIKES"
+		if ! dpi_strikes_write "$_au_n"; then
+			rm -f "$DPI_STRIKES" 2>/dev/null || true
+			printf '{"ok":false,"error":"Could not persist confirmation state."}\n'
+			return 1
+		fi
 		log "dpi: SNI filtering seen $_au_n of $_au_need times - waiting for confirmation"
 		printf '{"ok":true,"auto":"waiting","seen":%s,"need":%s}\n' "$_au_n" "$_au_need"
 		return 0
 	fi
 	rm -f "$DPI_STRIKES"
-	_au_apply_file="$ZGZ_RUN/dpi.apply.$$"
+	_au_apply_file="$(mktemp "$ZGZ_RUN/dpi.apply.XXXXXX" 2>/dev/null)" || {
+		printf '{"ok":false,"error":"Could not create a private apply result."}\n'
+		return 1
+	}
 	if cmd_apply > "$_au_apply_file"; then
 		_au_res="$(cat "$_au_apply_file" 2>/dev/null)"
 	else
@@ -465,10 +570,10 @@ cmd_auto() {
 }
 
 case "${1:-}" in
-	diagnose) shift; cmd_diagnose "$@" ;;
+	diagnose) shift; dpi_with_lock cmd_diagnose "$@" ;;
 	status) cmd_status ;;
-	apply) cmd_apply ;;
+	apply) dpi_with_lock cmd_apply ;;
 	auto) cmd_auto ;;
-	history) cmd_history ;;
+	history) dpi_with_lock cmd_history ;;
 	*) echo "usage: $0 diagnose [domain ...]|status|apply|auto|history" >&2; exit 1 ;;
 esac
