@@ -48,7 +48,14 @@ fn loss_above_basis_point_range_is_rejected() {
     let result = Command::new(env!("CARGO_BIN_EXE_zgz-adaptive"))
         .env("ZGZ_ADAPTIVE_STATE", &state)
         .env("ZGZ_ADAPTIVE_ALLOWED", "authorized-profile")
-        .args(["observe", "authorized-profile", "success", "100", "10001", "none"])
+        .args([
+            "observe",
+            "authorized-profile",
+            "success",
+            "100",
+            "10001",
+            "none",
+        ])
         .output()
         .expect("run loss range validation case");
     assert!(!result.status.success());
@@ -84,7 +91,14 @@ fn invalid_observation_does_not_create_state_or_lock() {
     let result = Command::new(env!("CARGO_BIN_EXE_zgz-adaptive"))
         .env("ZGZ_ADAPTIVE_STATE", &state)
         .env("ZGZ_ADAPTIVE_ALLOWED", "authorized-profile")
-        .args(["observe", "../escape", "success", "not-a-number", "0", "none"])
+        .args([
+            "observe",
+            "../escape",
+            "success",
+            "not-a-number",
+            "0",
+            "none",
+        ])
         .output()
         .expect("run validation case");
     assert!(!result.status.success());

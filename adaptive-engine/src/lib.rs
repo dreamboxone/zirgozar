@@ -92,8 +92,8 @@ impl ProfileStats {
         }
         let reliability = ((self.successes.saturating_add(1) as u128 * 1_000_000)
             / (self.trials.saturating_add(2) as u128)) as i64;
-        let reliability_confidence = (self.trials.saturating_mul(1000)
-            / self.trials.saturating_add(4)) as i64;
+        let reliability_confidence =
+            (self.trials.saturating_mul(1000) / self.trials.saturating_add(4)) as i64;
         let reliability = reliability * reliability_confidence / 1000;
 
         // Latency and loss affect rank, but cannot overwhelm repeated verified
@@ -121,8 +121,7 @@ fn ewma_u16(old: u16, sample: u16, first_sample: bool) -> u16 {
     }
     let old = u32::from(old);
     let sample = u32::from(sample);
-    ((old * (EWMA_DENOMINATOR as u32 - 1) + u32::from(sample))
-        / EWMA_DENOMINATOR as u32) as u16
+    ((old * (EWMA_DENOMINATOR as u32 - 1) + u32::from(sample)) / EWMA_DENOMINATOR as u32) as u16
 }
 
 fn ucb_bonus_milli(total: u64, trials: u64) -> i64 {
@@ -130,8 +129,7 @@ fn ucb_bonus_milli(total: u64, trials: u64) -> i64 {
     // u128 intermediates prevent overflow for validated bounded observations.
     let total = total.max(1).min(MAX_TRIALS);
     let trials = trials.max(1).min(MAX_TRIALS);
-    let ratio_milli = ((total.saturating_add(1) as u128 * 1000)
-        / trials.saturating_add(1) as u128)
+    let ratio_milli = ((total.saturating_add(1) as u128 * 1000) / trials.saturating_add(1) as u128)
         .min(1_000_000) as u64;
     integer_sqrt(ratio_milli).min(10_000) as i64 * 500
 }
@@ -279,13 +277,20 @@ impl EngineState {
             let latency = parse_bounded(fields[3], u64::from(u32::MAX))? as u32;
             let loss = parse_bounded(fields[4], 10_000)? as u16;
             let streak = parse_bounded(fields[5], u64::from(u16::MAX))? as u16;
-            if state.profiles.insert(id.to_owned(), ProfileStats {
-                trials,
-                successes,
-                latency_ewma_ms: latency,
-                loss_ewma_basis_points: loss,
-                failure_streak: streak,
-            }).is_some() {
+            if state
+                .profiles
+                .insert(
+                    id.to_owned(),
+                    ProfileStats {
+                        trials,
+                        successes,
+                        latency_ewma_ms: latency,
+                        loss_ewma_basis_points: loss,
+                        failure_streak: streak,
+                    },
+                )
+                .is_some()
+            {
                 return Err(StateError::InvalidFormat);
             }
         }
@@ -331,9 +336,18 @@ pub fn classify(samples: &[Observation]) -> FailureKind {
     if samples.len() < 3 {
         return FailureKind::Unknown;
     }
-    let dns = samples.iter().filter(|sample| sample.failure == FailureKind::Dns).count();
-    let reset = samples.iter().filter(|sample| sample.failure == FailureKind::Reset).count();
-    let timeout = samples.iter().filter(|sample| sample.failure == FailureKind::Timeout).count();
+    let dns = samples
+        .iter()
+        .filter(|sample| sample.failure == FailureKind::Dns)
+        .count();
+    let reset = samples
+        .iter()
+        .filter(|sample| sample.failure == FailureKind::Reset)
+        .count();
+    let timeout = samples
+        .iter()
+        .filter(|sample| sample.failure == FailureKind::Timeout)
+        .count();
     // Require a cause to explain a majority of all samples, not merely a
     // majority of the (possibly tiny) subset that failed.
     let majority = samples.len() / 2 + samples.len() % 2;
@@ -368,7 +382,10 @@ mod tests {
             EngineState::decode("ZGZAE1\na\tnope\t0\t0\t0\t0\n"),
             Err(StateError::InvalidNumber)
         );
-        assert_eq!(validate_profile_id("../../tmp/run"), Err(StateError::InvalidProfileId));
+        assert_eq!(
+            validate_profile_id("../../tmp/run"),
+            Err(StateError::InvalidProfileId)
+        );
         assert_eq!(validate_profile_id(""), Err(StateError::InvalidProfileId));
         assert_eq!(
             EngineState::decode("ZGZAE1\na\t2\t3\t0\t0\t0\n"),
@@ -389,7 +406,10 @@ mod tests {
                 .expect("valid id");
         }
         state
-            .observe("primary", &observation(false, 500, 1000, FailureKind::Timeout))
+            .observe(
+                "primary",
+                &observation(false, 500, 1000, FailureKind::Timeout),
+            )
             .expect("valid id");
         let stats = state.stats("primary").expect("known profile");
         assert_eq!(stats.trials, 5);
@@ -413,11 +433,15 @@ mod tests {
     fn promotes_only_repeatedly_verified_candidate_and_has_hysteresis() {
         let mut state = EngineState::default();
         for _ in 0..2 {
-            state.observe("stable", &observation(true, 80, 0, FailureKind::None)).expect("id");
+            state
+                .observe("stable", &observation(true, 80, 0, FailureKind::None))
+                .expect("id");
         }
         assert_eq!(state.recommend(Some("stable"), 0), None);
         for _ in 0..3 {
-            state.observe("stable", &observation(true, 80, 0, FailureKind::None)).expect("id");
+            state
+                .observe("stable", &observation(true, 80, 0, FailureKind::None))
+                .expect("id");
             state
                 .observe("alternate", &observation(true, 100, 100, FailureKind::None))
                 .expect("id");
@@ -432,9 +456,14 @@ mod tests {
     fn disallowed_profiles_are_removed_before_a_recommendation() {
         let mut state = EngineState::default();
         for _ in 0..4 {
-            state.observe("allowed", &observation(true, 100, 0, FailureKind::None)).expect("id");
             state
-                .observe("revoked", &observation(false, 5000, 9000, FailureKind::Reset))
+                .observe("allowed", &observation(true, 100, 0, FailureKind::None))
+                .expect("id");
+            state
+                .observe(
+                    "revoked",
+                    &observation(false, 5000, 9000, FailureKind::Reset),
+                )
                 .expect("id");
         }
         state.retain_allowed(&["allowed".to_owned()]);
@@ -446,25 +475,35 @@ mod tests {
     fn repeated_failures_lower_candidate_and_classifier_stays_uncertain() {
         let mut state = EngineState::default();
         for _ in 0..4 {
-            state.observe("bad", &observation(false, 5000, 9000, FailureKind::Reset)).expect("id");
-            state.observe("good", &observation(true, 100, 0, FailureKind::None)).expect("id");
+            state
+                .observe("bad", &observation(false, 5000, 9000, FailureKind::Reset))
+                .expect("id");
+            state
+                .observe("good", &observation(true, 100, 0, FailureKind::None))
+                .expect("id");
         }
         assert_eq!(state.recommend(Some("bad"), 0), Some("good".to_owned()));
         assert_eq!(
             classify(&[observation(false, 1000, 1000, FailureKind::Reset)]),
             FailureKind::Unknown
         );
-        assert_eq!(classify(&[
-            observation(false, 1000, 1000, FailureKind::Reset),
-            observation(false, 1000, 1000, FailureKind::Reset),
-            observation(true, 100, 0, FailureKind::None),
-        ]), FailureKind::Reset);
-        assert_eq!(classify(&[
-            observation(false, 1000, 1000, FailureKind::Reset),
-            observation(false, 1000, 1000, FailureKind::Dns),
-            observation(true, 100, 0, FailureKind::None),
-            observation(true, 100, 0, FailureKind::None),
-        ]), FailureKind::Unknown);
+        assert_eq!(
+            classify(&[
+                observation(false, 1000, 1000, FailureKind::Reset),
+                observation(false, 1000, 1000, FailureKind::Reset),
+                observation(true, 100, 0, FailureKind::None),
+            ]),
+            FailureKind::Reset
+        );
+        assert_eq!(
+            classify(&[
+                observation(false, 1000, 1000, FailureKind::Reset),
+                observation(false, 1000, 1000, FailureKind::Dns),
+                observation(true, 100, 0, FailureKind::None),
+                observation(true, 100, 0, FailureKind::None),
+            ]),
+            FailureKind::Unknown
+        );
     }
 
     #[test]
@@ -472,7 +511,10 @@ mod tests {
         let mut state = EngineState::default();
         for index in 0..MAX_PROFILES {
             state
-                .observe(&format!("p{index}"), &observation(true, 1, 0, FailureKind::None))
+                .observe(
+                    &format!("p{index}"),
+                    &observation(true, 1, 0, FailureKind::None),
+                )
                 .expect("id");
         }
         assert_eq!(
@@ -484,7 +526,12 @@ mod tests {
             successes: MAX_TRIALS,
             ..ProfileStats::default()
         };
-        stats.observe(&observation(false, u32::MAX, u16::MAX, FailureKind::Unknown));
+        stats.observe(&observation(
+            false,
+            u32::MAX,
+            u16::MAX,
+            FailureKind::Unknown,
+        ));
         assert!(stats.trials <= MAX_TRIALS);
         assert!(stats.successes <= stats.trials);
         assert!(stats.loss_ewma_basis_points <= 10_000);

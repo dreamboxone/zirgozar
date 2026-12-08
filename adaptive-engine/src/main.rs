@@ -95,8 +95,7 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "usage: zgz-adaptive observe|recommend|status; see README for syntax"
-                    .into(),
+                "usage: zgz-adaptive observe|recommend|status; see README for syntax".into(),
             );
         }
     }
