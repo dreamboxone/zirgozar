@@ -189,8 +189,7 @@ jobs:
     # Pure-shell regression suites driven by the rig mocks. They need no router,
     # no OpenWrt uci/jshn and no real network, so they run on a plain runner and
     # cover the transactional DPI apply, the trend verdict and the lock/state
-    # lifecycle directly. They also run with BusyBox awk and BusyBox sh, which
-    # is what a router actually has.
+    # lifecycle directly.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -198,14 +197,33 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y busybox
-      - name: DPI transactional apply suite
-        run: sh test/test-dpi-transactional.sh
-      - name: DPI trend suite (dash awk, BusyBox awk, BusyBox sh)
+      - name: DPI, trend and aether shell suites
         run: |
-          sh test/test-dpi-trend.sh
           mkdir -p "$RUNNER_TEMP/bbin"
           printf '#!/bin/sh\nexec busybox awk "$@"\n' > "$RUNNER_TEMP/bbin/awk"
           chmod +x "$RUNNER_TEMP/bbin/awk"
-          PATH="$RUNNER_TEMP/bbin:$PATH" busybox sh test/test-dpi-trend.sh
-      - name: Aether state and lock suite
-        run: sh test/test-aether-state.sh
+          rc=0
+          # Every suite runs, and every failing assertion is surfaced through the
+          # API as an annotation: the raw job log is not always retrievable, and
+          # an annotation names the check that failed instead of only the shell.
+          run_suite() {
+            name="$1"
+            shift
+            log="$RUNNER_TEMP/$name.log"
+            if "$@" > "$log" 2>&1; then
+              cat "$log"
+              return 0
+            fi
+            cat "$log"
+            while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              line="${line//$'\r'/'%0D'}"
+              printf '::error file=%s::%s\n' "$name" "$line"
+            done < <(grep -E 'FAIL|Error|error|not found' "$log" || true)
+            rc=1
+          }
+          run_suite dpi-transactional sh test/test-dpi-transactional.sh
+          run_suite dpi-trend sh test/test-dpi-trend.sh
+          PATH="$RUNNER_TEMP/bbin:$PATH" run_suite dpi-trend-busybox busybox sh test/test-dpi-trend.sh
+          run_suite aether-state sh test/test-aether-state.sh
+          exit "$rc"
