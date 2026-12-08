@@ -524,6 +524,7 @@ $_aclnat"
 			_natrules="$_natrules		iifname != { $_iflist } return
 		meta mark & 0xff == $BYPASS return
 		ip6 daddr @reserved6 return
+		ip6 daddr @iran6 return
 		meta l4proto ipv6-icmp icmpv6 type echo-request counter redirect
 "
 		fi
@@ -1152,14 +1153,22 @@ ir_cidrs() {
 	if uci -q show zirgozar 2>/dev/null | grep -q '=shunt_rules$'; then
 		return 0
 	fi
-	ks_ir_cidrs | grep -v : || true
+	ks_ir_cidrs
 }
 
 ir_nft_set() {
-	printf '\tset iran4 {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\tauto-merge\n'
-	_ir_elements="$(ir_cidrs | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }')"
-	[ -z "$_ir_elements" ] || printf '\t\telements = { %s }\n' "$_ir_elements"
-	printf '\t}\n'
+	local ranges family elements
+	ranges="$(ir_cidrs)"
+	for family in 4 6; do
+		elements="$(printf '%s\n' "$ranges" | ir_nft_elements "$family")"
+		printf '\tset iran%s {\n\t\ttype ipv%s_addr\n\t\tflags interval\n\t\tauto-merge\n' "$family" "$family"
+		[ -z "$elements" ] || printf '\t\telements = { %s }\n' "$elements"
+		printf '\t}\n'
+	done
+}
+
+ir_nft_elements() {
+	awk -v family="$1" 'NF && (index($0, ":") > 0) == (family == 6) { printf "%s%s", (n++ ? ", " : ""), $0 }'
 }
 
 ir_nft_return() {
@@ -1173,17 +1182,25 @@ ir_nft_return() {
 	_ir_ports="$(printf '%s' "$_ir_ports" | tr ',' '\n' | sort -un | awk '{ printf "%s%s", (NR > 1 ? "," : ""), $0 }')"
 	printf '\t\tip daddr @iran4 meta l4proto { tcp, udp } th dport != { %s } counter return\n' "$_ir_ports"
 	printf '\t\tip daddr @iran4 meta l4proto icmp counter return\n'
+	if [ "$ipv6_mode" = proxy ]; then
+		printf '\t\tip6 daddr @iran6 meta l4proto { tcp, udp } th dport != { %s } counter return\n' "$_ir_ports"
+		printf '\t\tip6 daddr @iran6 meta l4proto ipv6-icmp counter return\n'
+	fi
 }
 
 ir_nft_sync() {
 	[ "$(firewall_backend)" = nft ] || return 0
-	_ir_elements="$(ir_cidrs | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }')"
-	# Both live sets change in one transaction; failed updates keep the old sets.
+	local ranges family table elements
+	ranges="$(ir_cidrs)"
+	# Update all installed country sets in one transaction.
 	{
-		for _ir_table in "$TABLE" "$LOCAL_TABLE"; do
-			nft list set inet "$_ir_table" iran4 >/dev/null 2>&1 || continue
-			printf 'flush set inet %s iran4\n' "$_ir_table"
-			[ -z "$_ir_elements" ] || printf 'add element inet %s iran4 { %s }\n' "$_ir_table" "$_ir_elements"
+		for family in 4 6; do
+			elements="$(printf '%s\n' "$ranges" | ir_nft_elements "$family")"
+			for table in "$TABLE" "$LOCAL_TABLE"; do
+				nft list set inet "$table" "iran$family" >/dev/null 2>&1 || continue
+				printf 'flush set inet %s iran%s\n' "$table" "$family"
+				[ -z "$elements" ] || printf 'add element inet %s iran%s { %s }\n' "$table" "$family" "$elements"
+			done
 		done
 		:
 	} | nft -f - || { warn "could not refresh the country firewall sets"; return 1; }

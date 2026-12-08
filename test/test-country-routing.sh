@@ -14,9 +14,10 @@ for file in geoip.dat geosite.dat; do
  fi
 done
 rig_set geo_dir "$RIG/etc/geo"
-printf '192.0.2.0/24\n' > "$RIG/etc/ks-ir.list"
-printf '198.51.100.0/24\n' > "$RIG/etc/ks-ru.list"
-printf '203.0.113.0/24\n' > "$RIG/etc/ks-cn.list"
+printf '192.0.2.0/24\n2001:db8:1::/48\n' > "$RIG/etc/ks-ir.list"
+printf '198.51.100.0/24\n2001:db8:2::/48\n' > "$RIG/etc/ks-ru.list"
+printf '203.0.113.0/24\n2001:db8:3::/48\n' > "$RIG/etc/ks-cn.list"
+rig_set ipv6 proxy
 
 for mask in 0 1 2 3 4 5 6 7; do
  rig_set route_ir "$((mask & 1))"
@@ -41,7 +42,9 @@ for bit, country, cidr in [(0, 'ir', '192.0.2.0/24'), (1, 'ru', '198.51.100.0/24
     assert any(f'geoip:{country}' in r.get('ip', []) and r.get('outboundTag') == 'direct' for r in rules) == enabled
     assert any(f'geosite:{site}' in s.get('domains', []) for s in dns) == enabled
     assert (cidr in firewall) == enabled, (mask, country, 'firewall')
+    assert (f'2001:db8:{bit + 1}::/48' in firewall) == enabled, (mask, country, 'IPv6 firewall')
     assert (cidr in killswitch) == enabled, (mask, country, 'kill switch')
+assert 'ip6 daddr @iran6 meta l4proto { tcp, udp }' in firewall
 PY
  then ok "country combination $mask: routing, direct DNS, firewall and Kill switch agree"
  else bad "country combination $mask is inconsistent"

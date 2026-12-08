@@ -22,7 +22,9 @@ ip6tables() { printf 'IPv6 ' >> "$ZGZ_RUN/iptables.calls"; iptables "$@"; }
 lan_devices() { echo br-lan; }
 nft() {
  case "$*" in
-  '-f -') _rules=$(cat); case "$_rules" in *'add table inet zirgozar_ir'*) printf '%s\n' "$_rules" > "$ZGZ_RUN/ir-guard.nft" ;; *) printf '%s\n' "$_rules" > "$ZGZ_RUN/guard.nft" ;; esac; echo guard >> "$ZGZ_RUN/events"; [ "$DNS_TEST" != install-fail ] ;;
+  '-f -') cat > "$ZGZ_RUN/guard.nft"; echo guard >> "$ZGZ_RUN/events"; [ "$DNS_TEST" != install-fail ] ;;
+  'list table inet zirgozar_ir') [ -f "$ZGZ_RUN/legacy-domain-table" ] ;;
+  'delete table inet zirgozar_ir') rm -f "$ZGZ_RUN/legacy-domain-table" ;;
   'list chain inet zirgozar_dns dnsmasq_out') [ "$DNS_TEST" != verify-fail ] ;;
   *) return 0 ;;
  esac
@@ -262,6 +264,7 @@ splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
 grep -q '/aparat.com/example.ir/ir/192.0.2.53#53' "$splitfile" && ok 'only Iranian zones have the direct upstream' || bad 'Iranian upstream missing'
 check "$(grep '^server=127' "$RIG/run/split.conf")" 'server=127.0.0.1#1053' 'foreign upstream remains core-only'
 if grep -q 'cloudflare.com' "$splitfile"; then bad 'foreign zone entered direct list'; else ok 'foreign names have no direct fallback'; fi
+if grep -q '^nftset=' "$splitfile"; then bad 'shared DNS addresses bypass the core by default'; else ok 'Iranian DNS remains split without learning shared addresses'; fi
 printf 'meedc.net\n' >> "$RIG/etc/ir-domains.list"
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
 splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
@@ -292,25 +295,13 @@ grep -q 'meta skuid 32769 ip daddr 192.0.2.53' "$RIG/run/guard.nft" && ok 'only 
 if command -v nft >/dev/null 2>&1; then
  if nft --check -f "$RIG/run/guard.nft" > "$RIG/nft.err" 2>&1; then ok 'split DNS mark and guard parse'; else bad "split guard: $(head -2 "$RIG/nft.err")"; fi
 fi
-grep -q 'priority -151' "$RIG/run/ir-guard.nft" && ok 'domain addresses bypass interception before mangle' || bad 'domain bypass hook missing'
-grep -q 'flags timeout; timeout 10m; size 65536' "$RIG/run/ir-guard.nft" && ok 'learned addresses have a bounded lifetime' || bad 'learned addresses do not expire'
-grep -q 'delete table inet zirgozar_ir' "$RIG/run/ir-guard.nft" && ok 'first apply replaces the old permanent set' || bad 'old permanent set was retained'
-grep -q '8.8.8.8' "$RIG/run/ir-guard.nft" && ok 'known encrypted DNS endpoints stay outside domain bypass' || bad 'encrypted DNS endpoints can bypass interception'
-if command -v nft >/dev/null 2>&1; then
- if nft --check -f "$RIG/run/ir-guard.nft" > "$RIG/nft.err" 2>&1; then ok 'persistent domain set and rules parse'; else bad "domain rules: $(head -2 "$RIG/nft.err")"; fi
+touch "$RIG/run/legacy-domain-table" "$RIG/run/ir-domains.applied"
+run_dns success || bad 'cleanup of old domain bypass failed'
+if [ -e "$RIG/run/legacy-domain-table" ] || [ -e "$RIG/run/ir-domains.applied" ]; then
+ bad 'legacy DNS-learned routes remain active'
+else
+ ok 'legacy DNS-learned routes are removed'
 fi
-run_dns success || bad 'reapplying unchanged split DNS failed'
-if grep -q 'flush set\|delete table' "$RIG/run/ir-guard.nft"; then bad 'unchanged settings discard live mappings'; else ok 'unchanged settings retain live mappings'; fi
-rig_set direct_domain 'domain:added.example'
-run_dns success || bad 'changing direct domains failed'
-grep -q 'delete table inet zirgozar_ir' "$RIG/run/ir-guard.nft" && ok 'changed direct domains remove old learned addresses' || bad 'old learned addresses survived a direct domain change'
-printf 'other.ir\n' >> "$RIG/etc/ir-domains.list"
-run_dns success || bad 'updating Iranian zones failed'
-grep -q 'delete table inet zirgozar_ir' "$RIG/run/ir-guard.nft" && ok 'updated zone data removes old learned addresses' || bad 'old learned addresses survived a zone list change'
-rig_set encrypted_dns_policy strict
-rig_set dns_guard_ports '1853 8853'
-run_dns success || bad 'strict split DNS failed'
-grep -q 'th dport != { 53,853,1853,5353,8853 }' "$RIG/run/ir-guard.nft" && ok 'domain bypass preserves strict DNS ports' || bad 'domain bypass overrides strict DNS ports'
 rig_set route_ir 0
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split-off.conf"
 if grep -q '^conf-file=' "$RIG/run/split-off.conf"; then bad 'disabled split retains direct zones'; else ok 'disabling Iran split removes direct DNS zones'; fi

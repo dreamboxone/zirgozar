@@ -695,8 +695,7 @@ body.pwp-active .zgz-secret-group>input{min-inline-size:0}
 .mk .pwp-node-message .pwp-note{display:block;white-space:nowrap;overflow-x:auto;max-width:100%;margin:0}
 .mk .pwp-node-message[dir=rtl]>.td,.mk .pwp-node-message[dir=rtl] .pwp-note{direction:rtl;text-align:right!important}
 .mk .pwp-node-message[dir=ltr]>.td,.mk .pwp-node-message[dir=ltr] .pwp-note{direction:ltr;text-align:left!important}
-/* A core tile's title is the word and the core's name, on one line. */
-#pwp-core-t,#pwp-bridge-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pwp-bridge-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mk-grid.pwp-status-row{grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));align-items:stretch;width:100%;max-width:var(--dashboard-width,1240px);margin-inline:auto}
 .pwp-status-row .mk-card{margin-bottom:0;padding:16px}
 .pwp-status-row .mk-metric{min-width:0;padding:16px;display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:56px minmax(72px,1fr);gap:12px;align-items:center}
@@ -710,9 +709,12 @@ body.pwp-active .zgz-secret-group>input{min-inline-size:0}
 .pwp-status-card #pwp-state{margin-inline-start:auto}
 .pwp-status-card #pwp-state .mk-chip{text-shadow:0 2px 4px color-mix(in srgb,currentColor 25%,transparent)}
 .mk-dark .pwp-status-card #pwp-state .mk-chip{text-shadow:0 2px 5px color-mix(in srgb,currentColor 40%,transparent)}
-.pwp-status-row #pwp-core-t{position:relative;overflow:visible}
-#pwp-core-v{text-shadow:0 2px 4px color-mix(in srgb,currentColor 25%,transparent)}
-.pwp-core-version{position:absolute;top:100%;inset-inline-start:0;margin-top:6px;font-size:12px;font-weight:400;color:var(--muted);direction:ltr;text-align:start}
+.pwp-status-row #pwp-core{grid-template-columns:minmax(0,1fr);grid-template-rows:56px auto minmax(72px,1fr)}
+#pwp-core-details{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.pwp-core-role{font-weight:700;color:var(--muted)}
+.pwp-core-name{color:var(--ink)}
+.pwp-status-row #pwp-core-v{grid-row:3;text-shadow:0 2px 4px color-mix(in srgb,currentColor 25%,transparent)}
+.pwp-core-version{font-size:12px;font-weight:400;color:var(--muted)}
 .pwp-status-card>div>.mk-row{margin-top:4px!important;margin-bottom:4px!important}
 .pwp-status-card .mk-row{flex-wrap:wrap}
 .pwp-status-card .mk-btn{white-space:normal}

@@ -334,8 +334,11 @@ function tile(id, ico, colour, title, value, onclick) {
 	]);
 }
 
-function coreName(n) {
+function coreName(n, path) {
 	n = String(n || 'xray');
+	if (n === 'xray' && /(?:^|\/)xray-patterniha$/.test(path || ''))
+		return _('Xray (patterniha)');
+	if (n === 'openvpn') return 'OpenVPN';
 	return n == 'xray' ? 'Xray' : n;
 }
 
@@ -415,13 +418,36 @@ function ispToggle() {
 	return button;
 }
 
-function coreTile(id, word, name, version, running) {
-	var t = byId(id + '-t'), v = byId(id + '-v'), box = byId(id);
-	var title = word + ' ' + name;
-	if (t) t.textContent = title;
-	if (box) box.setAttribute('title', title + (version ? ' (' + version + ')' : ''));
-	if (t && version)
-		t.appendChild(E('div', { 'class': 'pwp-core-version' }, version));
+function coreDetails(label, name, version) {
+	var details = E('div', {}, [
+		E('div', { 'class': 'pwp-core-role' }, label),
+		E('div', { 'class': 'pwp-core-name' }, [ E('bdi', {}, name) ])
+	]);
+	if (version) details.appendChild(E('div', { 'class': 'pwp-core-version' }, [ E('bdi', { dir: 'ltr' }, version) ]));
+	return details;
+}
+
+function coreCard() {
+	return E('div', { 'id': 'pwp-core', 'class': 'mk-metric pwp-shortcut-card' }, [
+		E('div', { 'class': 'pwp-usage-title' }, [
+			E('span', { 'class': 'mk-metric-ico', 'style': '--accent:#3b82f6' }, pui.icon('cpu')),
+			E('span', {}, _('Core'))
+		]),
+		E('div', { 'id': 'pwp-core-details' }),
+		E('div', { 'id': 'pwp-core-v', 'class': 'mk-big' }, '-'),
+		shortcut('update', _('Go to core installation'), 'pwp-cores')
+	]);
+}
+
+function coreTile(name, version, running, tunnel) {
+	var details = byId('pwp-core-details'), v = byId('pwp-core-v'), box = byId('pwp-core');
+	if (details) {
+		details.textContent = '';
+		details.appendChild(coreDetails(_('Traffic routing core'), name, version));
+		details.appendChild(coreDetails(_('VPN core'), tunnel ? coreName(tunnel.bridge) : (running ? name : '-'),
+			tunnel ? tunnel.bridge_version : (running ? version : '')));
+	}
+	if (box) box.setAttribute('title', _('Core') + ' ' + name + (version ? ' (' + version + ')' : ''));
 	if (v) {
 		v.className = 'mk-big ' + (running == null ? '' : (running ? 'mk-on' : 'mk-bad'));
 		v.textContent = running == null ? _('Status unavailable') : (running ? _('RUNNING') : _('NOT RUNNING'));
@@ -476,11 +502,8 @@ function renderState(st) {
 		                : _('Iran split is on, but the routing data is missing'))
 		: _('Everything goes through the tunnel'));
 
-	/* The core: its name beside the word, on
-	   one line, and under it whether it is running, in green or in red. The
-	   version is there when the pointer rests on the tile. */
-	coreTile('pwp-core', _('Core'), st.stale ? '-' : coreName(st.core_name),
-		st.stale ? '' : st.core_version, st.stale ? null : st.core_running);
+	coreTile(st.stale ? '-' : coreName(st.core_name, st.core_running ? st.core_path : ''),
+		st.stale ? '' : st.core_version, st.stale ? null : st.core_running, !st.stale && st.bridge ? st : null);
 
 	/* Anything the user has to act on - and only that. The cross puts it away:
 	   a stored message is cleared, and one worked out fresh each time is
@@ -637,11 +660,8 @@ return baseclass.extend({
 		var selectedChecks = checksites.selected(uci.get('zirgozar', 'config', 'connection_check_sites'),
 			uci.get('zirgozar', 'config', 'connection_check_custom_title'), uci.get('zirgozar', 'config', 'connection_check_custom_url'));
 		var checkSettings = L.url('admin/services/zirgozar/appearance') + '#zgz-connection-check-settings';
-		var core = tile('pwp-core', pui.icon('cpu'), '#3b82f6', _('Core'), '-');
-		core.classList.add('pwp-shortcut-card');
-		core.appendChild(shortcut('update', _('Go to core installation'), 'pwp-cores'));
 		var tiles = E('div', { 'class': 'mk-grid mk-metrics pwp-status-row', 'style': 'margin-bottom:18px' }, [
-			core,
+			coreCard(),
 			E('section', { 'class': 'mk-card pwp-social-card', 'aria-label': _('Connection check') }, [
 				E('div', { 'class': 'pwp-usage-title' }, [E('span', { 'class': 'mk-metric-ico', 'style': '--accent:#3b82f6' }, pui.icon('globe')), E('span', {}, _('Connection check'))]),
 				shortcut('appearance', _('Connection check settings'), 'zgz-connection-check-settings'),

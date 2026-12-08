@@ -83,8 +83,7 @@ cmd_prepare() {
 }
 
 ir_servers() {
-	local target="$1" nftsets=0 name
-	dnsmasq --version 2>/dev/null | grep -q ' no-nftset' || nftsets=1
+	local target="$1" name
 	{
 		cat "$ZGZ_ETC/ir-domains.list"
 		printf 'ir\n'
@@ -92,12 +91,12 @@ ir_servers() {
 			case "$name" in domain:*) name="${name#domain:}" ;; *:*) continue ;; esac
 			printf '%s\n' "$name"
 		done
-	} | LC_ALL=C sort -u | awk -v target="$target" -v nftsets="$nftsets" '
+	} | LC_ALL=C sort -u | awk -v target="$target" '
 		/^[A-Za-z0-9][A-Za-z0-9.-]*$/ {
 			# Let the core resolve the root name. Keep the existing split for its subdomains.
 			if (tolower($0) == "meedc.net") $0 = "*.meedc.net"
 			# Bound bytes, not domain count: dnsmasq reads a limited line.
-			# Reserve room for either directive and its upstream/set suffix.
+			# Reserve room for the directive and its upstream suffix.
 			if(n && length(zones) + length($0) + length(target) + 41 > 900) {
 				emit(); zones=""; n=0
 			}
@@ -105,7 +104,6 @@ ir_servers() {
 		}
 		function emit() {
 			print "server=" zones "/" target
-			if(nftsets) print "nftset=" zones "/4#inet#zirgozar_ir#domains4"
 		}
 		END { if(n) emit() }
 	'

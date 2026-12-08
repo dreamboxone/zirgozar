@@ -23,12 +23,29 @@ function element(tag, attrs, children) {
 }
 let language = 'fa', requests = 0, finish;
 const storage = new Map();
-const api = new Function('rpc', 'i18n', 'pui', 'E', 'document', 'Node', 'window', 'uci', 'L', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn {statusMessage, badge, bindMainSwitch, mainSwitchChanged, syncMainSwitch, savedUsagePeriod, usageTotals, usageCard, socialCheck, check, line, shortcut, ispToggle, setEnabled: function(value) {usageEnabled=value;renderUsage();}, setScope: function(nodes) {scope=nodes;}, setTraffic: function(data) {usageData=data;renderUsage();}};')(
+const api = new Function('rpc', 'i18n', 'pui', 'E', 'document', 'Node', 'window', 'uci', 'L', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn {coreName, coreTile, coreCard, statusMessage, badge, bindMainSwitch, mainSwitchChanged, syncMainSwitch, savedUsagePeriod, usageTotals, usageCard, socialCheck, check, line, shortcut, ispToggle, setEnabled: function(value) {usageEnabled=value;renderUsage();}, setScope: function(nodes) {scope=nodes;}, setTraffic: function(data) {usageData=data;renderUsage();}};')(
 	{ declare: spec => spec.method === 'check' ? () => { requests++; return new Promise(resolve => { finish = resolve; }); } : () => Promise.resolve({}) },
 	{ tr: value => value, get: () => language }, { ms: value => value + ' ms', icon: name => element('span', {class:'mk-ico', name}, '') }, element, { getElementById: () => null, createTextNode: text => ({textContent:text}) }, class Node {},
 	{ requestAnimationFrame() {}, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } }, { get: () => '0' },
 	{ url: (...parts) => '/' + parts.join('/') }
 );
+assert.equal(api.coreName('xray', '/usr/libexec/zirgozar/xray-patterniha'), 'Xray (patterniha)');
+assert.equal(api.coreName('xray', '/usr/libexec/zirgozar/xray'), 'Xray');
+assert.equal(api.coreName('xray'), 'Xray');
+assert.equal(api.coreName('sing-box-lx', '/usr/libexec/zirgozar/sing-box-lx'), 'sing-box-lx');
+const coreCard = api.coreCard();
+api.setScope([coreCard]);
+api.coreTile('Xray (patterniha)', '26.12.1', true, { bridge: 'openvpn', bridge_version: '2.7.8' });
+assert.equal(coreCard.children[0].attrs.class, 'pwp-usage-title');
+assert.deepEqual(coreCard.children[0].children.map(el => el.textContent), ['', 'Core']);
+const details = coreCard.querySelector('#pwp-core-details');
+const coreRows = () => details.children.map(row => row.children.map(el => el.textContent));
+assert.deepEqual(coreRows(), [['Traffic routing core', 'Xray (patterniha)', '26.12.1'], ['VPN core', 'OpenVPN', '2.7.8']]);
+assert.equal(coreCard.querySelector('#pwp-core-v').textContent, 'RUNNING');
+api.coreTile('Xray', '26.12.1', true);
+assert.deepEqual(coreRows()[1], ['VPN core', 'Xray', '26.12.1']);
+api.coreTile('-', '', null);
+assert.deepEqual(coreRows(), [['Traffic routing core', '-'], ['VPN core', '-']]);
 const nodeShortcut = api.shortcut('settings', 'Choose node', 'cbi-zirgozar-config-node', true);
 const nodeRow = api.line('Node name', 'pwp-node', nodeShortcut);
 const nodeValue = nodeRow.children[1];

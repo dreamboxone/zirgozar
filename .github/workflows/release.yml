@@ -591,7 +591,8 @@ jobs:
           # A few hundred megabytes, fetched by every architecture at once:
           # downloads.openwrt.org has broken one such transfer off mid-way
           # over HTTP/2 (curl error 92), which --retry alone does not retry.
-          curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 10 \
+          curl -fsSL --http1.1 --connect-timeout 20 --max-time 180 \
+               --retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 540 \
                -o sdk.tar "$base/$name"
           mkdir -p sdk
           case "$name" in

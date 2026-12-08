@@ -2254,6 +2254,8 @@ var FA = {
 	'Only WARP nodes over MASQUE or with noize need it. Empty means this program’s own copy in the folder above.':
 		'فقط کانفیگ‌های وارپ با MASQUE یا با پوشش لازمش دارند. خالی یعنی نسخه خود این برنامه در پوشه بالا.',
 	'Xray (patterniha)': 'Xray (پترنیها)',
+	'Traffic routing core': 'هسته تفکیک ترافیک',
+	'VPN core': 'هسته فیلترشکن',
 	'Vwarp is warp-plus with WARP over MASQUE and noize; WARP nodes that use either need it. Xray (patterniha) is Xray that also carries VLESS and Trojan without TLS to public addresses - configs over Cloudflare’s plain-HTTP ports - which the official Xray refuses; installed beside it, it is used for those configs.':
 		'وی‌وارپ همان وارپ‌پلاس است به‌همراه ماسک و پوشش یا نویز. کانفیگ‌های وارپی که از این دو استفاده می‌کنند لازمش دارند. هسته پترنی‌ها نسخه‌ای از ایکس‌ری است که وی‌لس و تروجان بدون TLS را رد نمی‌کند.',
 	'This WARP node uses MASQUE or noize, which need Vwarp. Install it on the App Update page.':

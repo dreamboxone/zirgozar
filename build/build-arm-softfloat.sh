@@ -51,7 +51,9 @@ if [ "$name" = sing-box-lx ]; then
 else
 	target=armv7-unknown-linux-musleabi
 	sdk=openwrt-toolchain-25.12.5-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
-	curl -fsSL --retry 3 "https://downloads.openwrt.org/releases/25.12.5/targets/bcm53xx/generic/$sdk" -o "$work/$sdk"
+	curl -fsSL --http1.1 --connect-timeout 20 --max-time 180 \
+		--retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 540 \
+		"https://downloads.openwrt.org/releases/25.12.5/targets/bcm53xx/generic/$sdk" -o "$work/$sdk"
 	printf '%s  %s\n' 79ce8143304de300dba8b66cce77388cc33caac0fda558509618da9e54c5b3b0 "$work/$sdk" | sha256sum -c
 	mkdir "$work/toolchain"
 	tar --zstd -xf "$work/$sdk" -C "$work/toolchain" --strip-components=1
