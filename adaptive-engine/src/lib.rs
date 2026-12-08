@@ -121,14 +121,14 @@ fn ewma_u16(old: u16, sample: u16, first_sample: bool) -> u16 {
     }
     let old = u32::from(old);
     let sample = u32::from(sample);
-    ((old * (EWMA_DENOMINATOR as u32 - 1) + u32::from(sample)) / EWMA_DENOMINATOR as u32) as u16
+    ((old * (EWMA_DENOMINATOR as u32 - 1) + sample) / EWMA_DENOMINATOR as u32) as u16
 }
 
 fn ucb_bonus_milli(total: u64, trials: u64) -> i64 {
     // Integer square root of a conservative UCB term, avoiding a math crate.
     // u128 intermediates prevent overflow for validated bounded observations.
-    let total = total.max(1).min(MAX_TRIALS);
-    let trials = trials.max(1).min(MAX_TRIALS);
+    let total = total.clamp(1, MAX_TRIALS);
+    let trials = trials.clamp(1, MAX_TRIALS);
     let ratio_milli = ((total.saturating_add(1) as u128 * 1000) / trials.saturating_add(1) as u128)
         .min(1_000_000) as u64;
     integer_sqrt(ratio_milli).min(10_000) as i64 * 500
