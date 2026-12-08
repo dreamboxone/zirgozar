@@ -9,6 +9,9 @@ on:
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
       - 'test/test-dpi.sh'
+      - 'test/test-dpi-transactional.sh'
+      - 'test/test-adaptive-cross.sh'
+      - 'test/test-adaptive-dependencies.py'
       - '.github/workflows/adaptive-engine.yml'
   pull_request:
     paths:
@@ -18,6 +21,9 @@ on:
       - 'test/test-adaptive-install.sh'
       - 'test/rig.sh'
       - 'test/test-dpi.sh'
+      - 'test/test-dpi-transactional.sh'
+      - 'test/test-adaptive-cross.sh'
+      - 'test/test-adaptive-dependencies.py'
       - '.github/workflows/adaptive-engine.yml'
 
 permissions:
@@ -30,23 +36,27 @@ jobs:
       run:
         working-directory: adaptive-engine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Format
         run: cargo fmt --check
+      - name: Check committed dependency security floor
+        run: python3 ../test/test-adaptive-dependencies.py
+      - name: Check
+        run: cargo check --locked --all-targets
       - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Unit tests
-        run: cargo test --all-targets
+        run: cargo test --locked --all-targets
       - name: Dependency audit
         run: |
           cargo install cargo-audit --locked
           cargo audit
       - name: Release build and size report
         run: |
-          cargo build --release
+          cargo build --release --locked
           size target/release/zgz-adaptive || true
           stat -c 'release binary bytes=%s' target/release/zgz-adaptive
 
@@ -55,7 +65,7 @@ jobs:
     # the actual tested behavior is then independent of moving runner images.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install ucode build dependencies
         run: |
           sudo apt-get update
@@ -85,6 +95,7 @@ jobs:
           export ZGZ_TEST_REAL_UCODE=1
           ucode -e 'exit(0)'
           sh test/test-dpi.sh
+          sh test/test-dpi-transactional.sh
 
   cross:
     # Static musl cross-builds with rustc's bundled rust-lld (no C toolchain).
@@ -95,7 +106,7 @@ jobs:
       run:
         working-directory: adaptive-engine
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Cross-build ARMv7 (Google WiFi AC-1304), AArch64 and x86_64
         run: ./build-cross.sh
@@ -111,7 +122,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y qemu-user-static
           qemu-arm-static dist/arm_cortex-a7_neon-vfpv4/zgz-adaptive version
           qemu-aarch64-static dist/aarch64_generic/zgz-adaptive version
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: zgz-adaptive-dist
           path: adaptive-engine/dist
@@ -120,16 +131,18 @@ jobs:
     runs-on: ubuntu-latest
     needs: rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: ShellCheck the new scripts
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
-          shellcheck -s sh -S warning adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
+          shellcheck -s sh -S warning adaptive-engine/build-cross.sh test/test-adaptive-cross.sh adaptive-engine/install.sh package/zirgozar-adaptive/files/zirgozar-adaptive.rpcd
           # rc.common scripts: START/STOP/USE_PROCD are read by rc.common and
           # BusyBox ash supports `local`; those two codes are the only exclusions.
           shellcheck -s sh -S warning -e SC2034,SC3043 package/zirgozar-adaptive/files/zirgozar-adaptive.init
+      - name: Cross-build failure regression tests
+        run: sh test/test-adaptive-cross.sh
       - name: Installer regression tests
         run: |
-          (cd adaptive-engine && cargo build --release)
+          (cd adaptive-engine && cargo build --release --locked)
           sh test/test-adaptive-install.sh
