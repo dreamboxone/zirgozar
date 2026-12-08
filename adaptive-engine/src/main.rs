@@ -13,6 +13,7 @@ use zirgozar_adaptive_engine::{
 
 const DEFAULT_STATE: &str = "/var/run/zirgozar/adaptive.state";
 const MAX_STATE_BYTES: u64 = 16 * 1024;
+const MAX_ALLOWED_BYTES: usize = zirgozar_adaptive_engine::MAX_PROFILES * 49;
 
 fn main() -> ExitCode {
     match run(env::args().skip(1).collect()) {
@@ -105,10 +106,16 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 fn allowed_profiles() -> Result<Vec<String>, Box<dyn Error>> {
     let configured = env::var("ZGZ_ADAPTIVE_ALLOWED")
         .map_err(|_| "ZGZ_ADAPTIVE_ALLOWED must list installed, authorized profile IDs")?;
+    if configured.len() > MAX_ALLOWED_BYTES {
+        return Err("authorized profile list exceeds its size limit".into());
+    }
     let mut profiles = Vec::new();
     for profile in configured.split(',').map(str::trim) {
         validate_profile_id(profile)?;
         if !profiles.iter().any(|existing| existing == profile) {
+            if profiles.len() >= zirgozar_adaptive_engine::MAX_PROFILES {
+                return Err("authorized profile count exceeds configured limit".into());
+            }
             profiles.push(profile.to_owned());
         }
     }

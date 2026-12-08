@@ -56,8 +56,16 @@ budgets are goals, not measured results. Candidate Rust target triples include
 `mipsel-unknown-linux-musl`, and `mips-unknown-linux-musl`; their Rust standard
 libraries, OpenWrt ABI compatibility, and static linking are not asserted here.
 A matching OpenWrt SDK and cross-linker are required, and some triples may not
-be supported by the chosen Rust release. The current CI builds and tests only
-for the hosted Linux runner.
+be supported by the chosen Rust release. The project CI builds and tests the
+Rust crate on a hosted Linux runner; the OpenWrt package matrix validates
+package builds, not execution on the requested router. The local audit
+environment is Debian 12 on x86_64 (Linux 6.1), with about 3.8 GiB RAM visible
+to this container and a 21 GiB workspace filesystem.
+It has neither `apk` nor `opkg`, and is not an OpenWrt device. A host release
+build measured 340,848 bytes, but `ldd` showed glibc dynamic dependencies; this
+is **not** a static-musl target binary and does not demonstrate target size,
+RSS, CPU, throughput or recovery-time budgets. No OpenWrt cross-target build or
+router resource benchmark has been completed in this environment.
 
 Example, using a RAM-backed state path:
 
