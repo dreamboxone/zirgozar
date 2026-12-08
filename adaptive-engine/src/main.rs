@@ -311,8 +311,11 @@ fn save_state(path: &Path, state: &EngineState) -> Result<(), Box<dyn Error>> {
     // create_new prevents collisions and symlink following. Retry a bounded
     // set of names so a stale file after a crash or PID reuse cannot block all
     // later updates.
-    let mut temp_path = None;
-    let mut temp_file = None;
+    // One value holds the path and its handle together. The previous shape kept
+    // two independent `Option`s and then used `expect("... are paired")` to
+    // rejoin them; with `panic = "abort"` in the release profile that expect was
+    // a daemon kill on the persistence path, at the worst possible moment.
+    let mut temp_target: Option<(PathBuf, File)> = None;
     for attempt in 0..32_u8 {
         let candidate = parent.join(format!(".adaptive-{}-{attempt}.tmp", std::process::id()));
         let mut options = OpenOptions::new();
@@ -321,16 +324,15 @@ fn save_state(path: &Path, state: &EngineState) -> Result<(), Box<dyn Error>> {
         options.mode(0o600).custom_flags(0o400000);
         match options.open(&candidate) {
             Ok(file) => {
-                temp_path = Some(candidate);
-                temp_file = Some(file);
+                temp_target = Some((candidate, file));
                 break;
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.into()),
         }
     }
-    let temp_path = temp_path.ok_or("could not allocate a unique state temporary file")?;
-    let mut file = temp_file.expect("temporary file path and handle are paired");
+    let (temp_path, mut file) =
+        temp_target.ok_or("could not allocate a unique state temporary file")?;
     let result = (|| -> Result<(), Box<dyn Error>> {
         file.write_all(state.encode().as_bytes())?;
         file.sync_all()?;

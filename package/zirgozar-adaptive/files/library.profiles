@@ -1,0 +1,51 @@
+# Zirgozar adaptive engine — authorized profile library.
+#
+# Format: id|transport|backend|capability,capability|key=value;key=value
+#
+# This file is DATA. Nothing in it is executed. The engine validates every id,
+# key and value against strict bounds before a single field can reach UCI, and
+# rejects the whole line when a value contains whitespace, quotes or shell
+# metacharacters.
+#
+# The library ships inside an Ed25519/usign-signed manifest. An update replaces
+# validated configuration only — it can never deliver executable code, because
+# the executable core is immutable and verified separately.
+#
+# Only profiles whose required components are actually installed on this router
+# should be left enabled. The installer marks the rest as not-installed, and the
+# authorization gate refuses to select them.
+
+# Baseline. Always first: it is the fallback the engine holds when nothing else
+# has earned enough evidence to be promoted.
+primary-direct|direct|netifd||fragment=0;dns_strategy=system
+
+# TLS fragmentation, mild. Addresses SNI-based filtering by splitting the
+# ClientHello so the name does not appear contiguously in one segment.
+tls-fragment-mild|tls-fragment|xray|sni_fragment,fragment|fragment=1;fragment_lengths=1-1;fragment_delays=0-0;fragment_maxSplit=2
+
+# TLS fragmentation, aggressive. Higher overhead, so it must earn its place
+# through measured reliability rather than being the default.
+tls-fragment-aggressive|tls-fragment|xray|sni_fragment,fragment,tls_padding|fragment=1;fragment_lengths=1-3;fragment_delays=1-5;fragment_maxSplit=5
+
+# Encrypted DNS inside the tunnel. The correct answer to DNS poisoning, and
+# deliberately NOT the answer to an SNI block — the cause-aware selector keeps
+# those apart so a switch is never wasted.
+doh-tunnel|doh|sing-box|doh,dot,dns_over_tunnel|dns_strategy=doh;doh_server=https://127.0.0.1:18443/dns-query
+
+# TTL decoy packets. Addresses in-path RST injection: the decoys reach the
+# injector with a TTL that expires before the real endpoint, so the injected
+# reset is discarded while the genuine handshake completes.
+ttl-decoy|ttl-decoy|xray|ttl_decoy,fragment|fragment=1;decoy_ttl=2;decoy_count=3
+
+# Padding and shaping. Addresses throttling, where the flow is identified by
+# its size/timing profile rather than by its content.
+padding-shaped|padded|sing-box|padding,shaping|padding_bytes=512;shaping_kbps=4096
+
+# WebSocket on 443 with name cover. A transport change, used when fragmentation
+# alone no longer works because the filter moved to flow classification.
+ws-443-front|ws|xray|transport_change,domain_fronting,port_change|port=443;ws_host=cdn.example;mux=1
+
+# QUIC over UDP. Last-resort transport change when TCP itself is being reset.
+# Note: QUIC is frequently blocked outright, so this profile normally needs
+# more evidence before it wins a selection.
+quic-udp|quic|sing-box|transport_change,obfuscation|port=443;protocol=quic

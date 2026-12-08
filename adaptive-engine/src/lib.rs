@@ -9,6 +9,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fmt::Write as _;
 
+// -------------------------------------------------------------------------
+// Additive: the local adaptive control plane (v0.2). Everything below is new;
+// the scorer above and its CLI contract in `src/main.rs` are unchanged, so
+// `tests/cli.rs` keeps covering exactly what it covered before.
+// -------------------------------------------------------------------------
+pub mod adaptive;
+
 pub const MAX_PROFILES: usize = 32;
 pub const MAX_TRIALS: u64 = 1_000_000;
 pub const MIN_TRIALS_FOR_PROMOTION: u64 = 3;
