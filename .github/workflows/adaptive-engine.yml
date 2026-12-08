@@ -71,5 +71,7 @@ jobs:
       - name: Run DPI regression suite with real ucode
         run: |
           export PATH="$RUNNER_TEMP/ucode-install/bin:$PATH"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/ucode-install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export ZGZ_TEST_REAL_UCODE=1
+          ucode -e 'exit(0)'
           sh test/test-dpi.sh
