@@ -685,7 +685,7 @@ save_routing_setting() {
 	lock="$ZGZ_RUN/routing-save.lock"
 
 	# ---- 2. Shared lock. Every Zirgozar configuration writer uses this ----
-	aether_lock_acquire "$lock" 0 || { fail 'Routing settings are busy. Try again.'; return 1; }
+	if ! aether_lock_try "$lock"; then fail 'Routing settings are busy. Try again.'; return 1; fi
 
 	savedir="$ZGZ_RUN/routing-uci.$$"
 	if ! mkdir -m 700 "$savedir" 2>/dev/null; then

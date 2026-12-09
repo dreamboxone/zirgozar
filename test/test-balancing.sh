@@ -126,6 +126,10 @@ dns_signature() { echo dns; }
 start() { echo start > "$WORK/start-called"; }
 restart() { echo restart > "$WORK/start-called"; }
 eval "$(sed -n '/^reload_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
+# In place, in front of the network: a core that is running but has not
+# carried a request yet is not one whose settings are swapped - that goes the
+# whole way round, through the start that waits for a request.
+echo ready > "$ZGZ_STATUS"
 reload_service
 check "$(cat "$WORK/start-called" 2>/dev/null)" start 'worker-only changes refresh procd while the parent config stays identical'
 rig_report

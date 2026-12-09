@@ -16,6 +16,7 @@ RULES="$ZGZ_LIB/zgz-rules"
 DNS="$ZGZ_LIB/zgz-dns"
 BRIDGE="$ZGZ_LIB/zgz-bridge"
 STATS="$ZGZ_LIB/zgz-stats"
+TUNNEL="$ZGZ_LIB/zgz-tunnel"
 STARTED_FLAG="$ZGZ_RUN/instance-opened"
 
 # The Delay Start: after a reboot, wait this many seconds before
@@ -524,34 +525,31 @@ service_started() {
 		return 1
 	fi
 
-	if ! "$RULES" up >/dev/null 2>&1; then
-		log "could not install the routing rules - leaving the network untouched"
-		ks_on && log "Kill switch is on: devices have no way out by the uplink until the tunnel works"
-		say_status failed
-		"$RULES" down >/dev/null 2>&1 || true
-		start_failed
-		return 1
+	# A listener is not a tunnel. The rules and the DNS guard used to go in
+	# here, the moment the port listened - and with a carrier behind it that
+	# was still being dialled, that was the moment the whole network was sent
+	# into a tunnel that carried nothing: every request waited on the carrier,
+	# and every lookup came back "closed pipe" until it failed. So one request
+	# is asked first, through the core and out (zgz-tunnel request). When it
+	# gets through, the network goes through the tunnel at once, as before.
+	if "$TUNNEL" request >/dev/null 2>&1; then
+		"$TUNNEL" promote
+		return $?
 	fi
 
-	if ! "$DNS" up >/dev/null 2>&1; then
-		# Keep the core, routing and any existing DNS guard in place. Taking
-		# them down or restoring ISP DNS here would reopen the failed path.
-		say_status failed
-		return 1
-	fi
-
-	# What was put in place, so that a save can tell whether it changes any
-	# of it - see reload_service.
-	"$RULES" dump > "$ZGZ_RUN/rules.applied" 2>/dev/null || rm -f "$ZGZ_RUN/rules.applied"
-	dns_signature > "$ZGZ_RUN/dns.applied"
-
-	# Take a first reading now, so the first real sample measures the traffic
-	# since the tunnel came up rather than counting the core's start-up twice.
-	"$STATS" sample >/dev/null 2>&1 || true
-
-	log_step "$(core_title "$(active_engine)")[$tproxy_port] transparent proxy, DNS[$(cfg_port dns_port 1053)], firewall: $("$RULES" status 2>/dev/null | sed -n 's/^backend:[ 	]*//p' | head -1)"
-	say_status ready
-	log "Running complete!"
+	# It did not. Nothing is put in front of the network: devices stay on the
+	# connection they had, and the status says so. The DNS guard stays as a
+	# failed start leaves it (see start_failed), so that foreign names are not
+	# sent to the ISP's resolvers meanwhile. Aether in particular is started
+	# with its listeners from the first moment and answers only once its
+	# carrier is up, which for Tor can be many minutes; the waiter goes on
+	# asking, for as long as that can take, and puts the network through the
+	# tunnel itself once a request gets through.
+	say_status connecting
+	say_message "The tunnel has started but no request has got through it yet. Devices stay on the normal connection until one does."
+	start_failed
+	tunnel_waiter_start
+	log "the tunnel is listening on $tproxy_port but has not carried a request yet - devices stay on the connection they had until one does"
 	return 0
 }
 
@@ -587,7 +585,11 @@ stop_service() {
 	esac
 	"$RULES" down >/dev/null 2>&1 || true
 	# The Kill switch is not the tunnel's rules and is not taken down with them.
-	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters" "$ZGZ_RUN/aether-restart.state" "$ZGZ_RUN/aether-probe.state" "$ZGZ_RUN/aether-health.state" "$ZGZ_RUN/aether-restart.state.new" "$ZGZ_RUN/aether-probe.state.new" "$ZGZ_RUN/aether-health.state.new" "$ZGZ_RUN"/aether-health.state.*.new
+	# The carrier supervisor's files (aether-carrier.state and the two marks of
+	# what the tunnel carried) go too: a start by hand begins again from the
+	# configured modes. A start by procd, after Aether exited, keeps them - that
+	# is the very start that has to know what the one before it carried.
+	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters" "$ZGZ_RUN/aether-restart.state" "$ZGZ_RUN/aether-probe.state" "$ZGZ_RUN/aether-health.state" "$ZGZ_RUN/aether-restart.state.new" "$ZGZ_RUN/aether-probe.state.new" "$ZGZ_RUN/aether-health.state.new" "$ZGZ_RUN"/aether-health.state.*.new "$ZGZ_RUN/aether-carrier.state" "$ZGZ_RUN"/aether-carrier.state.[0-9]* "$ZGZ_RUN/tunnel.carried" "$ZGZ_RUN/tunnel.uncarried" "$ZGZ_RUN"/tunnel.carried.[0-9]* "$ZGZ_RUN"/tunnel.uncarried.[0-9]* "$ZGZ_RUN/health.bounce"
 	# A health check may still own these locks; the owner releases them, and
 	# the next contender uses guarded recovery if an interrupted owner left one.
 	ks_on && log "Kill switch stays in place: devices have no way out by the uplink until the tunnel is back"
@@ -600,11 +602,9 @@ service_stopped() {
 	return 0
 }
 
-# What the DNS step depends on. Kept beside the ruleset for the same reason.
-dns_signature() {
-	echo "$(cfg dns_mode dnsmasq) $(cfg_port dns_port 1053) $(cfg dnsmasq_port 1054) $(cfg encrypted_dns_policy proxy) $(cfg dns_guard_ports '')"
-	echo "$(cfg_bool route_ir 0) $(cfg_bool route_ir_pre 1) $(direct_dns) $(cfg direct_domain '')"
-}
+# dns_signature - what the DNS step depends on - lives in zgz-common.sh: the
+# start, a save and the waiter that puts the network through the tunnel
+# (zgz-tunnel promote) all have to compute it the same way.
 
 # A save. Every save on every page lands here, and restarting the tunnel for
 # each one dropped every connection on the network for half a minute - for a
@@ -643,6 +643,11 @@ reload_service() {
 	# by the OpenVPN node's description, and swapped the core alone - for a
 	# node that needs warp-plus running beside Xray.
 	"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
+	# Whether the tunnel is in front of the network right now. A core that is
+	# running but has not carried a request yet (status `connecting`, see
+	# service_started and zgz-tunnel) or has failed is not one whose rules can
+	# be updated in place: putting them in would send the network into it.
+	_before="$(cat "$ZGZ_STATUS" 2>/dev/null)"
 	say_status starting
 	_fixed="$(cfg node '')"
 	if [ -n "$_fixed" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
@@ -655,7 +660,7 @@ reload_service() {
 	if [ "$(cfg_bool enabled 0)" != "1" ] || [ ! -f "$STARTED_FLAG" ] ||
 	   ! tunnel_running || bridge_wanted ||
 	   grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null ||
-	   [ "$(wanted_engine)" != "$(active_engine)" ]; then
+	   [ "$(wanted_engine)" != "$(active_engine)" ] || [ "$_before" != ready ]; then
 		restart
 		return
 	fi

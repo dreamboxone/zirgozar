@@ -735,10 +735,12 @@ dpi_strikes_write() {
 
 # Serialize automatic measurements and their state updates, as well as manual
 # diagnose/apply/history operations. A held lock is handled fail-closed; the
-# shared PID/start-tick lock protocol repairs only confirmed-dead owners.
+# shared PID/start-tick lock protocol repairs only confirmed-dead owners. A
+# measurement still running is the ordinary case for an automatic run and is
+# not logged as a failure; a lock that cannot be used at all is, by name.
 dpi_with_lock() {
 	local _dwl_rc
-	aether_lock_acquire "$DPI_LOCK" 0 || { echo 'DPI operation is busy.' >&2; return 1; }
+	if ! aether_lock_try "$DPI_LOCK"; then echo 'DPI operation is busy.' >&2; return 1; fi
 	"$@"; _dwl_rc=$?
 	aether_lock_release "$DPI_LOCK" || true
 	return "$_dwl_rc"
@@ -749,7 +751,7 @@ cmd_auto() {
 		printf '{"ok":true,"auto":"off"}\n'
 		return 0
 	fi
-	if ! aether_lock_acquire "$DPI_LOCK" 0; then
+	if ! aether_lock_try "$DPI_LOCK"; then
 		printf '{"ok":true,"auto":"busy"}\n'
 		return 0
 	fi

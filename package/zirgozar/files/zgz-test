@@ -378,14 +378,20 @@ do_url() {
 # redirected into it, nothing gets through, and every quarter of an hour the
 # healer looked at it and said all was well.
 cmd_current() {
+	local _cc_ms _cc_rc=0 _cc_port
 	if [ ! -s "$ZGZ_BEST" ]; then
 		echo 0
 		return 1
 	fi
-	url_ms "$(cat "$ZGZ_BEST")" \
+	_cc_port="$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
+	_cc_ms="$(url_ms "$(cat "$ZGZ_BEST")" \
 		"$(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)" \
-		"$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
-	return $?
+		"$_cc_port")" || _cc_rc=$?
+	# A request that got through is the tunnel's own evidence that it carries
+	# (see the carrier supervisor in zgz-common.sh).
+	[ "$_cc_rc" = 0 ] && tunnel_carried_mark "$_cc_port"
+	echo "$_cc_ms"
+	return "$_cc_rc"
 }
 
 cmd_live() {
@@ -398,12 +404,13 @@ cmd_live() {
 		case "$(bridge_type)" in openconnect|hysteria2) _probe_urls="$_probe_urls https://www.google.com/generate_204" ;; esac
 	fi
 	for _probe_url in $_probe_urls; do
-	if _time="$(curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_sp" \
-		--connect-timeout 5 --max-time 10 -w '%{time_total}' \
-		"$_probe_url" 2>/dev/null)"; then
-		awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); print (m<1 ? 1 : m) }'
-		return 0
-	fi
+		if _time="$(curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_sp" \
+			--connect-timeout 5 --max-time 10 -w '%{time_total}' \
+			"$_probe_url" 2>/dev/null)"; then
+			tunnel_carried_mark "$_sp"
+			awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); print (m<1 ? 1 : m) }'
+			return 0
+		fi
 	done
 	echo 0
 	return 1
@@ -415,7 +422,14 @@ cmd_connectivity() {
 	local identity lock result code port now
 	identity="$(connectivity_identity)" || return 1
 	lock="$ZGZ_RUN/connectivity.lock"
-	aether_lock_acquire "$lock" 0 || return 0
+	# Single flight. The status page asks for this every time it is redrawn,
+	# and on a dead tunnel one check takes its whole ten-second budget, so
+	# the next poll used to arrive while the last one was still waiting.
+	# Waiting here would only stack one dead probe behind another, so the
+	# later caller steps aside - quietly, because a check already running is
+	# exactly what it wanted - and the answer it gets a moment later is the
+	# one that was being measured.
+	aether_lock_try "$lock" || return 0
 	port="$(cfg node_socks_port 1070)"
 	result=0
 	case "$port" in
@@ -449,8 +463,9 @@ EXIT="$ZGZ_RUN/exit"
 cmd_exit() {
 	_identity="$(exit_identity)" || return 0
 	# A lock left by a killed run is recovered only after a valid, dead owner
-	# is confirmed by the shared lock protocol.
-	aether_lock_acquire "$EXIT.lock" 0 || return 0
+	# is confirmed by the shared lock protocol; a check still running is
+	# left to finish and answer for this page too.
+	aether_lock_try "$EXIT.lock" || return 0
 	_sp="$(cfg node_socks_port 1070)"
 	_tr=""
 	case "$_sp" in

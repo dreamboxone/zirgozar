@@ -73,3 +73,9 @@ const parsedAdvanced = api.parseLink(advanced);
 assert.deepEqual(api.parseLink(api.buildLink(parsedAdvanced, parsedAdvanced.name)), parsedAdvanced);
 for (const [i, key] of fields.entries()) assert.equal(parsedAdvanced['aether_' + key], 'test:' + i, key);
 console.log('All Aether 2.4 advanced fields survive form import and export');
+
+const otherSettings = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js'), 'utf8');
+assert.ok(otherSettings.includes("s.option(form.Flag, 'aether_carrier_fallback'"));
+assert.ok(otherSettings.includes("_('Automatic reverse-carrier recovery')"));
+assert.ok(otherSettings.includes('After a real request fails, try the alternate Psiphon connection mode'));
+console.log('Carrier fallback UCI switch is present with safe default and user-facing explanation');

@@ -28,8 +28,10 @@ MODE="${1:-connect}"
 
 if ! zgz_lock; then
 	# Something is already choosing. Two measurements at once would fight over
-	# the same listening ports and both would come back wrong.
-	log "already busy - leaving it to the run in progress"
+	# the same listening ports and both would come back wrong. Said with the
+	# holder: "busy" used to be the whole answer, and a lock nobody could see
+	# the owner of looked exactly like a measurement that would never end.
+	log "already busy - leaving it to the run in progress ($(zgz_lock_holder))"
 	exit 0
 fi
 
@@ -203,9 +205,15 @@ if bounded 180 /etc/init.d/zirgozar restart >/dev/null 2>&1; then
 	# service_started sets this to `ready` when the rules actually went in.
 	# Anything else means the process is alive and the network is untouched,
 	# which must not be reported as connected.
-	if [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" != "ready" ]; then
-		say_status failed
-	fi
+	_now="$(cat "$ZGZ_STATUS" 2>/dev/null)"
+	case "$_now" in
+		ready) : ;;
+		# Started, listening, not carrying yet: zgz-tunnel is waiting for the
+		# first request that gets through and puts the network through the
+		# tunnel itself. That is not a failed start.
+		connecting) log "the tunnel is up but has not carried a request yet - the network is left as it is until one does" ;;
+		*) say_status failed ;;
+	esac
 else
 	# A failed start must not leave the network pointing at a tunnel that is
 	# not there. Better disconnected than unreachable.

@@ -86,6 +86,19 @@ if [ "$(cat "$ZGZ_RUN/health.key" 2>/dev/null)" != "$_key" ]; then
 	printf '%s\n' "$_key" > "$ZGZ_RUN/health.key"
 fi
 
+# A start whose first request did not get through owns the network until one
+# does (zgz-tunnel wait): nothing is put through the tunnel here and nothing
+# is restarted - a restart would begin the carrier's bootstrap all over
+# again. Only the waiter is looked after: if none is left (its process was
+# killed, say), another is started, so that the wait cannot be orphaned.
+if [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = connecting ]; then
+	if [ "$(aether_lock_state "$ZGZ_RUN/tunnel.gate.lock" 2>/dev/null)" != held ]; then
+		log "the tunnel is still waiting for its first request and nothing is waiting for it - waiting again"
+		tunnel_waiter_start
+	fi
+	exit 0
+fi
+
 # Already carrying traffic - leave it alone. Reconnecting a working tunnel to
 # chase a server that measured faster would drop every connection in progress
 # to win a few milliseconds.
@@ -95,8 +108,21 @@ if tunnel_running; then
 	# ruleset, and from the inside it looks exactly like being connected while
 	# every byte leaves in the clear.
 	if ! "${ZGZ_LIB:-/usr/libexec}/zgz-rules" status 2>/dev/null | grep -q '^active:[ \t]*yes'; then
-		log "the tunnel is running but its rules are gone - putting them back"
-		"${ZGZ_LIB:-/usr/libexec}/zgz-rules" up >/dev/null 2>&1 || true
+		_st="$(cat "$ZGZ_STATUS" 2>/dev/null)"
+		if [ "$_st" != failed ]; then
+			log "the tunnel is running but its rules are gone - putting them back"
+			"${ZGZ_LIB:-/usr/libexec}/zgz-rules" up >/dev/null 2>&1 || true
+		elif "${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" request >/dev/null 2>&1; then
+			# A start that ran out of its budget, whose tunnel carries now.
+			log "the tunnel is carrying a request now - putting the network through it"
+			"${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" promote >/dev/null 2>&1 || true
+			exit 0
+		elif bridge_is_aether 2>/dev/null; then
+			# It has waited as long as a start can be given. Only the bridge is
+			# started again, with other settings if it carried nothing.
+			"${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" bounce "the tunnel has not carried a request since it was started" >/dev/null 2>&1 || true
+			exit 0
+		fi
 	fi
 	# The same for name lookups: a dnsmasq that would not restart with the
 	# tunnel's server, or a table of the guard's that a firewall reload took
@@ -112,7 +138,11 @@ if tunnel_running; then
 	# Twice before acting. One failed request is a blip, and reconnecting
 	# on a blip drops every connection in progress to fix nothing.
 	if _ms="$("$ZGZ_LIB/zgz-test" live 2>/dev/null)"; then
-		rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since"
+		rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since" "$ZGZ_RUN/health.bounce"
+		# Working on another profile than the configured one, with a trial of
+		# the configured one due: only the bridge is started again (zgz-tunnel
+		# retry), never the whole stack.
+		"${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" retry >/dev/null 2>&1 || true
 		case "$_ms" in ''|*[!0-9]*) exit 0 ;; esac
 		_baseline="$(cat "$ZGZ_RUN/health.baseline" 2>/dev/null)" || _baseline=0
 		case "$_baseline" in ''|*[!0-9]*) _baseline=0 ;; esac
@@ -179,6 +209,24 @@ if tunnel_running; then
 		exit 0
 	fi
 
+	if bridge_is_aether 2>/dev/null; then
+		# The core, its listeners and the balancer are not what failed: the
+		# carrier behind them is. Only the Aether bridge is started again
+		# (zgz-tunnel bounce), and that start uses other settings if this run
+		# carried nothing (the carrier supervisor). Twice; when the third run
+		# carries nothing either, the whole stack is chosen again.
+		_b="$(cat "$ZGZ_RUN/health.bounce" 2>/dev/null)"
+		case "$_b" in ''|*[!0-9]*) _b=0 ;; esac
+		_b=$((_b + 1)); echo "$_b" > "$ZGZ_RUN/health.bounce"
+		rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since"
+		if [ "$_b" -ge 3 ]; then
+			rm -f "$ZGZ_RUN/health.bounce" "$ZGZ_RUN/resolve.cache"
+			log "Aether has carried nothing through $_b starts running - choosing again"
+			repair force
+		fi
+		"${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" bounce "the tunnel has carried nothing for $((_now_s - _since))s" >/dev/null 2>&1 || true
+		exit 0
+	fi
 	log "the tunnel is up but has carried nothing twice running - choosing again"
 	rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since"
 	# A subscription's node found again by testing its look-alikes is tested

@@ -293,6 +293,11 @@ return view.extend({
 		s.anonymous = true;
 		s.description = _('Used only when Tor and Psiphon run together in one Aether tunnel.');
 
+		o = s.option(form.Flag, 'aether_carrier_fallback', _('Automatic reverse-carrier recovery'),
+			_('After a real request fails, try the alternate Psiphon connection mode when available, then run without the reverse carrier. A proven working fallback is retried later.'));
+		o.default = '1';
+		o.rmempty = false;
+
 		o = s.option(form.ListValue, 'aether_combo_strategy', _('Exit selection strategy'));
 		o.value('leastPing', 'leastPing');
 		o.value('random', 'random');

@@ -964,6 +964,69 @@ case "$(aether_combo_kind "$TOR" "$PSIPHON")" in
 	reverse-conflict) fail 'Tor and Psiphon cannot both carry the tunnel (reverse). Use reverse for one and chain for the other.' ;;
 	combo) COMBO=1 ;;
 esac
+
+# What the carrier supervisor decided, in the log. A start that goes on with
+# the configured modes says nothing: there is nothing new to tell.
+aether_carrier_announce() {
+	local _an_what="$1" _an_max
+	_an_max="$(aether_carrier_setting ZGZ_AETHER_CARRIER_TRIALS 3 0 20)"
+	case "$CARRIER_MOVE" in
+		start|stay) : ;;
+		reset) note "carrier state was written for another configuration or could not be read - starting from the configured modes" ;;
+		next)
+			case "$CARRIER_PROFILE" in
+				alt)
+					log "Aether: the $_an_what carrier carried nothing in its last run - starting it with the other connection mode ($CARRIER_PSIPHON_MODE)"
+					note "carrier fallback: the configured connection mode carried nothing - trying $CARRIER_PSIPHON_MODE" ;;
+				*)
+					if [ "$CARRIER_HAS_ALT" = 1 ]; then
+						log "Aether: the $_an_what carrier carried nothing with either connection mode - starting without it. The tunnel goes out to WARP on its own; the carrier is tried again later"
+					else
+						log "Aether: the $_an_what carrier carried nothing in its last run - starting without it. The tunnel goes out to WARP on its own; the carrier is tried again later"
+					fi
+					note "carrier fallback: running without the $_an_what carrier" ;;
+			esac ;;
+		again)
+			log "Aether: no way of running the $_an_what carrier carried anything on this network - starting again from the configured modes" ;;
+		retry)
+			log "Aether: trying the configured modes again (trial $CARRIER_TRIALS of $_an_max); if they carry nothing, the tunnel goes back to the profile that works" ;;
+		back)
+			log "Aether: the configured modes carried nothing in that trial - going back to the profile that works ($CARRIER_PROFILE)" ;;
+	esac
+	return 0
+}
+
+# The carrier supervisor (aether_carrier_* in zgz-common.sh). A reverse
+# carrier that never comes up made Aether exit and start again with the same
+# settings every 191 seconds, for good. Each start now looks at what the run
+# before it carried - a request that got through, nothing else - and starts
+# with another connection mode, or without the carrier, when it carried
+# nothing. TOR and PSIPHON are the modes this run uses from here on; COMBO
+# stays as the configured modes decided it, so that the ports are laid out
+# exactly as the router's core expects them whichever profile runs: a profile
+# without the carrier simply leaves that transport's port unopened, and the
+# balancer in the core does not send anything to it.
+# aether_carrier_fallback (Other Settings) turns this off: the configured
+# modes are then started every time, as before.
+CARRIER_ON=0; CARRIER_PROFILE=pref; CARRIER_PSIPHON_MODE=''; CARRIER_KEY=''; CARRIER_PM='-'
+CARRIER_HAS_ALT=0
+if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
+	if [ "$(cfg_bool aether_carrier_fallback 1)" = 1 ]; then
+		CARRIER_ON=1
+		CARRIER_KEY="$(aether_carrier_key)" || CARRIER_KEY="$ID:$TOR:$PSIPHON"
+		# The connection mode the state is recorded for. Aether's own default,
+		# when none is given, is auto.
+		CARRIER_PM="$(get psiphon_mode)"
+		case "$CARRIER_PM" in cdn|direct) : ;; *) CARRIER_PM=auto ;; esac
+		# The other connection mode exists only for a Psiphon carrier, and
+		# only for an Aether that knows the flag.
+		if [ "$PSIPHON" = reverse ] && help_has --psiphon-mode; then CARRIER_HAS_ALT=1; fi
+		CARRIER_NAME=Tor
+		[ "$PSIPHON" != reverse ] || CARRIER_NAME=Psiphon
+		aether_carrier_prepare "$CARRIER_KEY" "$CARRIER_HAS_ALT" "$CARRIER_PM"
+		aether_carrier_announce "$CARRIER_NAME"
+	fi
+fi
 PROTO="$(get protocol)"; TRANSPORT="$(get transport)"
 # Tor and Psiphon carry TCP only. When either one carries the tunnel (reverse),
 # Aether 2.4 refuses WireGuard and classic Gool outright (they need UDP to
@@ -1378,9 +1441,25 @@ done
 [ "$(get ech)" != 1 ] || set -- "$@" --ech auto
 [ -z "$(get ech_config)" ] || set -- "$@" --ech "$(get ech_config)"
 [ -z "$API_ADDRESS" ] || set -- "$@" "$API_FLAG" "$API_ADDRESS"
+# The alternate connection mode, as the last argument: Aether's parser keeps
+# the last value of a repeated flag (verified against 2.4.0), so this one
+# wins over the --psiphon-mode written out from the settings above.
+if [ -n "$CARRIER_PSIPHON_MODE" ]; then set -- "$@" --psiphon-mode "$CARRIER_PSIPHON_MODE"; fi
 # Only a command that passed every check reaches the guard: a bad setting must
 # fail once, not write restart state or sleep on every edit.
 aether_state_sanitize
 aether_restart_guard
-log "Aether: start id=$ID kind=$(aether_combo_kind "$TOR" "$PSIPHON") tor=$TOR psiphon=$PSIPHON protocol=$PROTO transport=$TRANSPORT listeners=bridge:$PORT upstream:$UPORT warp:$AUXPORT tor:$TORPORT psiphon:$PSIPORT"
+# What this run starts with, written before the run: the next start judges
+# this one by it (aether_carrier_decide).
+if [ "$CARRIER_ON" = 1 ]; then aether_carrier_started; fi
+_carrier_note=''
+[ "$CARRIER_ON" != 1 ] || _carrier_note=" profile=$CARRIER_PROFILE"
+log "Aether: start id=$ID kind=$(aether_combo_kind "$TOR" "$PSIPHON") tor=$TOR psiphon=$PSIPHON protocol=$PROTO transport=$TRANSPORT listeners=bridge:$PORT upstream:$UPORT warp:$AUXPORT tor:$TORPORT psiphon:$PSIPORT$_carrier_note"
+# Beside a supervised Aether, the watcher that records what its own proxy
+# carried (zgz-tunnel watch). It ends when this Aether does. ZGZ_AETHER_CARRIER_WATCH=0
+# starts none.
+if [ "$CARRIER_ON" = 1 ] && [ "${ZGZ_AETHER_CARRIER_WATCH:-1}" = 1 ] && [ -n "$_eff_bind" ]; then
+	ZGZ_AETHER_CARRIER_PROFILE="$CARRIER_PROFILE" ZGZ_AETHER_CARRIER_KEY="$CARRIER_KEY" \
+		"${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" watch "${_eff_bind##*:}" >/dev/null 2>&1 &
+fi
 exec "$@"

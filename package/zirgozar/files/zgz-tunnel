@@ -1,0 +1,304 @@
+#!/bin/sh
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+# Part of Zirgozar - https://github.com/dreamboxone/zirgozar
+#
+# zgz-tunnel - the tunnel is up when a request has got through it.
+#
+#   zgz-tunnel request            one request through the tunnel: 0 it got through
+#   zgz-tunnel watch PORT         beside Aether: keeps the record of what its own
+#                                 proxy carried, until Aether ends
+#   zgz-tunnel wait [SECONDS]     waits for the first request that gets through,
+#                                 then puts the network through the tunnel
+#   zgz-tunnel promote            firewall rules, DNS guard, status ready
+#   zgz-tunnel bounce REASON      network out, only the Aether bridge started
+#                                 again, then wait
+#   zgz-tunnel retry              the same, when a trial of the configured modes
+#                                 is due
+#   zgz-tunnel status             what is known, one key=value per line
+#
+# A listening port is not a tunnel. The rules that send every packet on the
+# network to the core used to go in as soon as the core listened, and on this
+# router that was the moment the network went dark: the carrier behind the
+# listener was still being dialled, so every request waited on it and every
+# name lookup was answered with "closed pipe" - hundreds a minute, for as long
+# as the carrier took to fail. So the network is put through the tunnel only
+# once one request has got through it, and until then devices stay on the
+# connection they had.
+#
+# The request is made through the router's own core (zgz-test live), so what
+# is measured is the whole way: the core's listener, the bridge, the carrier
+# and the way out.
+
+. "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+
+TEST="${ZGZ_LIB:-/usr/libexec}/zgz-test"
+RULES="${ZGZ_LIB:-/usr/libexec}/zgz-rules"
+DNS="${ZGZ_LIB:-/usr/libexec}/zgz-dns"
+STATS="${ZGZ_LIB:-/usr/libexec}/zgz-stats"
+
+MODE="${1:-}"
+
+# One whole number, or the default.
+tunnel_number() {
+	case "$1" in
+		''|*[!0-9]*) echo "$2" ;;
+		*) if [ "${#1}" -le 7 ]; then echo "$1"; else echo "$2"; fi ;;
+	esac
+	return 0
+}
+
+
+# ----------------------------------------------------------------- request
+
+# Does a request get through the tunnel? Prints the time it took, and answers
+# 0 when it did. A request that got through is also what tells the carrier
+# supervisor (aether_carrier_* in zgz-common.sh) that the tunnel carried.
+cmd_request() {
+	_ms="$("$TEST" live 2>/dev/null)" || return 1
+	case "$_ms" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$_ms" -gt 0 ] || return 1
+	echo "$_ms"
+	return 0
+}
+
+# ------------------------------------------------------------------- watch
+
+# Beside Aether, for as long as it runs. Its requests go through Aether's own
+# proxy, which is the tunnel and nothing else: not the router's core, not its
+# balancer. So the answer says whether the tunnel carried, which is what the
+# next start of Aether needs to know. A success is recorded in tunnel.carried;
+# a failure in tunnel.uncarried - written here and nowhere else, because a
+# request through the router's core that fails while this one gets through
+# says something about the core, not about the carrier.
+#
+# It goes on after the first success, slowly: a tunnel that carried an hour
+# ago and carries nothing now must not be remembered as one that carried.
+cmd_watch() {
+	_w_port="$1"
+	case "$_w_port" in ''|*[!0-9]*) exit 0 ;; esac
+	[ "$_w_port" -ge 1 ] && [ "$_w_port" -le 65535 ] || exit 0
+	command -v curl >/dev/null 2>&1 || exit 0
+	_w_parent="$PPID"
+	_w_tick="$(aether_pid_start "$_w_parent" 2>/dev/null)" || exit 0
+	_w_url="$(cfg aether_combo_probe_url 'https://www.google.com/generate_204')"
+	case "$_w_url" in http://*|https://*) : ;; *) _w_url='https://www.google.com/generate_204' ;; esac
+	case "$_w_url" in *[[:space:]\"\\]*) _w_url='https://www.google.com/generate_204' ;; esac
+	_w_slow="$(aether_duration_seconds "$(cfg aether_combo_probe_interval 30s)" 30)"
+	_w_fast="$(tunnel_number "${ZGZ_TUNNEL_WATCH_FAST:-}" 5)"
+	[ "$_w_slow" -ge 5 ] || _w_slow=30
+	[ "$_w_fast" -ge 1 ] && [ "$_w_fast" -le 60 ] || _w_fast=5
+	_w_timeout="$(aether_probe_timeout)"; _w_timeout="${_w_timeout% *}"
+	case "$_w_timeout" in ''|*[!0-9]*) _w_timeout=5 ;; esac
+	_w_connect=3
+	[ "$_w_timeout" -ge 3 ] || _w_connect="$_w_timeout"
+	_w_wait="$_w_fast"
+	_w_ok=0
+	while :; do
+		# The Aether this one was started beside is gone, or its pid belongs to
+		# something else now: nothing left to watch.
+		[ "$(aether_pid_start "$_w_parent" 2>/dev/null)" = "$_w_tick" ] || exit 0
+		if curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_w_port" \
+			--connect-timeout "$_w_connect" --max-time "$_w_timeout" "$_w_url" 2>/dev/null; then
+			if [ "$_w_ok" != 1 ]; then
+				log "Aether: the tunnel carried its first request (through 127.0.0.1:$_w_port)"
+				_w_ok=1
+			fi
+			tunnel_carried_mark "aether:$_w_port"
+			# A successful request is the evidence that makes a fallback profile
+			# a working profile. Persist it immediately so retry scheduling does
+			# not depend on an unrelated future Aether restart.
+			if [ "${ZGZ_AETHER_CARRIER_PROFILE:-pref}" != pref ]; then
+				aether_carrier_record_success "${ZGZ_AETHER_CARRIER_KEY:-}"
+			fi
+			_w_wait="$_w_slow"
+		else
+			if [ "$_w_ok" = 1 ]; then
+				log "Aether: a request through the tunnel no longer gets through"
+				_w_ok=0
+			fi
+			tunnel_uncarried_mark
+			_w_wait="$_w_fast"
+		fi
+		sleep "$_w_wait"
+	done
+}
+
+# ----------------------------------------------------------------- promote
+
+# The network goes through the tunnel: the rules, then the DNS guard, then
+# what was put in place is written down (a save reads it to see whether it
+# changes any of it - reload_service), then the status.
+cmd_promote() {
+	"$RULES" up >/dev/null 2>&1 || {
+		log "could not install the routing rules - leaving the network untouched"
+		ks_on && log "Kill switch is on: devices have no way out by the uplink until the tunnel works"
+		say_status failed
+		"$RULES" down >/dev/null 2>&1 || true
+		tunnel_dns_guard
+		return 1
+	}
+	if ! "$DNS" up >/dev/null 2>&1; then
+		# Keep the core, routing and any existing DNS guard in place. Taking
+		# them down or restoring ISP DNS here would reopen the failed path.
+		say_status failed
+		return 1
+	fi
+	"$RULES" dump > "$ZGZ_RUN/rules.applied" 2>/dev/null || rm -f "$ZGZ_RUN/rules.applied"
+	dns_signature > "$ZGZ_RUN/dns.applied"
+	# A first reading now, so that the next real sample measures the traffic
+	# since the tunnel came up rather than counting the start-up twice.
+	"$STATS" sample >/dev/null 2>&1 || true
+	log_step "$(core_title "$(active_engine)")[$(cfg_port tproxy_port 1082)] transparent proxy, DNS[$(cfg_port dns_port 1053)], firewall: $("$RULES" status 2>/dev/null | sed -n 's/^backend:[ 	]*//p' | head -1)"
+	say_status ready
+	log "Running complete!"
+	return 0
+}
+
+# The DNS guard as a start that did not bring the tunnel up leaves it: with
+# the main switch on, foreign names are not sent to the ISP's resolvers while
+# the tunnel is not carrying; with it off, the guard is taken down.
+tunnel_dns_guard() {
+	if [ "$(cfg_bool enabled 0)" = 1 ]; then
+		"$DNS" up >/dev/null 2>&1 || true
+	else
+		"$DNS" down >/dev/null 2>&1 || true
+	fi
+	return 0
+}
+
+# --------------------------------------------------------------------- wait
+
+# The other half of a start whose first request did not get through: the
+# status is `connecting`, nothing is sent into the tunnel, and this goes on
+# asking until one does. Then the network is put through. When the budget runs
+# out, the start has failed and is said to.
+#
+# One waiter at a time: it holds tunnel.gate.lock for as long as it waits,
+# which is also how a health check can tell that the wait is still owned.
+# It stops as soon as the status is anything but `connecting` - a stop, a new
+# start or a failure said by someone else means the wait is no longer its own.
+cmd_wait() {
+	_wt_budget="$(tunnel_number "${1:-}" 0)"
+	[ "$_wt_budget" -gt 0 ] || _wt_budget="$(aether_bootstrap_budget)"
+	_wt_lock="$ZGZ_RUN/tunnel.gate.lock"
+	aether_lock_acquire "$_wt_lock" 1 || exit 0
+	trap 'aether_lock_release "$_wt_lock"' EXIT
+	trap 'exit 1' INT TERM HUP
+	_wt_started="$(date +%s 2>/dev/null)" || _wt_started=0
+	case "$_wt_started" in ''|*[!0-9]*) _wt_started=0 ;; esac
+	_wt_pause="$(tunnel_number "${ZGZ_TUNNEL_WAIT_SLEEP:-}" 5)"
+	[ "$_wt_pause" -ge 1 ] || _wt_pause=5
+	log "the tunnel is up but has not carried a request yet - devices stay on the connection they had until one does (waiting up to ${_wt_budget}s)"
+	while :; do
+		[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = connecting ] || exit 0
+		if cmd_request >/dev/null; then
+			cmd_promote
+			exit $?
+		fi
+		_wt_now="$(date +%s 2>/dev/null)" || _wt_now=0
+		case "$_wt_now" in ''|*[!0-9]*) _wt_now=0 ;; esac
+		if [ $((_wt_now - _wt_started)) -ge "$_wt_budget" ]; then
+			log "the tunnel has not carried a request in ${_wt_budget}s - it is not put in front of the network"
+			say_status failed
+			say_message "The tunnel started, but no request has got through it in $_wt_budget seconds. Devices are still on the normal connection. The Runtime Logs page says how far it got."
+			exit 1
+		fi
+		sleep "$_wt_pause"
+	done
+}
+
+# ------------------------------------------------------------------- bounce
+
+# Aether is running and carries nothing, for longer than a start can be given.
+# The whole stack used to be restarted for that - the core, the listeners, the
+# balancer - which threw away a good deal to change the one thing that was
+# wrong. Only the Aether process is stopped here; procd starts it again five
+# seconds later, and that start looks at what the run before it carried and
+# starts with other settings when it carried nothing (the carrier supervisor).
+# The network comes out of the tunnel first, so that nothing is sent into an
+# Aether that is on its way out, and a waiter puts it back once a request gets
+# through the new one.
+#
+# The router's core, its listeners, the balancer and the DNS guard are left as
+# they are: they are not what failed.
+cmd_bounce() {
+	local _bn_reason="$1" _bn_id
+	bridge_is_aether || return 1
+	_bn_id="$(bridge_id 2>/dev/null)" || return 1
+	case "$_bn_id" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+	log "Aether: $_bn_reason - starting it again with other settings if it carried nothing"
+	"$RULES" down >/dev/null 2>&1 || true
+	say_status connecting
+	aether_bounce "$_bn_id"
+	tunnel_waiter_start
+	return 0
+}
+
+# Is a trial of the configured modes due? The supervisor parks a carrier that
+# carried nothing on another profile and keeps it there while that one works;
+# this says when the configured one is to be tried again (see
+# aether_carrier_decide). Prints "TRIAL MAX" and answers 0 when it is due.
+tunnel_retry_due() {
+	local _rd_line _rd_rc=0 _rd_key _rd_step _rd_good _rd_trials _rd_retry _rd_prev _rd_pm _rd_now _rd_max
+	_rd_line="$(aether_carrier_state_read "$ZGZ_RUN/aether-carrier.state")" || _rd_rc=$?
+	[ "$_rd_rc" = 0 ] || return 1
+	# Written for another configuration: that start begins from nothing.
+	_rd_key="$(aether_carrier_key)" || return 1
+	[ "${_rd_line%% *}" = "$_rd_key" ] || return 1
+	set -- $_rd_line
+	_rd_step="$2"; _rd_good="$3"; _rd_trials="$4"; _rd_retry="$5"
+	_rd_max="$(aether_carrier_setting ZGZ_AETHER_CARRIER_TRIALS 3 0 20)"
+	[ "$_rd_step" -gt 0 ] && [ "$_rd_good" != - ] && [ "$_rd_trials" -lt "$_rd_max" ] || return 1
+	_rd_now="$(date +%s 2>/dev/null)" || _rd_now=0
+	case "$_rd_now" in ''|*[!0-9]*) _rd_now=0 ;; esac
+	[ "$_rd_now" -ge "$_rd_retry" ] || return 1
+	echo "$((_rd_trials + 1)) $_rd_max"
+	return 0
+}
+
+# The same, when the tunnel is working on another profile and the configured
+# one is to be tried again. The trial costs what a start costs: until it is
+# known, devices are on the connection they had.
+cmd_retry() {
+	local _rt_due
+	_rt_due="$(tunnel_retry_due)" || return 1
+	cmd_bounce "trying the configured modes again (trial $_rt_due)"
+}
+
+# ------------------------------------------------------------------- status
+
+cmd_status() {
+	local _st_now _st_c _st_u _st_line _st_rc=0
+	_st_now="$(date +%s 2>/dev/null)" || _st_now=0
+	case "$_st_now" in ''|*[!0-9]*) _st_now=0 ;; esac
+	_st_c="$(aether_file_time "$ZGZ_RUN/tunnel.carried")"
+	_st_u="$(aether_file_time "$ZGZ_RUN/tunnel.uncarried")"
+	echo "status=$(cat "$ZGZ_STATUS" 2>/dev/null)"
+	echo "core_running=$(tunnel_running && echo yes || echo no)"
+	echo "rules=$("$RULES" status 2>/dev/null | sed -n 's/^active:[ 	]*//p' | head -1)"
+	if [ "$_st_c" -gt 0 ]; then echo "carried_before=$((_st_now - _st_c))"; else echo "carried_before=-"; fi
+	if [ "$_st_u" -gt 0 ]; then echo "uncarried_before=$((_st_now - _st_u))"; else echo "uncarried_before=-"; fi
+	_st_line="$(aether_carrier_state_read "$ZGZ_RUN/aether-carrier.state")" || _st_rc=$?
+	case "$_st_rc" in
+		2) echo "carrier.state=missing" ;;
+		0) echo "carrier.state=$_st_line" ;;
+		*) echo "carrier.state=corrupt" ;;
+	esac
+	echo "waiter=$(aether_lock_state "$ZGZ_RUN/tunnel.gate.lock" 2>/dev/null)"
+	return 0
+}
+
+case "$MODE" in
+	request) cmd_request ;;
+	watch) cmd_watch "$2" ;;
+	wait) cmd_wait "$2" ;;
+	promote) cmd_promote ;;
+	bounce) cmd_bounce "$2" ;;
+	retry) cmd_retry ;;
+	status) cmd_status ;;
+	*)
+		echo "Usage: zgz-tunnel request|watch|wait|promote|bounce|retry|status" >&2
+		exit 2 ;;
+esac

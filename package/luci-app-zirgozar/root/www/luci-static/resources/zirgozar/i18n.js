@@ -47,6 +47,8 @@ var CATALOGS = { zh: zh.strings, ru: ru.strings };
 var FA = {
 	'Aether combo guardrails': "محافظ‌های ترکیب اتر",
 	'Used only when Tor and Psiphon run together in one Aether tunnel.': "فقط وقتی تور و سایفون با هم در یک تونل اتر اجرا می‌شوند استفاده می‌شود.",
+	'Automatic reverse-carrier recovery': "بازیابی خودکار حامل معکوس",
+	'After a real request fails, try the alternate Psiphon connection mode when available, then run without the reverse carrier. A proven working fallback is retried later.': "پس از شکست یک درخواست واقعی، در صورت امکان حالت دیگر اتصال سایفون را بررسی می‌کند و سپس بدون حامل معکوس اجرا می‌کند. پروفایل جایگزین موفق در آینده دوباره بررسی می‌شود.",
 	'Exit selection strategy': "راهبرد انتخاب خروجی",
 	'urltest is the sing-box name and becomes leastPing in Xray. combo-warp remains the fallback.': "urltest نام سینگ‌باکس است و در Xray به leastPing تبدیل می‌شود. combo-warp همچنان جایگزین است.",
 	'Health guard': "محافظ سلامت",

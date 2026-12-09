@@ -7,6 +7,8 @@
 return baseclass.extend({ strings: {
 	"Aether combo guardrails": "Защита комбинации Aether",
 	"Used only when Tor and Psiphon run together in one Aether tunnel.": "Используется только когда Tor и Psiphon работают вместе в одном туннеле Aether.",
+	"Automatic reverse-carrier recovery": "Автоматическое восстановление обратного транспорта",
+	"After a real request fails, try the alternate Psiphon connection mode when available, then run without the reverse carrier. A proven working fallback is retried later.": "После сбоя реального запроса сначала пробуется альтернативный режим подключения Psiphon, если он доступен, затем запуск без обратного транспорта. Подтверждённый рабочий резерв проверяется повторно позже.",
 	"Exit selection strategy": "Стратегия выбора выхода",
 	"urltest is the sing-box name and becomes leastPing in Xray. combo-warp remains the fallback.": "urltest — имя sing-box; в Xray оно становится leastPing. combo-warp остаётся резервом.",
 	"Health guard": "Защита здоровья",

@@ -83,7 +83,11 @@ UCI
 	ZGZ_CONFIG_JSON="$RIG/var/etc/zirgozar.json"
 	ZGZ_TEST_UCI="$RIG/uci.conf"
 	PATH="$RIG/bin:$PATH"
-	export ZGZ_LIB ZGZ_ETC ZGZ_RUN ZGZ_OWN_DIR ZGZ_CONFIG_JSON ZGZ_TEST_UCI PATH
+	# The watcher Aether starts beside itself (zgz-tunnel watch) is started by
+	# no suite unless the suite says so: it would go on probing a stand-in
+	# Aether's port for as long as the stand-in runs.
+	ZGZ_AETHER_CARRIER_WATCH="${ZGZ_AETHER_CARRIER_WATCH:-0}"
+	export ZGZ_LIB ZGZ_ETC ZGZ_RUN ZGZ_OWN_DIR ZGZ_CONFIG_JSON ZGZ_TEST_UCI PATH ZGZ_AETHER_CARRIER_WATCH
 }
 
 # rig_set key value

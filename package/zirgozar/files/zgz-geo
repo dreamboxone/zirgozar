@@ -167,6 +167,16 @@ fetch_extra() {
 }
 
 cmd_update() {
+	# All GeoIP/GeoSite writers share this lock. Validate the candidate pair and
+	# replace files only while holding it, so concurrent button/cron updates
+	# cannot race the fixed target names or overwrite a newer verified pair.
+	_geo_lock="$ZGZ_RUN/geo-update.lock"
+	if ! aether_lock_acquire "$_geo_lock" 30; then
+		warn "routing data update skipped: another update still owns the writer lock"
+		return 1
+	fi
+	trap 'aether_lock_release "$_geo_lock"' EXIT
+	trap 'exit 1' HUP INT TERM
 	clear_message
 	_rc=0
 	case "${1:-all}" in

@@ -1112,10 +1112,439 @@ bridge_ready_port() {
 }
 
 # ---------------------------------------------------------------------------
+# The carrier supervisor.
+#
+# A reverse carrier - Tor or Psiphon carrying the tunnel - is the one setting
+# whose failure takes the whole tunnel down with it: everything the tunnel has
+# rides on the carrier, so a carrier that never comes up leaves a router whose
+# process listens and carries nothing. Aether gives Psiphon 180 seconds and
+# then exits ("psiphon did not come up in time"); procd starts it again five
+# seconds later with the same settings, and so on. On the router this was
+# written for that came round every 191 seconds, for as long as nobody
+# touched it, and the restart guard could not see it: its window is a minute.
+#
+# So each start of Aether looks at what the previous run managed, and starts
+# something different when the previous run carried nothing. The evidence is
+# a request that got through - never a listener, a process or a log line:
+#
+#   $ZGZ_RUN/tunnel.carried     rewritten whenever a request gets through the
+#                               tunnel: through the router's core (zgz-test
+#                               live) or through Aether's own proxy (the
+#                               watcher beside Aether, zgz-tunnel watch)
+#   $ZGZ_RUN/tunnel.uncarried   rewritten whenever the watcher's request,
+#                               made through Aether's own proxy, did not get
+#                               through. Only the watcher writes this one: a
+#                               request through the router's core that fails
+#                               while Aether's own proxy answers says nothing
+#                               about the carrier.
+#
+# Three profiles, in the order they are tried:
+#   pref   the modes as configured
+#   alt    only when Psiphon is the carrier: the other connection mode
+#          (cdn and auto), which reaches Psiphon by another set of transports
+#   norev  the reverse carrier switched off. The tunnel goes out to WARP on
+#          its own, and the other transport, if one is on as a chain, stays
+#          on as an exit. Nothing else changes: the router's core keeps its
+#          listeners and its balancer exactly as they were.
+#
+# A run counts against its profile only when it stayed up for at least
+# MIN_RUN seconds, and its last measured request - made through Aether's own
+# proxy, not later than FRESH seconds before the run ended - did not get
+# through. A run that was never measured says nothing, and a run that was
+# killed quickly is the restart guard's business, not this one's.
+#
+# A profile that carried is remembered (good). While a profile other than the
+# preferred one is carrying, the preferred one is tried again - TRIALS times
+# at most, the first after BASE seconds and each later one twice as long -
+# and a trial that fails goes straight back to the one that works. When even
+# the last profile carries nothing, nothing works on this network as it is,
+# and the order starts again from the first.
+# ---------------------------------------------------------------------------
+
+# One of the supervisor's numbers as configured, within the range it is read
+# for. NAME is the environment variable, DEFAULT what it is when unset, MIN
+# and MAX the closed range; anything else is the default.
+aether_carrier_setting() {
+	local _cs_v
+	# ${!NAME} would be shorter, but dash has no such expansion and the tests
+	# run under dash. NAME is one of the names written below, never user input.
+	eval "_cs_v=\"\${$1:-}\""
+	case "$_cs_v" in
+		'') echo "$2" ;;
+		*[!0-9]*|0*[1-9]*) echo "$2" ;;
+		*) if [ "${#_cs_v}" -le 7 ] && [ "$_cs_v" -ge "$3" ] && [ "$_cs_v" -le "$4" ]; then echo "$_cs_v"; else echo "$2"; fi ;;
+	esac
+	return 0
+}
+
+# VALUE is a whole number, at most eleven digits, and not above MAX.
+aether_carrier_num() {
+	case "$1" in ''|*[!0-9]*) return 1 ;; esac
+	[ "${#1}" -le 11 ] || return 1
+	[ "$1" -le "$2" ] || return 1
+	return 0
+}
+
+# aether_carrier_state_read FILE   prints "KEY STEP GOOD TRIALS RETRY_AT PREV PM"
+#   0 the file is whole, 2 there is none, 1 there is one that cannot be used:
+#   cut short, another schema, not a plain readable file. Nothing is guessed
+#   from a file that fails: the caller starts a fresh count.
+aether_carrier_state_read() {
+	local _cr_f="$1" _cr_v _cr_key _cr_step _cr_good _cr_trials _cr_retry _cr_prev _cr_pm _cr_x _cr_sz
+	if [ ! -e "$_cr_f" ] && [ ! -L "$_cr_f" ]; then return 2; fi
+	[ -f "$_cr_f" ] && [ ! -L "$_cr_f" ] && [ -r "$_cr_f" ] || return 1
+	_cr_sz="$(wc -c < "$_cr_f" 2>/dev/null | tr -d ' \t')"
+	case "$_cr_sz" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$_cr_sz" -ge 1 ] && [ "$_cr_sz" -le 400 ] || return 1
+	[ "$(wc -l < "$_cr_f" 2>/dev/null | tr -d ' \t')" -le 1 ] 2>/dev/null || return 1
+	read -r _cr_v _cr_key _cr_step _cr_good _cr_trials _cr_retry _cr_prev _cr_pm _cr_x < "$_cr_f" 2>/dev/null || :
+	[ "$_cr_v" = v1 ] && [ -z "$_cr_x" ] || return 1
+	case "$_cr_key" in ''|*[!A-Za-z0-9:_-]*) return 1 ;; esac
+	[ "${#_cr_key}" -le 80 ] || return 1
+	aether_carrier_num "$_cr_step" 2 || return 1
+	aether_carrier_num "$_cr_trials" 1000000 || return 1
+	aether_carrier_num "$_cr_retry" 99999999999 || return 1
+	aether_carrier_num "$_cr_prev" 99999999999 || return 1
+	case "$_cr_good" in -|pref|alt|norev) : ;; *) return 1 ;; esac
+	case "$_cr_pm" in -|auto|cdn|direct) : ;; *) return 1 ;; esac
+	printf '%s %s %s %s %s %s %s\n' "$_cr_key" "$_cr_step" "$_cr_good" "$_cr_trials" "$_cr_retry" "$_cr_prev" "$_cr_pm"
+	return 0
+}
+
+# aether_carrier_state_write FILE KEY STEP GOOD TRIALS RETRY_AT PREV PM
+# Written beside the file and renamed over it, so a reader never sees half.
+aether_carrier_state_write() {
+	local _cw_f="$1" _cw_t
+	shift
+	_cw_t="$_cw_f.$$"
+	if printf 'v1 %s %s %s %s %s %s %s\n' "$@" > "$_cw_t" 2>/dev/null && mv -f "$_cw_t" "$_cw_f" 2>/dev/null; then return 0; fi
+	rm -f "$_cw_t" 2>/dev/null
+	return 1
+}
+
+# The time a file was last written, in seconds since the epoch; 0 when there
+# is no such file or it is not a plain file.
+aether_file_time() {
+	local _ft_v
+	[ -e "$1" ] && [ ! -L "$1" ] || { echo 0; return 0; }
+	_ft_v="$(date -r "$1" +%s 2>/dev/null)" || _ft_v=0
+	case "$_ft_v" in ''|*[!0-9]*) _ft_v=0 ;; esac
+	echo "$_ft_v"
+	return 0
+}
+
+# A request got through the tunnel. PORT says through which listener, for the
+# log; it is not read back by anything.
+tunnel_carried_mark() {
+	local _tc_t="$ZGZ_RUN/tunnel.carried.$$"
+	if printf '%s %s\n' "$(date +%s 2>/dev/null || echo 0)" "${1:-}" > "$_tc_t" 2>/dev/null && mv -f "$_tc_t" "$ZGZ_RUN/tunnel.carried" 2>/dev/null; then return 0; fi
+	rm -f "$_tc_t" 2>/dev/null
+	return 0
+}
+
+tunnel_uncarried_mark() {
+	local _tu_t="$ZGZ_RUN/tunnel.uncarried.$$"
+	if printf '%s\n' "$(date +%s 2>/dev/null || echo 0)" > "$_tu_t" 2>/dev/null && mv -f "$_tu_t" "$ZGZ_RUN/tunnel.uncarried" 2>/dev/null; then return 0; fi
+	rm -f "$_tu_t" 2>/dev/null
+	return 0
+}
+
+# The profile at STEP. With no alternate (ALT is not 1) there are two steps,
+# and the second is already the one without the carrier.
+aether_carrier_step_profile() {
+	case "$1" in
+		0) echo pref ;;
+		1) if [ "$2" = 1 ]; then echo alt; else echo norev; fi ;;
+		*) echo norev ;;
+	esac
+	return 0
+}
+
+aether_carrier_profile_step() {
+	case "$1" in
+		pref) echo 0 ;;
+		alt) if [ "$2" = 1 ]; then echo 1; else echo 0; fi ;;
+		*) if [ "$2" = 1 ]; then echo 2; else echo 1; fi ;;
+	esac
+	return 0
+}
+
+# aether_carrier_decide STATE NOW KEY ALT PM CARRIED_AT UNCARRIED_AT
+#
+# Looks at the run before this one and says which profile this one is. The
+# answer is left in variables, because the caller runs under `set -e` and
+# reads several of them at once:
+#   CARRIER_STEP      0 pref, 1 alt (or norev when there is no alt), 2 norev
+#   CARRIER_GOOD      the profile that last carried: pref, alt, norev or -
+#   CARRIER_TRIALS    how many times the preferred profile has been tried again
+#   CARRIER_RETRY_AT  when it may be tried again (seconds since the epoch)
+#   CARRIER_RESULT    fresh     nothing was recorded for this configuration
+#                     carried   the last run carried a request
+#                     not-carried  it ran, was measured near its end, and
+#                                  carried nothing
+#                     unknown   it ended too soon to say, or was not measured
+#   CARRIER_MOVE      start, reset, stay, next, again, retry or back
+# ALT is 1 when the alternate connection mode exists for this configuration,
+# PM the connection mode it was recorded with, CARRIED_AT and UNCARRIED_AT
+# the times of the two evidence files.
+aether_carrier_decide() {
+	local _cd_state="$1" _cd_now="$2" _cd_key="$3" _cd_alt="$4" _cd_pm="$5" _cd_carried="$6" _cd_uncarried="$7"
+	local _cd_rc=0 _cd_line _cd_skey _cd_sstep _cd_sgood _cd_strials _cd_sretry _cd_sprev _cd_spm _cd_max
+	local _cd_min _cd_fresh _cd_base _cd_cap _cd_trials _cd_i _cd_d
+	CARRIER_STEP=0; CARRIER_GOOD=-; CARRIER_TRIALS=0; CARRIER_RETRY_AT=0
+	CARRIER_RESULT=fresh; CARRIER_MOVE=start
+	_cd_min="$(aether_carrier_setting ZGZ_AETHER_CARRIER_MIN_RUN 30 5 3600)"
+	_cd_fresh="$(aether_carrier_setting ZGZ_AETHER_CARRIER_FRESH 180 30 3600)"
+	_cd_base="$(aether_carrier_setting ZGZ_AETHER_CARRIER_RETRY_BASE 1800 60 86400)"
+	_cd_cap="$(aether_carrier_setting ZGZ_AETHER_CARRIER_RETRY_CAP 28800 300 604800)"
+	_cd_trials="$(aether_carrier_setting ZGZ_AETHER_CARRIER_TRIALS 3 0 20)"
+	_cd_max=1; [ "$_cd_alt" != 1 ] || _cd_max=2
+	[ -n "$_cd_state" ] || return 0
+	_cd_line="$(aether_carrier_state_read "$_cd_state")" || _cd_rc=$?
+	if [ "$_cd_rc" != 0 ]; then
+		[ "$_cd_rc" = 2 ] || CARRIER_MOVE=reset
+		return 0
+	fi
+	set -- $_cd_line
+	_cd_skey="$1"; _cd_sstep="$2"; _cd_sgood="$3"; _cd_strials="$4"; _cd_sretry="$5"; _cd_sprev="$6"; _cd_spm="$7"
+	# Recorded for another configuration, another connection mode, or a
+	# profile this configuration does not have: it describes another tunnel.
+	if [ "$_cd_skey" != "$_cd_key" ] || [ "$_cd_spm" != "$_cd_pm" ] || [ "$_cd_sstep" -gt "$_cd_max" ] || { [ "$_cd_sgood" = alt ] && [ "$_cd_alt" != 1 ]; }; then
+		CARRIER_MOVE=reset
+		return 0
+	fi
+	CARRIER_STEP="$_cd_sstep"; CARRIER_GOOD="$_cd_sgood"; CARRIER_TRIALS="$_cd_strials"; CARRIER_RETRY_AT="$_cd_sretry"
+	# The start before this one never got as far as Aether (a setting was
+	# refused on the way): there is no run to judge.
+	[ "$_cd_sprev" -gt 0 ] || return 0
+	CARRIER_RESULT=unknown; CARRIER_MOVE=stay
+	if [ "$_cd_carried" -ge "$_cd_sprev" ] && [ "$_cd_carried" -ge "$_cd_uncarried" ]; then
+		CARRIER_RESULT=carried
+		CARRIER_GOOD="$(aether_carrier_step_profile "$CARRIER_STEP" "$_cd_alt")"
+		if [ "$CARRIER_STEP" -eq 0 ]; then
+			# The preferred profile itself carried: any earlier failures are
+			# forgotten, and the trials start counting from nothing again.
+			CARRIER_TRIALS=0; CARRIER_RETRY_AT=0
+		elif [ "$CARRIER_TRIALS" -lt "$_cd_trials" ] && [ "$_cd_now" -ge "$CARRIER_RETRY_AT" ]; then
+			CARRIER_TRIALS=$((_cd_strials + 1)); CARRIER_STEP=0; CARRIER_MOVE=retry
+		fi
+		return 0
+	fi
+	[ "$_cd_uncarried" -ge "$_cd_sprev" ] || return 0
+	[ "$_cd_uncarried" -gt "$_cd_carried" ] || return 0
+	[ $((_cd_now - _cd_uncarried)) -le "$_cd_fresh" ] || return 0
+	[ $((_cd_now - _cd_sprev)) -ge "$_cd_min" ] || return 0
+	CARRIER_RESULT=not-carried
+	if [ "$CARRIER_STEP" -eq 0 ]; then
+		if [ "$CARRIER_TRIALS" -gt 0 ] && [ "$CARRIER_GOOD" != - ] && [ "$CARRIER_GOOD" != pref ]; then
+			# A trial of the preferred profile failed: straight back to the
+			# one that works, and the next trial waits twice as long.
+			CARRIER_STEP="$(aether_carrier_profile_step "$CARRIER_GOOD" "$_cd_alt")"
+			CARRIER_MOVE=back
+			_cd_d="$_cd_base"; _cd_i=1
+			while [ "$_cd_i" -lt "$CARRIER_TRIALS" ] && [ "$_cd_d" -lt "$_cd_cap" ]; do _cd_d=$((_cd_d * 2)); _cd_i=$((_cd_i + 1)); done
+			[ "$_cd_d" -le "$_cd_cap" ] || _cd_d="$_cd_cap"
+			CARRIER_RETRY_AT=$((_cd_now + _cd_d))
+		else
+			CARRIER_STEP=1; CARRIER_GOOD=-; CARRIER_MOVE=next
+		fi
+	elif [ "$CARRIER_STEP" -lt "$_cd_max" ]; then
+		CARRIER_STEP=$((CARRIER_STEP + 1)); CARRIER_MOVE=next
+	else
+		CARRIER_STEP=0; CARRIER_GOOD=-; CARRIER_TRIALS=0; CARRIER_RETRY_AT=0; CARRIER_MOVE=again
+	fi
+	return 0
+}
+
+# aether_carrier_prepare KEY ALT PM
+# For the start of Aether: judges the run before this one and leaves in
+# TOR and PSIPHON the modes this run is to use. Also sets CARRIER_PROFILE
+# (pref, alt or norev), CARRIER_PSIPHON_MODE (the connection mode this run
+# asks for, when it is not the configured one) and everything
+# aether_carrier_decide leaves behind. The caller has already made sure that
+# one of TOR, PSIPHON is reverse.
+aether_carrier_prepare() {
+	local _cp_f="$ZGZ_RUN/aether-carrier.state" _cp_now
+	_cp_now="$(date +%s 2>/dev/null)" || _cp_now=0
+	case "$_cp_now" in ''|*[!0-9]*) _cp_now=0 ;; esac
+	CARRIER_HAS_ALT="$2"
+	aether_carrier_decide "$_cp_f" "$_cp_now" "$1" "$2" "$3" \
+		"$(aether_file_time "$ZGZ_RUN/tunnel.carried")" "$(aether_file_time "$ZGZ_RUN/tunnel.uncarried")"
+	aether_carrier_apply
+	return 0
+}
+
+# The modes of the profile in CARRIER_STEP, in TOR and PSIPHON. The reverse
+# carrier is switched off for norev and nothing else is touched: a chain
+# stays a chain, and an exit stays an exit.
+aether_carrier_apply() {
+	CARRIER_PROFILE=pref; CARRIER_PSIPHON_MODE=''
+	case "$CARRIER_STEP" in
+		1) if [ "$CARRIER_HAS_ALT" = 1 ]; then CARRIER_PROFILE=alt; else CARRIER_PROFILE=norev; fi ;;
+		2) CARRIER_PROFILE=norev ;;
+	esac
+	case "$CARRIER_PROFILE" in
+		alt) if [ "$CARRIER_PM" = cdn ]; then CARRIER_PSIPHON_MODE=auto; else CARRIER_PSIPHON_MODE=cdn; fi ;;
+		norev) if [ "$PSIPHON" = reverse ]; then PSIPHON=off; else TOR=off; fi ;;
+	esac
+	return 0
+}
+
+# Written as Aether is started: the profile it runs with, and when, so that
+# the next start can judge this run. CARRIER_KEY, CARRIER_STEP, CARRIER_GOOD,
+# CARRIER_TRIALS, CARRIER_RETRY_AT and CARRIER_PM are as the start left them.
+aether_carrier_started() {
+	local _cs_now
+	_cs_now="$(date +%s 2>/dev/null)" || _cs_now=0
+	case "$_cs_now" in ''|*[!0-9]*) _cs_now=0 ;; esac
+	aether_carrier_state_write "$ZGZ_RUN/aether-carrier.state" "$CARRIER_KEY" "$CARRIER_STEP" "$CARRIER_GOOD" "$CARRIER_TRIALS" "$CARRIER_RETRY_AT" "$_cs_now" "$CARRIER_PM"
+	return 0
+}
+
+# A request through Aether's own listener proves an alternate carrier works.
+# Persist that fact now (not on some unrelated later restart), and schedule the
+# first preferred-profile trial from this observation. The watcher may call
+# this repeatedly; once recorded, the same profile/deadline are left intact.
+aether_carrier_record_success() {
+	local _rs_key="$1" _rs_file="$ZGZ_RUN/aether-carrier.state" _rs_lock="$ZGZ_RUN/aether-carrier.lock"
+	local _rs_line _rs_rc=0 _rs_now _rs_step _rs_good _rs_trials _rs_retry _rs_prev _rs_pm _rs_profile _rs_base
+	aether_lock_try "$_rs_lock" || return 0
+	_rs_line="$(aether_carrier_state_read "$_rs_file")" || _rs_rc=$?
+	if [ "$_rs_rc" = 0 ]; then
+		set -- $_rs_line
+		[ "$1" = "$_rs_key" ] || { aether_lock_release "$_rs_lock"; return 0; }
+		_rs_step="$2"; _rs_good="$3"; _rs_trials="$4"; _rs_retry="$5"; _rs_prev="$6"; _rs_pm="$7"
+		if [ "$_rs_step" -gt 0 ]; then
+			_rs_profile="${ZGZ_AETHER_CARRIER_PROFILE:-}"
+			case "$_rs_profile" in alt|norev) : ;; *) aether_lock_release "$_rs_lock"; return 0 ;; esac
+			if [ "$_rs_profile" != "$_rs_good" ]; then
+				_rs_now="$(date +%s 2>/dev/null)" || _rs_now=0
+				case "$_rs_now" in ''|*[!0-9]*) _rs_now=0 ;; esac
+				_rs_base="$(aether_carrier_setting ZGZ_AETHER_CARRIER_RETRY_BASE 1800 60 86400)"
+				_rs_retry=$((_rs_now + _rs_base))
+				aether_carrier_state_write "$_rs_file" "$_rs_key" "$_rs_step" "$_rs_profile" "$_rs_trials" "$_rs_retry" "$_rs_prev" "$_rs_pm" || :
+			fi
+		fi
+	fi
+	aether_lock_release "$_rs_lock"
+	return 0
+}
+
+# The tunnel this supervisor's state belongs to: the Aether account and the
+# two modes as configured. A state written for another key describes another
+# tunnel and is not judged.
+aether_carrier_key() {
+	local _ck_id
+	_ck_id="$(bridge_id 2>/dev/null)" || _ck_id=""
+	case "$_ck_id" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+	printf '%s:%s:%s\n' "$_ck_id" "$(aether_field tor)" "$(aether_field psiphon)"
+	return 0
+}
+
+# Start the waiter beside a start whose first request did not get through
+# (zgz-tunnel wait). Detached: it must outlive the init script or the health
+# check that started it, and it must not be ended by a ceiling on either.
+tunnel_waiter_start() {
+	if command -v setsid >/dev/null 2>&1; then
+		setsid "${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" wait </dev/null >/dev/null 2>&1 &
+	else
+		( "${ZGZ_LIB:-/usr/libexec}/zgz-tunnel" wait </dev/null >/dev/null 2>&1 & ) &
+	fi
+	return 0
+}
+
+# How long a start waits for the tunnel's first request before it says so.
+# A reverse carrier is the slow case: Tor tries each bridge transport for up
+# to 360 seconds after a 75 second direct attempt, and Psiphon is given 180
+# seconds, twice when the alternate connection mode is tried, before the
+# tunnel is started without the carrier.
+aether_bootstrap_budget() {
+	local _bb
+	_bb="$(aether_carrier_setting ZGZ_TUNNEL_WAIT_BUDGET 0 1 86400)"
+	# 0 is "not set".
+	[ "$_bb" -gt 0 ] 2>/dev/null || _bb=''
+	if bridge_is_aether; then
+		case "$(aether_field tor)" in reverse) _bb="${_bb:-1260}" ;; esac
+		case "$(aether_field psiphon)" in reverse) [ -n "$_bb" ] || _bb=540 ;; esac
+		[ -n "$_bb" ] || _bb=300
+	else
+		_bb="${_bb:-120}"
+	fi
+	echo "$_bb"
+	return 0
+}
+
+# The Aether process of the selected config, as "pid start-tick" lines: the
+# process whose command line names that config's identity file after
+# --config. The launcher that starts it has no such argument, and neither has
+# a private test instance, which runs on a copy of the config under another
+# name. Nothing is read from /proc of another user.
+aether_running() {
+	local _ar_id="${1:-}" _ar_want _ar_proc _ar_hit _ar_pid _ar_tick
+	case "$_ar_id" in ''|*[!A-Za-z0-9_]*) return 0 ;; esac
+	_ar_want="$ZGZ_ETC/aether/$_ar_id/identity.toml"
+	for _ar_proc in /proc/[0-9]*; do
+		[ -r "$_ar_proc/cmdline" ] || continue
+		_ar_hit="$(tr '\000' '\n' < "$_ar_proc/cmdline" 2>/dev/null | grep -A1 -Fx -- '--config' | tail -1 2>/dev/null)" || continue
+		[ "$_ar_hit" = "$_ar_want" ] || continue
+		_ar_pid="${_ar_proc#/proc/}"
+		_ar_tick="$(aether_pid_start "$_ar_pid" 2>/dev/null)" || continue
+		printf '%s %s\n' "$_ar_pid" "$_ar_tick"
+	done
+	return 0
+}
+
+# Stop the Aether of the selected config and nothing else. procd starts it
+# again five seconds later, and the start decides what to run this time. The
+# process is identified by pid and start tick, read again in the moment
+# before the signal, so a pid that has been used again by something else is
+# never signalled.
+aether_bounce() {
+	local _bo_id="$1" _bo_list _bo_pid _bo_tick
+	_bo_list="$(aether_running "$_bo_id")"
+	# "pid tick" pairs, one process at a time.
+	set -- $_bo_list
+	while [ "$#" -ge 2 ]; do
+		_bo_pid="$1"; _bo_tick="$2"; shift 2
+		case "$_bo_pid" in ''|*[!0-9]*) continue ;; esac
+		[ "$(aether_pid_start "$_bo_pid" 2>/dev/null)" = "$_bo_tick" ] || continue
+		tr '\000' '\n' < "/proc/$_bo_pid/cmdline" 2>/dev/null | grep -A1 -Fx -- '--config' | tail -1 2>/dev/null | grep -Fxq -- "$ZGZ_ETC/aether/$_bo_id/identity.toml" || continue
+		kill -TERM "$_bo_pid" 2>/dev/null || true
+		log "Aether: stopped (pid $_bo_pid) to be started again with other settings"
+	done
+	return 0
+}
+
+# What the DNS step depends on. Kept beside the ruleset for the same reason.
+dns_signature() {
+	echo "$(cfg dns_mode dnsmasq) $(cfg_port dns_port 1053) $(cfg_port dnsmasq_port 1054) $(cfg encrypted_dns_policy proxy) $(cfg dns_guard_ports '')"
+	echo "$(cfg_bool route_ir 0) $(cfg_bool route_ir_pre 1) $(direct_dns) $(cfg direct_domain '')"
+}
+
+# ---------------------------------------------------------------------------
 # One decision, made in one place, for the three numbers the combination has
 # opinions about. zgz-mkconfig, zgz-aether and the tests all call these, so a
 # generated configuration and what diag says about it cannot drift apart.
 # ---------------------------------------------------------------------------
+
+# Convert supported UCI duration spellings to a bounded seconds value.
+# Invalid, overflowing or over-hour values fall back instead of risking shell
+# arithmetic overflow or an unexpectedly frequent probe loop.
+aether_duration_seconds() {
+	local _ad_raw="$1" _ad_default="$2" _ad_n _ad_mul _ad_s
+	case "$_ad_raw" in *[!0-9smh]*|'') echo "$_ad_default"; return 0 ;; esac
+	case "$_ad_raw" in
+		*s) _ad_n="${_ad_raw%s}"; _ad_mul=1 ;;
+		*m) _ad_n="${_ad_raw%m}"; _ad_mul=60 ;;
+		*h) _ad_n="${_ad_raw%h}"; _ad_mul=3600 ;;
+		*) echo "$_ad_default"; return 0 ;;
+	esac
+	case "$_ad_n" in ''|*[!0-9]*) echo "$_ad_default"; return 0 ;; esac
+	[ "${#_ad_n}" -le 4 ] || { echo "$_ad_default"; return 0; }
+	_ad_s=$((_ad_n * _ad_mul))
+	[ "$_ad_s" -ge 1 ] && [ "$_ad_s" -le 3600 ] || { echo "$_ad_default"; return 0; }
+	echo "$_ad_s"
+}
 
 # aether_probe_timeout [RAW]   prints "SECONDS STATUS"
 # The probe timeout, in whole seconds, 1-120. With no argument the UCI option
@@ -1362,7 +1791,7 @@ aether_sleep_ms() {
 # now spent in 20 ms polls, so every writer in a burst gets its turn, while a
 # lock that is genuinely held still costs the caller the same bounded wait.
 aether_lock_acquire() {
-	local _lk_d="$1" _lk_tries="${2:-5}" _lk_q _lk_r _lk_state _lk_v=0
+	local _lk_d="$1" _lk_tries="${2:-5}" _lk_q _lk_r _lk_state _lk_v=0 _lk_wedged=0
 	local _lk_spent=0 _lk_steps=0 _lk_budget _lk_cap
 	case "$_lk_tries" in ''|*[!0-9]*) _lk_tries=5 ;; esac
 	_lk_budget=$((_lk_tries * 1000))
@@ -1404,12 +1833,16 @@ aether_lock_acquire() {
 				continue
 			fi
 			_lk_r="$(aether_lock_owner_state "$_lk_d.reap")"
-			if [ "$_lk_r" = dead ]; then
-				warn "lock: stale reaper marker found; refusing unsafe age-based removal"
+			# Said once per attempt. This branch is reached on every poll, so
+			# a warning per pass put some two hundred identical lines in the
+			# log for a single five-second wait.
+			if [ "$_lk_r" = dead ] && [ "$_lk_wedged" = 0 ]; then
+				_lk_wedged=1
+				warn "lock: $(aether_lock_describe "$_lk_d") - refusing unsafe age-based removal"
 			fi
 		fi
 		if [ "$_lk_spent" -ge "$_lk_budget" ] || [ "$_lk_steps" -ge "$_lk_cap" ]; then
-			warn "lock: acquisition timed out"
+			warn "lock: $(aether_lock_describe "$_lk_d") - not acquired within ${_lk_tries}s"
 			return 1
 		fi
 		aether_sleep_ms 20
@@ -1420,6 +1853,85 @@ aether_lock_acquire() {
 		fi
 		_lk_steps=$((_lk_steps + 1))
 	done
+}
+
+# One line that says which lock it is and why it could not be taken. "lock:
+# acquisition timed out" on its own named neither the lock nor its holder,
+# and the router log showed thirty-nine of them in forty minutes with no way
+# to tell a status poll that arrived while another was still measuring from
+# a lock left behind by a killed process.
+#
+#   connectivity.lock is held by process 4123 (zgz-test)
+#   connectivity.lock records a dead owner; the next contender recovers it
+#   connectivity.lock is wedged: a dead owner under an abandoned recovery marker
+#   connectivity.lock has no usable owner identity
+aether_lock_describe() {
+	local _al_dir="${1:-}" _al_name _al_state _al_pid _al_comm
+	_al_name="${_al_dir##*/}"
+	case "$_al_name" in ''|.|..|*[!A-Za-z0-9._-]*) _al_name='lock' ;; esac
+	case "$_al_dir" in */*) : ;; *) _al_name='lock' ;; esac
+	_al_state="$(aether_lock_state "$_al_dir")"
+	case "$_al_state" in
+		held)
+			_al_pid="$(sed -n '1p' "$_al_dir/pid" 2>/dev/null)"
+			_al_pid="${_al_pid%% *}"
+			case "$_al_pid" in ''|*[!0-9]*) _al_pid='' ;; esac
+			[ -n "$_al_pid" ] || { printf '%s is held by another process' "$_al_name"; return 0; }
+			_al_comm="$(cat "/proc/$_al_pid/comm" 2>/dev/null)" || _al_comm=''
+			case "$_al_comm" in ''|*[!A-Za-z0-9_.+-]*) _al_comm='' ;; esac
+			if [ -n "$_al_comm" ]; then
+				printf '%s is held by process %s (%s)' "$_al_name" "$_al_pid" "$_al_comm"
+			else
+				printf '%s is held by process %s' "$_al_name" "$_al_pid"
+			fi
+			;;
+		recoverable) printf '%s records a dead owner; the next contender recovers it' "$_al_name" ;;
+		wedged)      printf '%s is wedged: a dead owner under an abandoned recovery marker' "$_al_name" ;;
+		free)        printf '%s is free' "$_al_name" ;;
+		*)           printf '%s has no usable owner identity' "$_al_name" ;;
+	esac
+	return 0
+}
+
+# aether_lock_try DIR   0 got it, 2 somebody alive holds it, 1 it cannot be used
+#
+# For the callers that never meant to wait: a status poll that finds its
+# check already running wants to know only that, and to leave again without
+# a word. Waiting was never going to help - the holder is a probe of the
+# same tunnel that is already taking its time over a dead one - so those
+# callers asked for zero patience and every collision was logged as a
+# timeout. A lock held by a live process is now reported as "busy", quietly.
+# What is not normal is still said, and said by name: a dead owner is
+# recovered on the spot, and a lock whose ownership cannot be established is
+# refused with the reason.
+#
+# Busy is not entirely silent. A holder that never finishes is a status page
+# standing still, so the first caller turned away says so, and then at most
+# one line per lock every five minutes.
+aether_lock_try() {
+	local _at_d="${1:-}" _at_state _at_now _at_last _at_mark _at_rc=1 _at_why
+	[ -n "$_at_d" ] || return 1
+	if mkdir "$_at_d" 2>/dev/null; then
+		if aether_lock_identity > "$_at_d/pid" 2>/dev/null; then return 0; fi
+		rm -f "$_at_d/pid" 2>/dev/null; rmdir "$_at_d" 2>/dev/null
+		return 1
+	fi
+	_at_state="$(aether_lock_state "$_at_d")"
+	case "$_at_state" in
+		held)        _at_rc=2; _at_why='a later caller stepped aside' ;;
+		free)        aether_lock_acquire "$_at_d" 1; return $? ;;
+		recoverable) aether_lock_acquire "$_at_d" 2; return $? ;;
+		*)           _at_rc=1; _at_why='the operation did not run' ;;
+	esac
+	_at_mark="$ZGZ_RUN/${_at_d##*/}.busy"
+	_at_now="$(date +%s 2>/dev/null)" || _at_now=0
+	case "$_at_now" in ''|*[!0-9]*) _at_now=0 ;; esac
+	_at_last="$(cat "$_at_mark" 2>/dev/null)" || _at_last=0
+	case "$_at_last" in ''|*[!0-9]*) _at_last=0 ;; esac
+	[ "$_at_now" -ge "$_at_last" ] 2>/dev/null && [ $((_at_now - _at_last)) -lt 300 ] && return "$_at_rc"
+	{ printf '%s\n' "$_at_now" > "$_at_mark.$$" && mv -f "$_at_mark.$$" "$_at_mark"; } 2>/dev/null || rm -f "$_at_mark.$$" 2>/dev/null
+	warn "lock: $(aether_lock_describe "$_at_d") - $_at_why"
+	return "$_at_rc"
 }
 # Reports the observable state of a lock so a caller (ubus, LuCI, zgz-test) can
 # tell the real situations apart instead of guessing:
@@ -2337,40 +2849,107 @@ lan_devices() {
 # ----------------------------------------------------------------- locking
 
 # mkdir is atomic, so two callers cannot both believe they hold this.
-zgz_lock() {
-	_lock="$ZGZ_RUN/lock"
-	if mkdir "$_lock" 2>/dev/null; then
-		echo $$ > "$_lock/pid" 2>/dev/null || true
-		return 0
+#
+# aether_lock_recover DIR   0 the lock can now be taken by mkdir, 1 it is held
+#
+# The recovery the shared protocol refuses on purpose. `aether_lock_acquire`
+# fails closed on a lock that carries no usable identity (`unknown`) or whose
+# dead owner lies under an abandoned recovery marker (`wedged`), because it
+# has no atomic way to claim the abandoned marker. This has one: renaming a
+# directory is atomic within a filesystem, so of two callers that each try to
+# move the dead marker aside exactly one succeeds, and the other finds
+# nothing to move. Only the choosing lock - the one operation without which
+# the router can never connect again - is worth this extra step; a status
+# poll can simply come back a minute later.
+#
+# Nothing is removed on the strength of its age. The marker is moved only
+# when its recorded owner is provably dead (gone, or a different process on a
+# reused pid), and the lock itself only under the marker, after its owner has
+# been read again and found not to be alive.
+aether_lock_recover() {
+	local _rv_dir="${1:-}" _rv_stale _rv_why
+	[ -n "$_rv_dir" ] || return 1
+	case "$(aether_lock_state "$_rv_dir")" in
+		free) return 0 ;;
+		held) return 1 ;;
+		recoverable) return 0 ;;
+	esac
+	_rv_why="$(aether_lock_describe "$_rv_dir")"
+	if ! mkdir "$_rv_dir.reap" 2>/dev/null; then
+		[ "$(aether_lock_owner_state "$_rv_dir.reap")" = dead ] || return 1
+		_rv_stale="$_rv_dir.reap.stale.$$"
+		mv "$_rv_dir.reap" "$_rv_stale" 2>/dev/null || return 1
+		rm -rf "$_rv_stale" 2>/dev/null
+		mkdir "$_rv_dir.reap" 2>/dev/null || return 1
 	fi
-	# A directory left behind by something that died would wedge this for
-	# good, so only respect a lock something is actually holding. One with no
-	# owner written in it yet may be one just taken, between the mkdir and
-	# the echo: given a moment for its owner to appear before it is called
-	# abandoned, or two would hold it at once.
-	_lw=0
-	_pid="$(cat "$_lock/pid" 2>/dev/null)" || _pid=""
-	while [ -z "$_pid" ] && [ -d "$_lock" ] && [ "$_lw" -lt 3 ]; do
-		sleep 1
-		_lw=$((_lw + 1))
-		_pid="$(cat "$_lock/pid" 2>/dev/null)" || _pid=""
-	done
-	if [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; then
-		return 1
-	fi
-	rm -rf "$_lock" 2>/dev/null || true
-	if mkdir "$_lock" 2>/dev/null; then
-		echo $$ > "$_lock/pid" 2>/dev/null || true
-		return 0
-	fi
-	return 1
+	aether_lock_identity > "$_rv_dir.reap/pid" 2>/dev/null || { rmdir "$_rv_dir.reap" 2>/dev/null; return 1; }
+	# Under the marker the lock is read once more, by owner rather than by
+	# state: with the marker held by this process the state of a lock whose
+	# owner died would read `held`, on account of the marker itself.
+	[ "$(aether_lock_owner_state "$_rv_dir")" = live ] || {
+		rm -f "$_rv_dir/pid" 2>/dev/null
+		rmdir "$_rv_dir" 2>/dev/null && log "lock: recovered - $_rv_why"
+	}
+	aether_lock_release "$_rv_dir.reap"
+	return 0
 }
 
-# Only the lock this process holds: one that was taken over as abandoned
-# belongs to someone else now.
+# One lock for choosing and connecting: the web page's Connect, the healer
+# and a scheduled start all come through here, and two of them at once would
+# measure into the same ports and restart the service under each other.
+#
+# It keeps the same owner record as every other lock in this program - pid
+# and process start tick - and asks the shared lock code what it sees, so:
+#
+#   held by a live process   the caller is told it is busy, and by whom
+#   a dead owner             recovered at once, under the recovery marker, so
+#                            two callers cannot both take the same lock over
+#   a reused pid             a process that now exists but did not take the
+#                            lock is not mistaken for its holder. Before, a
+#                            bare `kill -0` was all there was, and the lock
+#                            left by pid 900 was handed to whatever pid 900
+#                            had since become.
+#
+# A lock with no usable identity is still given three seconds for its owner
+# to appear in: it may be one just taken, between the mkdir and the write of
+# the pid. After that it is recovered by `aether_lock_recover` rather than by
+# `rm -rf` followed by a second mkdir - between those two steps another
+# caller can do the same, and both hold it.
+zgz_lock() {
+	local _zl_dir="$ZGZ_RUN/lock" _zl_wait=0 _zl_state
+	if mkdir "$_zl_dir" 2>/dev/null; then
+		aether_lock_identity > "$_zl_dir/pid" 2>/dev/null || { rm -f "$_zl_dir/pid" 2>/dev/null; rmdir "$_zl_dir" 2>/dev/null; return 1; }
+		return 0
+	fi
+	_zl_state="$(aether_lock_state "$_zl_dir")"
+	while :; do
+		case "$_zl_state" in
+			held) return 1 ;;
+			free)        aether_lock_acquire "$_zl_dir" 1; return $? ;;
+			recoverable) aether_lock_acquire "$_zl_dir" 2; return $? ;;
+			wedged) break ;;
+		esac
+		# No usable owner yet.
+		[ "$_zl_wait" -lt 3 ] || break
+		sleep 1
+		_zl_wait=$((_zl_wait + 1))
+		_zl_state="$(aether_lock_state "$_zl_dir")"
+	done
+	aether_lock_recover "$_zl_dir" || return 1
+	aether_lock_acquire "$_zl_dir" 2
+}
+
+# Only the lock this process holds, and only for as long as its identity is
+# the one recorded: a lock taken over since belongs to someone else now.
 zgz_unlock() {
-	[ "$(cat "$ZGZ_RUN/lock/pid" 2>/dev/null)" = "$$" ] || return 0
-	rm -rf "$ZGZ_RUN/lock" 2>/dev/null || true
+	aether_lock_release "$ZGZ_RUN/lock"
+	return 0
+}
+
+# Who holds the choosing lock, for the message that says the caller is
+# leaving the work to them.
+zgz_lock_holder() {
+	aether_lock_describe "$ZGZ_RUN/lock"
 	return 0
 }
 
