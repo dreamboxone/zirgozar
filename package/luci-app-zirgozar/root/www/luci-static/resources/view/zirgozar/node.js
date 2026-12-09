@@ -1292,6 +1292,12 @@ return view.extend({
 				}
 				if (k == 'psiphon_servers') x.description = _('Plain server entries file under /etc/zirgozar. Empty uses the core’s saved servers and discovery.');
 				if (k == 'cdn_sets') x.description = 'cloudflare, fastly, cloudfront, psiphon-akamai, psiphon-bunny, vercel, github, curated-fronting, legacy-android-overrides';
+				if (k == 'tor_bridges') x.description = _('auto: try direct, then fetched bridges. first: fetched bridges at once (BridgeDB/onionoo/built-in) - no bridge lines needed. never: no bridges. own: use the bridge lines below.');
+				if (k == 'bridges') x.validate = function(section, value) {
+					var mode = (uci.get('zirgozar', section, 'aether_tor_bridges') || '');
+					return mode != 'own' || (value && value.trim()) ? true : _('Tor bridge mode "own" needs at least one bridge line.');
+				};
+				if (k == 'psiphon_mode') x.description = _('cdn with empty CDN addresses/names/sets uses the edge lists built into Psiphon; fill them only to override those lists.');
 				if (k == 'api_ech') x.description = _('Used only to create WARP keys; it does not enable ECH on the tunnel.');
 				if (k == 'api_ech_dns') x.placeholder = 'udp://8.8.8.8';
 				if (k == 'api_address') x.placeholder = _('Auto');

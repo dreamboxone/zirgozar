@@ -10,6 +10,20 @@
 # one - and a kill switch quietly gone after a firewall reload is worse than
 # none. Asked unconditionally; applying it again when it is there is a no-op.
 [ -x /usr/libexec/zgz-rules ] || exit 0
-[ "$(uci -q get zirgozar.config.kill_switch)" = "1" ] || exit 0
-/usr/libexec/zgz-rules ks apply >/dev/null 2>&1
+if [ "$(uci -q get zirgozar.config.kill_switch)" = "1" ]; then
+	/usr/libexec/zgz-rules ks apply >/dev/null 2>&1
+fi
+# The same reload can take the tunnel's own chains with it (firewall3 empties
+# shared chains). A running core with no rules in front of it looks connected
+# while every byte leaves in the clear, so put the rules and the DNS guard
+# back here instead of waiting for the next health check. Both are
+# idempotent: when everything is already in place, nothing is restarted.
+if [ "$(uci -q get zirgozar.config.enabled)" = "1" ] && [ -x /usr/libexec/zgz-common.sh ]; then
+	. /usr/libexec/zgz-common.sh
+	if tunnel_running 2>/dev/null && ! /usr/libexec/zgz-rules status 2>/dev/null | grep -q '^active:[ 	]*yes'; then
+		log "firewall reload took the tunnel rules - putting them back"
+		/usr/libexec/zgz-rules up >/dev/null 2>&1 || true
+		[ -x /usr/libexec/zgz-dns ] && ZGZ_DNS_QUIET=1 /usr/libexec/zgz-dns up >/dev/null 2>&1 || true
+	fi
+fi
 exit 0

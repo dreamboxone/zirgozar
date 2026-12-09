@@ -360,7 +360,7 @@ method_log() {
 CORE_LOG_MARK="$ZGZ_RUN/core-log.mark"
 
 core_log_all() {
-	logread 2>/dev/null | grep -E ' (xray|sing-box|sing-box-lx|hysteria)\[[0-9]+\]:'
+	logread 2>/dev/null | grep -E ' (xray|sing-box|sing-box-lx|hysteria|aether|zgz-aether|zirgozar)\[[0-9]+\]:'
 	return 0
 }
 

@@ -82,7 +82,7 @@ repair() {
 
 _key="$(route_key)"
 if [ "$(cat "$ZGZ_RUN/health.key" 2>/dev/null)" != "$_key" ]; then
-	rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.slow" "$ZGZ_RUN/health.baseline" "$ZGZ_RUN/health.sweep"
+	rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since" "$ZGZ_RUN/health.slow" "$ZGZ_RUN/health.baseline" "$ZGZ_RUN/health.sweep"
 	printf '%s\n' "$_key" > "$ZGZ_RUN/health.key"
 fi
 
@@ -112,7 +112,7 @@ if tunnel_running; then
 	# Twice before acting. One failed request is a blip, and reconnecting
 	# on a blip drops every connection in progress to fix nothing.
 	if _ms="$("$ZGZ_LIB/zgz-test" live 2>/dev/null)"; then
-		rm -f "$ZGZ_RUN/health.fail"
+		rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since"
 		case "$_ms" in ''|*[!0-9]*) exit 0 ;; esac
 		_baseline="$(cat "$ZGZ_RUN/health.baseline" 2>/dev/null)" || _baseline=0
 		case "$_baseline" in ''|*[!0-9]*) _baseline=0 ;; esac
@@ -152,13 +152,35 @@ if tunnel_running; then
 	esac
 	_fails=$((_fails + 1))
 	echo "$_fails" > "$ZGZ_RUN/health.fail"
+	# Bootstrap-aware grace for Aether: a Tor/Psiphon reverse carrier can
+	# legitimately need many minutes before the first byte (bridge fetch,
+	# per-transport bridge probes of up to 360s, proof checks). Counting
+	# two 3-minute health misses as "carried nothing, choose again" in that
+	# window restarts the service and throws the bootstrap away, forever.
+	# Remember when the failures started; for an Aether bridge, do not act
+	# until they have persisted past the bootstrap window (10 minutes).
+	# The window is bounded and only ever delays a repair - after it, the
+	# ordinary two-strike repair runs unchanged.
+	if [ "$_fails" -eq 1 ] || [ ! -s "$ZGZ_RUN/health.fail.since" ]; then
+		date +%s > "$ZGZ_RUN/health.fail.since" 2>/dev/null || true
+	fi
+	if bridge_is_aether 2>/dev/null; then
+		_since="$(cat "$ZGZ_RUN/health.fail.since" 2>/dev/null || echo 0)"
+		case "$_since" in ''|*[!0-9]*) _since=0 ;; esac
+		_now_s="$(date +%s 2>/dev/null || echo 0)"
+		case "$_now_s" in ''|*[!0-9]*) _now_s=0 ;; esac
+		if [ "$_since" -gt 0 ] && [ "$_now_s" -ge "$_since" ] && [ $((_now_s - _since)) -lt 600 ]; then
+			log "the tunnel carried nothing, but the Aether carrier may still be bootstrapping ($((_now_s - _since))s of 600s grace) - not restarting it yet"
+			exit 0
+		fi
+	fi
 	if [ "$_fails" -lt 2 ]; then
 		log "the tunnel carried nothing this time - waiting for the next health check"
 		exit 0
 	fi
 
 	log "the tunnel is up but has carried nothing twice running - choosing again"
-	rm -f "$ZGZ_RUN/health.fail"
+	rm -f "$ZGZ_RUN/health.fail" "$ZGZ_RUN/health.fail.since"
 	# A subscription's node found again by testing its look-alikes is tested
 	# again: the one that worked then may be the one that does not now.
 	rm -f "$ZGZ_RUN/resolve.cache"

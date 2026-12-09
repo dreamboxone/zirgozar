@@ -246,6 +246,13 @@ if [ "$MODE" = diag ] || [ "$MODE" = health ] || [ "$MODE" = preflight ]; then
 			case "$_pf_proto" in wg|gool) _pf protocol.coerced "warn: $_pf_proto carries UDP; a reverse carrier moves it to MASQUE" ;; esac
 			[ "$_pf_tr" != h3 ] || _pf transport.coerced 'warn: HTTP/3 cannot ride a reverse carrier; it moves to h2'
 		fi
+		case "$(get tor_bridges)" in
+			first) [ -n "$(get bridges)" ] || _pf tor.bridges 'ok: first with no lines - Aether fetches bridgedb/onionoo/built-in bridges itself' ;;
+			own) [ -n "$(get bridges)" ] || _pf tor.bridges 'fail: tor_bridges=own needs Tor bridge lines' ;;
+		esac
+		if [ "$(get psiphon_mode)" = cdn ] && [ -z "$(get cdn_ips)$(get cdn_sni)$(get cdn_sets)" ]; then
+			_pf psiphon.cdn 'ok: cdn with no addresses/names/sets - Psiphon built-in CDN edge lists are used'
+		fi
 		case "$_st_probe" in
 			valid) _pf state.probe ok ;;
 			missing) _pf state.probe 'ok: none yet; the generator writes it at start' ;;
@@ -1168,6 +1175,17 @@ case "$(get tor_bridges)" in
 		IFS="$OLDIFS" ;;
 	*) fail 'Invalid Aether Tor bridge mode.' ;;
 esac
+# 'first' with no hand-written lines is not missing configuration: Aether
+# 2.4.0 then fetches bridges itself (BridgeDB/onionoo, then its built-in
+# list) and tries each transport in turn. Likewise psiphon_mode=cdn with
+# empty CDN fields uses the edge lists built into Psiphon. Say so in the
+# log instead of leaving the user to guess why no lines were needed.
+case "$(get tor_bridges)" in
+	first) [ -n "$(get bridges)" ] || note 'Tor bridges: none written by hand - Aether fetches and ranks its own bridges (bridgedb/onionoo/built-in).' ;;
+esac
+if [ "$(get psiphon_mode)" = cdn ] && [ -z "$(get cdn_ips)$(get cdn_sni)$(get cdn_sets)" ]; then
+	note 'Psiphon CDN mode: no CDN addresses/names/sets written - the edge lists built into Psiphon are used.'
+fi
 case "$(get tor_relays)" in
 	''|auto) : ;;
 	only|off) set -- "$@" --tor-relays "$(get tor_relays)" ;;
@@ -1326,16 +1344,32 @@ aether_restart_guard() {
 }
 _waited=0; _wait_max="${ZGZ_AETHER_PORT_WAIT:-6}"
 case "$_wait_max" in ''|*[!0-9]*) _wait_max=6 ;; esac
+# The command line carries an early --bind for the bridge port and, for a
+# chain/combined tunnel, a later one for Aether's own proxy. Aether's parser
+# keeps the last value of a repeated flag (verified against 2.4.0), so the
+# start check must do the same: testing every occurrence made a combined
+# tunnel refuse to start whenever the router's core was already listening
+# on the bridge port (10808) - which it is supposed to do - even though the
+# address Aether would really bind (10810) was free.
+_eff_bind=''; _eff_torbind=''; _eff_psibind=''
+_prev=''
+for _arg in "$@"; do
+	case "$_prev" in
+		--bind) _eff_bind="$_arg" ;;
+		--tor-bind) _eff_torbind="$_arg" ;;
+		--psiphon-bind) _eff_psibind="$_arg" ;;
+	esac
+	_prev="$_arg"
+done
 while :; do
 	_busy=''
-	_prev=''
-	for _arg in "$@"; do
-		case "$_prev" in
-			--bind|--tor-bind|--psiphon-bind)
-				_bp="${_arg##*:}"
-				if tcp_port_in_use "$_bp"; then _busy="$_busy ${_prev#--} $_bp"; fi ;;
-		esac
-		_prev="$_arg"
+	_seen_ports=' '
+	for _eff in "bind $_eff_bind" "tor-bind $_eff_torbind" "psiphon-bind $_eff_psibind"; do
+		_bp="${_eff#* }"; [ -n "$_bp" ] || continue
+		case "$_seen_ports" in *" $_bp "*) continue ;; esac
+		_seen_ports="$_seen_ports$_bp "
+		_bp="${_bp##*:}"
+		if tcp_port_in_use "$_bp"; then _busy="$_busy ${_eff%% *} $_bp"; fi
 	done
 	[ -n "$_busy" ] || break
 	[ "$_waited" -lt "$_wait_max" ] || fail "Aether cannot start: a port is already in use by something else (${_busy# }). Change the SOCKS ports in Other Settings."
