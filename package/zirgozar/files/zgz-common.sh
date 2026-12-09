@@ -2286,7 +2286,7 @@ section_links() {
 balancing_members() {
 	# UCI's default separator loses spaces inside subscription references.
 	uci -q -d '
-' get "zirgozar.$1.balancing_node" 2>/dev/null
+' get "zirgozar.$1.balancing_node" 2>/dev/null | sed "s/^'//;s/'$//"
 }
 
 node_records() {

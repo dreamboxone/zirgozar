@@ -12,6 +12,20 @@ rig_set native.link 'vless://11111111-1111-1111-1111-111111111111@192.0.2.2:443?
 rig_set group.link 'balancing://'
 rig_set group.balancing_node 'tunnel aether native'
 rig_set node group
+
+# UCI quotes subscription references containing spaces.
+check "$(
+    uci() {
+        printf "'%s'\n" \
+            'sub:s1:vless|nl.example.com|443|NL - نیم بها|#2570db' \
+            'sub:s1:vless|de.example.com|443|DE - نیم بها|#857e7d'
+    }
+    balancing_members group
+)" "$(printf '%s\n' \
+    'sub:s1:vless|nl.example.com|443|NL - نیم بها|#2570db' \
+    'sub:s1:vless|de.example.com|443|DE - نیم بها|#857e7d')" \
+    'quoted subscription references preserve spaces and Persian names'
+
 check "$(node_records group 1 | cut -f3)" balancing 'a group can start with a tunnel-only member'
 "$ZGZ_LIB/zgz-balancing" list > "$WORK/choices.tsv"
 if grep -q 'tunnel.*l2tp' "$WORK/choices.tsv" && grep -q 'aether.*aether' "$WORK/choices.tsv"; then
