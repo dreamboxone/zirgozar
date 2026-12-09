@@ -258,7 +258,12 @@ fetch_one() {
 			direct) _ways="direct" ;;
 			*)
 				if [ "$(cfg_bool localhost_proxy 1)" = "1" ]; then
-					_ways="plain"
+					# Plain rides whatever the router's traffic rides - which,
+					# when the tunnel is the thing that is down, is a dead
+					# tunnel. Always keep the direct way as a second attempt
+					# so a subscription can still be read (and can still
+					# bring a working node) while the tunnel is down.
+					_ways="plain direct"
 				else
 					_ways="proxy direct"
 				fi

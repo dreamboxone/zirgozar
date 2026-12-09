@@ -306,6 +306,20 @@ if tcp_port_in_use 10812; then
 else bad 'the test listener did not start'; fi
 kill "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
 check "$(tcp_port_in_use 10812 && echo busy || echo free)" free 'the listener is gone'
+
+echo "== the core listening on the bridge port is not a clash"
+# The router's core owns 10808 as the balancer door. zgz-aether's argv still
+# carries that port as an early, superseded --bind; Aether (and the start
+# check) keep the last --bind, 10810, so a listener on 10808 must not stop
+# the start - this was the "never listened on 10810" failure.
+node -e 'const s=require("net").createServer().listen(10808,"127.0.0.1",()=>{console.log("up")});setTimeout(()=>process.exit(0),20000)' > "$WORK/listener10808.out" 2>&1 &
+LP=$!
+for _i in 1 2 3 4 5 6 7 8 9 10; do tcp_port_in_use 10808 && break; sleep 1; done
+if tcp_port_in_use 10808; then
+	run_aether
+	check "$(last_of --bind)" '127.0.0.1:10810' 'a busy bridge port 10808 does not block the real WARP listener 10810'
+else bad 'the 10808 test listener did not start'; fi
+kill "$LP" 2>/dev/null; wait "$LP" 2>/dev/null
 run_aether; has --psiphon && ok 'once the port is free Aether starts' || bad 'Aether did not start on a free port'
 
 echo "== what the installed Aether can do is checked first"
