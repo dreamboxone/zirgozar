@@ -803,7 +803,13 @@ sbconfig() {
 	sb_is_lx "$(engine_singbox_path)" && _sb_lx=1
 	_sb_lxlegacy=""
 	case "$(core_version_cached "$(engine_singbox_path)")" in 1.15.0-lx.1-rc.1) _sb_lxlegacy=1 ;; esac
-	_sb_options="$(sb_lx_config)" || return 1
+	# Keep saved LX preferences, but never pass them to an official sing-box.
+	# A protocol that requires LX is still checked by the engine selection
+	# and configuration validation paths.
+	_sb_options='{}'
+	if [ "$_sb_lx" = "1" ]; then
+		_sb_options="$(sb_lx_config)" || return 1
+	fi
 	_sb_official15=""
 	sb15_available "$(engine_singbox_path)" && _sb_official15=1
 	[ "$(cfg_bool log_node 1)" = "1" ] || _sb_level=none
