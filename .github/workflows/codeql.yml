@@ -1,7 +1,7 @@
 name: CodeQL
 on:
   push:
-    branches: [master]
+    branches: [master, 'security/**']
   pull_request:
     branches: [master]
   schedule:
