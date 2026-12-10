@@ -633,6 +633,7 @@ jobs:
           if [ "$RELEASE_BUILD" = true ]; then
             cmp "$keys/zirgozar.pem" build/keys/zirgozar.pem
           fi
+          mkdir -p dist
           # Package files must be owned by root:root.
           sudo -E ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
           cp "$keys/zirgozar.pem" dist/zirgozar-build.pem

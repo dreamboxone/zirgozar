@@ -113,23 +113,18 @@
 
 <p dir="ltr" align="left">10. 在应用内更新 Zirgozar 和所有核心</p>
 
-## 💾 1. 安装前检查资源
+<p dir="ltr" align="left">11. 支持 30 种架构</p>
 
-| 资源 | 最低要求 | 建议 |
-|---|---|---|
-| RAM | 128 MB | 256 MB 或更多 |
-| CPU | 有对应 Xray 构建的架构 | 双核或更多 |
+<p dir="ltr" align="left">12. 为 OpenWrt 24 及更早的受支持版本提供 <code>ipk</code> 安装包，为 OpenWrt 25 及更新版本提供 <code>apk</code> 安装包</p>
 
-主软件包包含 Zirgozar 和 LuCI 界面。安装软件包后，请在应用更新页安装 Xray。如需使用 sing-box，请另行安装并在基本设置中选择。所需空间取决于核心、架构和依赖项。
+## 💾 1. 安装所需空间
 
-安装全部列出的核心、工具和完整路由数据约需 400 MB，建议至少准备 1 GB 可用存储。此测量包含 Xray、patterniha Xray、sing-box、sing-box-lx、Geoview、warp-plus、Vwarp、Aether 及其辅助文件、Mihomo、shadowsocks-rust、OpenVPN 和 HAProxy。更新缓存另约 38 MB；完整路由数据约 24 MB，精简版两文件约 2 MB。订阅、历史、后续版本和临时解压还会增加占用；完整安装适合 USB 或 extroot。
+Zirgozar 本身很小，但相关核心占用的空间较多。最低配置需要 64 MB 内存和 64 MB 存储空间。安装全部核心和路由数据文件时，路由器需要 362 MB 存储空间，运行时占用 128 MB 内存。请根据路由器的性能、内存和可用存储空间选择功能。运行以下命令查看可用空间和当前占用情况。
 
 ```sh
 df -h /overlay /tmp
 du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 ```
-
-运行核心通常占用 40–80 MB RAM。自动选择的两个阶段都按路由器内存限制并发数，配置页面会显示上限。参考设备为四核 Cortex-A7、717 MHz，实测隧道约 1.6 MB/s，98 个配置的选择约 8.8 秒；这些不是所有设备的性能保证。
 
 ## 📦 2. 安装
 
