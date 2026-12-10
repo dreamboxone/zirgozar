@@ -61,7 +61,7 @@ const {routingManager}=new Function('uci','E','pui','_','callAction',helpers+';r
 (async()=>{
  const panel=routingManager();
  const toggles=panel.querySelectorAll('input').filter(node=>node.attrs.type==='checkbox');
- assert.equal(toggles.length,6);
+ assert.equal(toggles.length,7);
  assert.equal(toggles[0].checked,true,'existing Iran choice is preserved');
  assert.equal(toggles[1].checked,false,'Russia defaults off');
  assert.equal(toggles[2].checked,false,'China defaults off');
@@ -73,7 +73,10 @@ const {routingManager}=new Function('uci','E','pui','_','callAction',helpers+';r
  toggles[0].checked=false;await toggles[0].attrs.change();
  assert.deepEqual(calls.at(-1),{key:'route_ir',value:'0'});
  assert.ok(toggles[1].checked && toggles[2].checked,'disabling Iran keeps Russia and China enabled');
- toggles[5].checked=true;await toggles[5].attrs.change();
+ assert.equal(toggles[4].checked,false,'porn site blocking defaults off');
+ toggles[4].checked=true;await toggles[4].attrs.change();
+ assert.deepEqual(calls.at(-1),{key:'block_porn',value:'1'});
+ toggles[6].checked=true;await toggles[6].attrs.change();
  assert.deepEqual(calls.at(-1),{key:'route_games',value:'1'});
  rejectNext=true;toggles[0].checked=true;await toggles[0].attrs.change();
  assert.equal(toggles[0].checked,false,'failed immediate save restores switch');
@@ -88,7 +91,7 @@ const {routingManager}=new Function('uci','E','pui','_','callAction',helpers+';r
  await panel.querySelectorAll('button').find(node=>node.textContent==='Remove').attrs.click();
  assert.deepEqual(calls.at(-1).value,[],'last domain deletion is saved');
  const returned=routingManager();
- assert.equal(returned.querySelectorAll('input').filter(node=>node.attrs.type==='checkbox')[5].checked,true,'returning to page uses saved value despite stale UCI cache');
+ assert.equal(returned.querySelectorAll('input').filter(node=>node.attrs.type==='checkbox')[6].checked,true,'returning to page uses saved value despite stale UCI cache');
  assert.equal(returned.querySelectorAll('button').filter(node=>node.textContent==='Remove').length,0,'empty saved list survives navigation');
  assert.equal(panel.children[0].tag,'h3');
  assert.equal(panel.children[0].textContent,'Traffic management');

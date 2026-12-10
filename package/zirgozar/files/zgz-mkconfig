@@ -80,6 +80,7 @@ dns_port="$(cfg dns_port 1053)"
 api_port="$(cfg api_port 10853)"
 route_countries="$(direct_countries)"
 block_ads="$(cfg_bool block_ads 0)"
+block_porn="$(cfg_bool block_porn 0)"
 block_torrent="$(cfg_bool block_torrent 0)"
 loglevel="$(cfg loglevel warning)"
 # The switch for the core's own log. Off is a core that says nothing.
@@ -99,17 +100,19 @@ if [ "${1:-}" = "nogeo" ]; then
 	FORCE_NO_GEO=1
 	route_countries=""
 	block_ads=0
+	block_porn=0
 fi
 
 # The split needs both files. Anything less and the rules below stay out.
 geo=""
-if [ -n "$route_countries" ] || [ "$block_ads" = "1" ]; then
+if [ -n "$route_countries" ] || [ "$block_ads" = "1" ] || [ "$block_porn" = "1" ]; then
 	geo="$(geo_dir)" || geo=""
 	if [ -z "$geo" ]; then
-		say_message "Routing data is missing. Country bypass and ad blocking need geoip.dat and geosite.dat; download them on the App Update page. Country traffic uses the tunnel until the data is available."
+		say_message "Routing data is missing. Country bypass, ad blocking and adult site blocking need geoip.dat and geosite.dat; download them on the App Update page. Country traffic uses the tunnel until the data is available."
 		warn "geo files missing - routing everything through the tunnel"
 		route_countries=""
 		block_ads=0
+		block_porn=0
 	fi
 fi
 
@@ -256,6 +259,10 @@ esac
 
 # `[ test ] && command` as a whole statement is a trap under set -e: when the
 # test is false the statement returns non-zero and takes the script with it.
+if [ "$block_porn" = "1" ]; then
+	add_rule '{"type":"field","domain":["geosite:category-porn"],"outboundTag":"block"}'
+fi
+
 if [ "$block_torrent" = "1" ]; then
 	add_rule '{"type":"field","protocol":["bittorrent"],"outboundTag":"block"}'
 fi
@@ -1165,8 +1172,8 @@ $(printf '%s\n' "$_bal_fb" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$bal
 				}
 				;;
 		esac
-		_bal_probe="$(uci -q get "zirgozar.$active_balancing.probeInterval" 2>/dev/null)" || _bal_probe="1m"
-		printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$' || _bal_probe="1m"
+		_bal_probe="$(uci -q get "zirgozar.$active_balancing.probeInterval" 2>/dev/null)" || _bal_probe="10m"
+		printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$' || _bal_probe="10m"
 		_bal_url="$(uci -q get "zirgozar.$active_balancing.probeUrl" 2>/dev/null)" || _bal_url="https://www.google.com/generate_204"
 		case "$_bal_strategy" in
 			# random and roundRobin also require an observatory when a

@@ -26,29 +26,31 @@
 
 ## آموزش‌های ویدیویی زیرگذر
 
-- [آموزش اول](https://www.youtube.com/watch?v=uj5KoTtG9Eo)
-- [آموزش دوم](https://www.youtube.com/watch?v=lqiDbsb49Zc)
-- [آموزش سوم](https://www.youtube.com/watch?v=NYmpwVU2oNg)
+- [آموزش جامع زیرگذر](https://www.youtube.com/watch?v=uj5KoTtG9Eo)
+- [آموزش نصب اتر روی زیرگذر](https://www.youtube.com/watch?v=lqiDbsb49Zc)
+- [آموزش لودبالانسینگ در زیرگذر](https://www.youtube.com/watch?v=NYmpwVU2oNg)
+- [آموزش استفاده از دو کانفیگ همزمان در زیرگذر](https://www.youtube.com/watch?v=tDGaicL_eNs&pp=0gcJCagIAYcqIYzv)
+- [آموزش نصب زیرگذر](https://www.youtube.com/watch?v=xsK641thmBk)
+- [قابلیتهای جدید زیرگذر (اتر، مدیریت کاربران و...)](https://www.youtube.com/watch?v=JtmbwzFZ0Ew)
 
 ## ✨ ویژگی‌ها
 
-- **چهار زبان رابط:** فارسی، انگلیسی، چینی ساده (简体中文) و روسی (Русский)، با انتخاب زبان از بالای صفحه.
+1. **پشتیبانی از هسته‌ها**
 
-- **هماهنگی با ظاهر LuCI:** پشتیبانی از Argon، Material، Material3 و Aurora همراه با چیدمان موبایل. در زیرگذر «پیروی از تم LuCI» را انتخاب کنید؛ ظاهر مستقل روشن و تیره هم در دسترس است.
+   <bdi dir="ltr">Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo</bdi>
 
-- 🌐 **همه دستگاه‌های شبکه** — موبایل، لپ‌تاپ، تلویزیون، کنسول — بدون نصب هیچ برنامه‌ای از فیلترشکن رد می‌شوند
-- ⚡ **انتخاب خودکار سریع‌ترین کانفیگ** از بین فهرست، و رفتن سراغ کانفیگ بعدی وقتی یکی قطع شود
-- 🔗 **اشتراک‌ها** با زمان‌بندی جداگانه؛ فهرست رایگان پیش‌فرض هر ربع ساعت تازه می‌شود
-- **مدیریت نودهای اشتراک:** تب جدا برای هر اشتراک و کانفیگ های دستی، همراه با تب همه کانفیگ ها؛ ویرایش و حذف تکی نودها و کپی لینک بدون افزودن خودکار کانفیگ.
-- **تغییر فوری وضعیت اشتراک:** فعال و غیرفعال کردن اشتراک ذخیره شده به ذخیره و اعمال نیاز ندارد.
-- **عبور ترافیک مستقیم** — ایران، روسیه و چین با سه کلید مستقل؛ هر یک، دو یا هر سه کشور می‌توانند همزمان مستقیم عبور کنند. سایت‌ها و IPهای مقصد بر اساس فهرست داده‌های مسیریابی تشخیص داده می‌شوند. تنظیم قبلی ایران حفظ می‌شود و دو کشور دیگر پیش‌فرض خاموش‌اند. برای روسیه و چین از فایل‌های کامل استفاده کنید؛ فایل‌های سبک مخصوص ایران کافی نیستند.
-  با nftables و Geoview، مقصدهای IPv4 کشورهای انتخاب‌شده پیش از ورود به هسته مستقیم می‌روند. در حالت dnsmasq، دامنه‌های ایران از DNS مستقیم UDP تنظیم‌شده، مستقل از هسته پاسخ می‌گیرند؛ تا وقتی سرویس فعال است DNS خارجی به مسیر مستقیم برنمی‌گردد. با dnsmasq-full و پشتیبانی nftset، IP پاسخ دامنه‌های ایرانی، حتی با میزبانی خارجی، هم وارد استثنای فایروال می‌شود. این نگاشت‌ها هنگام تعویض هسته حفظ و با توقف سرویس پاک می‌شوند. قوانین شانت و دستگاه سفارشی اولویت خود را دارند. برای تفکیک صرفا داخل هسته، `route_ir_pre` را روی `0` بگذارید.
-- 🧭 **قانون شانت**: هر سایت یا سرویس از کانفیگ دلخواه، مستقیم یا مسدود
-- ☁️ **وارپ کلودفلر** با warp-plus: اکانت رایگان خودکار، اسکن آدرس سالم، وارپ در وارپ و سایفون پشت وارپ
-- 📊 **آمار مصرف** امروز، هفته و ماه
-- 🔄 **به‌روزرسانی با یک دکمه**، از خود صفحه برنامه
-- 💾 **ذخیره بدون قطع اتصال** — تغییری که به تونل مربوط نیست تونل را دوباره راه‌اندازی نمی‌کند
-- 🧩 هسته [Xray](https://github.com/XTLS/Xray-core)
+2. **پشتیبانی از پروتکل‌ها و انواع کانفیگ**
+
+   <bdi dir="ltr">WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (All), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, Custom config, MIERU</bdi>
+
+3. انتخاب هوشمند سریع‌ترین کانفیگ
+4. تفکیک کامل ترافیک ایران، چین و روسیه
+5. نمایش آمار مصرف روزانه، هفتگی و ماهانه
+6. مدیریت جداگانهٔ هر کاربر و دستگاه، با امکان محدود کردن سرعت آپلود و دانلود و مسدودسازی دسترسی
+7. اتصال مستقیم یا دسترسی سفارشی برای هر دستگاه
+8. استفادهٔ هم‌زمان از دو کانفیگ برای دو دستگاه جداگانه
+9. توزیع بار (لود بالانسینگ)
+10. به‌روزرسانی زیرگذر و همهٔ هسته‌ها از داخل برنامه
 
 ---
 
@@ -107,6 +109,27 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 معماری را با `opkg print-architecture` بررسی کنید و بستهٔ IPK با معماری
 `aarch64_cortex-a53_neon-vfpv4` را انتخاب کنید.
 
+### ثبت کلید امضای APK در OpenWrt ۲۵.۱۲ و جدیدتر
+
+پیش از اولین نصب نسخهٔ امضاشده، این دستور را یک‌بار در SSH روتر اجرا کنید تا مدیر بسته بتواند امضای زیرگذر را بررسی کند.
+
+<div dir="ltr">
+
+```sh
+(
+  set -eu
+  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
+  trap 'rm -f "$key"' EXIT
+  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
+  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
+  chmod 0644 "$key"
+  mkdir -p /etc/apk/keys
+  mv "$key" /etc/apk/keys/zirgozar.pem
+)
+```
+
+</div>
+
 ### راه ساده: از خود LuCI
 
 در LuCI بروید به **<bdi dir="ltr">System → Software</bdi>** و **Upload Package…** را بزنید. فایل
@@ -140,7 +163,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
   fi
   wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
   apk update || echo "Warning: Could not refresh all package feeds." >&2
-  apk add --allow-untrusted --upgrade "$install_dir/$main"
+  apk add --upgrade "$install_dir/$main"
 )
 ```
 
@@ -202,7 +225,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
       echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
     }
     apk update
-    apk add --allow-untrusted --upgrade "$1"
+    apk add --upgrade "$1"
   elif command -v opkg >/dev/null 2>&1; then
     set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
     [ "$#" -eq 1 ] && [ -f "$1" ] || {

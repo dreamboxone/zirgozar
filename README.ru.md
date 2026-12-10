@@ -21,14 +21,22 @@
 
 ## ✨ Возможности
 
-- Телефоны, компьютеры, телевизоры и консоли используют туннель роутера без установки отдельного клиента.
-- Автоматическая проверка конфигураций, выбор рабочего соединения с низкой задержкой и переключение при сбоях. У каждой подписки своё расписание; стандартный публичный список обновляется каждые 15 минут.
-- Четыре языка интерфейса: فارسی, English, 简体中文 и Русский. Переключатель находится вверху страницы.
-- Поддержка тем Argon, Material, Material3, Aurora и мобильных экранов. Можно следовать теме LuCI либо отдельно выбрать светлое или тёмное оформление.
-- Правила маршрутизации, настройки для отдельных устройств, цепочки прокси, SOCKS, серверная часть, Cloudflare WARP, статистика, резервные копии и обновление из интерфейса.
-- Иранский трафик можно направить напрямую. С nftables и Geoview иранские IPv4-адреса обходят ядро. В режиме dnsmasq иранские домены используют отдельный прямой UDP DNS; пока служба включена, зарубежный DNS не переключается на прямое соединение.
-- dnsmasq-full с nftset добавляет IPv4-адреса из ответов для иранских доменов в исключения, включая сайты на зарубежном хостинге. Записи переживают перезапуск ядра и очищаются при остановке службы. Пользовательские правила устройств и маршрутизации сохраняют приоритет; `route_ir_pre=0` оставляет разделение только внутри ядра.
-- Сохранение настроек, не влияющих на туннель, не разрывает соединение. Основное ядро — [Xray](https://github.com/XTLS/Xray-core); также поддерживаются sing-box и протокольные помощники.
+1. **Поддерживаемые ядра**
+
+   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+
+2. **Поддерживаемые протоколы и типы конфигураций**
+
+   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (все версии), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, пользовательская конфигурация, MIERU
+
+3. Автоматический выбор самой быстрой конфигурации
+4. Полное разделение трафика для Ирана, Китая и России
+5. Статистика использования трафика за день, неделю и месяц
+6. Управление каждым пользователем и устройством, ограничение скорости скачивания и отправки данных, блокировка доступа
+7. Прямое подключение или индивидуальные правила доступа для каждого устройства
+8. Одновременная работа двух конфигураций для двух разных устройств
+9. Балансировка нагрузки
+10. Обновление Zirgozar и всех ядер из приложения
 
 ## 💾 1. Ресурсы перед установкой
 
@@ -56,6 +64,23 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 | 24.10, 23.05 | `opkg` | `zirgozar_<version>_<arch>.ipk` |
 
 Архитектура указана в `DISTRIB_ARCH` файла `/etc/openwrt_release`, пакет должен ей соответствовать. Сборки охватывают 30 архитектур ARM, ARM64, MIPS, x86, RISC-V и LoongArch, включая `arm_cortex-a7_neon-vfpv4`, `aarch64_cortex-a53`, `mipsel_24kc`, `x86_64`.
+
+### Ключ подписи APK для OpenWrt 25.12 и новее
+
+Перед первой установкой подписанного APK Zirgozar выполните эту команду один раз по SSH, чтобы менеджер пакетов мог проверить подпись.
+
+```sh
+(
+  set -eu
+  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
+  trap 'rm -f "$key"' EXIT
+  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
+  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
+  chmod 0644 "$key"
+  mkdir -p /etc/apk/keys
+  mv "$key" /etc/apk/keys/zirgozar.pem
+)
+```
 
 ### Через LuCI
 
@@ -86,7 +111,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
     fi
     wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
     apk update || echo "Warning: Could not refresh all package feeds." >&2
-    apk add --allow-untrusted --upgrade "$install_dir/$main"
+    apk add --upgrade "$install_dir/$main"
   elif command -v opkg >/dev/null 2>&1; then
     main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
     if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
@@ -121,7 +146,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
       echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
     }
     apk update
-    apk add --allow-untrusted --upgrade "$1"
+    apk add --upgrade "$1"
   elif command -v opkg >/dev/null 2>&1; then
     set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
     [ "$#" -eq 1 ] && [ -f "$1" ] || {

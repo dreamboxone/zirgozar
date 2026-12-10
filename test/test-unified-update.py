@@ -97,6 +97,9 @@ transaction() {
                 assert set((work / 'cache-phase').read_text().split()) == {'finalizing'}
                 args = transaction.read_text()
                 assert main in args
+                if manager == 'apk':
+                    assert args.splitlines()[0] == 'add'
+                    assert '--allow-untrusted' not in args
                 assert (ui in args) == (layout == 'legacy')
                 assert (run / 'result').read_text() == 'ok 5.8.5-r2\n'
             if layout == 'install-error':

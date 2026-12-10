@@ -1581,13 +1581,10 @@ $_b/$_n"
 			self_fail "Could not install dnsmasq-full. See the dependency installation log."; return 1;
 		}
 	fi
-	# The release is not signed with a key this router knows, so apk has to
-	# be told to take it; the checksums above are what vouch for it. The
-	# `|| _rc=$?` because under set -e a bare failure would end the script
-	# before it could say why.
+	# Capture a failed transaction so the package manager error is reported.
 	_rc=0
 	if [ "$_pm" = "apk" ]; then
-		apk add --allow-untrusted "$@" \
+		apk add "$@" \
 			>"$SELF_DIR/log" 2>&1 || _rc=$?
 	else
 		opkg install "$@" \

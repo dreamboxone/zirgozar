@@ -1127,6 +1127,7 @@ return view.extend({
 			if (/^\s*hysteria2\+realm(\+http)?:\/\//im.test(link))
 				s.option(form.Flag, 'hy_portmap', _('Port mapping'), _('Opens a port on the modem by UPnP or NAT-PMP, for a better chance of a direct connection.'));
 			if (/^\s*(client\s*$|remote\s+\S+|<ca>)/im.test(link)) {
+				nodelink.withBrowse(o, _('an .ovpn file'), { accept: '.ovpn' });
 				o = s.option(form.Value, 'ovpn_user', _('OpenVPN user name'));
 				o = s.option(form.Value, 'ovpn_pass', _('OpenVPN password'));
 				o.password = true;
@@ -1207,7 +1208,7 @@ return view.extend({
 
 			o = s.option(form.Value, 'probeInterval', _('Probe Interval'));
 			o.depends('_proto', '_balancing');
-			o.default = '1m';
+			o.default = '10m';
 			if (i18n.get() == 'fa') {
 				var intervalWidget = o.renderWidget;
 				if (typeof intervalWidget == 'function') o.renderWidget = function() {
@@ -1228,7 +1229,7 @@ return view.extend({
 						.replace(/\s*ثانیه\s*$/, 's').replace(/\s*دقیقه\s*$/, 'm').replace(/\s*ساعت\s*$/, 'h').trim();
 				}
 				o.cfgvalue = function(section_id) {
-					var value = uci.get('zirgozar', section_id, 'probeInterval') || '1m';
+					var value = uci.get('zirgozar', section_id, 'probeInterval') || this.default;
 					return value.replace(/^([0-9]+)(s|m|h)$/, function(all, number, unit) {
 						return number.replace(/[0-9]/g, function(d) { return '۰۱۲۳۴۵۶۷۸۹'[Number(d)]; }) + ' ' + ({ s: 'ثانیه', m: 'دقیقه', h: 'ساعت' })[unit];
 					});
@@ -1291,7 +1292,7 @@ return view.extend({
 			o.monospace = true;
 			o.rmempty = false;
 			o.depends('_proto', 'openvpn');
-			nodelink.withBrowse(o, _('an .ovpn file'));
+			nodelink.withBrowse(o, _('an .ovpn file'), { accept: '.ovpn' });
 			o.validate = function(section_id, value) {
 				if (!value) return true;
 				return /^\s*(client\s*$|remote\s+\S+|<ca>)/im.test(value) ? true : _('That is not an OpenVPN profile.');

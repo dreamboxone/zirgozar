@@ -96,8 +96,8 @@ var FA = {
 	'Amnezia configuration must be refreshed online.': 'کانفیگ امنزیا باید از اینترنت به‌روز شود.',
 	'No complete AmneziaWG client profile was returned.': 'کانفیگ کامل اتصال AmneziaWG دریافت نشد.',
 	'Choose a config added manually on the Configs page. L2TP creates an independent connection for these devices, even when the main config is another L2TP account. Devices assigned the same L2TP account share one connection. Requires the L2TP dependencies under Router requirements. If the private connection fails, these devices do not switch to the main config. Separate hysteria2 and tuic connections are not supported here; those use the main config.': 'یکی از کانفیگ‌های دستی صفحه کانفیگ‌ها را انتخاب کنید. برای L2TP اتصال مستقل همین دستگاه‌ها ساخته می‌شود، حتی اگر کانفیگ اصلی یک اکانت L2TP دیگر باشد. دستگاه‌های دارای اکانت L2TP یکسان، یک اتصال مشترک دارند. پیش‌نیازهای L2TP را از نیازمندی‌های روتر نصب کنید. اگر اتصال اختصاصی قطع شود، این دستگاه‌ها به کانفیگ اصلی منتقل نمی‌شوند. اتصال مستقل hysteria2 و tuic در این بخش پشتیبانی نمی‌شود و این دو از کانفیگ اصلی استفاده می‌کنند.',
-	'The routing data does not contain the required country or advertising lists. Connected with country bypass and ad blocking off. Download the full routing files on the App Update page.': 'داده‌های مسیریابی، فهرست کشورها یا تبلیغات مورد نیاز را ندارند. اتصال با عبور مستقیم کشورها و مسدودکردن تبلیغات خاموش برقرار شد. فایل‌های کامل مسیریابی را از صفحه به‌روزرسانی دریافت کنید.',
-	'Routing data is missing. Country bypass and ad blocking need geoip.dat and geosite.dat; download them on the App Update page. Country traffic uses the tunnel until the data is available.': 'داده‌های مسیریابی موجود نیست. عبور مستقیم کشورها و مسدودکردن تبلیغات به geoip.dat و geosite.dat نیاز دارد؛ آن‌ها را از صفحه به‌روزرسانی دریافت کنید. تا آن زمان ترافیک کشورها از تونل عبور می‌کند.',
+	'The routing data does not contain the required domain or country lists. Connected with country bypass and routing-data blocking off. Download the full routing files on the App Update page.': 'داده‌های مسیریابی، فهرست‌های دامنه یا کشور مورد نیاز را ندارند. اتصال با عبور مستقیم کشورها و مسدودسازی مبتنی بر داده‌های مسیریابی خاموش برقرار شد. فایل‌های کامل مسیریابی را از صفحه به‌روزرسانی دریافت کنید.',
+	'Routing data is missing. Country bypass, ad blocking and adult site blocking need geoip.dat and geosite.dat; download them on the App Update page. Country traffic uses the tunnel until the data is available.': 'داده‌های مسیریابی موجود نیست. عبور مستقیم کشورها و مسدودسازی تبلیغات و سایت‌های پورن به geoip.dat و geosite.dat نیاز دارد؛ آن‌ها را از صفحه به‌روزرسانی دریافت کنید. تا آن زمان ترافیک کشورها از تونل عبور می‌کند.',
 	'China': 'چین',
 	'Russia': 'روسیه',
 	'Direct traffic bypass': 'عبور ترافیک مستقیم',
@@ -1357,6 +1357,8 @@ var FA = {
 	'Changes here are saved and applied automatically.': 'تغییرات این بخش خودکار ذخیره و اعمال می‌شوند.',
 	'Iranian sites and addresses skip the tunnel. Download the routing data first.': 'سایت‌ها و آدرس‌های ایران مستقیم وصل می‌شوند. ابتدا داده‌های مسیریابی را دانلود کنید.',
 	'Block advertising for every device. Requires the routing data.': 'مسدودسازی تبلیغات برای همه دستگاه‌ها. به داده‌های مسیریابی نیاز دارد.',
+	'Block porn sites': 'مسدودسازی سایت‌های پورن',
+	'Block domains listed as porn sites. Requires the routing data.': 'دامنه‌های فهرست سایت‌های پورن مسدود می‌شوند. به داده‌های مسیریابی نیاز دارد.',
 	'Block BitTorrent traffic for every device.': 'مسدودسازی ترافیک بیت‌تورنت برای همه دستگاه‌ها.',
 	'Makes browsers fall back to TCP. Automatic follows the active tunnel transport.': 'مرورگر را به استفاده از TCP هدایت می‌کند. حالت خودکار بر اساس نوع اتصال فعال تنظیم می‌شود.',
 	'Games': 'بازی‌ها',
@@ -1751,8 +1753,8 @@ var FA = {
 		'صفحه «موقعیت‌یاب» به آن نیاز دارد، و sing-box هم وقتی تفکیک ایران یا مسدودسازی تبلیغات روشن است — آن وقت خودش نصب می‌شود. خالی یعنی نسخه خود این برنامه در پوشه بالا.',
 	'Geoview shows where a name or an address belongs, on the Geoview page. sing-box cannot read the routing data without it: when sing-box carries the tunnel with the Iran split or ad blocking on, Geoview is installed by itself if it is missing.':
 		'موقعیت‌یاب نشان می‌دهد یک دامنه یا آدرس به کدام کشور تعلق دارد. سینگ‌باکس بدون آن تفکیک ترافیک نمی‌کند.',
-	'sing-box needs Geoview to read the routing data, and it could not be installed, so the Iran split and ad blocking are off. Install Geoview on the App Update page, or choose Xray under Active core in Basic Settings.':
-		'sing-box برای خواندن داده‌های مسیریابی به Geoview نیاز دارد و نصب آن ممکن نشد، پس تفکیک ایران و مسدودسازی تبلیغات خاموش است. Geoview را از صفحه «به‌روزرسانی» نصب کنید، یا در تنظیمات پایه زیر «هسته فعال» Xray را انتخاب کنید.',
+	'sing-box needs Geoview to read the routing data, and it could not be installed, so country bypass and routing-data blocking are off. Install Geoview on the App Update page, or choose Xray under Active core in Basic Settings.':
+		'sing-box برای خواندن داده‌های مسیریابی به Geoview نیاز دارد و نصب آن ممکن نشد، پس عبور مستقیم کشورها و مسدودسازی مبتنی بر داده‌های مسیریابی خاموش است. Geoview را از صفحه «به‌روزرسانی» نصب کنید، یا در تنظیمات پایه زیر «هسته فعال» Xray را انتخاب کنید.',
 	'Enter something to look for first.': 'اول چیزی برای جست‌وجو وارد کنید.',
 	'Processing, please wait…': 'در حال پردازش، لطفا صبر کنید…',
 	'Geoview is not installed. Install it with the button below, or on the App Update page.':

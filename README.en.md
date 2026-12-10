@@ -24,20 +24,22 @@
 
 ## ✨ Features
 
-- **Four interface languages:** English, Persian, Simplified Chinese (简体中文) and Russian (Русский), selectable from the page header.
-- **LuCI appearance:** follows Argon, Material, Material3 and Aurora, including mobile layouts. Select **Follow LuCI theme** in Zirgozar; independent light and dark appearances are also available.
+1. **Supported cores**
 
-- 🌐 **Every device on the network** — phone, laptop, TV, console — goes through the tunnel with nothing installed on it
-- ⚡ **Picks the fastest working config** by itself, and moves to the next one when a config stops working
-- 🔗 **Subscriptions** on schedules of their own; the default free list is refreshed every quarter of an hour
-- 🇮🇷 **Direct pass for Iranian traffic** — Iranian sites skip the tunnel and cost the config nothing
-  With nftables and Geoview, Iranian IPv4 destinations bypass the core. In dnsmasq mode, Iranian zones also use the configured direct UDP DNS independently of the core; foreign DNS has no direct fallback while the service is enabled. With dnsmasq-full (nftset support), learned IPv4 addresses of Iranian domains bypass the core too, including domains hosted abroad. These mappings survive core restarts and are cleared when the service is stopped. Custom shunt and client rules keep routing in the core. Set `route_ir_pre` to `0` to return to core-only splitting.
-- 🧭 **Shunt rules**: any site or service through a config of your choice, direct, or blocked
-- ☁️ **Cloudflare WARP** through warp-plus: a free account made by itself, a scan for a WARP address that works, WARP in WARP and Psiphon behind WARP
-- 📊 **Traffic used** today, this week and this month
-- 🔄 **One-button update**, from the program's own page
-- 💾 **Saving without dropping connections** — a change the tunnel does not use does not restart it
-- 🧩 Runs on [Xray](https://github.com/XTLS/Xray-core)
+   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+
+2. **Supported protocols and configuration types**
+
+   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (All), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, Custom config, MIERU
+
+3. Automatically selects the fastest configuration
+4. Full traffic splitting for Iran, China, and Russia
+5. Daily, weekly, and monthly usage statistics
+6. Manage each user and device individually, set upload and download speed limits, and block access
+7. Direct routing or custom access for each device
+8. Run two configurations simultaneously for two separate devices
+9. Load balancing
+10. Update Zirgozar and all cores from within the app
 
 ---
 
@@ -96,6 +98,23 @@ On GL.iNet Flint 3 (GL-BE9300) with stock QSDK firmware based on OpenWrt 23.05,
 check `opkg print-architecture` and choose the IPK for
 `aarch64_cortex-a53_neon-vfpv4`.
 
+### Trust the APK signing key on OpenWrt 25.12 and later
+
+Before installing a signed Zirgozar APK for the first time, run this once over SSH so the package manager can verify its signature.
+
+```sh
+(
+  set -eu
+  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
+  trap 'rm -f "$key"' EXIT
+  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
+  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
+  chmod 0644 "$key"
+  mkdir -p /etc/apk/keys
+  mv "$key" /etc/apk/keys/zirgozar.pem
+)
+```
+
 ### The easy way: from LuCI itself
 
 In LuCI go to **System → Software** and press **Upload Package…**. Upload and
@@ -129,7 +148,7 @@ release from GitHub automatically and uses OpenWrt's `jsonfilter` utility.
     fi
     wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
     apk update || echo "Warning: Could not refresh all package feeds." >&2
-    apk add --allow-untrusted --upgrade "$install_dir/$main"
+    apk add --upgrade "$install_dir/$main"
   elif command -v opkg >/dev/null 2>&1; then
     main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
     if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
@@ -171,7 +190,7 @@ Keep exactly one matching `zirgozar` package in `/tmp`. This command selects the
       echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
     }
     apk update
-    apk add --allow-untrusted --upgrade "$1"
+    apk add --upgrade "$1"
   elif command -v opkg >/dev/null 2>&1; then
     set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
     [ "$#" -eq 1 ] && [ -f "$1" ] || {

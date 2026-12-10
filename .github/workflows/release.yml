@@ -609,28 +609,53 @@ jobs:
       - name: Verify Psiphon server entries
         run: python3 build/fetch-psiphon-entries.py package/zirgozar/files/psiphon-server-entries
 
-      - name: Package for ${{ matrix.openwrt_arch }}
+      - name: Build and sign APK packages for ${{ matrix.openwrt_arch }}
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
+          RELEASE_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release ')) }}
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
         run: |
           set -euo pipefail
-          # as root so packaged files are owned by root:root
-          sudo -E sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
-          sudo -E sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
-          ls -l dist/
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/zirgozar-apk-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          if [ "$RELEASE_BUILD" = true ]; then
+            test -n "$ZGZ_RELEASE_APK_KEY" || { echo "::error::ZGZ_RELEASE_APK_KEY is required for releases"; exit 1; }
+            printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$key"
+          else
+            openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key"
+          fi
+          unset ZGZ_RELEASE_APK_KEY
+          umask 022
+          keys="$RUNNER_TEMP/zirgozar-apk-keys"
+          mkdir -p "$keys"
+          openssl pkey -in "$key" -pubout -out "$keys/zirgozar.pem"
+          if [ "$RELEASE_BUILD" = true ]; then
+            cmp "$keys/zirgozar.pem" build/keys/zirgozar.pem
+          fi
+          # Package files must be owned by root:root.
+          sudo -E ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
+          cp "$keys/zirgozar.pem" dist/zirgozar-build.pem
+          echo "ZGZ_APK_KEYS_DIR=$keys" >> "$GITHUB_ENV"
+
+      - name: Build IPK packages for ${{ matrix.openwrt_arch }}
+        env:
+          XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
+        run: sudo -E sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
 
       - name: Verify the packages
         run: |
           set -euo pipefail
           for f in dist/*.apk; do
             echo "== $f"
-            "$APK_BIN" adbdump "$f" | grep -E '^[[:space:]]*(name|version|arch):' || true
+            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$f"
+            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump "$f" | grep -E '^[[:space:]]*(name|version|arch):' || true
           done
 
           rm -rf verify && mkdir -p verify/apk verify/ipk
-          "$APK_BIN" adbdump dist/zirgozar-*.apk > verify/apk-metadata
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump dist/zirgozar-*.apk > verify/apk-metadata
           grep -Fx '  arch: ${{ matrix.openwrt_arch }}' verify/apk-metadata
-          "$APK_BIN" extract --destination verify/apk --allow-untrusted --no-chown dist/zirgozar-*.apk
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verify/apk --no-chown dist/zirgozar-*.apk
 
           tar -xzf dist/zirgozar_*_${{ matrix.openwrt_arch }}.ipk -C verify/ipk
           mkdir -p verify/ipk/data verify/ipk/control
@@ -670,7 +695,7 @@ jobs:
           # The main package owns the complete UI. The old package name is
           # kept only as a compatibility package without UI files.
           rm -rf verifyl && mkdir -p verifyl/apk verifyl/ipk
-          "$APK_BIN" extract --destination verifyl/apk --allow-untrusted --no-chown dist/luci-app-zirgozar-*.apk
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verifyl/apk --no-chown dist/luci-app-zirgozar-*.apk
           tar -xzf dist/luci-app-zirgozar_*_all.ipk -C verifyl/ipk
           mkdir -p verifyl/ipk/data && tar -xzf verifyl/ipk/data.tar.gz -C verifyl/ipk/data
           for base in verifyl/apk verifyl/ipk/data; do
@@ -698,8 +723,9 @@ jobs:
             echo "== menu entry $view.js is in the package"
           done
 
-          # both formats must ship exactly the same tree
-          ( cd verify/apk && find . -type f | grep -v '^./lib/apk' | sort ) > apk.list
+          # The trusted release key is specific to APK.
+          cmp build/keys/zirgozar.pem verify/apk/etc/apk/keys/zirgozar.pem
+          ( cd verify/apk && find . -type f ! -path './lib/apk/*' ! -path './etc/apk/keys/zirgozar.pem' | sort ) > apk.list
           ( cd verify/ipk/data && find . -type f | sort ) > ipk.list
           diff apk.list ipk.list
           echo "== both formats ship $(wc -l < ipk.list) identical paths"
@@ -707,7 +733,8 @@ jobs:
       - name: Verify unified package migration
         run: |
           sudo python3 test/test-unified-packages.py \
-            --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist
+            --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist \
+            --apk-public-key "$ZGZ_APK_KEYS_DIR/zirgozar.pem"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
@@ -716,6 +743,7 @@ jobs:
           path: |
             dist/*.apk
             dist/*.ipk
+            dist/zirgozar-build.pem
 
   release:
     needs: build
@@ -765,6 +793,7 @@ jobs:
             for f in "$dir"/*.ipk; do cp -f "$f" "release/$(basename "$f")"; done
           done
           ls -l release/
+          cp build/keys/zirgozar.pem release/zirgozar.pem
           python3 build/package-chunks.py release
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
           (cd release && sha256sum * > SHA256SUMS)

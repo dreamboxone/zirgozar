@@ -41,14 +41,13 @@ boot() {
 }
 
 # sing-box cannot read geoip.dat and geosite.dat: Geoview turns the
-# categories the Iran split and ad blocking use into something it can, and
-# without it both are quietly left out - the tunnel runs, everything goes
-# through it, and no advert is stopped. So when sing-box carries the tunnel
-# with either switched on and Geoview is not there, it is fetched in the
+# categories used for country bypass and site blocking into rule sets.
+# When either needs routing data and Geoview is missing, it is fetched in the
 # background and the tunnel reloaded onto it. Tried once until the next
 # reboot; when it cannot be installed, the front page says so.
 geoview_for_singbox() {
-	[ -n "$(direct_countries)" ] || [ "$(cfg_bool block_ads 0)" = "1" ] || return 0
+	[ -n "$(direct_countries)" ] || [ "$(cfg_bool block_ads 0)" = "1" ] ||
+		[ "$(cfg_bool block_porn 0)" = "1" ] || return 0
 	[ -x "$(geoview_path)" ] && return 0
 	geo_dir >/dev/null 2>&1 || return 0
 	mkdir "$ZGZ_RUN/geoview.auto" 2>/dev/null || return 0
@@ -63,7 +62,7 @@ if '$ZGZ_LIB/zgz-cores' install geoview || { sleep 20; '$ZGZ_LIB/zgz-cores' inst
 	rmdir '$ZGZ_RUN/geoview.auto' 2>/dev/null
 	[ \"\$(cfg_bool enabled 0)\" = 1 ] && /etc/init.d/zirgozar reload
 else
-	say_message 'sing-box needs Geoview to read the routing data, and it could not be installed, so the Iran split and ad blocking are off. Install Geoview on the App Update page, or choose Xray under Active core in Basic Settings.'
+	say_message 'sing-box needs Geoview to read the routing data, and it could not be installed, so country bypass and routing-data blocking are off. Install Geoview on the App Update page, or choose Xray under Active core in Basic Settings.'
 fi"
 	if command -v setsid >/dev/null 2>&1; then
 		setsid /bin/sh -c "$_gv" </dev/null >/dev/null 2>&1 &
@@ -229,8 +228,8 @@ start_service() {
 		   PROG="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$_nogeo_cfg")"; then
 			mv -f "$_nogeo_cfg" "$ZGZ_CONFIG_JSON"
 			chmod 600 "$ZGZ_CONFIG_JSON"
-			log "the core would not read the routing data - connected with country bypass and ad blocking off"
-			say_message "The routing data does not contain the required country or advertising lists. Connected with country bypass and ad blocking off. Download the full routing files on the App Update page."
+			log "the core would not read the routing data - connected with country bypass and routing-data blocking off"
+			say_message "The routing data does not contain the required domain or country lists. Connected with country bypass and routing-data blocking off. Download the full routing files on the App Update page."
 		else
 			rm -f "$_nogeo_cfg"
 			PROG=""

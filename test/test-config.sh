@@ -1142,6 +1142,21 @@ for want in \
 	fi
 done
 
+# Adult site blocking is opt-in and uses the installed site category.
+mkdir -p "$WORK/porn-geo"
+echo fixture > "$WORK/porn-geo/geoip.dat"
+echo fixture > "$WORK/porn-geo/geosite.dat"
+rig_set geo_dir "$WORK/porn-geo"
+sh "$RIG/lib/zgz-mkconfig" 2>/dev/null | grep -q 'geosite:category-porn' &&
+	bad "adult site blocking defaults off" || ok "adult site blocking defaults off"
+rig_set block_porn 1
+sh "$RIG/lib/zgz-mkconfig" 2>/dev/null | grep -q '"domain":\["geosite:category-porn"\],"outboundTag":"block"' &&
+	ok "adult site category has a block rule" || bad "adult site category has a block rule"
+sh "$RIG/lib/zgz-mkconfig" nogeo 2>/dev/null | grep -q 'geosite:category-porn' &&
+	bad "nogeo skips the adult site category" || ok "nogeo skips the adult site category"
+rig_set block_porn ''
+rig_set geo_dir ''
+
 # BitTorrent is refused only when asked.
 rig_set block_torrent ''
 sh "$RIG/lib/zgz-mkconfig" 2>/dev/null | grep -q '"bittorrent"' &&

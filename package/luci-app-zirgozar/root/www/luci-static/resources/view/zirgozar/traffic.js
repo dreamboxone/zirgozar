@@ -408,6 +408,7 @@ function routingManager() {
   toggle('route_cn','China','Send Chinese sites and destination IPs directly. Turn off to use the normal routing policy.'),
   E('h3', {}, _('Block')),
   toggle('block_ads','Block advertising','Block advertising for every device. Requires the routing data.'),
+  toggle('block_porn','Block porn sites','Block domains listed as porn sites. Requires the routing data.'),
   toggle('block_torrent','Block BitTorrent','Block BitTorrent traffic for every device.'),
   E('div', {'class':'zgz-routing-control'}, [E('label',{},[E('strong',{'class':'zgz-routing-title'},_('Refuse QUIC')),quic]), E('p',{'class':'cbi-value-description'},_('Makes browsers fall back to TCP. Automatic follows the active tunnel transport.'))]),
   E('h3', {}, _('Games')),
