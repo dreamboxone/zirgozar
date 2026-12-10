@@ -348,10 +348,10 @@ ovpn_config() {
 	_ovb="$(find_openvpn)"
 	_ohas=""
 	if [ -n "$_oc" ] && [ "$_oc" != "none" ]; then
-		if "$_ovb" --show-ciphers 2>/dev/null | grep -qi "^$_oc[[:space:]]"; then
+		if "$_ovb" --show-ciphers 2>/dev/null | grep -qi "^${_oc}[[:space:]]"; then
 			_ohas=1
 		elif ! grep -q '^providers[[:space:]]' "$_ovf.new" &&
-		     "$_ovb" --providers legacy default --show-ciphers 2>/dev/null | grep -qi "^$_oc[[:space:]]"; then
+		     "$_ovb" --providers legacy default --show-ciphers 2>/dev/null | grep -qi "^${_oc}[[:space:]]"; then
 			echo "providers legacy default" >> "$_ovf.new"
 			_ohas=1
 		else
