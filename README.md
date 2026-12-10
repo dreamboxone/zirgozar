@@ -156,6 +156,27 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 ساخته می‌شود؛ از جمله `arm_cortex-a7_neon-vfpv4`، `aarch64_cortex-a53`،
 `mipsel_24kc` و `x86_64`. بسته اصلی باید دقیقا با معماری روتر مطابقت داشته باشد.
 
+### ثبت کلید امضای APK در OpenWrt ۲۵.۱۲ و جدیدتر
+
+پیش از اولین نصب نسخهٔ امضاشده، این دستور را یک‌بار در SSH روتر اجرا کنید تا مدیر بسته بتواند امضای زیرگذر را بررسی کند.
+
+<div dir="ltr">
+
+```sh
+(
+  set -eu
+  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
+  trap 'rm -f "$key"' EXIT
+  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
+  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
+  chmod 0644 "$key"
+  mkdir -p /etc/apk/keys
+  mv "$key" /etc/apk/keys/zirgozar.pem
+)
+```
+
+</div>
+
 ### راه ساده: از خود LuCI
 
 در LuCI بروید به **<bdi dir="ltr">System → Software</bdi>** و **Upload Package…** را بزنید. فایل
@@ -189,7 +210,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
   fi
   wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
   apk update || echo "Warning: Could not refresh all package feeds." >&2
-  apk add --allow-untrusted --upgrade "$install_dir/$main"
+  apk add --upgrade "$install_dir/$main"
 )
 ```
 
@@ -251,7 +272,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
       echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
     }
     apk update
-    apk add --allow-untrusted --upgrade "$1"
+    apk add --upgrade "$1"
   elif command -v opkg >/dev/null 2>&1; then
     set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
     [ "$#" -eq 1 ] && [ -f "$1" ] || {

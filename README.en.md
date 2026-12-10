@@ -141,6 +141,23 @@ Packages are built for 30 architectures across ARM, ARM64, MIPS, x86, RISC-V
 and LoongArch, including `arm_cortex-a7_neon-vfpv4`, `aarch64_cortex-a53`,
 `mipsel_24kc` and `x86_64`. The main package must match the router's architecture.
 
+### Trust the APK signing key on OpenWrt 25.12 and later
+
+Before installing a signed Zirgozar APK for the first time, run this once over SSH so the package manager can verify its signature.
+
+```sh
+(
+  set -eu
+  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
+  trap 'rm -f "$key"' EXIT
+  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
+  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
+  chmod 0644 "$key"
+  mkdir -p /etc/apk/keys
+  mv "$key" /etc/apk/keys/zirgozar.pem
+)
+```
+
 ### The easy way: from LuCI itself
 
 In LuCI go to **System → Software** and press **Upload Package…**. Upload and
@@ -174,7 +191,7 @@ release from GitHub automatically and uses OpenWrt's `jsonfilter` utility.
     fi
     wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
     apk update || echo "Warning: Could not refresh all package feeds." >&2
-    apk add --allow-untrusted --upgrade "$install_dir/$main"
+    apk add --upgrade "$install_dir/$main"
   elif command -v opkg >/dev/null 2>&1; then
     main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
     if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
@@ -216,7 +233,7 @@ Keep exactly one matching `zirgozar` package in `/tmp`. This command selects the
       echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
     }
     apk update
-    apk add --allow-untrusted --upgrade "$1"
+    apk add --upgrade "$1"
   elif command -v opkg >/dev/null 2>&1; then
     set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
     [ "$#" -eq 1 ] && [ -f "$1" ] || {
