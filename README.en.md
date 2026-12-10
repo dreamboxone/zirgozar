@@ -25,7 +25,7 @@
 <p align="center">
   <a href="https://github.com/dreamboxone/zirgozar/actions/workflows/release.yml"><img alt="Build and security checks" src="https://github.com/dreamboxone/zirgozar/actions/workflows/release.yml/badge.svg?branch=master"></a>
   <a href="https://github.com/dreamboxone/zirgozar/actions/workflows/codeql.yml"><img alt="CodeQL analysis" src="https://github.com/dreamboxone/zirgozar/actions/workflows/codeql.yml/badge.svg?branch=master"></a>
-  <a href="https://securityscorecards.dev/viewer/?uri=github.com/dreamboxone/zirgozar"><img alt="OpenSSF Scorecard" src="https://api.securityscorecards.dev/projects/github.com/dreamboxone/zirgozar/badge"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/dreamboxone/zirgozar"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/dreamboxone/zirgozar/badge"></a>
 </p>
 
 [Security policy](SECURITY.md) · [Release verification and scan limitations](docs/security/verification.md)

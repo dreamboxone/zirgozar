@@ -5,7 +5,7 @@
 - [Build and tests](https://github.com/dreamboxone/zirgozar/actions/workflows/release.yml): regression tests and package checks, including firewall, DNS, IPv6 transport and configuration behavior.
 - [Security checks](https://github.com/dreamboxone/zirgozar/actions/workflows/security.yml): ShellCheck errors, Gitleaks secret detection, and Trivy critical known vulnerabilities for recognized dependencies. The release workflow calls these checks before building.
 - [CodeQL](https://github.com/dreamboxone/zirgozar/actions/workflows/codeql.yml): separate static analysis of supported languages; success means the analysis ran, not that alerts are absent. Review the [Security tab](https://github.com/dreamboxone/zirgozar/security).
-- [OpenSSF Scorecard](https://securityscorecards.dev/viewer/?uri=github.com/dreamboxone/zirgozar): assessment of repository practices, not a certification.
+- [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/dreamboxone/zirgozar): assessment of repository practices, not a certification.
 - [AUDIT.md](../../AUDIT.md): historical internal testing, not an independent security audit.
 
 ## Verify a release
