@@ -1142,3 +1142,5 @@ If Zirgozar has been useful to you, you can support it with Tether:
 
 > [!WARNING]
 > This address is for USDT on the BEP20 (BSC) network only. Any other coin, or USDT sent over any other network, is lost.
+
+[Telegram channel](https://t.me/routekernel1) · [YouTube channel](https://www.youtube.com/@routekernel)

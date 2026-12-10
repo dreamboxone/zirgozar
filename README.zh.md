@@ -661,3 +661,5 @@ GNU AGPL v3 或更新版本（AGPL-3.0-or-later），全文见 [LICENSE](LICENSE
 
 > [!WARNING]
 > 此地址仅接收 BEP20（BSC）上的 USDT；其他币种或通过其他网络发送的 USDT 会丢失。
+
+[Telegram 频道](https://t.me/routekernel1) · [YouTube 频道](https://www.youtube.com/@routekernel)

@@ -661,3 +661,5 @@ GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [L
 
 > [!WARNING]
 > Адрес предназначен только для USDT в сети BEP20 (BSC). Другая валюта или USDT в другой сети будут потеряны.
+
+[Канал в Telegram](https://t.me/routekernel1) · [Канал на YouTube](https://www.youtube.com/@routekernel)
