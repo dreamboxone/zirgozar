@@ -288,6 +288,7 @@ start_service() {
 					ZGZ_PROFILE_SUM="$(sha256sum "$ZGZ_RUN/xray-profile.json" | cut -d' ' -f1)"
 			fi
 			procd_set_param respawn 3600 5 0
+			if bridge_is_ikev2; then procd_set_param term_timeout 15; fi
 			procd_set_param stdout 1
 			procd_set_param stderr 1
 			procd_close_instance
@@ -479,7 +480,13 @@ start_failed() {
 # tunnel could never come up. rc.common calls this hook after the service is
 # actually running, which is where that wait belongs.
 report_ready() {
-	if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)" = balancing ]; then
+	local protocol
+	protocol="$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
+	if [ "$protocol" = ikev2 ]; then
+		"$ZGZ_LIB/zgz-ikev2" verify
+		return $?
+	fi
+	if [ "$protocol" = balancing ]; then
 		if ! "$ZGZ_LIB/zgz-test" live >/dev/null 2>&1; then
 			say_status failed
 			say_message "Balancing started, but its configured connectivity test failed. Members will keep retrying; check their logs."
@@ -518,7 +525,10 @@ service_started() {
 		_ovw=0
 		while [ "$_ovw" -lt 120 ]; do
 			switched_off && { abandon_start; return 1; }
-			ip -4 addr show dev "$_tunnel_dev" 2>/dev/null | grep -q inet && break
+			if { [ "$_tunnel_name" != IKEv2 ] || [ -s "$ZGZ_RUN/ikev2/ready" ]; } &&
+			   ip -4 addr show dev "$_tunnel_dev" 2>/dev/null | grep -q inet; then
+				break
+			fi
 			sleep 1
 			_ovw=$((_ovw + 1))
 		done
@@ -711,10 +721,15 @@ reload_service() {
 	# by the OpenVPN node's description, and swapped the core alone - for a
 	# node that needs warp-plus running beside Xray.
 	"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
-	say_status starting
 	_fixed="$(cfg node '')"
 	if [ -n "$_fixed" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
-		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 || true
+		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 || {
+			_use_status=$?
+			[ "$_use_status" = 2 ] ||
+				say_message "The node chosen in Basic Settings cannot be read. Choose another there, or set it back to Auto."
+			tunnel_running || say_status failed
+			return 1
+		}
 	fi
 
 	# The engine is not something a swap of the configuration can change: the
@@ -740,14 +755,18 @@ reload_service() {
 		{ [ "$_eng" != xray ] || xray_config_for "$_next" "$_prog"; }; } 2>"$ZGZ_RUN/config-build.err"; then
 		rm -f "$_next"
 		say_message "$(tail -1 "$ZGZ_RUN/config-build.err")"
-		say_status failed
+		[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] || say_status failed
 		return 1
 	fi
 	# Access Control has just been read again, and the Kill switch setting may
 	# be what this save changed.
 	"$RULES" ks sync >/dev/null 2>&1 || true
+	local config_changed=0
 	_core=same
-	cmp -s "$_next" "$ZGZ_CONFIG_JSON" || _core=changed
+	if ! cmp -s "$_next" "$ZGZ_CONFIG_JSON"; then
+		_core=changed
+		config_changed=1
+	fi
 	# A helper account can change while the parent's SOCKS port stays the
 	# same. Replace its procd instance even when the parent JSON is identical.
 	cmp -s "$ZGZ_RUN/balancing.instances" "$ZGZ_RUN/balancing.applied" || _core=changed
@@ -759,29 +778,32 @@ reload_service() {
 	_dns=same
 	[ "$(dns_signature)" = "$(cat "$ZGZ_RUN/dns.applied" 2>/dev/null)" ] || _dns=changed
 
-	if [ "$_core" = "changed" ]; then
-		# Checked before anything stops: a configuration the core refuses
-		# leaves the tunnel exactly as it was, still working.
-		_geo="$(geo_dir)" || _geo=""
-		if [ "$_eng" = "singbox" ]; then _tcmd="check -c"; else _tcmd="run -test -config"; fi
-		# shellcheck disable=SC2086
-		if [ -n "$_prog" ] && ! XRAY_LOCATION_ASSET="$_geo" bounded 60 "$_prog" $_tcmd "$_next" >"$ZGZ_RUN/core-test.out" 2>&1; then
-			# Another Xray on the router may take what this one will not -
-			# OpenWrt's 26.9.30 for ARMv7 crashes on any WireGuard outbound,
-			# which this program's own copy runs. Started again, the service
-			# asks each in turn, as it does at boot.
-			if [ "$_eng" = "xray" ] && _other="$(find_xray "$_next")" && [ "$_other" != "$_prog" ]; then
-				rm -f "$_next"
-				log "the running core ($_prog) refused the new settings - starting again with $_other, which accepts them"
-				restart
-				return
-			fi
-			rm -f "$_next"
-			log "the new settings were refused by the core - the tunnel is left as it was: $(grep -v '^[[:space:]]*$' "$ZGZ_RUN/core-test.out" 2>/dev/null | tail -1)"
-			say_message "The core refused the new settings, so the tunnel was left running as it was. Check the Runtime Logs page."
-			say_status failed
-			return 1
+	# Reevaluate core selection when the config changes or the user moves
+	# between Auto and Patterniha, even if the generated JSON is identical.
+	local accepted=1 check_xray=0 selected_path
+	if [ "$_eng" = xray ]; then
+		[ "$config_changed" = 0 ] || check_xray=1
+		if patterniha_selected; then
+			[ "$_prog" = "$(patterniha_path)" ] || check_xray=1
+		else
+			case "$_prog" in */xray-patterniha) check_xray=1 ;; esac
 		fi
+		if [ "$check_xray" = 1 ]; then
+			selected_path="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/core-test.out" find_xray "$_next")" || accepted=0
+			[ "$selected_path" = "$_prog" ] || _core=changed
+		fi
+	elif [ "$_core" = changed ] && [ -n "$_prog" ]; then
+		_geo="$(geo_dir)" || _geo=""
+		XRAY_LOCATION_ASSET="$_geo" bounded 60 "$_prog" check -c "$_next" >"$ZGZ_RUN/core-test.out" 2>&1 || accepted=0
+	fi
+	if [ "$accepted" = 0 ]; then
+		rm -f "$_next"
+		log "the new settings were refused by the core - the tunnel is left as it was: $(grep -v '^[[:space:]]*$' "$ZGZ_RUN/core-test.out" 2>/dev/null | tail -1)"
+		say_message "The core refused the new settings, so the tunnel was left running as it was. Check the Runtime Logs page."
+		[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] || say_status failed
+		return 1
+	fi
+	if [ "$_core" = changed ]; then
 		rm -f "$_next"
 		log "Settings saved - restarting the core only"
 		# start, not restart: the service is already running, so procd swaps

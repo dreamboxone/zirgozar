@@ -49,6 +49,51 @@ check "$(cat "$ZGZ_RUN/stats.count")" 3 'readiness requires a successful reply r
 if wait_ipsec; then bad 'unavailable VICI service was accepted'; else ok 'unavailable VICI service fails'; fi
 check "$(wc -l < "$ZGZ_RUN/wait.calls" | tr -d ' ')" 10 'service wait is bounded'
 
+(
+	ucode() { printf '%s\n' "$*" >> "$RIG/vici-stops"; }
+	swanctl() {
+		printf '%s\n' "$*" >> "$RIG/list-sas"
+		[ ! -f "$RIG/charon-offline" ] || return 1
+		count=$(wc -l < "$RIG/list-sas")
+		if [ -f "$RIG/stale-sa" ] || [ "$count" = 1 ]; then
+			echo 'state=ESTABLISHED'
+		fi
+	}
+	if stop_session; then ok 'cleanup waits for the old IKEv2 session to disappear'; else bad 'cleanup did not verify session removal'; fi
+	check "$(wc -l < "$RIG/list-sas" | tr -d ' ')" 2 'cleanup rechecks the named session'
+	: > "$RIG/stale-sa"
+	if stop_session; then bad 'a stale IKEv2 session was accepted'; else ok 'cleanup rejects a session that still exists'; fi
+	: > "$RIG/charon-offline"
+	if stop_session; then bad 'an unreachable charon was accepted as an empty session list'; else ok 'cleanup requires a successful control reply'; fi
+	rig_report
+) || bad 'IKEv2 session cleanup'
+
+(
+	reconnect() { echo reconnect >> "$RIG/reconnects"; [ ! -f "$RIG/reconnect-failed" ]; }
+	received_packets() { wc -l < "$ZGZ_RUN/ikev2-received"; }
+	: > "$ZGZ_RUN/ikev2-received"
+	cat > "$ZGZ_LIB/zgz-test" <<'SH'
+#!/bin/sh
+[ "$1" = live ] || exit 1
+echo probe >> "$ZGZ_RUN/ikev2-probes"
+[ ! -f "$ZGZ_RUN/no-internet" ] || exit 1
+[ "$(wc -l < "$ZGZ_RUN/ikev2-probes")" -gt 1 ] || exit 1
+[ -f "$ZGZ_RUN/direct-response" ] || echo packet >> "$ZGZ_RUN/ikev2-received"
+SH
+	chmod +x "$ZGZ_LIB/zgz-test"
+	if verify_traffic; then ok 'a silent first session reconnects and passes a real traffic probe'; else bad 'healthy replacement session rejected'; fi
+	check "$(cat "$ZGZ_STATUS")" ready 'successful traffic is required for ready'
+	check "$(wc -l < "$RIG/reconnects" | tr -d ' ')" 1 'only the IPsec session is renewed once'
+	: > "$ZGZ_RUN/direct-response"
+	if probe_traffic; then bad 'a direct response was accepted as an IKEv2 response'; else ok 'a successful HTTP probe needs incoming packets on the IKEv2 device'; fi
+	: > "$ZGZ_RUN/no-internet"
+	if verify_traffic; then bad 'a second silent session was accepted'; else ok 'a silent replacement session stays failed'; fi
+	check "$(cat "$ZGZ_STATUS")" failed 'established but silent never reports ready'
+	check "$(cat "$ZGZ_MESSAGE")" 'IKEv2 is connected, but the server is not responding.' 'the status explains the lack of a reply'
+	check "$(wc -l < "$RIG/reconnects" | tr -d ' ')" 2 'each check performs at most one renewal'
+	rig_report
+) || bad 'IKEv2 traffic recovery'
+
 # An unsaved account must install its own requirements, independent of UCI.
 sed '/^case "${1:-check}" in/,$d' "$RIG/lib/zgz-deps" > "$RIG/deps-functions"
 . "$RIG/deps-functions"

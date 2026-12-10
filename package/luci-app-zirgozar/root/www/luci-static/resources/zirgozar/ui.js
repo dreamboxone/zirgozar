@@ -21,7 +21,7 @@ var _ = i18n.tr;
 
 /* Put on the stylesheet's and the logo's addresses, so a browser holding the
    previous release's copies fetches these. Kept in step with PKG_VERSION. */
-var BUILD = '5.9.18-r2';
+var BUILD = '5.9.19-r1';
 
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
@@ -56,6 +56,7 @@ var ICONS = {
 	refresh:  '<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>',
 	rocket:   '<path d="M12 16 8 12c2-6 6-9 13-9 0 7-3 11-9 13Z"/><circle cx="16" cy="8" r="2"/><path d="m8 12-5 1 4-6 5-1M12 16l-1 5 6-4 1-5M7 17c-1 0-3 1-4 4 3-1 4-3 4-4Z"/>',
 	trash:    '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/>',
+	pencil:   '<path d="m4 16-1 5 5-1L20 8l-4-4L4 16zm10-10 4 4"/>',
 	check:    '<path d="M5 12l5 5 9-10"/>',
 	alert:    '<path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/>',
 	pulse:    '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
@@ -141,15 +142,16 @@ var OWN_FILES = [ 'zirgozar/ui', 'zirgozar/navigation', 'zirgozar/i18n', 'zirgoz
 
    A known fingerprint changing also reloads once after fetching the files:
    otherwise LuCI keeps already-loaded classes from the previous patch and
-   mixes them with newly loaded views. A first visit only primes the cache. */
+   mixes them with newly loaded views. A first visit can also have cached
+   modules from an earlier patch, before a fingerprint was stored. */
 function freshen(installed, stamp) {
 	var have = String(BUILD).replace(/-(?:r)?(\d+)$/, '-r$1');
 	var want = String(installed || '').replace(/-(?:r)?(\d+)$/, '-r$1');
 	var seen = null;
 	try { seen = window.localStorage.getItem('zirgozar-ui'); } catch (e) {}
 	var older = !!(want && have != want);
-	var changed = !!(stamp && seen && seen != stamp);
-	if (!older && !(stamp && seen != stamp)) return;
+	var changed = !!(stamp && seen != stamp);
+	if (!older && !changed) return;
 	var key = 'zirgozar-freshened-' + want + '-' + (stamp || '');
 	try {
 		if (window.sessionStorage.getItem(key)) return;

@@ -25,6 +25,7 @@
 'require zirgozar.status as status';
 
 var callSubNodes = rpc.declare({ object: 'luci.zirgozar', method: 'subnodes', expect: { '': {} } });
+var callRoutingCores = rpc.declare({ object: 'luci.zirgozar', method: 'routing_cores', expect: { '': {} } });
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
 
@@ -373,12 +374,49 @@ function remoteTlsFields(s){
 	};
 	return {provider:provider,address:address,bootstrap:bootstrap,certificate:certificate,resolve:controller.resolve};
 }
+function routingCoreOption(section, installed) {
+	var candidates = [
+		[ 'xray', 'xray', _('Auto') ],
+		[ 'xray_patterniha', 'xray-patterniha', 'Xray (patterniha)' ],
+		[ 'singbox', 'singbox', 'sing-box' ],
+		[ 'singbox_lx', 'singbox-lx', 'sing-box-lx' ]
+	];
+	var known = installed && candidates.every(function(candidate) {
+		return typeof installed[candidate[0]] === 'boolean';
+	});
+	var choices = known ? candidates.filter(function(candidate) {
+		return installed[candidate[0]];
+	}) : [];
+	if (!choices.length) {
+		var status = section.taboption('main', form.DummyValue, '_routing_core_status', _('Routing core'));
+		status.cfgvalue = function() {
+			return known ? _('No core installed') : _('Could not check installed cores.');
+		};
+		return;
+	}
+
+	var option = section.taboption('main', form.ListValue, 'core_engine', _('Routing core'),
+		_('Auto: Xray, and sing-box for a config Xray cannot run. Xray (patterniha): his build first, with QUIC refused as PattN does. sing-box or sing-box-lx: every config through it; if it cannot start, Xray takes over. An OpenVPN config is always carried by OpenVPN itself, beside whichever is chosen here; install it on the App Update page.'));
+	var keys = choices.map(function(candidate) {
+		option.value(candidate[1], candidate[2]);
+		return candidate[1];
+	});
+	option.default = keys[0];
+	option.rmempty = false;
+	option.cfgvalue = function(sectionId) {
+		var value = form.ListValue.prototype.cfgvalue.call(this, sectionId);
+		var choice = value === 'sing-box' ? 'singbox' : value;
+		return keys.indexOf(choice) >= 0 ? choice : this.default;
+	};
+}
+
 return view.extend({
 	__init__: function() { return pui.mount(this); },
 	load: function() {
 		return Promise.all([
 			uci.load('zirgozar').catch(function() { return null; }),
-			status.load()
+			status.load(),
+			callRoutingCores().catch(function() { return null; })
 		]);
 	},
 
@@ -390,7 +428,7 @@ return view.extend({
 		var self = this;
 		/* Mount the dashboard before rendering the form. Subscription data is optional. */
 		window.setTimeout(function() {
-			self.renderForm([ data[0], data[1], { nodes: [] } ], st).then(function(formEl) {
+			self.renderForm([ data[0], data[1], { nodes: [] }, data[2] ], st).then(function(formEl) {
 				while (content.firstChild) content.removeChild(content.firstChild);
 				content.appendChild(formEl);
 			}).catch(function() {
@@ -473,14 +511,7 @@ return view.extend({
 			if (status.mainSwitchChanged) status.mainSwitchChanged(value);
 		};
 
-		o = s.taboption('main', form.ListValue, 'core_engine', _('Routing core'),
-			_('Auto: Xray, and sing-box for a config Xray cannot run. Xray (patterniha): his build first, with QUIC refused as PattN does. sing-box or sing-box-lx: every config through it; if it cannot start, Xray takes over. An OpenVPN config is always carried by OpenVPN itself, beside whichever is chosen here; install it on the App Update page.'));
-		o.value('xray', _('Auto'));
-		o.value('xray-patterniha', 'Xray (patterniha)');
-		o.value('singbox', 'sing-box');
-		o.value('singbox-lx', 'sing-box-lx');
-		o.default = 'xray';
-		o.rmempty = false;
+		routingCoreOption(s, data[3]);
 
 		o = s.taboption('main', form.ListValue, 'node', _('Choose node'),
 			_('Auto measures the nodes and uses the fastest. A node chosen here - added by hand or from a subscription - is used as it is, and nothing is measured. A subscription’s node is found again each time its list is read.'));

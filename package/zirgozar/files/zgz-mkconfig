@@ -1102,6 +1102,13 @@ validate_balancing_chain() {
 	esac
 }
 if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)" = "balancing" ]; then
+	# All members of one subscription must see the same parsed list, even
+	# when a subscription refresh overlaps this build.
+	ZGZ_RESOLVE_DIR="$(mktemp -d "$ZGZ_RUN/balancing-resolve.XXXXXX")" ||
+		config_error "Could not create a temporary directory for balancing members."
+	export ZGZ_RESOLVE_DIR
+	trap 'rm -rf -- "$ZGZ_RESOLVE_DIR"' EXIT
+	trap 'exit 1' HUP INT TERM
 	active_balancing="$(sed -n 's/^tag=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 	if [ -z "$(uci -q get "zirgozar.$active_balancing.link" 2>/dev/null)" ]; then
 		active_balancing="$("$ZGZ_LIB/zgz-nodes" origin "$active_balancing" 2>/dev/null)" || active_balancing=""
@@ -1349,7 +1356,7 @@ rm -f "$ZGZ_RUN/dns_hosts.tsv"
 # What the Direct DNS answers for: the names that go straight out, and the
 # names of every node this configuration dials - its own, its pre-proxy's,
 # and those of the Access Control rules.
-node_names="$(printf '%s\n%s\n%s\n%s\n%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" |
+node_names="$(printf '%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" "$balancing_outbounds" |
 	grep -oE '"(address|endpoint)":"[^"]*"' | sed 's/^"[a-z]*":"//; s/"$//' |
 	sed 's/:[0-9]*$//' | grep '[a-zA-Z]' | grep -v -e '^\[' -e ':' | sort -u |
 	awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"

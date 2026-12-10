@@ -671,6 +671,8 @@ var FA = {
 	'PPTP did not connect. The Runtime Logs page says how far it got.': 'PPTP وصل نشد. جزییات اتصال در برگه گزارش‌ها موجود است.',
 	'SSTP did not connect. The Runtime Logs page says how far it got.': 'SSTP وصل نشد. جزییات اتصال در برگه گزارش‌ها موجود است.',
 	'IKEv2 did not connect. The Runtime Logs page says how far it got.': 'IKEv2 وصل نشد. جزییات اتصال در برگه گزارش‌ها موجود است.',
+	'IKEv2 is connected, but the server is not responding.': 'اتصال برقرار است اما سرور جواب نمی‌دهد.',
+	'IKEv2 could not remove the previous session. Check Runtime Logs.': 'نشست قبلی IKEv2 بسته نشد. گزارش‌ها را بررسی کنید.',
 	'Sign-in': 'روش ورود',
 	'Authentication method': 'روش احراز هویت',
 	'Certificate file (PEM / DER)': 'فایل گواهی (PEM / DER)',
@@ -747,6 +749,8 @@ var FA = {
 	'All compatible cores are already installed.': 'همه هسته‌های سازگار از قبل نصب شده‌اند.',
 	'The installed cores are up to date.': 'هسته‌های نصب‌شده به‌روز هستند.',
 	'The core operation was interrupted.': 'عملیات هسته‌ها نیمه‌تمام ماند.',
+	'Update was not completed.': 'بروز رسانی انجام نشد.',
+	'More': 'بیشتر',
 	'Could not confirm the latest version.': 'آخرین نسخه تایید نشد.',
 	'Could not read the installed version.': 'نسخه نصب‌شده قابل خواندن نبود.',
 	'Core installation failed. See the installation log.': 'نصب هسته ناموفق بود. گزارش نصب را بررسی کنید.',
@@ -991,6 +995,7 @@ var FA = {
 	'UDP is carried inside the TCP connection, for a SOCKS server that takes it that way. Only sing-box does this, so a node with it on is carried by sing-box when there is one.':
 		'UDP درون همان اتصال TCP فرستاده می‌شود، برای سرور ساکسی که UDP را این‌طور می‌پذیرد. این کار فقط از sing-box برمی‌آید، پس اگر sing-box نصب باشد، این نود با sing-box اجرا می‌شود.',
 	'Free space': 'فضای خالی',
+	'Storage used by Zirgozar': 'حجم استفاده شده توسط زیرگذر',
 	'The full files are about 17 MB and 8 MB. If they will not fit, the same project publishes geoip-lite.dat (38 KB) and geosite-lite.dat (2 MB), which carry the Iranian categories and nothing else — put those addresses in the boxes above. A download that will not fit is refused rather than half written.':
 		'فایل‌های کامل حدود ۱۷ و ۸ مگابایت هستند. اگر جا نمی‌شوند، همان پروژه ‎geoip-lite.dat‎ (۳۸ کیلوبایت) و ‎geosite-lite.dat‎ (۲ مگابایت) را هم منتشر می‌کند که فقط دسته‌های ایرانی را دارند — آدرس آن‌ها را در کادرهای بالا بگذارید. دانلودی که جا نشود رد می‌شود، نه اینکه نصفه نوشته شود.',
 
@@ -1122,6 +1127,8 @@ var FA = {
 	'The sing-box build that speaks xhttp. Empty means this program’s own copy in the folder above.': 'نسخه‌ای از sing-box که xhttp را می‌فهمد. خالی یعنی نسخه خود این برنامه در پوشه بالا.',
 	'Active core': 'هسته فعال',
 	'Routing core': 'هسته مسیریابی',
+	'No core installed': 'هسته‌ای نصب نشده',
+	'Could not check installed cores.': 'بررسی هسته‌های نصب‌شده ممکن نشد.',
 	'Auto measures the nodes and uses the fastest. A node chosen here - added by hand or from a subscription - is used as it is, and nothing is measured. A subscription’s node is found again each time its list is read.': 'خودکار: سریع‌ترین کانفیگ.',
 	'Nodes to use was set to manually added configs only, so the subscriptions could not be used. It is now set to all configs.': 'گزینه «کانفیگ‌هایی که استفاده شوند» روی «فقط کانفیگ‌های دستی» بود و اشتراک‌ها استفاده نمی‌شدند. حالا روی «همه کانفیگ‌ها» گذاشته شد.',
 	'Traffic statistics': 'آمار ترافیک',

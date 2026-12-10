@@ -975,18 +975,27 @@ body.pwp-follow #modal_overlay:where(body.pwp-active *)>.modal .cbi-button{backg
    opposite edge. Narrow screens wrap controls without horizontal scrolling. */
 .mk .pwp-core-update-row{display:grid!important;grid-template-columns:minmax(110px,150px) max-content minmax(0,1fr);column-gap:12px!important;row-gap:6px!important;align-items:center}
 .mk .pwp-core-update-row>div:nth-child(1){min-width:0;overflow-wrap:anywhere}
-.mk .pwp-core-update-row>div:nth-child(2){display:grid!important;grid-template-columns:125px max-content;gap:6px;align-items:center;min-width:0}
-.mk .pwp-core-update-row>div:nth-child(2)>.mk-chip{justify-self:start}
-.mk .pwp-core-update-row>div:nth-child(2)>span:not(.mk-chip){white-space:nowrap}
-.mk .pwp-core-update-row>div:nth-child(2)>span:not(.mk-chip){min-width:0!important}
+.mk .pwp-core-update-row>div:nth-child(2){width:155px;max-width:100%;min-width:0}
 .mk .pwp-core-update-row>div:nth-child(3){grid-column:3;min-width:0;max-width:none;justify-content:flex-start;flex-wrap:wrap!important;gap:6px!important}
 .mk .pwp-core-update-row>div:nth-child(3) .mk-btn{padding-inline:10px;font-size:12px;gap:5px;margin:0}
 .mk .pwp-core-update-row .pwp-vsel{width:150px;max-width:100%;min-width:0;margin:0}
 .mk .pwp-core-update-row>[data-note]{grid-column:1/-1;min-width:0}
 .mk .pwp-core-update-row>[data-note]:empty{display:none}
+.mk .zgz-update-failure{display:block;margin:0;overflow-wrap:anywhere}
+.mk .zgz-update-details{display:inline}
+.mk .zgz-update-details>summary{display:inline;cursor:pointer;text-decoration:underline;list-style:none}
+.mk .zgz-update-details>summary::-webkit-details-marker{display:none}
+.mk .zgz-update-details>div{margin-block-start:4px}
+.mk .mk-btn.zgz-install-progress:disabled{
+	--zgz-install-direction:90deg;
+	background:linear-gradient(var(--zgz-install-direction),#2563eb var(--zgz-install-progress),#1e293b var(--zgz-install-progress))!important;
+	min-width:6em;color:#fff!important;opacity:1;cursor:wait;
+}
+.mk[dir=rtl] .mk-btn.zgz-install-progress,.mk [dir=rtl] .mk-btn.zgz-install-progress{--zgz-install-direction:270deg}
+.mk .mk-btn.zgz-install-progress .mk-ico{display:none}
 @media(max-width:900px){
 	.mk .pwp-core-update-row{grid-template-columns:100px minmax(0,1fr);column-gap:10px!important;row-gap:6px!important}
-	.mk .pwp-core-update-row>div:nth-child(2){display:flex!important;flex-wrap:wrap;gap:8px}
+	.mk .pwp-core-update-row>div:nth-child(2){width:auto}
 	.mk .pwp-core-update-row>div:nth-child(3){grid-column:1/-1}
 }
 @media(max-width:480px){

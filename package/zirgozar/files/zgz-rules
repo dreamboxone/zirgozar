@@ -62,7 +62,7 @@ case "$block_quic" in
 		# back to TCP. PattN refuses UDP 443 for the same reason.
 		block_quic=0
 		# With patterniha's Xray chosen, always - as PattN itself does.
-		[ "$(cfg core_engine xray)" = "xray-patterniha" ] && block_quic=1
+		patterniha_selected && block_quic=1
 		case "$(cat "$ZGZ_BEST" 2>/dev/null)" in
 			*'"network":"ws"'*|*'"network":"xhttp"'*|*'"network":"splithttp"'*|*'"network":"httpupgrade"'*|*'"network":"grpc"'*) block_quic=1 ;;
 		esac

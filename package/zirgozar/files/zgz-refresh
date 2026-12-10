@@ -98,6 +98,9 @@ if tunnel_running; then
 		if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = balancing ]; then
 			say_status ready
 			case "$(cat "$ZGZ_MESSAGE" 2>/dev/null)" in 'Balancing '*) clear_message ;; esac
+		elif [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = ikev2 ] &&
+		     [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = failed ]; then
+			"$ZGZ_LIB/zgz-ikev2" verify || true
 		fi
 		rm -f "$ZGZ_RUN/health.fail"
 		case "$_ms" in ''|*[!0-9]*) exit 0 ;; esac
@@ -153,6 +156,10 @@ if tunnel_running; then
 
 	log "the tunnel is up but has carried nothing twice running - choosing again"
 	rm -f "$ZGZ_RUN/health.fail"
+	if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = ikev2 ]; then
+		"$ZGZ_LIB/zgz-ikev2" verify || true
+		exit 0
+	fi
 	# A subscription's node found again by testing its look-alikes is tested
 	# again: the one that worked then may be the one that does not now.
 	rm -f "$ZGZ_RUN/resolve.cache"

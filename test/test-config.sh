@@ -994,10 +994,11 @@ case "$BV" in
 	*) bad "the bridge runs Vwarp with its options (got [$BV])" ;;
 esac
 check "$(sh -c '. "$ZGZ_LIB/zgz-common.sh"; core_version "$ZGZ_OWN_DIR/vwarp"')" "v2.2.2" "Vwarp's version is read like warp-plus's"
-case " $(sh -c '. "$ZGZ_LIB/zgz-common.sh"; xray_paths') " in
-	*"/xray-patterniha "*) ok "patterniha's Xray is one of the Xrays offered every configuration" ;;
-	*) bad "patterniha's Xray is one of the Xrays offered every configuration" ;;
-esac
+if sh -c '. "$ZGZ_LIB/zgz-common.sh"; xray_paths' | grep -q '/xray-patterniha$'; then
+	bad "the regular routing pool includes Patterniha"
+else
+	ok "the regular routing pool excludes Patterniha"
+fi
 
 # PattN's share links: the cipher suites in "cs", and a trojan that says it
 # has no TLS taken at its word.

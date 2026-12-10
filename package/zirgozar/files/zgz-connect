@@ -27,7 +27,7 @@ RULES="${ZGZ_LIB:-/usr/libexec}/zgz-rules"
 MODE="${1:-connect}"
 
 if [ "$MODE" = prepare ]; then
-	xray_executable >/dev/null || exit 0
+	xray_executable >/dev/null || patterniha_installed || exit 0
 else
 	require_client_xray || exit 1
 fi

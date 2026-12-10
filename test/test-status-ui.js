@@ -42,6 +42,8 @@ const details = coreCard.querySelector('#pwp-core-details');
 const coreRows = () => details.children.map(row => row.children.map(el => el.textContent));
 assert.deepEqual(coreRows(), [['Traffic routing core', 'Xray (patterniha)', '26.12.1'], ['VPN core', 'OpenVPN', '2.7.8']]);
 assert.equal(coreCard.querySelector('#pwp-core-v').textContent, 'RUNNING');
+api.coreTile('Xray', '26.12.1', true, { bridge: 'zgz-ikev2' });
+assert.deepEqual(coreRows()[1], ['VPN core', 'ikev2']);
 api.coreTile('Xray', '26.12.1', true);
 assert.deepEqual(coreRows()[1], ['VPN core', 'Xray', '26.12.1']);
 api.coreTile('-', '', null);

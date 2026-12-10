@@ -8,7 +8,7 @@ WORK="$RIG/balancing-test"
 mkdir -p "$WORK"
 rig_set tunnel.link 'l2tp://user:pass@192.0.2.1?ipsec=0'
 rig_set aether.link 'aether://?protocol=wg'
-rig_set native.link 'vless://11111111-1111-1111-1111-111111111111@192.0.2.2:443?security=none'
+rig_set native.link 'vless://11111111-1111-1111-1111-111111111111@balancing.example:443?security=none'
 rig_set group.link 'balancing://'
 rig_set group.balancing_node 'tunnel aether native'
 rig_set node group
@@ -43,8 +43,10 @@ assert.equal(tags.length, 3);
 const out = tags.map(tag => x.outbounds.find(o => o.tag === tag));
 assert.deepEqual(out.slice(0, 2).map(o => o.settings.port), [26004, 26008]);
 assert.equal(out[2].protocol, 'vless');
+const directDns = x.dns.servers.find(server => server.tag === 'dns-direct');
+assert.ok(directDns.domains.includes('full:balancing.example'));
 JS
-if [ "$?" = 0 ]; then ok 'native and helper members route through distinct outbounds'; else bad 'mixed group routing'; fi
+if [ "$?" = 0 ]; then ok 'members have distinct outbounds and their server names use direct DNS'; else bad 'mixed group routing or DNS'; fi
 rig_set group.fallback_node tunnel
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/fallback.json"
 check "$(wc -l < "$ZGZ_RUN/balancing.instances" | tr -d ' ')" 3 'a tunnel fallback gets its own supervised worker'

@@ -404,7 +404,10 @@ cmd_live() {
 	[ "$_sp" -ge 1 ] && [ "$_sp" -le 65535 ] || { echo 0; return 1; }
 	_probe_urls="$(cfg test_url 'http://www.gstatic.com/generate_204')"
 	if [ "$_probe_urls" = 'http://www.gstatic.com/generate_204' ]; then
-		case "$(bridge_type)" in openconnect|hysteria2) _probe_urls="$_probe_urls https://www.google.com/generate_204" ;; esac
+		case "$(bridge_type)" in
+			ikev2) _probe_urls='https://www.gstatic.com/generate_204 https://www.google.com/generate_204' ;;
+			openconnect|hysteria2) _probe_urls="$_probe_urls https://www.google.com/generate_204" ;;
+		esac
 	fi
 	for _probe_url in $_probe_urls; do
 	if _time="$(curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_sp" \

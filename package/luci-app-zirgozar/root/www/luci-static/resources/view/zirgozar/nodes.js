@@ -992,6 +992,16 @@ return view.extend({
 		s.renderRowActions = function(section_id) {
 			var td = form.GridSection.prototype.renderRowActions.apply(this, [ section_id ]);
 			var box = td.querySelector('div') || td;
+			var edit = box.querySelector('.cbi-button-edit');
+			var remove = box.querySelector('.cbi-button-remove');
+			if (edit) {
+				edit.setAttribute('aria-label', edit.title || _('Edit'));
+				edit.replaceChildren(pui.icon('pencil'));
+			}
+			if (remove) {
+				remove.setAttribute('aria-label', remove.title || _('Delete'));
+				remove.replaceChildren(pui.icon('trash'));
+			}
 			var extra = [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-neutral',
@@ -1015,10 +1025,11 @@ return view.extend({
 				}, _('Use')),
 				E('button', {
 					'class': 'btn cbi-button cbi-button-neutral',
+					'title': _('Copy'), 'aria-label': _('Copy'),
 					'click': ui.createHandlerFn(this, function(ev) {
 						return nodeAct(ev.currentTarget, 'copy_node', section_id, true);
 					})
-				}, _('Copy'))
+				}, pui.icon('copy'))
 			];
 			for (var i = extra.length - 1; i >= 0; i--)
 				box.insertBefore(extra[i], box.firstChild);

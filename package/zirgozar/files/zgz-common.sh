@@ -306,26 +306,25 @@ zgz_version() {
 # accepts wins. An older core that cannot read a modern REALITY or xhttp
 # stanza is exactly what a version check would wave through, and it would
 # then fail at the only moment that matters.
-# patterniha's build - see zgz-cores - is one more Xray among them, offered
-# every configuration like the others.
+# The ordinary pool contains only the official Xray binaries.
 xray_paths() {
 	local dir
 	dir="$(core_dir)"
 	[ "$dir" = "$ZGZ_OWN_DIR" ] || printf '%s\n' "$dir/xray"
-	printf '%s\n' "$ZGZ_OWN_DIR/xray" /usr/bin/xray /usr/local/bin/xray "$dir/xray-patterniha"
+	printf '%s\n' "$ZGZ_OWN_DIR/xray" /usr/bin/xray /usr/local/bin/xray
 	return 0
 }
 
 # Check availability without launching a core.
 xray_executable() {
 	local configured path
-	configured="$(cfg core_xray '')"
-	if [ -n "$configured" ] && [ -x "$configured" ]; then
+	configured="$(xray_preferred "${1:-}")"
+	if [ -f "$configured" ] && [ -x "$configured" ]; then
 		printf '%s\n' "$configured"
 		return 0
 	fi
 	for path in $(xray_paths); do
-		[ -x "$path" ] || continue
+		[ -f "$path" ] && [ -x "$path" ] || continue
 		printf '%s\n' "$path"
 		return 0
 	done
@@ -333,7 +332,7 @@ xray_executable() {
 }
 
 require_client_xray() {
-	xray_executable >/dev/null && return 0
+	{ xray_executable >/dev/null || patterniha_installed; } && return 0
 	say_status failed
 	log "Xray is required to start the tunnel. Install it on the App Update page."
 	return 1
@@ -344,18 +343,46 @@ legacy_patterniha_path() {
 	[ "$2" = "${3%/}/xray-patterniha" ]
 }
 
-# Honor a custom path or the explicitly selected variant. Auto leaves the
-# bundled Patterniha build to the regular compatibility fallback.
+patterniha_path() {
+	printf '%s/xray-patterniha\n' "$(core_dir)"
+}
+
+patterniha_installed() {
+	local path
+	path="$(patterniha_path)"
+	[ -f "$path" ] && [ -x "$path" ]
+}
+
+patterniha_selected() {
+	[ "$(cfg core_engine xray)" = xray-patterniha ] && patterniha_installed
+}
+
+# Keep custom official paths and honor the explicit fork selection.
 xray_preferred() {
-	local path engine
-	path="$(cfg core_xray '')"
-	engine="$(cfg core_engine xray)"
-	if legacy_patterniha_path "$engine" "$path" "$(core_dir)"; then
-		path=''
-	elif [ -z "$path" ] && [ "$engine" = xray-patterniha ]; then
-		path="$(core_dir)/xray-patterniha"
+	local path
+	if [ "${1:-}" != official ] && patterniha_selected; then
+		patterniha_path
+		return
 	fi
+	path="$(cfg core_xray '')"
+	case "$path" in */xray-patterniha|xray-patterniha) path='' ;; esac
 	printf '%s\n' "$path"
+}
+
+# If official Xray rejects one of these outbounds, the fork can provide
+# compatibility for its transport. Ordinary routing does not use this fallback.
+patterniha_compatible_outbound() {
+	ucode -e '
+		import { readfile } from "fs";
+		let cfg = json(readfile(ARGV[0]));
+		for (let o in cfg.outbounds ?? []) {
+			let security = o.streamSettings?.security ?? "none";
+			if (o.protocol == "masque" ||
+			    ((o.protocol == "vless" || o.protocol == "trojan") && (security == "none" || security == "")))
+				exit(0);
+		}
+		exit(1);
+	' "$1" 2>/dev/null
 }
 
 valid_dial_mode() {
@@ -429,7 +456,7 @@ find_xray() {
 		if grep -qE '"dialMode"[[:space:]]*:[[:space:]]*"([^"]*;)?ttl[46]?\.' "$_cfg"; then _pattern_min=26.11.30; fi
 	fi
 	if [ -n "$_pattern_min" ]; then
-		_xpool="$(core_dir)/xray-patterniha"
+		_xpool="$(patterniha_path)"
 		if [ ! -x "$_xpool" ] || ! core_version_cached "$_xpool" | awk -F. -v want="$_pattern_min" '
 			BEGIN { split(want, v, ".") }
 			{ for (i = 1; i <= 3; i++) { if ($i + 0 > v[i]) exit 0; if ($i + 0 < v[i]) exit 1 }; exit 0 }
@@ -440,12 +467,16 @@ find_xray() {
 		fi
 	fi
 	if [ -s "$_cfg" ] && grep -q '"tag"[[:space:]]*:[[:space:]]*"aether-entry"' "$_cfg"; then
-		_xpool="$(core_dir)/xray-patterniha"
+		_xpool="$(patterniha_path)"
 		if [ ! -x "$_xpool" ]; then
 			say_message 'Aether entry settings require Xray-patterniha. Install it on the App Update page.'
 			warn 'Aether entry settings require Xray-patterniha. Install it on the App Update page.'
 			return 1
 		fi
+	elif [ -s "$_cfg" ] && [ -z "$_pattern_min" ] &&
+	   ! patterniha_selected && patterniha_installed &&
+	   patterniha_compatible_outbound "$_cfg"; then
+		_xpool="$_xpool $(patterniha_path)"
 	fi
 	# The configuration is offered to the core exactly as the service will run
 	# it, and that includes telling it where geoip.dat and geosite.dat are.
@@ -1148,17 +1179,10 @@ core_version_cached() {
 # from a laptop and from another program on the very same router. Versions are
 # compared as numbers, part by part; one that will not say comes last.
 #
-# patterniha's build is not among them: it is newer than the official one
-# more often than not, and "newest first" made it the core under Auto too,
-# and the one the Xray row of the Update page spoke of. It comes last, for a
-# configuration no official Xray will take - a VLESS or Trojan without TLS
-# to a public address - and first only when the Active core names it (see
-# xray_preferred).
+# The fork is selected separately by the config or by the user.
 xray_by_version() {
-	_xbv_p="$(core_dir)/xray-patterniha"
 	for _xv in $(xray_paths); do
 		[ -x "$_xv" ] || continue
-		[ "$_xv" = "$_xbv_p" ] && continue
 		# The path first: a version that will not say is an empty field, and
 		# an empty field first shifts every other one along - which made the
 		# path come out empty, and no core at all be found.
@@ -1169,19 +1193,15 @@ xray_by_version() {
 		for (i = 1; i <= 4; i++) k = k sprintf("%06d", (i <= n && p[i] ~ /^[0-9]+$/) ? p[i] : 0)
 		print k, $1
 	}' | sort -r | awk '{ print $2 }'
-	[ -x "$_xbv_p" ] && echo "$_xbv_p"
 	return 0
 }
 
 # The newest official Xray, for the Xray row of the Update page: patterniha's
 # has a row of its own.
 xray_official() {
-	for _xo in $(xray_by_version); do
-		[ "$_xo" = "$(core_dir)/xray-patterniha" ] && continue
-		echo "$_xo"
-		return 0
-	done
-	return 1
+	local path
+	path="$(xray_by_version | head -1)"
+	[ -n "$path" ] && printf '%s\n' "$path"
 }
 
 # Which Xray a page should talk about, without starting any of them to find
@@ -2047,7 +2067,8 @@ warp_natives() {
 # that needs nothing but the outbound, and the answer kept until the set of
 # Xray files changes.
 xray_has_masque() {
-	_xm_set="$(for _x in $(xray_by_version); do
+	_xm_pool="$(xray_preferred) $(xray_by_version) $(patterniha_path)"
+	_xm_set="$(for _x in $_xm_pool; do
 		[ -x "$_x" ] && printf '%s %s %s;' "$_x" "$(file_size "$_x")" "$(date -r "$_x" +%s 2>/dev/null)"
 	done)"
 	_xm_c="$ZGZ_RUN/masque.ok"
@@ -2059,7 +2080,7 @@ xray_has_masque() {
 	printf '%s
 ' '{"log":{"loglevel":"none"},"outbounds":[{"protocol":"masque","settings":{"address":"162.159.198.1","port":443},"streamSettings":{"network":"masque","security":"tls"}}]}' > "$_xm_cfg"
 	_xm_ok=no
-	for _x in $(xray_by_version); do
+	for _x in $_xm_pool; do
 		[ -x "$_x" ] || continue
 		"$_x" run -test -config "$_xm_cfg" >/dev/null 2>&1 && { _xm_ok=yes; break; }
 	done

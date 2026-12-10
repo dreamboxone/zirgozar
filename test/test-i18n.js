@@ -53,6 +53,17 @@ i18n.setLang('unknown');
 assert.equal(i18n.get(), 'en');
 assert.deepEqual(Object.keys(i18n.languages()), ['en', 'fa', 'zh', 'ru']);
 
+const ikev2Warning = 'IKEv2 is connected, but the server is not responding.';
+for (const [language, warning] of [
+	['en', ikev2Warning],
+	['fa', 'اتصال برقرار است اما سرور جواب نمی‌دهد.'],
+	['zh', 'IKEv2 已连接，但服务器没有响应。'],
+	['ru', 'IKEv2 подключён, но сервер не отвечает.']
+]) {
+	i18n.setLang(language);
+	assert.equal(i18n.tr(ikev2Warning), warning);
+}
+
 const installReasons = [
 	'the downloaded archive does not match the release SHA-256 checksum',
 	'the version check was killed (SIGKILL). Check the kernel log for an out-of-memory event',

@@ -26,6 +26,14 @@ done
 
 echo '== repository-managed core version checks'
 . "$RIG/lib/zgz-common.sh"
+sed -n '/^apk_progress_percent() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/luci.zirgozar" > "$RIG/run/package-progress-functions.sh"
+. "$RIG/run/package-progress-functions.sh"
+printf '%s\n' '160/400 download' '1/3 install' 'invalid download' > "$RIG/run/apk-progress"
+check "$(apk_progress_percent "$RIG/run/apk-progress")" 40 'apk reports downloaded bytes when available'
+printf '%s\n' '400/400 download' '20/100 install' >> "$RIG/run/apk-progress"
+check "$(apk_progress_percent "$RIG/run/apk-progress")" 100 'apk retains the completed download through installation'
+printf '%s\n' '10/100 install' > "$RIG/run/apk-progress"
+check "$(apk_progress_percent "$RIG/run/apk-progress")" 10 'a cached apk package reports installation progress'
 sed -n '/^pkg_latest() {/,/^}/p; /^ovpn_latest() {/,/^}/p; /^cmd_latest() {/,/^}/p' "$RIG/lib/zgz-cores" > "$RIG/run/package-version-functions.sh"
 . "$RIG/run/package-version-functions.sh"
 LATEST_CACHE="$RIG/run/latest"

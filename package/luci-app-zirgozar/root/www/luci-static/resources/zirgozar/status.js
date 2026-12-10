@@ -42,7 +42,7 @@ var stateRequest = 0;
 var mainSwitch = null, lastState = null;
 
 var STATE_CACHE_KEY = 'zirgozar.dashboard.state.v1';
-var STATE_FIELDS = ['enabled', 'running', 'connected', 'connectivity', 'status', 'server', 'protocol', 'host',
+var STATE_FIELDS = ['enabled', 'running', 'connected', 'connectivity', 'status', 'server', 'protocol', 'host', 'fixed_node',
 	'core_name', 'core_version', 'core_running', 'exit_cc', 'exit_ip', 'latency_ms',
 	'route_ir', 'geo_ready', 'stats_enabled', 'version'];
 
@@ -339,6 +339,7 @@ function coreName(n, path) {
 	if (n === 'xray' && /(?:^|\/)xray-patterniha$/.test(path || ''))
 		return _('Xray (patterniha)');
 	if (n === 'openvpn') return 'OpenVPN';
+	if (n === 'zgz-ikev2') return 'ikev2';
 	return n == 'xray' ? 'Xray' : n;
 }
 
@@ -455,7 +456,7 @@ function coreTile(name, version, running, tunnel) {
 }
 
 function statusMessage(st) {
-	var message = st.message || '';
+	var message = String(st.message || '').trim();
 	var listMessages = [
 		'Nothing in the list could be read as a node',
 		'No enabled manual configs are available. Add or enable a config on the Configs page.',
@@ -548,17 +549,18 @@ function renderState(st) {
 	var bad = (st.status == 'failed') && !!st.enabled;
 	var pct = 0, label = '';
 
-	if (st.phase == 'prefilter' && st.total > 0) {
+	if (!st.fixed_node && st.phase == 'prefilter' && st.total > 0) {
 		pct = Math.min(100, Math.round((st.done || 0) * 100 / st.total));
 		label = _('Checking which of %d nodes answer at all — %d so far').format(st.total, st.alive || 0);
-	} else if (st.phase == 'urltest') {
+	} else if (!st.fixed_node && st.phase == 'urltest') {
 		pct = st.alive > 0 ? Math.min(100, Math.round((st.tested || 0) * 100 / st.alive)) : 0;
 		label = _('Measuring the %d that answered, best first — %d done').format(st.alive || 0, st.tested || 0);
 	} else if (bad) {
 		pct = 100;
-		label = st.alive > 0
-			? _('%d of %d nodes answered, but none completed a request').format(st.alive, st.total || 0)
-			: _('No node on the list answered at all');
+		if (!st.fixed_node)
+			label = st.alive > 0
+				? _('%d of %d nodes answered, but none completed a request').format(st.alive, st.total || 0)
+				: _('No node on the list answered at all');
 	} else if (ok) {
 		pct = 100;
 		label = '';

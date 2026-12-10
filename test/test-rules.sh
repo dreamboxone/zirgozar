@@ -231,7 +231,12 @@ quic_auto "a node over WebSocket: QUIC refused" '{"protocol":"vless","streamSett
 quic_auto "a node over XHTTP: QUIC refused" '{"protocol":"vless","streamSettings":{"network":"xhttp"}}' 1
 quic_auto "a node over plain TCP: QUIC let through" '{"protocol":"vless","streamSettings":{"network":"tcp"}}' 0
 rig_set core_engine xray-patterniha
+rig_set core_dir "$RIG/core"
+quic_auto "saved Patterniha choice with no binary: QUIC let through" '{"protocol":"vless","streamSettings":{"network":"tcp"}}' 0
+touch "$RIG/core/xray-patterniha"
+chmod +x "$RIG/core/xray-patterniha"
 quic_auto "patterniha's Xray chosen: QUIC refused" '{"protocol":"vless","streamSettings":{"network":"tcp"}}' 1
+rm -f "$RIG/core/xray-patterniha"
 rig_set core_engine xray
 rig_set block_quic 0
 quic_auto "off is off, whatever the node" '{"protocol":"vless","streamSettings":{"network":"ws"}}' 0

@@ -26,6 +26,37 @@ const fs = require('node:fs');
 const path = require('node:path');
 const resources = path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources');
 
+const settings = fs.readFileSync(path.join(resources, 'view/zirgozar/settings.js'), 'utf8');
+const routingCoreOption = new Function('form', '_',
+	settings.slice(settings.indexOf('function routingCoreOption('), settings.indexOf('\nreturn view.extend(')) + '\nreturn routingCoreOption;');
+const unavailable = { xray: false, xray_patterniha: false, singbox: false, singbox_lx: false };
+for (const [installed, expected, saved, shown] of [
+	[ { ...unavailable, xray: true }, ['xray'], 'xray-patterniha', 'xray' ],
+	[ { ...unavailable, singbox: true }, ['singbox'], 'sing-box', 'singbox' ],
+	[ { ...unavailable, singbox_lx: true }, ['singbox-lx'], 'singbox', 'singbox-lx' ],
+	[ { ...unavailable, xray_patterniha: true }, ['xray-patterniha'], 'xray', 'xray-patterniha' ],
+	[ { xray: true, xray_patterniha: true, singbox: true, singbox_lx: true },
+	  ['xray', 'xray-patterniha', 'singbox', 'singbox-lx'], 'singbox-lx', 'singbox-lx' ],
+	[ unavailable, [], 'xray', 'No core installed' ],
+	[ null, [], 'xray', 'Could not check installed cores.' ]
+]) {
+	const choices = [];
+	const field = { value: key => choices.push(key) };
+	const ListValue = function() {};
+	const DummyValue = function() {};
+	ListValue.prototype.cfgvalue = () => saved;
+	routingCoreOption({ ListValue, DummyValue }, text => text)({
+		taboption(tab, type, name) {
+			assert.equal(tab, 'main');
+			assert.equal(type, expected.length ? ListValue : DummyValue);
+			assert.equal(name, expected.length ? 'core_engine' : '_routing_core_status');
+			return field;
+		}
+	}, installed);
+	assert.deepEqual(choices, expected);
+	assert.equal(field.cfgvalue('config'), shown);
+}
+
 const logfa = new Function('baseclass', fs.readFileSync(path.join(resources, 'zirgozar/logfa.js'), 'utf8'))({ extend: value => value });
 for (const [file, pattern, prefix] of [
 	['zgz-dns', /dns_failed "([^"]+)"/g, 'DNS protection failed: '],
@@ -214,10 +245,10 @@ async function cacheCase(installed, stamp, seen, repeats = 1) {
 	assert.deepEqual(await cacheCase('5.7.19-3', 'same', 'same'), { fetched: 0, reloaded: 0 });
 	assert.deepEqual(await cacheCase('5.7.19-r4', 'same', 'same'), { fetched: 2, reloaded: 1 });
 	assert.deepEqual(await cacheCase('5.7.19-r3', 'new', 'old', 2), { fetched: 2, reloaded: 1 });
-	assert.deepEqual(await cacheCase('5.7.19-r3', 'first', null), { fetched: 2, reloaded: 0 });
+	assert.deepEqual(await cacheCase('5.7.19-r3', 'first', null, 2), { fetched: 2, reloaded: 1 });
 	assert.deepEqual(await cacheCase('5.7.19-r4', 'first', null, 2), { fetched: 2, reloaded: 1 });
 	assert.deepEqual(await cacheCase('', '', null), { fetched: 0, reloaded: 0 });
-	console.log('UI cache refresh passed: current revision, package suffix, update and hotpatch reload once, first visit stays open, unknown version');
+	console.log('UI cache refresh passed: first fingerprint, updates and hotpatches reload once');
 	let now = 0, tick, reads = 0, removed = false;
 	const uptimeNode = { isConnected: true, textContent: '' };
 	const sync = ui.uptimeTicker(uptimeNode,

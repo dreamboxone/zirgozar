@@ -78,7 +78,8 @@ read_counters() {
 		cat "$ZGZ_RUN/sb.counters"
 		return 0
 	fi
-	_x="$(find_xray '')" || return 1
+	_x="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
+	[ -x "$_x" ] || _x="$(find_xray '')" || return 1
 	"$_x" api statsquery --server="127.0.0.1:$api_port" 2>/dev/null | awk '
 		BEGIN { RS = "{" }
 		{

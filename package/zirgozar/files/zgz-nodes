@@ -1364,6 +1364,20 @@ cmd_subnodes() {
 	return 0
 }
 
+resolve_records() {
+	local snapshot
+	case "$1" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+	if [ -z "${ZGZ_RESOLVE_DIR:-}" ]; then
+		sub_parsed "$1"
+		return
+	fi
+	snapshot="$ZGZ_RESOLVE_DIR/$1.tsv"
+	if [ ! -f "$snapshot" ]; then
+		sub_parsed "$1" > "$snapshot" || return 1
+	fi
+	cat "$snapshot"
+}
+
 # zgz-nodes resolve <sub:...>: the record that reference names now, with the
 # subscription's pre-proxy if it has one. Prints nothing when the subscription
 # has no nodes at all.
@@ -1374,7 +1388,7 @@ cmd_resolve() {
 	[ -n "$_rs" ] && [ "$_rs" != "$_rr" ] || return 1
 	# The fingerprint, when the reference has one, finds the very node first;
 	# the rest is how one without it - or whose node has changed - is found.
-	_rec="$(sub_parsed "$_rs" | LC_ALL=C awk -F'\t' -v key="$_rk" "$FP_AWK"'
+	_rec="$(resolve_records "$_rs" | LC_ALL=C awk -F'\t' -v key="$_rk" "$FP_AWK"'
 		BEGIN {
 			n = split(key, k, "|")
 			F = ""

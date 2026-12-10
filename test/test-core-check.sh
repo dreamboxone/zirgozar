@@ -21,7 +21,17 @@ rig_set core_engine xray
 rig_set core_xray "$RIG/core/xray-patterniha"
 check "$(xray_preferred)" '' 'automatic Xray ignores the old bundled Patterniha path'
 rig_set core_engine xray-patterniha
-check "$(xray_preferred)" "$RIG/core/xray-patterniha" 'an explicit Patterniha choice is preserved'
+check "$(xray_preferred)" '' 'a saved Patterniha choice is ignored when the executable is missing'
+cat > "$RIG/core/xray-patterniha" <<'EOF'
+#!/bin/sh
+echo 'Xray 26.11.30'
+EOF
+chmod +x "$RIG/core/xray-patterniha"
+rig_set core_xray '/opt/xray-custom'
+check "$(xray_preferred)" "$RIG/core/xray-patterniha" 'explicit Patterniha choice overrides the official path'
+check "$(find_xray)" "$RIG/core/xray-patterniha" 'explicit selection can run the installed fork'
+rig_set core_xray "$RIG/core/accepted"
+check "$(xray_executable official)" "$RIG/core/accepted" 'official availability checks the official binary while Patterniha is selected'
 rig_set core_engine xray
 rig_set core_xray '/opt/xray-custom'
 check "$(xray_preferred)" '/opt/xray-custom' 'an unrelated custom Xray path is preserved'
@@ -35,6 +45,13 @@ result=$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_RUN/conf
 check "$result" '' 'diagnostic does not corrupt the selected binary output'
 grep -q 'unsupported cipher' "$ZGZ_RUN/config-check.err" && ok 'underlying core rejection is preserved' || bad 'core rejection lost'
 check "$(stat -c %a "$ZGZ_RUN/config-check.err")" 600 'configuration diagnostics are private'
+printf '%s\n' '{"outbounds":[{"protocol":"vless","settings":{"address":"example.com"},"streamSettings":{"security":"reality"}}]}' > "$ZGZ_RUN/routing.json"
+if find_xray "$ZGZ_RUN/routing.json" >/dev/null; then bad 'ordinary routing selected the fork'; else ok 'ordinary routing does not fall back to the fork'; fi
+printf '%s\n' '{"outbounds":[{"protocol":"trojan","settings":{"address":"example.com"},"streamSettings":{"security":"none"}}]}' > "$ZGZ_RUN/plain.json"
+check "$(find_xray "$ZGZ_RUN/plain.json")" "$RIG/core/xray-patterniha" 'a plaintext Trojan config can use the fork after official Xray refuses it'
+CHECK_CORES="$RIG/core/accepted"
+check "$(find_xray "$ZGZ_RUN/plain.json")" "$RIG/core/accepted" 'a compatible official core still takes precedence in Auto'
+rm -f "$RIG/core/xray-patterniha"
 CHECK_CORES="$RIG/core/rejected $RIG/core/accepted"
 result=$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_RUN/config.json")
 check "$result" "$RIG/core/accepted" 'another compatible core is still tried'
