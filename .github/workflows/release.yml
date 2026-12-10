@@ -20,7 +20,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
@@ -31,6 +32,8 @@ env:
   SDK_TARGET: 'ipq40xx/generic'      # only the host apk tool is taken from it
 
 jobs:
+  security:
+    uses: ./.github/workflows/security.yml
   # Everything that can be checked without building a package. It runs first
   # and the build waits on it, because a package that ships a script with a
   # syntax error in it is worse than no package at all.
@@ -56,7 +59,7 @@ jobs:
               fi
             done
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Resolve the official Xray release
         id: xray-version
@@ -380,7 +383,7 @@ jobs:
             "$rej" "$(wc -l < live.tsv)" >> "$GITHUB_STEP_SUMMARY"
 
   build:
-    needs: test
+    needs: [test, security]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -447,7 +450,7 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch the Xray core for ${{ matrix.name }}
         env:
@@ -610,7 +613,7 @@ jobs:
             --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zirgozar-${{ matrix.openwrt_arch }}
           path: |
@@ -619,14 +622,18 @@ jobs:
 
   release:
     needs: build
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Collect every architecture
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
 
@@ -650,6 +657,11 @@ jobs:
           python3 build/package-chunks.py release
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
           (cd release && sha256sum * > SHA256SUMS)
+
+      - name: Attest release artifacts
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: release/*
 
       - name: Publish the release
         env:

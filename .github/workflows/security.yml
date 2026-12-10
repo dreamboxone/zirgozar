@@ -1,0 +1,63 @@
+name: Security checks
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 3 * * 1'
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  source-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install ShellCheck
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
+      - name: Scan shell scripts (error severity)
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          count=0
+          while IFS= read -r -d '' f; do
+            [ -f "$f" ] || continue
+            [ ! -L "$f" ] || continue
+            IFS= read -r first < "$f" || true
+            case "$first" in
+              '#!'*'/sh'|'#!'*'/ash'|'#!'*'env sh'|'#!'*'env ash')
+                shellcheck --severity=error --shell=sh -- "$f" || failed=1 ;;
+              '#!'*'/bash'|'#!'*'env bash')
+                shellcheck --severity=error --shell=bash -- "$f" || failed=1 ;;
+              *)
+                case "$f" in
+                  *.sh) shellcheck --severity=error --shell=sh -- "$f" || failed=1 ;;
+                  *) continue ;;
+                esac ;;
+            esac
+            count=$((count+1))
+          done < <(git ls-files -z)
+          echo "Shell scripts checked: $count"
+          test "$count" -gt 0
+          exit "$failed"
+      - name: Scan for leaked secrets
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+          GITLEAKS_ENABLE_SUMMARY: 'false'
+      - name: Scan recognized dependencies for critical known vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: false
+          exit-code: '1'
+          format: table
