@@ -350,11 +350,15 @@ patterniha_path() {
 patterniha_installed() {
 	local path
 	path="$(patterniha_path)"
-	[ -f "$path" ] && [ -x "$path" ]
+	if [ -f "$path" ] && [ -x "$path" ]; then
+		return 0
+	fi
+	return 1
 }
 
 patterniha_selected() {
-	[ "$(cfg core_engine xray)" = xray-patterniha ] && patterniha_installed
+	[ "$(cfg core_engine xray)" = xray-patterniha ] || return 1
+	patterniha_installed
 }
 
 # Keep custom official paths and honor the explicit fork selection.
@@ -1201,7 +1205,8 @@ xray_by_version() {
 xray_official() {
 	local path
 	path="$(xray_by_version | head -1)"
-	[ -n "$path" ] && printf '%s\n' "$path"
+	[ -n "$path" ] || return 1
+	printf '%s\n' "$path"
 }
 
 # Which Xray a page should talk about, without starting any of them to find
