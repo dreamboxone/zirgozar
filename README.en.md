@@ -116,61 +116,20 @@
 
 <p dir="ltr" align="left">10. Update Zirgozar and all cores from within the app</p>
 
+<p dir="ltr" align="left">11. Support for 30 architectures</p>
+
+<p dir="ltr" align="left">12. <code>ipk</code> packages for supported OpenWrt versions up to 24 and <code>apk</code> packages for OpenWrt 25 and later</p>
+
 ---
 
-## 💾 1. Before you install: has your router got room?
+## 💾 1. Installation space requirements
 
-| | Minimum | Comfortable |
-|---|---|---|
-| **Free storage for base install** | about 120 MB | at least 160 MB |
-| **RAM** | 128 MB | 256 MB or more |
-| **CPU** | any architecture Xray publishes a build for | two cores or more |
-
-**Packaging.** Install one `zirgozar` package for your router architecture. The application and complete LuCI interface are installed and updated together; no separate interface package is needed.
-
-**Storage.** The main package now includes both Xray and sing-box. On the
-`arm_cortex-a7_neon-vfpv4` reference router, the installed main package uses
-about **105 MB**, plus less than **1 MB** for the web interface. Budget about
-**120 MB free for the base installation**, preferably **160 MB or more** for
-missing dependencies and installation headroom. An existing `xray-core` package
-does not remove Zirgozar's bundled copy. Compressed download size is not installed
-size. Figures vary with architecture, core versions, filesystem and dependencies.
-
-| Installation | Reference router footprint | Storage budget |
-|---|---|---|
-| Application and UI, including Xray and sing-box | about 106 MB before extra dependencies | at least 160 MB free before installation |
-| All listed cores and tools, plus full routing data | about 400 MB before update cache and temporary files | at least 1 GB usable storage |
-
-The full measurement includes Xray, patterniha's Xray, sing-box, sing-box-lx,
-Geoview, warp-plus, Vwarp, Aether and its supporting files, Mihomo,
-shadowsocks-rust, OpenVPN and HAProxy. The current update cache adds about
-38 MB. Full routing data adds about 24 MB; the lite pair is about 2 MB.
-There is no fixed maximum: subscriptions, traffic history, optional protocol
-packages, caches and later releases can increase usage. Downloads and extraction
-also need temporary space. USB storage or extroot is suitable for a full install.
-
-Check actual free space and current usage:
+Zirgozar itself is small, but its cores take up more space. A minimal installation needs 64 MB of RAM and 64 MB of storage. Installing all cores and routing files requires 362 MB of storage on the router and uses 128 MB of RAM. Choose features based on the capabilities, memory, and free storage of your router. Run these commands to check free space and current usage.
 
 ```sh
 df -h /overlay /tmp
 du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 ```
-
-> Routers with 32 or 64 MB of total flash cannot hold the current base package.
-> Even 128 MB total flash does not mean 120 MB free: check the writable filesystem.
-> Changing only the core download folder to USB does not relocate the two cores
-> bundled in the initial package; arrange extroot or enough installation space first.
-
-**RAM.** The running core takes 40–80 MB. It works on a 128 MB router, but if
-you use a hundred-config subscription, turn **Checked at once** on the **Node
-List** page down from 30 to 10. That number is how many handshakes go out at
-once, and on a small router it is what puts it under pressure — not the tunnel
-itself.
-
-**CPU.** Throughput is decided by TLS, not by core count. Measured on the
-reference router — four Cortex-A7 cores at 717 MHz — **1.6 MB/s** through the
-tunnel, and choosing a config out of 98 took **8.8 seconds**. A weaker CPU does
-the same work, more slowly.
 
 ---
 
@@ -186,7 +145,7 @@ manager in 25.12. Take the package that matches your router:
 
 Your architecture is on the `DISTRIB_ARCH` line of `/etc/openwrt_release`.
 
-Packages are built for 29 architectures across ARM, ARM64, MIPS, x86, RISC-V
+Packages are built for 30 architectures across ARM, ARM64, MIPS, x86, RISC-V
 and LoongArch, including `arm_cortex-a7_neon-vfpv4`, `aarch64_cortex-a53`,
 `mipsel_24kc` and `x86_64`. The main package must match the router's architecture.
 

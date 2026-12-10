@@ -113,26 +113,18 @@
 
 <p dir="ltr" align="left">10. 在应用内更新 Zirgozar 和所有核心</p>
 
-## 💾 1. 安装前检查资源
+<p dir="ltr" align="left">11. 支持 30 种架构</p>
 
-| 资源 | 最低要求 | 建议 |
-|---|---|---|
-| 基础安装可用存储 | 约 120 MB | 至少 160 MB |
-| RAM | 128 MB | 256 MB 或更多 |
-| CPU | 有对应 Xray 构建的架构 | 双核或更多 |
+<p dir="ltr" align="left">12. 为 OpenWrt 24 及更早的受支持版本提供 <code>ipk</code> 安装包，为 OpenWrt 25 及更新版本提供 <code>apk</code> 安装包</p>
 
-主包同时包含 Xray 和 sing-box。在 `arm_cortex-a7_neon-vfpv4` 参考路由器上，主包安装后约占 105 MB，界面不足 1 MB。已安装其他 `xray-core` 不会省去主包自带副本；压缩包大小也不等于安装占用。
+## 💾 1. 安装所需空间
 
-安装全部列出的核心、工具和完整路由数据约需 400 MB，建议至少准备 1 GB 可用存储。此测量包含 Xray、patterniha Xray、sing-box、sing-box-lx、Geoview、warp-plus、Vwarp、Aether 及其辅助文件、Mihomo、shadowsocks-rust、OpenVPN 和 HAProxy。更新缓存另约 38 MB；完整路由数据约 24 MB，精简版两文件约 2 MB。订阅、历史、后续版本和临时解压还会增加占用；完整安装适合 USB 或 extroot。
+Zirgozar 本身很小，但相关核心占用的空间较多。最低配置需要 64 MB 内存和 64 MB 存储空间。安装全部核心和路由数据文件时，路由器需要 362 MB 存储空间，运行时占用 128 MB 内存。请根据路由器的性能、内存和可用存储空间选择功能。运行以下命令查看可用空间和当前占用情况。
 
 ```sh
 df -h /overlay /tmp
 du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 ```
-
-32/64 MB 总闪存装不下当前基础包；128 MB 总闪存也不代表有 120 MB 可写空间。仅把下载目录改为 USB，不会移动初始包自带的两个核心。
-
-运行核心通常占用 40–80 MB RAM。小内存设备可将配置页的 **Checked at once** 从 30 降到 10，降低并行握手压力。参考设备为四核 Cortex-A7、717 MHz，实测隧道约 1.6 MB/s，98 个配置的选择约 8.8 秒；这些不是所有设备的性能保证。
 
 ## 📦 2. 安装
 
@@ -141,7 +133,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 | 25.12 及更新 | `apk` | `zirgozar-<version>.<arch>.apk` |
 | 24.10、23.05 | `opkg` | `zirgozar_<version>_<arch>.ipk` |
 
-从 `/etc/openwrt_release` 的 `DISTRIB_ARCH` 确认架构，安装包必须匹配。发布覆盖 ARM、ARM64、MIPS、x86、RISC-V、LoongArch 共 29 种架构，例如 `arm_cortex-a7_neon-vfpv4`、`aarch64_cortex-a53`、`mipsel_24kc` 和 `x86_64`。
+从 `/etc/openwrt_release` 的 `DISTRIB_ARCH` 确认架构，安装包必须匹配。发布覆盖 ARM、ARM64、MIPS、x86、RISC-V、LoongArch 共 30 种架构，例如 `arm_cortex-a7_neon-vfpv4`、`aarch64_cortex-a53`、`mipsel_24kc` 和 `x86_64`。
 
 ### 通过 LuCI 安装
 
