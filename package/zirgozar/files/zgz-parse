@@ -94,7 +94,7 @@ function exp2(n,   r, i) {
 # surrogates, out-of-range code points and incomplete multibyte characters.
 # Never silently rewrite a credential or a transport path.
 function valid_utf8(s,   i,j,b,c,n,lo,hi) {
-	if (s !~ /[\200-\377]/) return 1
+	if (s ~ /^[ -~]*$/) return 1
 	n = length(s)
 	for (i = 1; i <= n; i++) {
 		b = ORD[substr(s, i, 1)] + 0
