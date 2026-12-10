@@ -23,55 +23,51 @@
 
 <p dir="ltr" align="left">1. <strong>支持的核心</strong></p>
 
-<table dir="ltr">
+<table dir="ltr" width="100%">
   <tr>
     <td dir="ltr"><a href="https://github.com/Leadaxe/sing-box-lx">Sing-Box-LX</a></td>
     <td dir="ltr"><a href="https://github.com/SagerNet/sing-box">Sing-Box</a></td>
     <td dir="ltr"><a href="https://github.com/patterniha/Xray-core">Xray (Patterniha)</a></td>
     <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
-  </tr>
-  <tr>
     <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
     <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
-    <td dir="ltr"><a href="https://github.com/OpenVPN/openvpn">OpenVPN</a></td>
-    <td dir="ltr"><a href="https://github.com/CluvexStudio/Aether">Aether</a></td>
   </tr>
   <tr>
-    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr"><a href="https://github.com/OpenVPN/openvpn">OpenVPN</a></td>
+    <td dir="ltr"><a href="https://github.com/CluvexStudio/Aether">Aether</a></td>
     <td dir="ltr"><a href="https://github.com/haproxy/haproxy">HAProxy</a></td>
     <td dir="ltr"><a href="https://github.com/shadowsocks/shadowsocks-rust">ss-rust</a></td>
     <td dir="ltr"><a href="https://github.com/MetaCubeX/mihomo">Mihomo</a></td>
+    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
 <p dir="ltr" align="left">2. <strong>支持的协议和配置类型</strong></p>
 
-<table dir="ltr">
+<table dir="ltr" width="100%">
   <tr>
     <td dir="ltr">WIREGUARD</td>
     <td dir="ltr">TROJAN</td>
     <td dir="ltr">VMESS</td>
     <td dir="ltr">VLESS</td>
+    <td dir="ltr">AnyTLS</td>
   </tr>
   <tr>
-    <td dir="ltr">AnyTLS</td>
     <td dir="ltr">IKEv2</td>
     <td dir="ltr">OpenVPN</td>
     <td dir="ltr">AMNEZIAWG (所有版本)</td>
-  </tr>
-  <tr>
     <td dir="ltr">ShadowQUIC</td>
     <td dir="ltr">MASQUE</td>
-    <td dir="ltr">SSR</td>
-    <td dir="ltr">Aether</td>
   </tr>
   <tr>
+    <td dir="ltr">SSR</td>
+    <td dir="ltr">Aether</td>
     <td dir="ltr">TUIC</td>
     <td dir="ltr">HYSTERIA1,2</td>
     <td dir="ltr">HTTP</td>
-    <td dir="ltr">Socks</td>
   </tr>
   <tr>
+    <td dir="ltr">Socks</td>
     <td dir="ltr">TailScale</td>
     <td dir="ltr">OpenConnect</td>
     <td dir="ltr">NaiveProxy</td>
@@ -82,18 +78,14 @@
     <td dir="ltr">SSH</td>
     <td dir="ltr">L2TP</td>
     <td dir="ltr">SSTP</td>
+    <td dir="ltr">PPTP</td>
   </tr>
   <tr>
-    <td dir="ltr">PPTP</td>
     <td dir="ltr">ShadowSocks</td>
     <td dir="ltr">Balancing</td>
     <td dir="ltr">Shunt</td>
-  </tr>
-  <tr>
     <td dir="ltr">自定义配置</td>
     <td dir="ltr">MIERU</td>
-    <td dir="ltr">&nbsp;</td>
-    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
