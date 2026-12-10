@@ -206,6 +206,38 @@ sh "$installer" opkg --from-tmp
 
 ---
 
+## 🗑️ حذف برنامه
+
+<div dir="ltr">
+
+```sh
+/etc/init.d/zirgozar-server stop
+/etc/init.d/zirgozar stop
+apk del luci-app-zirgozar 2>/dev/null || true
+apk del zirgozar
+```
+
+</div>
+
+روی ۲۴.۱۰ و ۲۳.۰۵ به‌جای `apk del` بنویسید `opkg remove`.
+
+این کار سرویس، هسته و صفحه‌های وب را حذف می‌کند و کارهای زمان‌بندی‌شده را از crontab
+روتر بیرون می‌برد. تنظیمات شما **عمدا** باقی می‌ماند. برای پاک کردن آن‌ها هم، از جمله
+داده‌های مسیریابی، اشتراک‌های نگه‌داشته‌شده و تاریخچه مصرف:
+
+<div dir="ltr">
+
+```sh
+rm -rf /etc/config/zirgozar /etc/config/zirgozar_server /etc/zirgozar
+```
+
+</div>
+
+به هیچ چیز دیگری دست زده نمی‌شود: نه منطقه فایروال، نه تنظیمات پکیج دیگر. قوانین
+مسیریابی فقط تا وقتی تونل روشن است وجود دارند.
+
+---
+
 ## ⚖️ مجوز
 
 GNU AGPL، نسخه ۳ یا هر نسخه بعدی (AGPL-3.0-or-later) — متن کامل در [LICENSE](LICENSE). مجوز Xray-core را نویسندگان خودش تحت MPL-2.0 داده‌اند.
