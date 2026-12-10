@@ -29,6 +29,7 @@ subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-da
                 '-subj', '/CN=resolver.test', '-addext', 'subjectAltName=DNS:resolver.test',
                 '-keyout', str(key), '-out', str(cert)], check=True, capture_output=True, timeout=10)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(cert, key)
 
 

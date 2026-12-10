@@ -107,7 +107,9 @@ jobs:
         run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
 
       - name: Test security hardening
-        run: python3 test/test-crypto-hardening.py
+        run: |
+          python3 test/test-crypto-hardening.py
+          node test/test-wifi-mac-validation.js
 
       - name: Fuzz subscription parser
         run: python3 test/test-parser-fuzz.py
@@ -139,7 +141,7 @@ jobs:
             "https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/Xray-linux-64.zip"
           unzip -q .test-tools/xdrive/core.zip xray -d .test-tools/xdrive
           chmod +x .test-tools/xdrive/xray
-          RIG_XDRIVE_XRAY="$PWD/.test-tools/xdrive/xray" node test/test-xdrive.js
+          RIG_XDRIVE_LIVE=1 node test/test-xdrive.js
 
       - name: Fetch a core to check against
         env:
