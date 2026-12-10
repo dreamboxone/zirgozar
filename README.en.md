@@ -24,20 +24,22 @@
 
 ## ✨ Features
 
-- **Four interface languages:** English, Persian, Simplified Chinese (简体中文) and Russian (Русский), selectable from the page header.
-- **LuCI appearance:** follows Argon, Material, Material3 and Aurora, including mobile layouts. Select **Follow LuCI theme** in Zirgozar; independent light and dark appearances are also available.
+1. **Supported cores**
 
-- 🌐 **Every device on the network** — phone, laptop, TV, console — goes through the tunnel with nothing installed on it
-- ⚡ **Picks the fastest working config** by itself, and moves to the next one when a config stops working
-- 🔗 **Subscriptions** on schedules of their own; the default free list is refreshed every quarter of an hour
-- 🇮🇷 **Direct pass for Iranian traffic** — Iranian sites skip the tunnel and cost the config nothing
-  With nftables and Geoview, Iranian IPv4 destinations bypass the core. In dnsmasq mode, Iranian zones also use the configured direct UDP DNS independently of the core; foreign DNS has no direct fallback while the service is enabled. With dnsmasq-full (nftset support), learned IPv4 addresses of Iranian domains bypass the core too, including domains hosted abroad. These mappings survive core restarts and are cleared when the service is stopped. Custom shunt and client rules keep routing in the core. Set `route_ir_pre` to `0` to return to core-only splitting.
-- 🧭 **Shunt rules**: any site or service through a config of your choice, direct, or blocked
-- ☁️ **Cloudflare WARP** through warp-plus: a free account made by itself, a scan for a WARP address that works, WARP in WARP and Psiphon behind WARP
-- 📊 **Traffic used** today, this week and this month
-- 🔄 **One-button update**, from the program's own page
-- 💾 **Saving without dropping connections** — a change the tunnel does not use does not restart it
-- 🧩 Runs on [Xray](https://github.com/XTLS/Xray-core)
+   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+
+2. **Supported protocols and configuration types**
+
+   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (All), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, Custom config, MIERU
+
+3. Automatically selects the fastest configuration
+4. Full traffic splitting for Iran, China, and Russia
+5. Daily, weekly, and monthly usage statistics
+6. Manage each user and device individually, set upload and download speed limits, and block access
+7. Direct routing or custom access for each device
+8. Run two configurations simultaneously for two separate devices
+9. Load balancing
+10. Update Zirgozar and all cores from within the app
 
 ---
 

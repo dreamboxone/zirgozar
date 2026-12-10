@@ -21,14 +21,22 @@
 
 ## ✨ 功能
 
-- 手机、电脑、电视和游戏机等局域网设备共用路由器隧道，无需逐台安装客户端。
-- 自动测试配置，选择延迟较低的可用连接，故障时切换；订阅按各自计划更新，默认公共列表每 15 分钟更新。
-- 界面支持 فارسی、English、简体中文和 Русский，语言在页面顶部切换。
-- 适配 Argon、Material、Material3、Aurora 和移动设备；可以跟随 LuCI 主题或单独选择明暗外观。
-- 支持分流、设备访问控制、代理链、SOCKS、服务端、Cloudflare WARP、流量统计、备份和应用内更新。
-- 伊朗流量可直连。使用 nftables 和 Geoview 时，伊朗 IPv4 目的地址可在进入核心前绕过隧道。dnsmasq 模式下，伊朗域名使用独立的直连 UDP DNS；服务开启期间，境外 DNS 不回退到直连。
-- dnsmasq-full 的 nftset 可以将伊朗域名解析得到的 IPv4 地址加入直连规则，即使网站托管在境外。映射在核心重启时保留，服务停止时清除。自定义分流与设备规则优先；`route_ir_pre=0` 恢复仅由核心分流。
-- 不影响隧道的设置保存不会重启隧道。主要核心为 [Xray](https://github.com/XTLS/Xray-core)，也支持 sing-box 及其他协议核心。
+1. **支持的核心**
+
+   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+
+2. **支持的协议和配置类型**
+
+   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG （所有版本）, ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, 自定义配置, MIERU
+
+3. 自动选择速度最快的配置
+4. 支持伊朗、中国和俄罗斯流量的完整分流
+5. 按日、周、月查看流量使用统计
+6. 逐个管理用户和设备，限制上传和下载速度，并可阻止访问
+7. 为每台设备设置直连或自定义访问规则
+8. 同时为两台不同的设备使用两套配置
+9. 负载均衡
+10. 在应用内更新 Zirgozar 和所有核心
 
 ## 💾 1. 安装前检查资源
 
