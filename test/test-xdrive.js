@@ -236,8 +236,9 @@ try {
 	const sift=shellFunction('sift_one')+'\n'+shellFunction('cmd_sift')+'\n'+
 		'count() { wc -l < "$1"; }\nprogress() { :; }\nlog() { :; }\nwarn() { :; }\ndirect_dns() { :; }\n'+
 		'global_preproxy() { return 1; }\nfirst_hop_is_chained() { return 1; }\ntcp_ms() { echo 0; }\n'+
-		'ZGZ_CANDIDATES='+quote(candidates)+'\nALIVE='+quote(alive)+'\nATTEMPTS='+quote(path.join(work,'attempts'))+'\nSIFT_PARALLEL=1\nPREFILTER=tcp\ncmd_sift\n';
-	command('sh',['-c',sift]);
+		'ZGZ_CANDIDATES="$1"\nALIVE="$2"\nATTEMPTS="$3"\nSIFT_PARALLEL=1\nPREFILTER=tcp\ncmd_sift\n';
+	// Pass filesystem paths as argv, not as shell source.
+	command('sh',['-c',sift,'zgz-sift-test',candidates,alive,path.join(work,'attempts')]);
 	assert.match(fs.readFileSync(alive,'utf8'),/9000\tdrive/);
 	assert.ok(!fs.readFileSync(alive,'utf8').includes('raw'),'the TCP prefilter must still reject unreachable raw nodes');
 	for (const protocol of ['vless','vmess','trojan','socks','http','shadowsocks','tunnel']) {
