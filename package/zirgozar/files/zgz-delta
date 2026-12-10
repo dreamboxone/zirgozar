@@ -20,7 +20,7 @@ hash() { sha256sum "$1" | awk '{ print $1 }'; }
 manifest="$work/manifest.json"
 want="$(awk -v name="$name.chunks.json" '$2 == name || $2 == "*" name { print $1; exit }' "$sums")"
 [ "${#want}" = 64 ] || exit 2
-curl -fsSL --connect-timeout 10 --max-time 45 --max-filesize 524288 -o "$manifest" "$url.chunks.json" 2>/dev/null || exit 2
+curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 45 --max-filesize 524288 -o "$manifest" "$url.chunks.json" 2>/dev/null || exit 2
 [ "$(hash "$manifest")" = "$want" ] || exit 2
 size="$(ucode "$PLAN" validate "$manifest" - "$name" "$expected" 2>/dev/null)" || exit 2
 
@@ -50,7 +50,7 @@ while read -r source offset length; do
 		ucode "$PLAN" copy "$CACHE/$key.package" "$work/part" "$offset" "$length" || exit 2
 	else
 		end=$((offset + length - 1))
-		code="$(curl -fsSL --connect-timeout 15 --max-time 180 --retry 1 \
+		code="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 1 \
 			-H 'Accept-Encoding: identity' --range "$offset-$end" --max-filesize 134217728 \
 			-w '%{http_code}' -o "$work/part" "$url" 2>/dev/null)" || exit 2
 		if [ "$code" = 200 ]; then

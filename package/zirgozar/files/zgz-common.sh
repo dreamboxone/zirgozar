@@ -1297,7 +1297,10 @@ free_bytes() {
 # Redirects are followed: both GitHub raw and the release URLs use them, and
 # a HEAD that stops at the redirect reports nothing.
 remote_size() {
-	curl -fsSLI --connect-timeout 10 --max-time 30 "$1" 2>/dev/null |
+	case "$1" in
+		https://*) set -- --proto "=https" --proto-redir "=https" "$1" ;;
+	esac
+	curl -fsSLI --connect-timeout 10 --max-time 30 "$@" 2>/dev/null |
 		tr -d '\r' |
 		awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }'
 	return 0
@@ -1408,6 +1411,9 @@ download_checked() {
 	printf '%s %s\n' "$_size" "$_dl_part" > "$ZGZ_RUN/download" 2>/dev/null || true
 	set --
 	[ -z "${ZGZ_CORE_SPEED_LIMIT:-}" ] || set -- --speed-limit "$ZGZ_CORE_SPEED_LIMIT" --speed-time 30
+	case "$_url" in
+		https://*) set -- "$@" --proto "=https" --proto-redir "=https" ;;
+	esac
 	for _dl_try in "$_url" $(mirrors_for "$_url"); do
 		if curl -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			--retry "${ZGZ_CORE_DOWNLOAD_RETRIES:-2}" "$@" -o "$_dl_part" "$_dl_try"; then
