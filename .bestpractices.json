@@ -80,5 +80,11 @@
   "static_analysis_often_status": "Met",
   "static_analysis_often_justification": "CodeQL runs on master pushes and pull requests. https://github.com/dreamboxone/zirgozar/actions/workflows/codeql.yml",
   "dynamic_analysis_enable_assertions_status": "Met",
-  "dynamic_analysis_enable_assertions_justification": "Automated integration and unit tests use explicit assertions. https://github.com/dreamboxone/zirgozar/tree/master/test"
+  "dynamic_analysis_enable_assertions_justification": "Automated integration and unit tests use explicit assertions. https://github.com/dreamboxone/zirgozar/tree/master/test",
+  "build_floss_tools_status": "Met",
+  "build_floss_tools_justification": "The build scripts use open-source shell utilities, Python, Go, OpenSSL, and the OpenWrt SDK package tools. See https://github.com/dreamboxone/zirgozar/tree/master/build and https://github.com/dreamboxone/zirgozar/actions/workflows/release.yml",
+  "dynamic_analysis_unsafe_status": "N/A",
+  "dynamic_analysis_unsafe_justification": "The project's own application source is primarily POSIX shell, AWK, JavaScript, Python and Go; no project-authored C/C++ source was found in the repository tree. This does not certify third-party native binaries. https://github.com/dreamboxone/zirgozar/tree/master",
+  "crypto_password_storage_status": "Unmet",
+  "crypto_password_storage_justification": "The optional server-side configuration passes inbound authentication passwords to protocol engines in recoverable form. The criterion requires salted, iterated password hashes; compliance has not been established. https://github.com/dreamboxone/zirgozar/blob/master/package/zirgozar/files/zgz-server"
 }
