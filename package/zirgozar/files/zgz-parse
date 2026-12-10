@@ -96,7 +96,9 @@ function jesc(s,   out, i, c) {
 		c = substr(s, i, 1)
 		if (c == "\\" || c == "\"") out = out "\\" c
 		else if (c == "\t" || c == "\n") out = out " "
-		else if (c != "\r") out = out c
+		else if (c == "\r") continue
+		else if (c in ORD && ORD[c] < 32) out = out sprintf("\\u%04x", ORD[c])
+		else out = out c
 	}
 	return out
 }
@@ -581,7 +583,7 @@ function node_extras(p,   ss, sec, t, sock, net, ws, k, v, pem, n, a, i, arr, h)
 # The same server turns up in two subscriptions more often than not. Testing
 # it twice costs a slot in a batch that another server could have used.
 function emit(label, proto, payload,   key, tag) {
-	if (HOST == "" || PORT + 0 <= 0) return
+	if (HOST == "" || PORT + 0 <= 0 || PORT + 0 > 65535) return
 	# A server is a name or an address, and nothing else: a quote or a
 	# backslash in one - from a link written by hand or a broken
 	# subscription - went on into the core's configuration and the page's

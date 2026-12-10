@@ -1,0 +1,30 @@
+name: Parser fuzzing
+on:
+  push:
+    branches: [master, 'security/**']
+  pull_request:
+    branches: [master]
+  schedule:
+    - cron: '25 2 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: tools/amnezia/go.mod
+          cache: false
+      - name: Install BusyBox
+        run: sudo apt-get update -qq && sudo apt-get install -y busybox-static
+      - name: Run subscription parser mutation tests
+        run: python3 test/test-parser-fuzz.py
+      - name: Run Amnezia coverage-guided fuzzing
+        working-directory: tools/amnezia
+        run: go test -run='^$' -fuzz=FuzzDecodeLink -fuzztime=30s -parallel=2
