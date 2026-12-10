@@ -32,6 +32,24 @@ env:
   SDK_TARGET: 'ipq40xx/generic'      # only the host apk tool is taken from it
 
 jobs:
+  cancel-superseded:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Stop superseded builds on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&event=push&status=in_progress&per_page=100" \
+            --jq '.workflow_runs[] | select(.path == ".github/workflows/release.yml") | .id' |
+            while read -r run; do
+              if [ "$run" -lt "$GITHUB_RUN_ID" ]; then
+                gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/force-cancel" || true
+              fi
+            done
   security:
     uses: ./.github/workflows/security.yml
   # Everything that can be checked without building a package. It runs first
@@ -44,22 +62,11 @@ jobs:
       xray_version: ${{ steps.xray-version.outputs.version }}
     permissions:
       contents: read
-      actions: write
     steps:
-      - name: Stop superseded builds on master
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=master&event=push&status=in_progress&per_page=100" \
-            --jq '.workflow_runs[] | select(.path == ".github/workflows/release.yml") | .id' |
-            while read -r run; do
-              if [ "$run" -lt "$GITHUB_RUN_ID" ]; then
-                gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/force-cancel" || true
-              fi
-            done
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Resolve the official Xray release
         id: xray-version
@@ -451,6 +458,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Fetch the Xray core for ${{ matrix.name }}
         env:
@@ -631,6 +640,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Collect every architecture
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
