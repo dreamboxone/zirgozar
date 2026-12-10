@@ -56,7 +56,7 @@ for command in commands:
             try:
                 payload = json.loads(fields[5])
             except (UnicodeError, ValueError):
-                raise AssertionError((command, start, "invalid JSON payload")) from None
+                raise AssertionError((command, start, "invalid JSON payload", repr(record))) from None
             assert isinstance(payload, dict), (command, start, "non-object payload")
             count += 1
     assert count > 0, "valid seeds were not accepted"

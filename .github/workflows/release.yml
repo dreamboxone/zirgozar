@@ -96,6 +96,9 @@ jobs:
       - name: Install parser, firewall and DNS test tools
         run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
 
+      - name: Fuzz subscription parser
+        run: python3 test/test-parser-fuzz.py
+
       - name: Check dependency installation outcomes
         run: python3 test/test-deps-install.py
 
@@ -744,7 +747,7 @@ jobs:
       - name: Normalize and verify final signed packages
         run: |
           set -euo pipefail
-          python3 build/package-chunks.py dist
+          sudo python3 build/package-chunks.py dist
           for package in dist/*.apk; do
             "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$package"
           done

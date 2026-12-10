@@ -26,5 +26,6 @@ jobs:
       - name: Run subscription parser mutation tests
         run: python3 test/test-parser-fuzz.py
       - name: Run Amnezia coverage-guided fuzzing
+        if: ${{ !cancelled() }}
         working-directory: tools/amnezia
         run: go test -run='^$' -fuzz=FuzzDecodeLink -fuzztime=30s -parallel=2
