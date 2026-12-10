@@ -269,5 +269,6 @@ GNU AGPL، نسخه ۳ یا هر نسخه بعدی (AGPL-3.0-or-later) — مت�
 > [!WARNING]
 > این آدرس فقط برای واریز تتر در شبکه BEP20 (BSC) است. واریز ارز دیگر یا از شبکه دیگر به این آدرس از دست می‌رود.
 
+[کانال تلگرام](https://t.me/routekernel1) · [کانال یوتیوب](https://www.youtube.com/@routekernel)
 
 </div>
