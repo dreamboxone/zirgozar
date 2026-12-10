@@ -1,0 +1,21 @@
+# Contributing to Zirgozar / مشارکت در توسعه زیرگذر
+
+## English
+
+Download supported releases from [Releases](https://github.com/dreamboxone/zirgozar/releases). Use [GitHub Issues](https://github.com/dreamboxone/zirgozar/issues) to report bugs or propose enhancements. English and Persian reports are welcome. For security-sensitive reports, follow [SECURITY.md](SECURITY.md); never disclose credentials in public.
+
+To propose a code change:
+
+1. Fork the repository, create a topic branch from master, and keep the change focused.
+2. Follow the surrounding POSIX shell, AWK, JavaScript, Python and Go conventions. Keep OpenWrt and BusyBox compatibility and preserve user settings during upgrades.
+3. Add regression tests for bug fixes and tests for major new functionality. Use synthetic data, not real VPN credentials.
+4. Open a pull request against master, describe the reason and impact, link related issues, and report tests run. Changes are eligible for merge only after relevant checks pass; review by others is welcome.
+5. For security fixes, coordinate disclosure through the security reporting process.
+
+The automated tests live in [test/](test/) and [tools/amnezia/](tools/amnezia/). The [build workflow](.github/workflows/release.yml) records the full CI commands. Examples: `sh test/test-package.sh`, `node test/test-ui.js`, and `cd tools/amnezia && go test ./...`. Some integration tests require Linux, OpenWrt-compatible tools or additional dependencies; use the workflow as the reference environment. The build and security workflows must pass before publishing a release. Preserve license notices and contribute only material you are authorized to distribute under the applicable license.
+
+## فارسی
+
+گزارش خطا و پیشنهاد قابلیت جدید را در بخش [Issues](https://github.com/dreamboxone/zirgozar/issues) ثبت کنید. گزارش فارسی و انگلیسی پذیرفته می‌شود. مسائل امنیتی را مطابق [سیاست امنیتی](SECURITY.md) گزارش کنید و اطلاعات محرمانه را عمومی نکنید.
+
+برای مشارکت در سورس، مخزن را فورک کنید، شاخه‌ای از master بسازید، تغییرات متمرکز و سازگار با OpenWrt و BusyBox انجام دهید، آزمون اصلاح خطا و قابلیت‌های اصلی جدید را اضافه کنید و Pull Request بفرستید. علت تغییر، اثر آن و نتیجه آزمون‌ها را بنویسید. حفظ تنظیمات کاربران در ارتقا و رعایت مجوز کد ضروری است. انتشار نسخه جدید منوط به موفقیت آزمون‌های مرتبط است.

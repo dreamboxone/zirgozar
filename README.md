@@ -32,6 +32,8 @@
 
 [سیاست امنیتی](SECURITY.md) · [راهنمای اعتبارسنجی ریلیز و محدودیت اسکن‌ها](docs/security/verification.md)
 
+[راهنمای مشارکت و گزارش خطا](CONTRIBUTING.md)
+
 ## آموزش‌های ویدیویی زیرگذر
 
 - [آموزش جامع زیرگذر](https://www.youtube.com/watch?v=uj5KoTtG9Eo)

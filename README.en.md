@@ -30,6 +30,8 @@
 
 [Security policy](SECURITY.md) · [Release verification and scan limitations](docs/security/verification.md)
 
+[Contribution and bug reporting guide](CONTRIBUTING.md)
+
 ## ✨ Features
 
 <p dir="ltr" align="left">1. <strong>Supported cores</strong></p>
