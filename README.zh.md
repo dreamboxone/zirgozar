@@ -647,9 +647,11 @@ GNU AGPL v3 或更新版本（AGPL-3.0-or-later），全文见 [LICENSE](LICENSE
 
 ## 🙏 10. 致谢
 
+感谢 Zirgozar 所支持的所有核心的作者和维护者。
+
 感谢 **Tuhin Garai (nightcodex7)** 开发并发布 [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager)。Zirgozar 的用户管理功能是基于该 Apache-2.0 许可项目改编的。
 
-感谢 [patterniha](https://github.com/patterniha) 的 [Xray-core](https://github.com/patterniha/Xray-core) 和 [PattN](https://github.com/patterniha/PattN)，它们使核心及链接参数兼容成为可能。默认订阅使用 [Patterniha-F](https://github.com/patterniha/Free-Configs)。感谢 [@Raydikalx](https://t.me/raydikalx) 维护早期版本提供的公共 **TOP 100** 列表。伊朗路由数据来自 [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules)，该项目派生自 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)，查询使用 [Geoview](https://github.com/snowie2000/geoview)，WARP 使用 [warp-plus](https://github.com/bepass-org/warp-plus)。本项目不运营自己的代理服务器，只测试和选择这些来源在你所在网络可用的配置。
+默认订阅使用 [Patterniha-F](https://github.com/patterniha/Free-Configs)。感谢 [@Raydikalx](https://t.me/raydikalx) 维护早期版本提供的公共 **TOP 100** 列表。伊朗路由数据来自 [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules)，该项目派生自 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)，查询使用 [Geoview](https://github.com/snowie2000/geoview)，WARP 使用 [warp-plus](https://github.com/bepass-org/warp-plus)。本项目不运营自己的代理服务器，只测试和选择这些来源在你所在网络可用的配置。
 
 ## 💚 11. 支持项目
 

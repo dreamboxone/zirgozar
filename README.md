@@ -237,11 +237,6 @@ GNU AGPL، نسخه ۳ یا هر نسخه بعدی (AGPL-3.0-or-later) — مت�
 
 از **Tuhin Garai (nightcodex7)** برای توسعه و انتشار [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager) سپاسگزاریم. بخش مدیریت کاربران زیرگذر با اقتباس از این پروژه با مجوز Apache-2.0 توسعه یافته است.
 
-از [پترنی ها](https://github.com/patterniha) برای توسعه
-[نسخه پترنی ها از Xray-core](https://github.com/patterniha/Xray-core) و
-[PattN](https://github.com/patterniha/PattN) سپاسگزاریم؛ پشتیبانی از این هسته و
-خواندن تنظیمات لینک های PattN در زیرگذر از کارهای این پروژه ها بهره می برد.
-
 اشتراک پیش‌فرض از [Patterniha-F](https://github.com/patterniha/Free-Configs) می‌آید.
 داده‌های مسیریابی ایران از پروژهٔ FDeghy تهیه می‌شوند. از سازندهٔ این پروژه برای گردآوری و نگه‌داری این داده‌ها سپاسگزاریم. [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules)
 
