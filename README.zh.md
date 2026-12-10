@@ -21,22 +21,97 @@
 
 ## ✨ 功能
 
-1. **支持的核心**
+<p dir="ltr" align="left">1. <strong>支持的核心</strong></p>
 
-   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+<table dir="ltr">
+  <tr>
+    <td dir="ltr">Sing-Box-LX</td>
+    <td dir="ltr">Sing-Box</td>
+    <td dir="ltr">Xray (Patterniha)</td>
+    <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">Warp+</td>
+    <td dir="ltr">VWARP</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">HAProxy</td>
+    <td dir="ltr">ss-rust</td>
+    <td dir="ltr">Mihomo</td>
+  </tr>
+</table>
 
-2. **支持的协议和配置类型**
+<p dir="ltr" align="left">2. <strong>支持的协议和配置类型</strong></p>
 
-   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG （所有版本）, ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, 自定义配置, MIERU
+<table dir="ltr">
+  <tr>
+    <td dir="ltr">WIREGUARD</td>
+    <td dir="ltr">TROJAN</td>
+    <td dir="ltr">VMESS</td>
+    <td dir="ltr">VLESS</td>
+  </tr>
+  <tr>
+    <td dir="ltr">AnyTLS</td>
+    <td dir="ltr">IKEv2</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">AMNEZIAWG (所有版本)</td>
+  </tr>
+  <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
+    <td dir="ltr">SSR</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TUIC</td>
+    <td dir="ltr">HYSTERIA1,2</td>
+    <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TailScale</td>
+    <td dir="ltr">OpenConnect</td>
+    <td dir="ltr">NaiveProxy</td>
+    <td dir="ltr">Snell</td>
+  </tr>
+  <tr>
+    <td dir="ltr">WARP</td>
+    <td dir="ltr">SSH</td>
+    <td dir="ltr">L2TP</td>
+    <td dir="ltr">SSTP</td>
+  </tr>
+  <tr>
+    <td dir="ltr">PPTP</td>
+    <td dir="ltr">ShadowSocks</td>
+    <td dir="ltr">Balancing</td>
+    <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
+    <td dir="ltr">自定义配置</td>
+    <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
+  </tr>
+</table>
 
-3. 自动选择速度最快的配置
-4. 支持伊朗、中国和俄罗斯流量的完整分流
-5. 按日、周、月查看流量使用统计
-6. 逐个管理用户和设备，限制上传和下载速度，并可阻止访问
-7. 为每台设备设置直连或自定义访问规则
-8. 同时为两台不同的设备使用两套配置
-9. 负载均衡
-10. 在应用内更新 Zirgozar 和所有核心
+<p dir="ltr" align="left">3. 自动选择速度最快的配置</p>
+
+<p dir="ltr" align="left">4. 支持伊朗、中国和俄罗斯流量的完整分流</p>
+
+<p dir="ltr" align="left">5. 按日、周、月查看流量使用统计</p>
+
+<p dir="ltr" align="left">6. 逐个管理用户和设备，限制上传和下载速度，并可阻止访问</p>
+
+<p dir="ltr" align="left">7. 为每台设备设置直连或自定义访问规则</p>
+
+<p dir="ltr" align="left">8. 同时为两台不同的设备使用两套配置</p>
+
+<p dir="ltr" align="left">9. 负载均衡</p>
+
+<p dir="ltr" align="left">10. 在应用内更新 Zirgozar 和所有核心</p>
 
 ## 💾 1. 安装前检查资源
 

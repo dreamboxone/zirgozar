@@ -21,22 +21,97 @@
 
 ## ✨ Возможности
 
-1. **Поддерживаемые ядра**
+<p dir="ltr" align="left">1. <strong>Поддерживаемые ядра</strong></p>
 
-   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+<table dir="ltr">
+  <tr>
+    <td dir="ltr">Sing-Box-LX</td>
+    <td dir="ltr">Sing-Box</td>
+    <td dir="ltr">Xray (Patterniha)</td>
+    <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">Warp+</td>
+    <td dir="ltr">VWARP</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">HAProxy</td>
+    <td dir="ltr">ss-rust</td>
+    <td dir="ltr">Mihomo</td>
+  </tr>
+</table>
 
-2. **Поддерживаемые протоколы и типы конфигураций**
+<p dir="ltr" align="left">2. <strong>Поддерживаемые протоколы и типы конфигураций</strong></p>
 
-   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (все версии), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, пользовательская конфигурация, MIERU
+<table dir="ltr">
+  <tr>
+    <td dir="ltr">WIREGUARD</td>
+    <td dir="ltr">TROJAN</td>
+    <td dir="ltr">VMESS</td>
+    <td dir="ltr">VLESS</td>
+  </tr>
+  <tr>
+    <td dir="ltr">AnyTLS</td>
+    <td dir="ltr">IKEv2</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">AMNEZIAWG (все версии)</td>
+  </tr>
+  <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
+    <td dir="ltr">SSR</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TUIC</td>
+    <td dir="ltr">HYSTERIA1,2</td>
+    <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TailScale</td>
+    <td dir="ltr">OpenConnect</td>
+    <td dir="ltr">NaiveProxy</td>
+    <td dir="ltr">Snell</td>
+  </tr>
+  <tr>
+    <td dir="ltr">WARP</td>
+    <td dir="ltr">SSH</td>
+    <td dir="ltr">L2TP</td>
+    <td dir="ltr">SSTP</td>
+  </tr>
+  <tr>
+    <td dir="ltr">PPTP</td>
+    <td dir="ltr">ShadowSocks</td>
+    <td dir="ltr">Balancing</td>
+    <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
+    <td dir="ltr">Пользовательская конфигурация</td>
+    <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
+  </tr>
+</table>
 
-3. Автоматический выбор самой быстрой конфигурации
-4. Полное разделение трафика для Ирана, Китая и России
-5. Статистика использования трафика за день, неделю и месяц
-6. Управление каждым пользователем и устройством, ограничение скорости скачивания и отправки данных, блокировка доступа
-7. Прямое подключение или индивидуальные правила доступа для каждого устройства
-8. Одновременная работа двух конфигураций для двух разных устройств
-9. Балансировка нагрузки
-10. Обновление Zirgozar и всех ядер из приложения
+<p dir="ltr" align="left">3. Автоматический выбор самой быстрой конфигурации</p>
+
+<p dir="ltr" align="left">4. Полное разделение трафика для Ирана, Китая и России</p>
+
+<p dir="ltr" align="left">5. Статистика использования трафика за день, неделю и месяц</p>
+
+<p dir="ltr" align="left">6. Управление каждым пользователем и устройством, ограничение скорости скачивания и отправки данных, блокировка доступа</p>
+
+<p dir="ltr" align="left">7. Прямое подключение или индивидуальные правила доступа для каждого устройства</p>
+
+<p dir="ltr" align="left">8. Одновременная работа двух конфигураций для двух разных устройств</p>
+
+<p dir="ltr" align="left">9. Балансировка нагрузки</p>
+
+<p dir="ltr" align="left">10. Обновление Zirgozar и всех ядер из приложения</p>
 
 ## 💾 1. Ресурсы перед установкой
 
