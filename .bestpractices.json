@@ -40,7 +40,7 @@
   "version_tags_status": "Met",
   "version_tags_justification": "https://github.com/dreamboxone/zirgozar/tags",
   "release_notes_status": "Met",
-  "release_notes_justification": "https://github.com/dreamboxone/zirgozar/releases",
+  "release_notes_justification": "Human-readable bilingual release notes are published with each release. The version-controlled release-notes directory and build script require both Persian and English notes. https://github.com/dreamboxone/zirgozar/releases ; https://github.com/dreamboxone/zirgozar/blob/master/CHANGELOG.md",
   "report_process_status": "Met",
   "report_process_justification": "https://github.com/dreamboxone/zirgozar/blob/master/CONTRIBUTING.md",
   "report_tracker_status": "Met",
@@ -86,5 +86,15 @@
   "dynamic_analysis_unsafe_status": "N/A",
   "dynamic_analysis_unsafe_justification": "The project's own application source is primarily POSIX shell, AWK, JavaScript, Python and Go; no project-authored C/C++ source was found in the repository tree. This does not certify third-party native binaries. https://github.com/dreamboxone/zirgozar/tree/master",
   "crypto_password_storage_status": "Unmet",
-  "crypto_password_storage_justification": "The optional server-side configuration passes inbound authentication passwords to protocol engines in recoverable form. The criterion requires salted, iterated password hashes; compliance has not been established. https://github.com/dreamboxone/zirgozar/blob/master/package/zirgozar/files/zgz-server"
+  "crypto_password_storage_justification": "The optional server-side configuration passes inbound authentication passwords to protocol engines in recoverable form. The criterion requires salted, iterated password hashes; compliance has not been established. https://github.com/dreamboxone/zirgozar/blob/master/package/zirgozar/files/zgz-server",
+  "enhancement_responses_status": "Met",
+  "enhancement_responses_justification": "Both identified enhancement requests in the 2–12 month assessment window were addressed: traffic report switch (#1) and IKEv2 support (#12). https://github.com/dreamboxone/zirgozar/issues/1 ; https://github.com/dreamboxone/zirgozar/issues/12",
+  "test_most_status": "Unmet",
+  "test_most_justification": "Automated tests cover configuration parsing, DNS, firewall, routing, package migration, and more, but project-wide branch/input/functionality coverage has not been measured. https://github.com/dreamboxone/zirgozar/tree/master/test",
+  "warnings_strict_status": "Unmet",
+  "warnings_strict_justification": "ShellCheck gates errors, but warning-level findings are not yet systematically enforced across all application languages. https://github.com/dreamboxone/zirgozar/blob/master/.github/workflows/security.yml",
+  "dynamic_analysis_status": "Met",
+  "dynamic_analysis_justification": "The release test job runs mutation tests with host AWK and BusyBox and Go coverage-guided fuzzing. The tested security changes passed package and fuzzing workflows and were merged to master in PR #29. https://github.com/dreamboxone/zirgozar/actions/runs/48663467205 ; https://github.com/dreamboxone/zirgozar/actions/runs/48663467384 ; https://github.com/dreamboxone/zirgozar/blob/master/.github/workflows/release.yml",
+  "crypto_call_status": "Met",
+  "crypto_call_justification": "Cryptographic primitives used in the Amnezia importer call Go standard-library crypto packages (AES, cipher, RSA, ECDH, rand and SHA); tunnel cryptography is delegated to protocol engines such as Xray, sing-box, OpenVPN and strongSwan. This statement does not certify the security of their protocols or the application-level composition. https://github.com/dreamboxone/zirgozar/blob/master/tools/amnezia/main.go ; https://github.com/dreamboxone/zirgozar/blob/master/README.en.md"
 }
