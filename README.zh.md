@@ -229,7 +229,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 安装后主开关保持关闭，程序不会自行启用隧道。
 
-**DNS 前置条件：** 现在依赖 `dnsmasq-full`。已有安装的依赖安装器会保留 DNS/DHCP 配置并替换普通 dnsmasq：apk 在一次事务中完成；opkg 先下载所需文件和离线回滚包，失败时恢复普通 dnsmasq。全新 opkg 安装可能需先手动替换，命令和回滚步骤见[波斯语安装示例](README.md#-۲-نصب)。应用内更新会自动准备。
+**DNS 前置条件：** 现在依赖 `dnsmasq-full`。已有安装的依赖安装器会保留 DNS/DHCP 配置并替换普通 dnsmasq：apk 在一次事务中完成；opkg 先下载所需文件和离线回滚包，失败时恢复普通 dnsmasq。全新 opkg 安装可能需先手动替换，命令和回滚步骤见[波斯语安装示例](docs/guide.fa.md)。应用内更新会自动准备。
 
 **依赖与软件源错误。** Router requirements 检查只报告状态；安装软件包或替换 DNS 需要执行安装操作。L2TP、PPTP、SSTP、IKEv2 和 OpenVPN 可能需要额外软件包或内核模块。在 APK 路由器上，如果健康索引可用且没有过期索引、签名或证书错误，单个软件源不可用不会阻止安装其他可用软件包。包管理器仍检查签名、依赖和兼容性。此行为也适用于 OpenVPN、HAProxy、xz 和更新应用时准备 DNS。
 

@@ -278,7 +278,7 @@ tail -n 60 /var/run/zirgozar/deps-install.log
 
 ---
 
-**DNS prerequisite:** packages now require `dnsmasq-full`. For existing installations, the Dependencies installer replaces basic dnsmasq while preserving DNS and DHCP configuration. apk replaces the provider in one transaction. With opkg, all downloads and an offline rollback package are prepared before removal; a failed replacement restores basic dnsmasq. New opkg installations may need this one-time replacement before installing the package, since opkg cannot resolve the conflict automatically. See the [Persian installation example](README.md#-۲-نصب) for the download, replacement and rollback commands. The in-app updater performs this preparation automatically.
+**DNS prerequisite:** packages now require `dnsmasq-full`. For existing installations, the Dependencies installer replaces basic dnsmasq while preserving DNS and DHCP configuration. apk replaces the provider in one transaction. With opkg, all downloads and an offline rollback package are prepared before removal; a failed replacement restores basic dnsmasq. New opkg installations may need this one-time replacement before installing the package, since opkg cannot resolve the conflict automatically. See the [Persian installation example](docs/guide.fa.md) for the download, replacement and rollback commands. The in-app updater performs this preparation automatically.
 
 ## 🚀 3. Your first connection
 
