@@ -334,7 +334,7 @@ return view.extend({
 			_('A 2022 Shadowsocks method needs a base64 key of its own length: 16 bytes for aes-128, 32 for the others.'));
 		o.modalonly = true;
 		o.password = true;
-		o.default = randomHex(12);
+		o.default = randomHex(16);
 		[ 'shadowsocks', 'ssrust', 'hysteria2', 'tuic', 'hysteria', 'anytls', 'naive', 'snell' ].forEach(function(p) { o.depends('protocol', p); });
 		o.depends('auth', '1');
 
