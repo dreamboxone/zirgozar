@@ -81,9 +81,13 @@ def index(path):
 
 def main():
     directory = Path(sys.argv[1])
+    index_only = sys.argv[2:] == ['--index-only']
+    if sys.argv[2:] and not index_only:
+        raise SystemExit('usage: package-chunks.py DIRECTORY [--index-only]')
     for path in sorted(directory.iterdir()):
         if path.suffix in ('.apk', '.ipk'):
-            normalize(path)
+            if not index_only:
+                normalize(path)
             manifest = index(path)
             path.with_name(path.name + '.chunks.json').write_text(
                 json.dumps(manifest, separators=(',', ':')) + '\n', encoding='utf-8')
