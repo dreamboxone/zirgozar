@@ -1105,12 +1105,9 @@ If you run a modified version on a router whose web page other people use over t
 
 ## 🙏 10. Thanks
 
-Thanks to **Tuhin Garai (nightcodex7)** for developing and publishing [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Zirgozar’s User Management section adapts that project under the Apache-2.0 license.
+Thanks to the authors and maintainers of all the cores Zirgozar supports.
 
-Thanks to [patterniha](https://github.com/patterniha) for developing
-[their Xray-core build](https://github.com/patterniha/Xray-core) and
-[PattN](https://github.com/patterniha/PattN). Zirgozar supports this core and
-reads configuration parameters from PattN links thanks to these projects.
+Thanks to **Tuhin Garai (nightcodex7)** for developing and publishing [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Zirgozar’s User Management section adapts that project under the Apache-2.0 license.
 
 The default config list is the **TOP 100** collection published by
 [@Raydikalx](https://t.me/raydikalx), gathered and kept current as free, public

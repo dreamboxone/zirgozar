@@ -648,9 +648,11 @@ GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [L
 
 ## 🙏 10. Благодарности
 
+Благодарим авторов и разработчиков всех ядер, которые поддерживает Zirgozar.
+
 Благодарим **Tuhin Garai (nightcodex7)** за разработку и публикацию [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Раздел управления пользователями Zirgozar основан на этом проекте с лицензией Apache-2.0.
 
-Спасибо [patterniha](https://github.com/patterniha) за [Xray-core](https://github.com/patterniha/Xray-core) и [PattN](https://github.com/patterniha/PattN), благодаря которым поддерживаются ядро и параметры ссылок. Стандартный бесплатный публичный список **TOP 100** поддерживается [@Raydikalx](https://t.me/raydikalx). Иранские данные — [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
+Стандартный бесплатный публичный список **TOP 100** поддерживается [@Raydikalx](https://t.me/raydikalx). Иранские данные — [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
 
 ## 💚 11. Поддержать проект
 
