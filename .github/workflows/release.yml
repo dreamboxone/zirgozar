@@ -81,6 +81,10 @@ jobs:
           go-version: stable
           cache: false
 
+      - name: Fuzz Amnezia configuration decoding
+        working-directory: tools/amnezia
+        run: go test -run='^$' -fuzz=FuzzDecodeLink -fuzztime=30s -parallel=2
+
       - name: Test the Amnezia importer
         run: |
           cd tools/amnezia && go test -race ./...
@@ -101,6 +105,9 @@ jobs:
 
       - name: Install parser, firewall and DNS test tools
         run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
+
+      - name: Fuzz subscription parser
+        run: python3 test/test-parser-fuzz.py
 
       - name: Check dependency installation outcomes
         run: python3 test/test-deps-install.py
@@ -749,6 +756,14 @@ jobs:
             --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist \
             --apk-public-key "$ZGZ_APK_KEYS_DIR/zirgozar.pem"
 
+      - name: Normalize and verify final signed packages
+        run: |
+          set -euo pipefail
+          sudo python3 build/package-chunks.py dist
+          for package in dist/*.apk; do
+            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$package"
+          done
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -813,7 +828,7 @@ jobs:
           done
           ls -l release/
           cp build/keys/zirgozar.pem release/zirgozar.pem
-          python3 build/package-chunks.py release
+          python3 build/package-chunks.py release --index-only
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
           (cd release && sha256sum * > SHA256SUMS)
 
