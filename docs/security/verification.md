@@ -24,7 +24,7 @@ For new releases that publish GitHub build provenance, use GitHub CLI on a compu
 gh attestation verify ./PACKAGE --repo dreamboxone/zirgozar
 ```
 
-Replace PACKAGE with the actual downloaded file. Attestations are not retroactive and do not replace package-manager signatures. Verify the trusted APK public key separately. Never bypass package signature verification to resolve a trust error.
+Replace PACKAGE with the actual downloaded file. For releases that include release-provenance.sigstore.json, download it from the same release and add the option `--bundle release-provenance.sigstore.json` to verify against that signed bundle. The release workflow verifies each APK and IPK against the bundle before publishing. Attestations are not retroactive and do not replace package-manager signatures. Verify the trusted APK public key separately. Never bypass package signature verification to resolve a trust error.
 
 ## Limits
 
@@ -35,3 +35,7 @@ These checks do not constitute a penetration test. Trivy covers recognized depen
 نتایج واقعی بررسی سورس، آزمون‌ها و امتیاز OpenSSF از لینک‌های بالا قابل مشاهده است. فایل SHA256SUMS را از همان ریلیز دریافت و مقدار هش فایل نصب را بررسی کنید. برای ریلیزهای جدید دارای گواهی منشأ ساخت، دستور gh attestation verify را با نام واقعی فایل اجرا کنید. گواهی منشأ ساخت جایگزین امضای بسته یا اعتماد به کلید معتبر نیست.
 
 اسکن خودکار امنیت کامل، نبود نشت DNS/IPv6 یا ممیزی مستقل را اثبات نمی‌کند. نتیجه آزمایش‌های عملی باید به نسخه، معماری و شرایط آزمون مشخص محدود شود. برای گزارش مشکل از [سیاست امنیتی](../../SECURITY.md) استفاده کنید.
+
+## Package signing and branch protection
+
+GitHub's signed provenance covers the final release files, including the package checksums. It does not replace the native OpenWrt APK signature or an authenticated IPK package feed. Native APK signing requires the existing matching private key, kept outside the public repository. Do not rotate or replace the trusted key without a documented migration. Repository branch protection must be configured by the repository administrator.

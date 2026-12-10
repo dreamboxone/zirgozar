@@ -670,9 +670,22 @@ jobs:
           (cd release && sha256sum * > SHA256SUMS)
 
       - name: Attest release artifacts
+        id: provenance
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: release/*
+
+      - name: Verify and attach signed release provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          test -s "$BUNDLE_PATH"
+          for package in release/*.apk release/*.ipk; do
+            gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH"
+          done
+          cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
 
       - name: Publish the release
         env:
