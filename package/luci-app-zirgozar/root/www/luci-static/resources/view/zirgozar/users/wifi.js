@@ -131,7 +131,7 @@ return clientUI.view('wifi', {
 
 		function updateCheckboxes() {
 			var mac = getActiveMac();
-			var isValid = /^([0-9A-FA-F]{2}[:-]){5}([0-9A-FA-F]{2})$/.test(mac);
+			var isValid = /^([0-9A-F]{2}[:-]){5}([0-9A-F]{2})$/.test(mac);
 			var cbs = ifaceContainer.querySelectorAll('.cm-wifi-cb');
 			cbs.forEach(function(cb) {
 				if (!isValid) {
@@ -161,7 +161,7 @@ return clientUI.view('wifi', {
 			'class': 'cbi-button cbi-button-save',
 			'click': function() {
 				var mac = getActiveMac();
-				var macRegex = /^([0-9A-FA-F]{2}[:-]){5}([0-9A-FA-F]{2})$/;
+				var macRegex = /^([0-9A-F]{2}[:-]){5}([0-9A-F]{2})$/;
 				if (!mac || !macRegex.test(mac)) {
 					ui.addNotification(null,
 						E('p', {}, _('Please enter or select a valid MAC address (e.g. AA:BB:CC:DD:EE:FF).')), 'warning');

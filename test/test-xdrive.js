@@ -107,7 +107,9 @@ if (process.platform === 'win32') {
 }
 const work = fs.mkdtempSync(path.join(os.tmpdir(),'zgz-xdrive-'));
 const parser = path.join(root,'package/zirgozar/files/zgz-parse');
-const core = process.env.RIG_XDRIVE_XRAY;
+// The executable is the CI-installed fixture, never an arbitrary environment path.
+const core = process.env.RIG_XDRIVE_LIVE === '1' ? path.join(root,'.test-tools','xdrive','xray') : null;
+if (core) fs.accessSync(core, fs.constants.X_OK);
 let liveJob;
 function command(binary,args,input) {
 	const result = spawnSync(binary,args,{input,encoding:'utf8',env:{...process.env,LC_ALL:'C'}});
