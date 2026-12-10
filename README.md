@@ -35,22 +35,97 @@
 
 ## ✨ ویژگی‌ها
 
-1. **پشتیبانی از هسته‌ها**
+<p dir="rtl" align="right">۱. <strong>پشتیبانی از هسته‌ها</strong></p>
 
-   <bdi dir="ltr">Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo</bdi>
+<table dir="rtl">
+  <tr>
+    <td dir="ltr">Sing-Box-LX</td>
+    <td dir="ltr">Sing-Box</td>
+    <td dir="ltr">Xray (Patterniha)</td>
+    <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">Warp+</td>
+    <td dir="ltr">VWARP</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">HAProxy</td>
+    <td dir="ltr">ss-rust</td>
+    <td dir="ltr">Mihomo</td>
+  </tr>
+</table>
 
-2. **پشتیبانی از پروتکل‌ها و انواع کانفیگ**
+<p dir="rtl" align="right">۲. <strong>پشتیبانی از پروتکل‌ها و انواع کانفیگ</strong></p>
 
-   <bdi dir="ltr">WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (All), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, Custom config, MIERU</bdi>
+<table dir="rtl">
+  <tr>
+    <td dir="ltr">WIREGUARD</td>
+    <td dir="ltr">TROJAN</td>
+    <td dir="ltr">VMESS</td>
+    <td dir="ltr">VLESS</td>
+  </tr>
+  <tr>
+    <td dir="ltr">AnyTLS</td>
+    <td dir="ltr">IKEv2</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">AMNEZIAWG (All)</td>
+  </tr>
+  <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
+    <td dir="ltr">SSR</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TUIC</td>
+    <td dir="ltr">HYSTERIA1,2</td>
+    <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TailScale</td>
+    <td dir="ltr">OpenConnect</td>
+    <td dir="ltr">NaiveProxy</td>
+    <td dir="ltr">Snell</td>
+  </tr>
+  <tr>
+    <td dir="ltr">WARP</td>
+    <td dir="ltr">SSH</td>
+    <td dir="ltr">L2TP</td>
+    <td dir="ltr">SSTP</td>
+  </tr>
+  <tr>
+    <td dir="ltr">PPTP</td>
+    <td dir="ltr">ShadowSocks</td>
+    <td dir="ltr">Balancing</td>
+    <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
+    <td dir="ltr">Custom config</td>
+    <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
+  </tr>
+</table>
 
-3. انتخاب هوشمند سریع‌ترین کانفیگ
-4. تفکیک کامل ترافیک ایران، چین و روسیه
-5. نمایش آمار مصرف روزانه، هفتگی و ماهانه
-6. مدیریت جداگانهٔ هر کاربر و دستگاه، با امکان محدود کردن سرعت آپلود و دانلود و مسدودسازی دسترسی
-7. اتصال مستقیم یا دسترسی سفارشی برای هر دستگاه
-8. استفادهٔ هم‌زمان از دو کانفیگ برای دو دستگاه جداگانه
-9. توزیع بار (لود بالانسینگ)
-10. به‌روزرسانی زیرگذر و همهٔ هسته‌ها از داخل برنامه
+<p dir="rtl" align="right">۳. انتخاب هوشمند سریع‌ترین کانفیگ</p>
+
+<p dir="rtl" align="right">۴. تفکیک کامل ترافیک ایران، چین و روسیه</p>
+
+<p dir="rtl" align="right">۵. نمایش آمار مصرف روزانه، هفتگی و ماهانه</p>
+
+<p dir="rtl" align="right">۶. مدیریت جداگانهٔ هر کاربر و دستگاه، با امکان محدود کردن سرعت آپلود و دانلود و مسدودسازی دسترسی</p>
+
+<p dir="rtl" align="right">۷. اتصال مستقیم یا دسترسی سفارشی برای هر دستگاه</p>
+
+<p dir="rtl" align="right">۸. استفادهٔ هم‌زمان از دو کانفیگ برای دو دستگاه جداگانه</p>
+
+<p dir="rtl" align="right">۹. توزیع بار (لود بالانسینگ)</p>
+
+<p dir="rtl" align="right">۱۰. به‌روزرسانی زیرگذر و همهٔ هسته‌ها از داخل برنامه</p>
 
 ---
 

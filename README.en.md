@@ -24,22 +24,97 @@
 
 ## ✨ Features
 
-1. **Supported cores**
+<p dir="ltr" align="left">1. <strong>Supported cores</strong></p>
 
-   Sing-Box-LX, Sing-Box, Xray (Patterniha), [Xray](https://github.com/XTLS/Xray-core), Warp+, VWARP, OpenVPN, Aether, HAProxy, ss-rust, Mihomo
+<table dir="ltr">
+  <tr>
+    <td dir="ltr">Sing-Box-LX</td>
+    <td dir="ltr">Sing-Box</td>
+    <td dir="ltr">Xray (Patterniha)</td>
+    <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">Warp+</td>
+    <td dir="ltr">VWARP</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">HAProxy</td>
+    <td dir="ltr">ss-rust</td>
+    <td dir="ltr">Mihomo</td>
+  </tr>
+</table>
 
-2. **Supported protocols and configuration types**
+<p dir="ltr" align="left">2. <strong>Supported protocols and configuration types</strong></p>
 
-   WIREGUARD, TROJAN, VMESS, VLESS, AnyTLS, IKEv2, OpenVPN, AMNEZIAWG (All), ShadowQUIC, MASQUE, SSR, Aether, TUIC, HYSTERIA1,2, HTTP, Socks, TailScale, OpenConnect, NaiveProxy, Snell, WARP, SSH, L2TP, SSTP, PPTP, ShadowSocks, Balancing, Shunt, Custom config, MIERU
+<table dir="ltr">
+  <tr>
+    <td dir="ltr">WIREGUARD</td>
+    <td dir="ltr">TROJAN</td>
+    <td dir="ltr">VMESS</td>
+    <td dir="ltr">VLESS</td>
+  </tr>
+  <tr>
+    <td dir="ltr">AnyTLS</td>
+    <td dir="ltr">IKEv2</td>
+    <td dir="ltr">OpenVPN</td>
+    <td dir="ltr">AMNEZIAWG (All)</td>
+  </tr>
+  <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
+    <td dir="ltr">SSR</td>
+    <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TUIC</td>
+    <td dir="ltr">HYSTERIA1,2</td>
+    <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
+  </tr>
+  <tr>
+    <td dir="ltr">TailScale</td>
+    <td dir="ltr">OpenConnect</td>
+    <td dir="ltr">NaiveProxy</td>
+    <td dir="ltr">Snell</td>
+  </tr>
+  <tr>
+    <td dir="ltr">WARP</td>
+    <td dir="ltr">SSH</td>
+    <td dir="ltr">L2TP</td>
+    <td dir="ltr">SSTP</td>
+  </tr>
+  <tr>
+    <td dir="ltr">PPTP</td>
+    <td dir="ltr">ShadowSocks</td>
+    <td dir="ltr">Balancing</td>
+    <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
+    <td dir="ltr">Custom config</td>
+    <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
+  </tr>
+</table>
 
-3. Automatically selects the fastest configuration
-4. Full traffic splitting for Iran, China, and Russia
-5. Daily, weekly, and monthly usage statistics
-6. Manage each user and device individually, set upload and download speed limits, and block access
-7. Direct routing or custom access for each device
-8. Run two configurations simultaneously for two separate devices
-9. Load balancing
-10. Update Zirgozar and all cores from within the app
+<p dir="ltr" align="left">3. Automatically selects the fastest configuration</p>
+
+<p dir="ltr" align="left">4. Full traffic splitting for Iran, China, and Russia</p>
+
+<p dir="ltr" align="left">5. Daily, weekly, and monthly usage statistics</p>
+
+<p dir="ltr" align="left">6. Manage each user and device individually, set upload and download speed limits, and block access</p>
+
+<p dir="ltr" align="left">7. Direct routing or custom access for each device</p>
+
+<p dir="ltr" align="left">8. Run two configurations simultaneously for two separate devices</p>
+
+<p dir="ltr" align="left">9. Load balancing</p>
+
+<p dir="ltr" align="left">10. Update Zirgozar and all cores from within the app</p>
 
 ---
 
