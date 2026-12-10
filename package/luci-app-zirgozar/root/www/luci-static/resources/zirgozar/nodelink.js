@@ -32,7 +32,6 @@ function decodeName(s) {
 	if (!s) return '';
 	try { s = decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) { /* raw already */ }
 	s = s.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
-	if (s.length > 60) s = s.slice(0, 60).trim();
 	return s;
 }
 
@@ -231,6 +230,7 @@ function withBrowse(o, hint, options) {
 					} catch (e) { pui.note(browse, options.certificate ? _('That file could not be read.') : e.message || _('That file could not be read.'), 'error'); return; }
 					if (profile && profile.bpf) pui.note(browse, _('BPF profile decoded. Only servers are imported; DNS and routing use Zirgozar settings.'), 'info');
 					if (profile && profile.toml) pui.note(browse, _('TOML file converted. Only servers are imported; DNS and routing use Zirgozar settings.'), 'info');
+					if (!options.certificate && self.map && self.map.data) self.map.data.set(self.map.config, section_id, 'profile_format', profile && profile.bpf ? 'bpf' : profile && profile.toml ? 'toml' : '');
 					var el = self.getUIElement(section_id);
 					if (el) el.setValue(value);
 					/* setValue puts the text in without telling anyone, so the
@@ -317,26 +317,47 @@ function recordLink(record) {
 	if (!record) return '';
 	var r = record.split('\t'), p = r[2], c = JSON.parse(r.slice(5).join('\t'));
 	var s = c.settings || {}, stream = c.streamSettings || {}, q = {}, credential = '', scheme = p;
-	var endpoint = (s.vnext || s.servers || [])[0] || {}, user = (endpoint.users || [])[0] || {};
+	var endpoint = (s.vnext || s.servers || [])[0] || s, user = (endpoint.users || [])[0] || endpoint;
 	var encode = encodeURIComponent;
 	function b64(value) { return btoa(unescape(encodeURIComponent(value))); }
 	var security = stream.security || 'none', tls = stream[security + 'Settings'] || {};
 	q.security = security; q.type = stream.network || 'tcp';
 	q.sni = tls.serverName; q.fp = tls.fingerprint; q.alpn = (tls.alpn || []).join(',');
+	q.cs = tls.cipherSuites;
+	q.cp = Array.isArray(tls.curvePreferences) ? tls.curvePreferences.join(',') : tls.curvePreferences;
+	q.esr = tls.enableSessionResumption == null ? undefined : (tls.enableSessionResumption ? '1' : '0');
+	q.ech = tls.echConfigList; q.echOutbound = tls.echOutbound;
+	q.vcn = tls.verifyPeerCertByName; q.pcs = tls.pinnedPeerCertSha256;
+	q.dialMode = (stream.sockopt || {}).dialMode; q.tut = (stream.sockopt || {}).tcpUserTimeout;
+	q.fm = stream.finalmask ? JSON.stringify(stream.finalmask) : undefined;
 	q.allowInsecure = tls.allowInsecure ? '1' : undefined;
-	if (security == 'reality') { q.pbk = tls.publicKey; q.sid = tls.shortId; q.spx = tls.spiderX; }
+	if (security == 'reality') { q.pbk = tls.publicKey; q.sid = tls.shortId; q.spx = tls.spiderX; q.pqv = tls.mldsa65Verify; }
 	var transport = stream[q.type + 'Settings'] || {};
 	q.path = transport.path; q.host = transport.host || (transport.headers || {}).Host;
-	q.serviceName = transport.serviceName; q.mode = transport.mode;
+	q.serviceName = transport.serviceName; q.mode = transport.mode; q.authority = transport.authority;
+	if (q.type == 'kcp') { q.seed = transport.seed; q.mtu = transport.mtu; q.tti = transport.tti; }
 	if (q.type == 'xhttp' && transport.extra) q.extra = JSON.stringify(transport.extra);
+	if (q.type == 'xdrive') q.xdriveSettings = JSON.stringify(transport);
 	if (transport.header) q.headerType = transport.header.type;
 	if (p == 'vless') { credential = encode(user.id || ''); q.encryption = user.encryption || 'none'; q.flow = user.flow; }
 	else if (p == 'trojan') credential = encode(endpoint.password || '');
 	else if (p == 'shadowsocks') { scheme = 'ss'; credential = b64((endpoint.method || '') + ':' + (endpoint.password || '')); }
 	else if (p == 'vmess') return 'vmess://' + b64(JSON.stringify({ v:'2', ps:r[1], add:r[3], port:r[4], id:user.id, aid:user.alterId || 0,
-		scy:user.security || 'auto', net:q.type, type:q.headerType || 'none', host:q.host || '', path:q.type == 'grpc' ? q.serviceName : q.path,
-		tls:security == 'none' ? '' : security, sni:q.sni, fp:q.fp, alpn:q.alpn }));
+		scy:user.security || 'auto', net:q.type, type:q.type == 'grpc' ? q.mode || 'none' : q.headerType || 'none',
+		host:q.type == 'grpc' ? q.authority || q.host : q.host || '',
+		path:q.type == 'grpc' ? q.serviceName : (q.type == 'kcp' ? q.seed : q.path),
+		tls:security == 'none' ? '' : security, sni:q.sni, fp:q.fp, alpn:q.alpn, cs:q.cs, cp:q.cp, esr:q.esr,
+		ech:q.ech, echOutbound:q.echOutbound, vcn:q.vcn, pcs:q.pcs, dialMode:q.dialMode, tut:q.tut && String(q.tut),
+		fm:q.fm, mtu:q.mtu, tti:q.tti }));
 	else if (p == 'socks' || p == 'http') credential = user.user ? encode(user.user) + ':' + encode(user.pass || '') : '';
+	else if (p == 'masque') {
+		var warp = transport.warp || {};
+		credential = encode(warp.privateKey || '');
+		q.publickey = warp.publicKey;
+		q.address = Array.isArray(warp.address) ? warp.address.join(',') : warp.address;
+		q.dns = Array.isArray(s.remoteDNS) ? s.remoteDNS.join(',') : s.remoteDNS;
+		q.headers = transport.headers ? JSON.stringify(transport.headers) : undefined;
+	}
 	else if (p == 'wireguard') {
 		var peer = (s.peers || [])[0] || {};
 		credential = encode(s.secretKey || '');
@@ -353,6 +374,10 @@ function recordLink(record) {
 		q.insecure = c.insecure || (c.tls || {}).insecure ? '1' : undefined;
 		q.alpn = Array.isArray(c.alpn) ? c.alpn.join(',') : c.alpn;
 		q.obfs = typeof c.obfs == 'object' ? c.obfs.type : c.obfs; q['obfs-password'] = c.obfs_password || (c.obfs || {}).password;
+		if (p == 'hysteria' || p == 'hysteria2') {
+			q.mport = c.ports;
+			q.hop_interval = c.hop_interval;
+		}
 		q.ipsec = c.ipsec == null ? undefined : (c.ipsec ? '1' : '0'); q.psk = c.psk;
 		if (p == 'naive') scheme = 'naive+https';
 	}

@@ -15,7 +15,7 @@ printf "DISTRIB_RELEASE='25.12.6'\nDISTRIB_TARGET='ipq40xx/chromium'\n" > "$ZGZ_
 # can prove their failures without ever reading/writing the real feeds.
 sed -e "s|/etc/apk|$ZGZ_APK_ROOT|g" -e "s|/etc/openwrt_release|$ZGZ_RELEASE_FILE|g" "$common" > "$audit_root/common"
 . "$audit_root/common"
-sed -n '/^install_openvpn() {/,/^}/p' "$cores" > "$audit_root/openvpn"
+sed -n '/^apk_core_add() {/,/^}/p; /^apk_core_reinstall() {/,/^}/p; /^install_openvpn() {/,/^}/p' "$cores" > "$audit_root/openvpn"
 . "$audit_root/openvpn"
 say_message() { printf '%s\n' "$*" > "$audit_root/message"; }
 warn() { :; }
@@ -32,7 +32,8 @@ apk() {
  verify) return "$verify_code" ;;
  update) if [ "$update_code" = 2 ]; then echo '1 unavailable, 0 stale; 11418 distinct packages available'; return 1; fi
          [ "$update_code" = 0 ] || { echo 'DNS lookup failed'; return "$update_code"; } ;;
- add) echo add >> "$audit_root/add-calls"; echo 'kmod-tun: no such package'; return "$install_code" ;;
+ add) [ "${2:-}" != --help ] || return 0
+      echo add >> "$audit_root/add-calls"; echo 'kmod-tun: no such package'; return "$install_code" ;;
  esac
 }
 curl() {
@@ -62,6 +63,7 @@ printf '%s\n' "$feed" > "$ZGZ_APK_ROOT/repositories.d/distfeeds.list"
 rm -f "$ZGZ_APK_ROOT/repositories.d/zirgozar-kmods.list"
 rc=0; install_openvpn || rc=$?
 check "$rc" 1 'failed upgrade cannot succeed because an old binary exists'
+check "$(cat "$audit_root/add-calls" 2>/dev/null)" add 'failed upgrade attempted the package install'
 update_code=1
 rc=0; install_openvpn || rc=$?
 check "$rc" 1 'failed index refresh aborts the install'

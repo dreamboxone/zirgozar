@@ -34,51 +34,55 @@
 
 <p dir="ltr" align="left">1. <strong>Supported cores</strong></p>
 
-<table dir="ltr" width="100%">
+<table dir="ltr">
   <tr>
     <td dir="ltr"><a href="https://github.com/Leadaxe/sing-box-lx">Sing-Box-LX</a></td>
     <td dir="ltr"><a href="https://github.com/SagerNet/sing-box">Sing-Box</a></td>
     <td dir="ltr"><a href="https://github.com/patterniha/Xray-core">Xray (Patterniha)</a></td>
     <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
-    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
-    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
   </tr>
   <tr>
+    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
+    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
     <td dir="ltr"><a href="https://github.com/OpenVPN/openvpn">OpenVPN</a></td>
     <td dir="ltr"><a href="https://github.com/CluvexStudio/Aether">Aether</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
     <td dir="ltr"><a href="https://github.com/haproxy/haproxy">HAProxy</a></td>
     <td dir="ltr"><a href="https://github.com/shadowsocks/shadowsocks-rust">ss-rust</a></td>
     <td dir="ltr"><a href="https://github.com/MetaCubeX/mihomo">Mihomo</a></td>
-    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
 <p dir="ltr" align="left">2. <strong>Supported protocols and configuration types</strong></p>
 
-<table dir="ltr" width="100%">
+<table dir="ltr">
   <tr>
     <td dir="ltr">WIREGUARD</td>
     <td dir="ltr">TROJAN</td>
     <td dir="ltr">VMESS</td>
     <td dir="ltr">VLESS</td>
-    <td dir="ltr">AnyTLS</td>
   </tr>
   <tr>
+    <td dir="ltr">AnyTLS</td>
     <td dir="ltr">IKEv2</td>
     <td dir="ltr">OpenVPN</td>
     <td dir="ltr">AMNEZIAWG (All)</td>
-    <td dir="ltr">ShadowQUIC</td>
-    <td dir="ltr">MASQUE</td>
   </tr>
   <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
     <td dir="ltr">SSR</td>
     <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
     <td dir="ltr">TUIC</td>
     <td dir="ltr">HYSTERIA1,2</td>
     <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
   </tr>
   <tr>
-    <td dir="ltr">Socks</td>
     <td dir="ltr">TailScale</td>
     <td dir="ltr">OpenConnect</td>
     <td dir="ltr">NaiveProxy</td>
@@ -89,14 +93,18 @@
     <td dir="ltr">SSH</td>
     <td dir="ltr">L2TP</td>
     <td dir="ltr">SSTP</td>
-    <td dir="ltr">PPTP</td>
   </tr>
   <tr>
+    <td dir="ltr">PPTP</td>
     <td dir="ltr">ShadowSocks</td>
     <td dir="ltr">Balancing</td>
     <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
     <td dir="ltr">Custom config</td>
     <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
@@ -148,6 +156,10 @@ Your architecture is on the `DISTRIB_ARCH` line of `/etc/openwrt_release`.
 Packages are built for 30 architectures across ARM, ARM64, MIPS, x86, RISC-V
 and LoongArch, including `arm_cortex-a7_neon-vfpv4`, `aarch64_cortex-a53`,
 `mipsel_24kc` and `x86_64`. The main package must match the router's architecture.
+
+On GL.iNet Flint 3 (GL-BE9300) with stock QSDK firmware based on OpenWrt 23.05,
+check `opkg print-architecture` and choose the IPK for
+`aarch64_cortex-a53_neon-vfpv4`.
 
 ### Trust the APK signing key on OpenWrt 25.12 and later
 
@@ -286,7 +298,7 @@ tail -n 60 /var/run/zirgozar/deps-install.log
 
 ---
 
-**DNS prerequisite:** packages now require `dnsmasq-full`. For existing installations, the Dependencies installer replaces basic dnsmasq while preserving DNS and DHCP configuration. apk replaces the provider in one transaction. With opkg, all downloads and an offline rollback package are prepared before removal; a failed replacement restores basic dnsmasq. New opkg installations may need this one-time replacement before installing the package, since opkg cannot resolve the conflict automatically. See the [Persian installation example](docs/guide.fa.md) for the download, replacement and rollback commands. The in-app updater performs this preparation automatically.
+**DNS prerequisite:** packages now require `dnsmasq-full`. For existing installations, the Dependencies installer replaces basic dnsmasq while preserving DNS and DHCP configuration. apk replaces the provider in one transaction. With opkg, all downloads and an offline rollback package are prepared before removal; a failed replacement restores basic dnsmasq. New opkg installations may need this one-time replacement before installing the package, since opkg cannot resolve the conflict automatically. See the [Persian installation example](README.md#-۲-نصب) for the download, replacement and rollback commands. The in-app updater performs this preparation automatically.
 
 ## 🚀 3. Your first connection
 
@@ -575,6 +587,8 @@ settings.
 
 **AmneziaWG.** A WireGuard `.conf` that carries any of the AmneziaWG lines - `Jc`, `Jmin`, `Jmax`, `S1` to `S4`, `H1` to `H4` (a number or a range) and the decoy packets `I1` to `I5` - is an AmneziaWG node, version 2 or 3. Xray cannot speak it, and neither can the official sing-box: it is carried by [sing-box-lx](https://github.com/Leadaxe/sing-box-lx). While this config is chosen, sing-box-lx carries the whole tunnel by itself and Xray stands aside. Without sing-box-lx installed the page says so. Chosen by hand, like hysteria2 and OpenVPN.
 
+**Amnezia links and API.** Import native AmneziaWG `vpn://` exports or current API subscriptions through **Configs → Import share links**. To create a Free connection for Iran, import `amnezia://free?country=ir`; when prompted, enter the displayed CAPTCHA and press Import again. Legacy `api_endpoint` keys are rejected explicitly. Bootstrap and renewal need API access; official fallback relays are tried and valid cached configs work offline. Set `zirgozar.config.amnezia_proxy` to an HTTP(S) or SOCKS5 proxy if needed. Private account files live under `/etc/zirgozar/amnezia`. Import API links one at a time.
+
 **WARP.** Made with **Add**, with WARP as the protocol: a name, a mode, the exit country for Psiphon, a WARP+ licence if you have one, and the rest of its settings. It has no server of its own: [warp-plus](https://github.com/bepass-org/warp-plus) registers a free Cloudflare account by itself, finds a WARP address that answers from here, and hands the tunnel to Xray (or sing-box) as a SOCKS port on the router - so shunt rules, DNS, Access Control and the traffic figures work as with any other config. Install warp-plus on **App Update**. In the file it is a `warp://` link - `warp://[licence@]endpoint-or-auto?mode=…#name`, the shape Hiddify writes - and its edit page has these fields:
 
 | Field | In the link | What it does |
@@ -667,7 +681,7 @@ For an ECH node whose plain DNS key lookup is blocked, open the node editor and 
 
 ### 🧰 4.4 Other Settings
 
-**LED color**, at the end of the Other Settings form, is off by default and leaves the indicator under OpenWrt control. Supported indicators have three matching, independently dimmable RGB channels. While enabled, a URL test through the current connection runs every 15 seconds: below 200 ms green, 200–299 ms yellow, 300–499 ms orange, 500 ms and above red; a disconnected tunnel or failed test turns the indicator off. All three boundaries are editable. Each colour can be steady or blinking when supported. Disabling restores OpenWrt LED settings.
+**LED color** is on the Appearance page. On supported RGB indicators, add rules with an inclusive URL-test latency range, a color, and a steady or blinking mode. Blinking allows an adjustable rate on supported hardware. Rules cannot overlap. If no rule matches or the test fails, the indicator shows steady red. Disabling the feature restores OpenWrt LED settings.
 
 Home renders without waiting for subscription processing; node choices are filled in afterwards. The traffic period is remembered in the same browser.
 
@@ -813,8 +827,8 @@ program's own Iran split, blocks, rebind list and direct names.
 
 | Option | In the file | Default | What it does |
 |---|---|---|---|
-| **GeoIP Update URL** | `geoip_url` | Chocolate4U (IR) | Where `geoip.dat` comes from. The Iranian project first, its lite file, Loyalsoldier, MetaCubeX, runetfreedom |
-| **Geosite Update URL** | `geosite_url` | Chocolate4U (IR) | The same for `geosite.dat` |
+| **GeoIP Update URL** | `geoip_url` | FDeghy (IR) | Where `geoip.dat` comes from. The Iranian project first, its lite file, Loyalsoldier, MetaCubeX, runetfreedom |
+| **Geosite Update URL** | `geosite_url` | FDeghy (IR) | The same for `geosite.dat` |
 | **Location of Geo rule files** | `geo_dir` | `/etc/zirgozar/geo` | Where the two files are kept. The full files are about 17 MB and 8 MB; on a router short of flash, point this at USB storage or choose the lite files |
 | **Auto Update Mode** | `geo_update_week_mode` | Disable | The ticked files are downloaded again every day, one day of the week, or every so many hours, and the tunnel, if running, restarted to read them |
 | **Update Time** | `geo_update_time_mode` | 0:00 | The time |
@@ -851,7 +865,7 @@ exactly the other traffic. A `rule-set:local:` or `rule-set:remote:` line
 | **Block advertising** | `block_ads` | off | For every device. The names come from `category-ads-all` in the same routing data |
 | **Block BitTorrent** | `block_torrent` | off | BitTorrent gets a VPN server blocked and your config cut off for good |
 | **Refuse QUIC** | `block_quic` | off | When the config cannot carry UDP, browsers are made to use TCP. Off by default: where UDP works, QUIC is faster |
-| **Sites with a rebind weakness** | `rebind_domain` | Iranian banks and services | Some sites answer with a private address — Iranian banks and government services among them. The router's rebind protection refuses those answers and the site does not open; every name here is excused, with everything under it |
+| **Sites with a rebind weakness** | `rebind_domain` | Iranian banks and services | The dropdown shows built-in and custom domains. The remove button applies to custom entries. Each listed domain and its subdomains are exempt from rebind protection |
 | **Direct IP List** | `direct_ip` | — | Addresses that connect directly and never enter the core |
 | **Direct domains** | `direct_domain` | — | Sites that always go straight out. A name covers everything under it; `full:`, `regexp:`, `keyword:` are accepted as written |
 
@@ -963,7 +977,6 @@ wrong is quiet.
 | `test_timeout` | 6 s | How long each full request is given |
 | `fresh_seconds` | 3600 s | A measurement younger than this is not taken again |
 | `https_probe` | a small file on GitHub | What the Dependencies check fetches to prove the router can reach HTTPS |
-| `rebind_seeded` | 1 | The Iranian rebind list has been added once and is never added back behind your back |
 | `subs_scheduled` | 1 | Set once subscriptions got schedules of their own |
 
 Configs you add by hand and subscriptions are given a name of their own
@@ -1113,13 +1126,17 @@ If you run a modified version on a router whose web page other people use over t
 
 ## 🙏 10. Thanks
 
-Thanks to the authors and maintainers of all the cores Zirgozar supports.
-
 Thanks to **Tuhin Garai (nightcodex7)** for developing and publishing [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Zirgozar’s User Management section adapts that project under the Apache-2.0 license.
 
-The default config list is the **TOP 100** collection published by
-[@Raydikalx](https://t.me/raydikalx), gathered and kept current as free, public
-work. The Iranian routing data is
+Thanks to [patterniha](https://github.com/patterniha) for developing
+[their Xray-core build](https://github.com/patterniha/Xray-core) and
+[PattN](https://github.com/patterniha/PattN). Zirgozar supports this core and
+reads configuration parameters from PattN links thanks to these projects.
+
+The default subscription uses [Patterniha-F](https://github.com/patterniha/Free-Configs).
+Thanks to [@Raydikalx](https://t.me/raydikalx) for publishing and maintaining
+the public **TOP 100** list bundled in earlier versions. The Iranian routing data is
+[FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), a fork of
 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules).
 The Geoview page uses [Geoview](https://github.com/snowie2000/geoview). WARP configs are
 carried by [warp-plus](https://github.com/bepass-org/warp-plus). This project
@@ -1141,5 +1158,3 @@ If Zirgozar has been useful to you, you can support it with Tether:
 
 > [!WARNING]
 > This address is for USDT on the BEP20 (BSC) network only. Any other coin, or USDT sent over any other network, is lost.
-
-[Telegram channel](https://t.me/routekernel1) · [YouTube channel](https://www.youtube.com/@routekernel)

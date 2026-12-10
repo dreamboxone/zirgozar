@@ -9,9 +9,9 @@
 #
 # Five things here are not obvious.
 #
-# The DNS inbound listens on 0.0.0.0, not on loopback: a firewall redirect
-# rewrites the destination to the address of the interface the query arrived
-# on and never to 127.0.0.1, so a loopback listener would receive nothing.
+# The DNS inbound uses a wildcard address. A firewall redirect rewrites
+# the destination to the address of the interface the query arrived on.
+# Direct mode uses the dual-stack wildcard when IPv6 is available.
 #
 # Name lookups leave over TCP by default, not UDP. A free server list is
 # mostly vless and vmess over TCP, websocket or reality, and a great many of
@@ -42,15 +42,45 @@ set -e
 
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
+config_error() {
+	warn "$*"
+	printf '%s\n' "$*" >&2
+	exit 1
+}
+
 BEST="${ZGZ_BEST}"
 
+freedom_close=''
+_fc="$(cfg freedom_close '')"
+if [ -n "$_fc" ]; then
+	_fc="$(printf '%s' "$_fc" | ucode -e 'import { readfile } from "fs"; let v=json(readfile("/dev/stdin")); if (type(v)!="object") exit(1); printf("%J",v);' 2>/dev/null)" || { echo 'Invalid Freedom close JSON.' >&2; exit 1; }
+	case "$_fc" in \{*\}) : ;; *) echo 'Freedom close must be a JSON object.' >&2; exit 1 ;; esac
+	freedom_close=",\"close\":$_fc"
+fi
+freedom_firewall=''
+_fw_rules="$(cfg freedom_firewall '')"
+if [ -n "$_fw_rules" ]; then
+	_fw_rules="$(printf '%s' "$_fw_rules" | ucode -e 'import { readfile } from "fs"; let r=json(readfile("/dev/stdin")); if (type(r)!="array") exit(1); for (let v in r) if (type(v)!="object") exit(1); printf("%J",r);' 2>/dev/null)" ||
+		{ echo 'Freedom firewall must be a JSON array of rules.' >&2; exit 1; }
+	if [ "$_fw_rules" != '[]' ]; then
+		freedom_firewall=",\"firewall\":$_fw_rules"
+	fi
+fi
+dns_skip_hosts=''
+if [ "$(cfg_bool dns_skip_hosts_when_fake 0)" = 1 ]; then
+	dns_skip_hosts=',"skipHostsWhenFakeEnable":true'
+fi
+
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
+best_payload="$(LC_ALL=C awk -v STORED_OUTBOUND=1 -f "$ZGZ_LIB/zgz-parse" "$BEST")" ||
+	config_error "The selected node does not contain a readable outbound."
 
 tproxy_port="$(cfg tproxy_port 1082)"
 dns_port="$(cfg dns_port 1053)"
 api_port="$(cfg api_port 10853)"
-route_ir="$(cfg_bool route_ir 0)"
+route_countries="$(direct_countries)"
 block_ads="$(cfg_bool block_ads 0)"
+block_porn="$(cfg_bool block_porn 0)"
 block_torrent="$(cfg_bool block_torrent 0)"
 loglevel="$(cfg loglevel warning)"
 # The switch for the core's own log. Off is a core that says nothing.
@@ -68,19 +98,21 @@ PRIVATE_V6='"::1/128","fc00::/7","fe80::/10"'
 FORCE_NO_GEO=0
 if [ "${1:-}" = "nogeo" ]; then
 	FORCE_NO_GEO=1
-	route_ir=0
+	route_countries=""
 	block_ads=0
+	block_porn=0
 fi
 
 # The split needs both files. Anything less and the rules below stay out.
 geo=""
-if [ "$route_ir" = "1" ] || [ "$block_ads" = "1" ]; then
+if [ -n "$route_countries" ] || [ "$block_ads" = "1" ] || [ "$block_porn" = "1" ]; then
 	geo="$(geo_dir)" || geo=""
 	if [ -z "$geo" ]; then
-		say_message "Iran routing is switched on but geoip.dat and geosite.dat are not on the router yet - press Update beside them. Until then everything goes through the tunnel."
+		say_message "Routing data is missing. Country bypass, ad blocking and adult site blocking need geoip.dat and geosite.dat; download them on the App Update page. Country traffic uses the tunnel until the data is available."
 		warn "geo files missing - routing everything through the tunnel"
-		route_ir=0
+		route_countries=""
 		block_ads=0
+		block_porn=0
 	fi
 fi
 
@@ -164,10 +196,12 @@ if bridge_is_aether && [ -z "$aether_via" ]; then
 	_ae_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json")"
 	_ae_mask="$(aether_entry_setting fm)" || _ae_mask=''
 	_ae_mode="$(aether_entry_setting dialMode)" || _ae_mode=''
-	case "$_ae_mode" in *[!A-Za-z0-9_.-]*) echo 'Invalid Aether dialMode name.' >&2; exit 1 ;; esac
-	if [ -n "$_ae_mask$_ae_mode" ]; then
+	_ae_timeout="$(aether_entry_timeout)" || _ae_timeout=''
+	valid_dial_mode "$_ae_mode" || { echo 'Invalid Aether dialMode name.' >&2; exit 1; }
+	if [ -n "$_ae_mask$_ae_mode$_ae_timeout" ]; then
 		_ae_stream="\"sockopt\":{\"mark\":${ZGZ_OUT_MARK}"
 		if [ -n "$_ae_mode" ]; then _ae_stream="$_ae_stream,\"dialMode\":\"$(json_escape "$_ae_mode")\""; fi
+		if [ -n "$_ae_timeout" ]; then _ae_stream="$_ae_stream,\"tcpUserTimeout\":$_ae_timeout"; fi
 		_ae_stream="$_ae_stream}"
 		if [ -n "$_ae_mask" ]; then
 			printf '%s\n' "$_ae_mask" | ucode -e 'import { readfile } from "fs"; let v=json(readfile("/dev/stdin")); exit(type(v)=="object" ? 0 : 1);' >/dev/null 2>&1 || { echo 'Aether FinalMask must be a JSON object.' >&2; exit 1; }
@@ -201,6 +235,10 @@ else
 	add_rule '{"type":"field","inboundTag":["dns-remote"],"outboundTag":"proxy"}'
 fi
 
+# Sniffing replaces the destination when it recovers a name. Reject the
+# remaining poisoned IPs before encrypted DNS, private ranges or shunt rules.
+add_rule "{\"type\":\"field\",\"inboundTag\":[\"poison-in\",\"poison-redir\"],\"ip\":[\"$ZGZ_POISON_V4\"],\"outboundTag\":\"block\"}"
+
 # These rules precede address splits and client overrides. Encrypted DNS
 # cannot be redirected to a plain DNS listener: carry the encrypted connection.
 encrypted_dns_policy="$(cfg encrypted_dns_policy proxy)"
@@ -221,6 +259,10 @@ esac
 
 # `[ test ] && command` as a whole statement is a trap under set -e: when the
 # test is false the statement returns non-zero and takes the script with it.
+if [ "$block_porn" = "1" ]; then
+	add_rule '{"type":"field","domain":["geosite:category-porn"],"outboundTag":"block"}'
+fi
+
 if [ "$block_torrent" = "1" ]; then
 	add_rule '{"type":"field","protocol":["bittorrent"],"outboundTag":"block"}'
 fi
@@ -247,9 +289,10 @@ add_rule "{\"type\":\"field\",\"ip\":[$PRIVATE_V4,$PRIVATE_V6],\"outboundTag\":\
 # Names from the Traffic Rules page that always go straight out. A bare name
 # means that name and everything under it, which is what someone typing
 # "example.com" means; anything already carrying one of Xray's own prefixes
-# is passed through as written. Direct addresses are not here: the firewall
-# never hands those to the core at all.
+# is passed through as written. Literal direct IPs bypass the core in the
+# firewall; geo IP lists must be matched by the core instead.
 direct_domains=""
+direct_geoips=""
 game_domains=""
 if [ "$(cfg_bool route_games 0)" = 1 ]; then
 	_game_geo="$(geo_dir)" || _game_geo=""
@@ -262,9 +305,17 @@ if [ "$(cfg_bool route_games 0)" = 1 ]; then
 		game_domains="${game_domains:+$game_domains }$_d"
 	done
 fi
+for _d in $(cfg direct_ip ''); do
+	case "$_d" in
+		geoip:*|ext:*) direct_geoips="${direct_geoips:+$direct_geoips,}\"$(json_escape "$_d")\"" ;;
+	esac
+done
 for _d in $(cfg direct_domain '') $game_domains; do
 	case "$_d" in
-		domain:*|full:*|regexp:*|keyword:*|geosite:*) : ;;
+		geoip:*|ext:geoip*:* )
+			direct_geoips="${direct_geoips:+$direct_geoips,}\"$(json_escape "$_d")\""
+			continue ;;
+		domain:*|full:*|regexp:*|keyword:*|geosite:*|ext:*) : ;;
 		*) _d="domain:${_d#.}" ;;
 	esac
 	[ -n "$direct_domains" ] && direct_domains="$direct_domains,"
@@ -273,16 +324,22 @@ done
 if [ -n "$direct_domains" ]; then
 	add_rule "{\"type\":\"field\",\"domain\":[$direct_domains],\"outboundTag\":\"direct\"}"
 fi
+if [ -n "$direct_geoips" ]; then
+	add_rule "{\"type\":\"field\",\"ip\":[$direct_geoips],\"outboundTag\":\"direct\"}"
+fi
 
 # Everything above holds for all traffic. The Shunt Rule tab's rules go here,
-# ahead of the Iran split, and are put in further down, once the ways in they
+# ahead of the country bypass, and are put in further down, once the ways in they
 # apply to are known.
 rules_head="$rules"
 rules=""
 
-if [ "$route_ir" = "1" ]; then
-	add_rule '{"type":"field","domain":["geosite:ir"],"outboundTag":"direct"}'
-	add_rule '{"type":"field","ip":["geoip:ir","geoip:private"],"outboundTag":"direct"}'
+if [ -n "$route_countries" ]; then
+	for country in $route_countries; do
+		add_rule "{\"type\":\"field\",\"domain\":[\"geosite:$(direct_country_geosite "$country")\"],\"outboundTag\":\"direct\"}"
+		add_rule "{\"type\":\"field\",\"ip\":[\"geoip:$country\"],\"outboundTag\":\"direct\"}"
+	done
+	add_rule '{"type":"field","ip":["geoip:private"],"outboundTag":"direct"}'
 	domain_strategy=IPIfNonMatch
 else
 	# With everything going the same way there is nothing to look up, and
@@ -345,18 +402,22 @@ tunnel_twin() {
 # The node's own outbound, with its own chain if it has one, and the Xray tab
 # applied - but not the tunnel's pre-proxy: a rule naming one node means that
 # node as it is set up, not as the tunnel's own choice would be.
-acl_outbound() {
-	warp_in_use "$1" && return 1
+acl_record() {
 	case "$1" in
 		sub:*) "$ZGZ_LIB/zgz-nodes" resolve "$1" 2>/dev/null | head -1 ;;
 		*) node_records "$1" 1 2>/dev/null | head -1 ;;
-	esac | warp_natives |
+	esac
+}
+
+acl_outbound() {
+	warp_in_use "$1" && return 1
+	{ if [ "$#" -gt 1 ]; then printf '%s\n' "$2"; else acl_record "$1"; fi; } | warp_natives |
 		awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 		decorate | cut -f6-
 }
 
 acl_one() {
-	local enabled iface sources mode node macs ips sets port out
+	local enabled iface sources mode node macs ips sets port out row
 	config_get_bool enabled "$1" enabled 1
 	[ "$enabled" = "1" ] || return 0
 	config_get iface "$1" interface ""
@@ -378,8 +439,22 @@ acl_one() {
 		0|2) : ;;
 		1)
 			config_get node "$1" node ""
-			out="$(acl_outbound "$node")" || out=""
-			if [ -n "$out" ] && tunnel_twin "$out"; then
+			row="$(acl_record "$node")" || row=""
+			if [ "$(printf '%s' "$row" | cut -f3)" = l2tp ]; then
+				if bridge_is_l2tp && printf '%s\n' "$row" | cut -f6- | cmp -s - "$ZGZ_ETC/bridge.json"; then
+					# Reuse an identical active account rather than dial it twice.
+					mode=2; out=""
+				elif ! out="$(printf '%s\n' "$row" | "$ZGZ_LIB/zgz-acl-tunnel" prepare "$((acl_count + 1))")"; then
+					# A failed private tunnel must never select the primary account.
+					warn "access control rule $1: could not prepare L2TP node '$node'; blocking this rule"
+					out='{"protocol":"blackhole","settings":{}}'
+				fi
+			else
+				out="$(acl_outbound "$node" "$row")" || out=""
+			fi
+			if [ "$mode" = 2 ]; then
+				:
+			elif [ -n "$out" ] && tunnel_twin "$out"; then
 				# The tunnel's own WireGuard: the tunnel's way, as is.
 				mode=2
 			elif [ -n "$out" ]; then
@@ -430,6 +505,7 @@ $(printf '%s\n' "$out" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"acl$acl_
 	return 0
 }
 
+: > "$ZGZ_RUN/acl-tunnels.instances"
 : > "$ACL_TSV.new" 2>/dev/null || true
 if [ "$(cfg_bool acl_enable 0)" = "1" ] && [ -r /lib/functions.sh ]; then
 	. /lib/functions.sh
@@ -598,9 +674,8 @@ fi
 
 # Connections to the addresses Iran's resolvers give for a blocked name - see
 # zgz-common.sh. The address is useless, so this one always replaces it
-# with the name in the connection, whatever the sniffing setting says. One
-# with no name in it keeps the address, and the private-range rule sends it
-# straight out, which is where it went before.
+# with the name in the connection, whatever the sniffing setting says. The
+# routing guard above rejects connections that retain the poisoned address.
 poison_inbound=",
     {
       \"tag\": \"poison-in\",
@@ -782,7 +857,7 @@ shunt_words() {
 }
 
 shunt_one() {
-	local node group network protocol inbound source port sport domain_list ip_list fake pre invert _rm _x
+	local node group network protocol inbound source port sport domain_list ip_list fake pre invert _rm _x dns_addr dns_search dns_match val key
 	config_get node "$1" node ""
 	config_get group "$1" group ""
 	[ "$(printf '%s' "$group" | tr 'A-Z' 'a-z')" = "$shunt_group" ] || return 0
@@ -801,6 +876,22 @@ shunt_one() {
 	# under Xray it would send exactly the other traffic there, so under
 	# Xray the rule is left out, and the log says so.
 	config_get_bool invert "$1" invert 0
+	config_get dns_addr "$1" dns_server_address ""
+	config_get dns_search "$1" dns_search_domain ""
+	dns_match=""
+	if [ -n "$dns_addr$dns_search" ]; then
+		if [ "${ZGZ_FOR_SINGBOX:-0}" != 1 ]; then
+			warn "shunt rule '$1' uses DNS source matching; left out while Xray carries the tunnel"
+			return 0
+		fi
+		for key in dns_server_address dns_search_domain; do
+			if [ "$key" = dns_server_address ]; then val="$dns_addr"; else val="$dns_search"; fi
+			[ -n "$val" ] || continue
+			val="$(ucode -e 'let v = json(ARGV[0]); if (type(v) != "object" || !length(v)) exit(1); printf("%J", v);' "$val" 2>/dev/null)" ||
+				{ warn "shunt rule '$1' has an invalid DNS source matcher; skipped"; return 0; }
+			dns_match="$dns_match,\"$key\":$val"
+		done
+	fi
 	if [ "$invert" = "1" ] && [ "${ZGZ_FOR_SINGBOX:-0}" != "1" ]; then
 		config_get _rm "$1" remarks "$1"
 		warn "shunt rule '$_rm' is inverted, which only sing-box can do - left out while Xray carries the tunnel"
@@ -837,7 +928,7 @@ shunt_one() {
 	# nothing to match.
 	[ -n "$_in" ] || return 0
 
-	_base="\"type\":\"field\",\"inboundTag\":[$_in],\"network\":\"$network\""
+	_base="\"type\":\"field\",\"inboundTag\":[$_in],\"network\":\"$network\"$dns_match"
 	_p="$(shunt_words "$protocol")"
 	[ -n "$_p" ] && _base="$_base,\"protocol\":[$_p]"
 	_s="$(shunt_words "$source")"
@@ -874,12 +965,12 @@ shunt_one() {
 		add_shunt "{$_base,\"domain\":[$_d],\"outboundTag\":\"$SHUNT_TAG\"}"
 		# The names a rule sends straight out are looked up the way every
 		# other direct name is: by the Direct DNS, never through the tunnel.
-		if [ "$SHUNT_TAG" = "direct" ]; then
+		if [ "$SHUNT_TAG" = "direct" ] && [ -z "$dns_match" ]; then
 			shunt_direct_names="${shunt_direct_names:+$shunt_direct_names,}$_d"
 		fi
 		# And the names of a rule with FakeDNS ticked, going anywhere but
 		# straight out or nowhere, get made-up addresses.
-		if [ "$shunt_fake" = "1" ] && [ "$fake" = "1" ]; then
+		if [ "$shunt_fake" = "1" ] && [ "$fake" = "1" ] && [ -z "$dns_match" ]; then
 			case "$SHUNT_TAG" in
 				direct|block) : ;;
 				*) shunt_fake_names="${shunt_fake_names:+$shunt_fake_names,}$_d" ;;
@@ -954,15 +1045,21 @@ esac
 best_host="$(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 best_port="$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 preproxy="$(global_preproxy)" || preproxy=""
+if [ "$(cfg_bool preproxy_enabled 0)" = 1 ]; then
+	if [ -z "$preproxy" ] || ! chain_outbound "$preproxy" >/dev/null; then
+		config_error "Invalid global pre-proxy '$(cfg preproxy_node '')': choose an existing node with an Xray-supported protocol"
+	fi
+fi
 pre_hp=""
 if [ -n "$preproxy" ]; then
 	pre_hp="$(section_links "$preproxy" | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null |
 		head -1 | cut -f4,5 | tr '\t' '|')"
 fi
 proxy_out="$(printf 'best\tbest\tx\t%s\t%s\t%s\n' "$best_host" "$best_port" \
-	"$(sed -e 's/^[[:space:]]*//' "$BEST" | head -1)" |
+	"$best_payload" |
 	decorate "${preproxy:+chain-$preproxy}" "$pre_hp" | cut -f6- |
 	sed -e 's/^{/{"tag":"proxy",/')"
+[ -n "$proxy_out" ] || config_error "The selected node did not produce an outbound."
 
 balancing_outbounds=""
 balancing_entries=""
@@ -978,6 +1075,10 @@ if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 fi
 balancing_payload() {
 	local row="$2" payload
+	case "${3:-}" in
+		''|sub:*) : ;;
+		*) validate_balancing_chain "$3" "$(printf '%s' "$row" | cut -f3)" ;;
+	esac
 	payload="$(printf '%s' "$row" | cut -f6-)"
 	# Native outbounds stay in the routing core; all other protocols get a
 	# supervised helper with a loopback SOCKS outbound of its own.
@@ -987,7 +1088,34 @@ balancing_payload() {
 		printf '%s\n' "$row" | decorate "${preproxy:+chain-$preproxy}" "$pre_hp" | cut -f6-
 	fi
 }
+validate_balancing_chain() {
+	local reference="$1" protocol="$2" mode target
+	mode="$(uci -q get "zirgozar.$reference.chain_proxy")" || mode=0
+	case "$mode" in
+		1)
+			target="$(uci -q get "zirgozar.$reference.preproxy_node")" || target=''
+			if [ "$target" = "$reference" ] || ! chain_outbound "$target" >/dev/null; then
+				config_error "Balancing member '$reference' has an invalid pre-proxy '$target'"
+			fi
+			case "$protocol" in
+				openvpn) : ;;
+				*) chain_outbound "$reference" >/dev/null || config_error "Balancing member '$reference' ($protocol) cannot use a pre-proxy" ;;
+			esac ;;
+		2)
+			target="$(uci -q get "zirgozar.$reference.to_node")" || target=''
+			if [ "$target" = "$reference" ] || ! chain_outbound "$target" >/dev/null || ! chain_outbound "$reference" >/dev/null; then
+				config_error "Balancing member '$reference' has an invalid landing chain '$target'"
+			fi ;;
+	esac
+}
 if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)" = "balancing" ]; then
+	# All members of one subscription must see the same parsed list, even
+	# when a subscription refresh overlaps this build.
+	ZGZ_RESOLVE_DIR="$(mktemp -d "$ZGZ_RUN/balancing-resolve.XXXXXX")" ||
+		config_error "Could not create a temporary directory for balancing members."
+	export ZGZ_RESOLVE_DIR
+	trap 'rm -rf -- "$ZGZ_RESOLVE_DIR"' EXIT
+	trap 'exit 1' HUP INT TERM
 	active_balancing="$(sed -n 's/^tag=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 	if [ -z "$(uci -q get "zirgozar.$active_balancing.link" 2>/dev/null)" ]; then
 		active_balancing="$("$ZGZ_LIB/zgz-nodes" origin "$active_balancing" 2>/dev/null)" || active_balancing=""
@@ -998,14 +1126,16 @@ if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)" = "bal
 		[ -n "$_bal_member" ] || continue
 		case "$_bal_member" in
 			sub:*) _bal_row="$("$ZGZ_LIB/zgz-nodes" resolve "$_bal_member" 2>/dev/null | head -1)" ;;
-			*) _bal_row="$(node_records "$_bal_member" 1 2>/dev/null | head -1)" ;;
+			*) _bal_row="$(node_records "$_bal_member" 1 1 2>/dev/null | head -1)" ;;
 		esac
-		[ -n "$_bal_row" ] || continue
+		[ -n "$_bal_row" ] || config_error "Balancing member '$_bal_member' cannot be read"
 		case "$(printf '%s' "$_bal_row" | cut -f3)" in
-			balancing|shunt) continue ;;
+			balancing|shunt) config_error "Balancing member '$_bal_member' must not be a balancing or shunt node" ;;
 		esac
-		_bal_payload="$(balancing_payload "$((_bal_i + 1))" "$_bal_row" "$_bal_member")" || continue
-		[ -n "$_bal_payload" ] || continue
+		_bal_payload="$(balancing_payload "$((_bal_i + 1))" "$_bal_row" "$_bal_member")" || {
+			config_error "Balancing member '$_bal_member' could not be prepared"
+		}
+		[ -n "$_bal_payload" ] || config_error "Balancing member '$_bal_member' has no outbound"
 		_bal_i=$((_bal_i + 1))
 		_bal_tag="bal-$active_balancing-$_bal_i"
 		_bal_item="$(printf '%s\n' "$_bal_payload" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$_bal_tag\",/")"
@@ -1024,7 +1154,7 @@ EOF
 			*)
 				case "$_bal_fallback" in
 					sub:*) _bal_fb_row="$("$ZGZ_LIB/zgz-nodes" resolve "$_bal_fallback" 2>/dev/null | head -1)" ;;
-					*) _bal_fb_row="$(node_records "$_bal_fallback" 1 2>/dev/null | head -1)" ;;
+					*) _bal_fb_row="$(node_records "$_bal_fallback" 1 1 2>/dev/null | head -1)" ;;
 				esac
 				case "$(printf '%s' "$_bal_fb_row" | cut -f3)" in
 					balancing|shunt) _bal_fb_row="" ;;
@@ -1037,10 +1167,13 @@ EOF
 $(printf '%s\n' "$_bal_fb" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$balancing_fallback\",/"),"
 					fi
 				fi
+				[ "$balancing_fallback" != direct ] || {
+					config_error "Balancing fallback '$_bal_fallback' cannot be used"
+				}
 				;;
 		esac
-		_bal_probe="$(uci -q get "zirgozar.$active_balancing.probeInterval" 2>/dev/null)" || _bal_probe="1m"
-		printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$' || _bal_probe="1m"
+		_bal_probe="$(uci -q get "zirgozar.$active_balancing.probeInterval" 2>/dev/null)" || _bal_probe="10m"
+		printf '%s\n' "$_bal_probe" | grep -Eq '^[1-9][0-9]*(s|m|h)$' || _bal_probe="10m"
 		_bal_url="$(uci -q get "zirgozar.$active_balancing.probeUrl" 2>/dev/null)" || _bal_url="https://www.google.com/generate_204"
 		case "$_bal_strategy" in
 			# random and roundRobin also require an observatory when a
@@ -1055,8 +1188,7 @@ $(printf '%s\n' "$_bal_fb" | sed -e 's/^[[:space:]]*//' -e "s/^{/{\"tag\":\"$bal
 		balancing_entries="{\"tag\":\"balancer-$active_balancing\",\"selector\":[$balancing_selector],\"fallbackTag\":\"$balancing_fallback\",\"strategy\":{\"type\":\"$_bal_strategy\"}}"
 		balancing_rule="{\"type\":\"field\",\"inboundTag\":[\"balance-$active_balancing\"],\"balancerTag\":\"balancer-$active_balancing\"}"
 	else
-		warn "balancing node '$active_balancing' has no usable members"
-		proxy_out='{"tag":"proxy","protocol":"blackhole","settings":{}}'
+		config_error "balancing node '$active_balancing' has no usable members"
 	fi
 fi
 if [ -n "$balancing_rule" ]; then
@@ -1084,7 +1216,8 @@ ${ovpn_via:+\"dialerProxy\":\"chain-$ovpn_via\"}
 ${aether_via:+\"dialerProxy\":\"chain-$aether_via\"}
 $acl_outbounds
 $socks_outbounds
-$shunt_outbounds" | awk 'NF { printf "%s%s,\n", "    ", $0 }')"
+$shunt_outbounds")" || exit 1
+chain_outs="$(printf '%s\n' "$chain_outs" | awk 'NF { printf "%s%s,\n", "    ", $0 }')"
 
 # ---------------------------------------------------------------------- DNS
 
@@ -1108,12 +1241,16 @@ dns_ip_literal() {
 }
 dns_tls_out=""
 remote_proto="$(cfg remote_dns_protocol tcp)"
-remote_dns="$(cfg remote_dns 8.8.8.8)"
-remote_doh="$(cfg remote_dns_doh 'https://8.8.8.8/dns-query')"
+remote_dns="$(cfg remote_dns 1.1.1.1)"
+remote_doh="$(cfg remote_dns_doh 'https://1.1.1.1/dns-query')"
 remote_ecs="$(cfg remote_dns_client_ip '')"
 remote_qs="$(cfg remote_dns_query_strategy UseIPv4)"
 # IPv6 through the tunnel needs IPv6 addresses to go there with.
 tproxy_listen="0.0.0.0"
+dns_listen="0.0.0.0"
+if [ "$(cfg dns_mode dnsmasq)" = direct ] && grep -q . /proc/net/if_inet6 2>/dev/null; then
+	dns_listen="::"
+fi
 if [ "$(cfg ipv6 off)" = "proxy" ]; then
 	tproxy_listen="::"
 	[ "$remote_qs" = "UseIPv4" ] && remote_qs=UseIP
@@ -1125,13 +1262,17 @@ add_host() {
 	dns_hosts="$dns_hosts\"$(json_escape "$1")\":\"$(json_escape "$2")\""
 }
 
-# "1.2.3.4" or "1.2.3.4:5353" or "1.2.3.4#5353", as address and port.
+# Separate the address and port before building the transport URI.
 remote_ip="${remote_dns%%#*}"; remote_port=53
 case "$remote_dns" in
 	*#*) remote_port="${remote_dns#*#}" ;;
+	\[*\]:*) remote_ip="${remote_dns%:*}"; remote_port="${remote_dns##*:}" ;;
 	*.*.*.*:*) remote_ip="${remote_dns%:*}"; remote_port="${remote_dns##*:}" ;;
 esac
+case "$remote_ip" in \[*\]) remote_ip="${remote_ip#\[}"; remote_ip="${remote_ip%\]}" ;; esac
 case "$remote_port" in ''|*[!0-9]*) remote_port=53 ;; esac
+remote_address="$remote_ip"
+case "$remote_ip" in *:*) remote_address="[$remote_ip]" ;; esac
 
 case "$remote_proto" in
 	udp)
@@ -1193,27 +1334,36 @@ case "$remote_proto" in
 		fi
 		;;
 	tcp)
-		remote_server="\"address\":\"tcp://$remote_ip:$remote_port\""
+		remote_server="\"address\":\"tcp://$remote_address:$remote_port\""
 		;;
 	*) echo 'پروتکل DNS بالادستی پشتیبانی نمی‌شود.' >&2; exit 1 ;;
 esac
-[ -n "$remote_ecs" ] && remote_server="$remote_server,\"clientIp\":\"$(json_escape "$remote_ecs")\""
-remote_server="{\"tag\":\"dns-remote\",$remote_server,\"queryStrategy\":\"$remote_qs\"}"
+remote_query_filters="\"queryStrategy\":\"$remote_qs\",\"unexpectedIPs\":[\"$ZGZ_POISON_V4\"]"
+bootstrap_options="$remote_server,$remote_query_filters"
+remote_options="$remote_query_filters"
+[ -z "$remote_ecs" ] || remote_options="\"clientIp\":\"$(json_escape "$remote_ecs")\",$remote_options"
+remote_server="{\"tag\":\"dns-remote\",$remote_server,$remote_options}"
 
 # Domain Override, one "name address" pair per line.
 cfg dns_hosts '' | tr '\r' '\n' | while read -r _hn _ha _rest; do
 	[ -n "$_hn" ] && [ -n "$_ha" ] || continue
 	printf '%s\t%s\n' "$_hn" "$_ha"
 done > "$ZGZ_RUN/dns_hosts.tsv" 2>/dev/null || true
+meedc_override=0
 while IFS="	" read -r _hn _ha; do
+	case "$_hn" in
+		[Mm][Ee][Ee][Dd][Cc].[Nn][Ee][Tt]) _hn=meedc.net; meedc_override=1 ;;
+	esac
 	[ -n "$_hn" ] && add_host "$_hn" "$_ha"
 done < "$ZGZ_RUN/dns_hosts.tsv"
 rm -f "$ZGZ_RUN/dns_hosts.tsv"
+# The portal frontend accepts meedc.net over TLS and redirects it to www.meedc.ir.
+[ "$meedc_override" = 1 ] || add_host meedc.net 78.38.228.130
 
 # What the Direct DNS answers for: the names that go straight out, and the
 # names of every node this configuration dials - its own, its pre-proxy's,
 # and those of the Access Control rules.
-node_names="$(printf '%s\n%s\n%s\n%s\n%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" |
+node_names="$(printf '%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" "$balancing_outbounds" |
 	grep -oE '"(address|endpoint)":"[^"]*"' | sed 's/^"[a-z]*":"//; s/"$//' |
 	sed 's/:[0-9]*$//' | grep '[a-zA-Z]' | grep -v -e '^\[' -e ':' | sort -u |
 	awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
@@ -1226,26 +1376,72 @@ if [ -s "$ZGZ_ETC/bridge.json" ]; then
 		awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
 	[ -n "$_ovn" ] && node_names="${node_names:+$node_names,}$_ovn"
 fi
+node_dns_server() {
+	local endpoint="$1" per_node="${2:-0}" scheme=udp authority host port= tail= uri
+	case "$endpoint" in
+		udp://*|tcp://*|https://*) scheme="${endpoint%%://*}"; endpoint="${endpoint#*://}" ;;
+		*://*)
+			[ "$per_node" = 1 ] || return 1
+			printf '"address":"%s"' "$(json_escape "$endpoint")"
+			return 0
+			;;
+	esac
+	authority="${endpoint%%/*}"
+	tail="${endpoint#"$authority"}"
+	[ "$scheme" = https ] || [ -z "$tail" ] || return 1
+	host="$authority"
+	case "$authority" in
+		\[*\]:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
+		*:*:*) ;;
+		*:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
+	esac
+	case "$host" in \[*\]) host="${host#\[}"; host="${host%\]}" ;; esac
+	if ! dns_ip_literal "$host"; then
+		# Keep hostname-based resolvers explicitly configured on a node.
+		[ "$per_node" = 1 ] || return 1
+		case "$host" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+	fi
+	if [ -n "$port" ]; then
+		case "$port" in *[!0-9]*) return 1 ;; esac
+		[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
+		port="$(printf '%s\n' "$port" | sed 's/^0*//')"
+	fi
+	if [ "$scheme" = udp ]; then
+		printf '"address":"%s","port":%s' "$host" "${port:-53}"
+	else
+		uri="$host"
+		case "$host" in *:*) uri="[$host]" ;; esac
+		printf '"address":"%s"' "$(json_escape "$scheme://$uri${port:+:$port}$tail")"
+	fi
+}
+
 # The nodes' own names go to the direct resolver - or to the one the DNS tab
 # names for them, every node's, a subscription's included, straight out.
 direct_names=""
 node_dns="$(cfg node_dns '')"
-# Only an address: a name would have to be looked up first, and before the
-# tunnel is up there is nothing to look it up with.
-_ndh="$(printf '%s' "$node_dns" | sed -e 's#^[a-z]*://##' -e 's#/.*##' -e 's#^\[\(.*\)\].*#\1#' -e 's#:[0-9]*$##')"
-case "$_ndh" in
-	*[g-zG-Z]*)
-		warn "Node address DNS '$node_dns' is not an IP address - the Direct DNS is used instead"
-		node_dns=""
-		;;
-esac
-[ -n "$node_dns" ] || direct_names="$node_names"
+node_dns_options=""
+if [ -n "$node_dns" ] && ! node_dns_options="$(node_dns_server "$node_dns")"; then
+	warn "Invalid node address DNS '$node_dns' - the Direct DNS is used instead"
+fi
+[ -n "$node_dns_options" ] || direct_names="$node_names"
 [ -n "$direct_domains" ] && direct_names="${direct_names:+$direct_names,}$direct_domains"
 [ -n "$shunt_direct_names" ] && direct_names="${direct_names:+$direct_names,}$shunt_direct_names"
-[ "$route_ir" = "1" ] && direct_names="${direct_names:+$direct_names,}\"geosite:ir\""
+for country in $route_countries; do
+	direct_names="${direct_names:+$direct_names,}\"geosite:$(direct_country_geosite "$country")\""
+done
 
 if [ "$dd_proto" = "tcp" ]; then
 	direct_server="\"address\":\"tcp://$dd_addr:$dd_port\""
+elif [ "$(cfg direct_dns_protocol '')" = udp ] && [ "$(cfg_bool direct_dns_native_udp 0)" = 1 ]; then
+	# The core's local UDP socket does not carry Zirgozar's bypass mark.
+	[ "$dd_port" -eq 53 ] 2>/dev/null || config_error 'Xray local UDP DNS requires port 53.'
+	_udp_host="$dd_addr"
+	case "$_udp_host" in
+		\[*\]) ;;
+		*:*) _udp_host="[$_udp_host]" ;;
+	esac
+	dd_port=53
+	direct_server="\"address\":\"udp+local://$_udp_host:$dd_port\""
 else
 	direct_server="\"address\":\"$dd_addr\",\"port\":$dd_port"
 fi
@@ -1257,40 +1453,21 @@ dns_servers=""
 # straight out like the direct resolver's. "udp://ip[:port]", "tcp://..." and
 # "https://..." as Xray reads them; a bare address is UDP.
 node_dns_one() {
-	local res host
+	local res host options
 	res="$(uci -q get "zirgozar.$1.dns_resolver" 2>/dev/null)" || res=""
 	[ -n "$res" ] || return 0
 	host="$(section_links "$1" 2>/dev/null | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | head -1 | cut -f4)"
 	case "$host" in *[a-zA-Z]*) : ;; *) return 0 ;; esac
 	case "$host" in *:*) return 0 ;; esac
+	options="$(node_dns_server "$res" 1)" || { warn "Invalid DNS resolver '$res' for node $1"; return 0; }
 	node_dns_n=$((node_dns_n + 1))
-	case "$res" in
-		udp://*)
-			_nr="${res#udp://}"
-			_np=53
-			case "$_nr" in *:*) _np="${_nr##*:}"; _nr="${_nr%:*}" ;; esac
-			_ns="\"address\":\"$(json_escape "$_nr")\",\"port\":$_np"
-			;;
-		*://*) _ns="\"address\":\"$(json_escape "$res")\"" ;;
-		*) _ns="\"address\":\"$(json_escape "$res")\",\"port\":53" ;;
-	esac
-	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-node$node_dns_n\",$_ns,\"domains\":[\"full:$(json_escape "$host")\"],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
+	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-node$node_dns_n\",$options,\"domains\":[\"full:$(json_escape "$host")\"],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
 	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-node$node_dns_n\"],\"outboundTag\":\"direct\"}${rules:+,$rules}"
 	return 0
 }
 node_dns_n=0
-if [ -n "$node_dns" ] && [ -n "$node_names" ]; then
-	case "$node_dns" in
-		udp://*)
-			_nr="${node_dns#udp://}"
-			_np=53
-			case "$_nr" in *:*) _np="${_nr##*:}"; _nr="${_nr%:*}" ;; esac
-			_ns="\"address\":\"$(json_escape "$_nr")\",\"port\":$_np"
-			;;
-		*://*) _ns="\"address\":\"$(json_escape "$node_dns")\"" ;;
-		*) _ns="\"address\":\"$(json_escape "$node_dns")\",\"port\":53" ;;
-	esac
-	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-nodes\",$_ns,\"domains\":[$node_names],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
+if [ -n "$node_dns_options" ] && [ -n "$node_names" ]; then
+	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-nodes\",$node_dns_options,\"domains\":[$node_names],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
 	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-nodes\"],\"outboundTag\":\"direct\"}${rules:+,$rules}"
 fi
 for _nsid in $(uci -q -X show zirgozar 2>/dev/null | sed -n 's/^zirgozar\.\([A-Za-z0-9_]*\)=node$/\1/p'); do
@@ -1306,7 +1483,13 @@ if bridge_is_aether; then
 		grep -E '^[A-Za-z0-9.-]+$' | grep '[a-zA-Z]' | sort -u |
 		awk 'NF { printf ",\"full:%s\"", $0 }')"
 	_ab_names="$_ab_names$_ab_extra"
-	_ab_server="$(printf '%s\n' "$remote_server" | sed 's/"tag":"dns-remote"/"tag":"dns-aether-bootstrap"/' |
+	# Bootstrap leaves by the entry before the tunnel is available. Plain
+	# remote DNS is suitable inside the tunnel, but must not be copied here.
+	case "$remote_proto" in
+		udp|tcp) _ab_source="{\"tag\":\"dns-aether-bootstrap\",\"address\":\"https://1.1.1.1/dns-query\",$remote_query_filters}" ;;
+		*) _ab_source="{\"tag\":\"dns-aether-bootstrap\",$bootstrap_options}" ;;
+	esac
+	_ab_server="$(printf '%s\n' "$_ab_source" |
 		awk -v names="$_ab_names" '{ sub(/}$/, ",\"domains\":[" names "],\"skipFallback\":true,\"finalQuery\":true}"); print }')"
 	dns_servers="${dns_servers:+$dns_servers,}$_ab_server"
 	_ab_via="$_aether_out"
@@ -1316,6 +1499,13 @@ if bridge_is_aether; then
 	 dns_tls_out="$dns_tls_out$_ab_tls"
 	fi
 	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-aether-bootstrap\"],\"outboundTag\":\"$_ab_via\"}${rules:+,$rules}"
+
+	# Tor and Psiphon expose a TCP-only SOCKS exit in only/chain mode.
+	# The encrypted bootstrap resolver above remains independent of the exit.
+	if [ "$remote_proto" = udp ] && [ "$(cfg remote_dns_detour remote)" != direct ] &&
+		grep -Eq '"(tor|psiphon)"[[:space:]]*:[[:space:]]*"(only|chain)"' "$ZGZ_ETC/bridge.json"; then
+		remote_server="{\"tag\":\"dns-remote\",\"address\":\"tcp://$remote_address:$remote_port\",$remote_options}"
+	fi
 fi
 if [ -n "$direct_names" ]; then
 	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-direct\",$direct_server,\"domains\":[$direct_names],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
@@ -1371,7 +1561,7 @@ cat <<EOF
     }${poison_inbound}${redir_inbound},
     {
       "tag": "dns-in",
-      "listen": "0.0.0.0",
+      "listen": "$dns_listen",
       "port": ${dns_port},
       "protocol": "dokodemo-door",
       "settings": { "address": "${remote_ip}", "port": 53, "network": "tcp,udp" }
@@ -1393,7 +1583,7 @@ ${shunt_outbounds}
 ${chain_outs}
     $_aether_entry
     $dns_tls_out
-    { "tag": "direct", "protocol": "freedom", "settings": { "domainStrategy": "UseIP" }, "streamSettings": { "sockopt": { "mark": ${ZGZ_OUT_MARK} } } },
+    { "tag": "direct", "protocol": "freedom", "settings": { "domainStrategy": "UseIP"${freedom_close}${freedom_firewall} }, "streamSettings": { "sockopt": { "mark": ${ZGZ_OUT_MARK} } } },
     { "tag": "dns-out", "protocol": "dns", "streamSettings": { "sockopt": { "mark": ${ZGZ_OUT_MARK} } } },
     { "tag": "block", "protocol": "blackhole" }
   ],
@@ -1403,7 +1593,7 @@ ${chain_outs}
     "servers": [ ${dns_servers} ],
     "queryStrategy": "UseIP",
     "disableFallbackIfMatch": true,
-    "disableCache": false
+    "disableCache": false${dns_skip_hosts}
   },
   "routing": {
     "domainStrategy": "${domain_strategy}"${domain_matcher},

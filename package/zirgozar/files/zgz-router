@@ -24,6 +24,7 @@ DNSMASQ='dhcp.@dnsmasq[0]'
 # What this program added, as opposed to what was there before it. Only these
 # are ever taken out again: an exception the reader made by hand is theirs.
 APPLIED="$ZGZ_ETC/rebind.applied"
+REBIND_DEFAULTS=/usr/share/zirgozar/rebind-domains
 
 NTP_SERVERS="ntp.day.ir ntp.faraborddi.com ntp.time.ir"
 TZ_VALUE='<+0330>-3:30'
@@ -37,7 +38,8 @@ in_list() {
 }
 
 cmd_rebind() {
-	_want="$(uci -q get zirgozar.config.rebind_domain 2>/dev/null)" || _want=""
+	[ -s "$REBIND_DEFAULTS" ] || return 1
+	_want="$(tr '\n' ' ' < "$REBIND_DEFAULTS") $(uci -q get zirgozar.config.rebind_domain 2>/dev/null || true)"
 	_have="$(uci -q get "$DNSMASQ.rebind_domain" 2>/dev/null)" || _have=""
 	_ours="$(cat "$APPLIED" 2>/dev/null | tr '\n' ' ')"
 	_changed=0
@@ -56,6 +58,7 @@ cmd_rebind() {
 	for _d in $_want; do
 		if ! in_list "$_d" "$_have"; then
 			uci -q add_list "$DNSMASQ.rebind_domain=$_d"
+			_have="$_have $_d"
 			_changed=1
 			in_list "$_d" "$_keep" || _keep="$_keep $_d"
 		fi
@@ -71,6 +74,18 @@ cmd_rebind() {
 	fi
 	return 0
 }
+
+cmd_migrate_xray_path() (
+	local savedir engine path dir
+	savedir="$(mktemp -d "$ZGZ_RUN/xray-uci.XXXXXX")" || exit 1
+	trap 'rm -f "$savedir/zirgozar"; rmdir "$savedir"' EXIT
+	engine="$(uci -q -t "$savedir" get zirgozar.config.core_engine)" || engine=''
+	path="$(uci -q -t "$savedir" get zirgozar.config.core_xray)" || exit 0
+	dir="$(uci -q -t "$savedir" get zirgozar.config.core_dir)" || dir=''
+	legacy_patterniha_path "${engine:-xray}" "$path" "${dir:-$ZGZ_OWN_DIR}" || exit 0
+	uci -q -t "$savedir" delete zirgozar.config.core_xray &&
+		uci -q -t "$savedir" commit zirgozar
+)
 
 cmd_clock() {
 	uci -q get system.ntp >/dev/null 2>&1 || uci -q set system.ntp=timeserver
@@ -135,6 +150,8 @@ cron_time() {
 cmd_schedule_sync() {
 	[ -f "$CRONTAB" ] || touch "$CRONTAB" 2>/dev/null || return 0
 	grep -v 'zgz-router schedule' "$CRONTAB" > "$CRONTAB.zgz" 2>/dev/null || true
+	# Interface health is independent of whether the tunnel is enabled.
+	echo "*/5 * * * * $ZGZ_LIB/zgz-router schedule rpc >/dev/null 2>&1" >> "$CRONTAB.zgz"
 	if [ "$(cfg_bool enabled 0)" = "1" ]; then
 		if [ "$(cfg_bool start_daemon 1)" = "1" ]; then
 			_hi="$(cfg health_interval 3)"
@@ -218,6 +235,9 @@ cmd_schedule_sync() {
 
 cmd_schedule() {
 	case "${1:-}" in
+		rpc)
+			"$ZGZ_LIB/zgz-rpc" watch
+			;;
 		health)
 			"$ZGZ_LIB/zgz-refresh" health
 			;;
@@ -668,6 +688,7 @@ case "${1:-}" in
 	backup)   cmd_backup ;;
 	restore)  cmd_restore ;;
 	rebind)   cmd_rebind ;;
+	migrate-xray-path) cmd_migrate_xray_path ;;
 	dnsmove)  cmd_dnsmove ;;
 	quicmove) cmd_quicmove ;;
 	tcpmove)  cmd_tcpmove ;;
@@ -676,5 +697,5 @@ case "${1:-}" in
 	timesync) cmd_timesync ;;
 	hymove)   cmd_hymove ;;
 	schedule) cmd_schedule "${2:-}" "${3:-}" ;;
-	*) echo "usage: $0 reset|backup|restore|rebind|dnsmove|quicmove|tcpmove|defmove|clock|timesync|schedule sync|stop|start|restart|geo|sub <section>" >&2; exit 1 ;;
+	*) echo "usage: $0 reset|backup|restore|rebind|migrate-xray-path|dnsmove|quicmove|tcpmove|defmove|clock|timesync|schedule sync|stop|start|restart|geo|sub <section>" >&2; exit 1 ;;
 esac

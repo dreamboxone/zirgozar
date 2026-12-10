@@ -40,8 +40,8 @@ mkdir -p "$ZGZ_RUN" "$ZGZ_ETC" 2>/dev/null || true
 # keeps that answer for a while after it is switched on, and the address sits
 # inside 10.0.0.0/8, which the firewall treats as this network and leaves
 # alone - so the site stays dead until the device forgets it. Connections to
-# these go to an inbound of their own instead, which replaces the address with
-# the name found in the connection and sends it on like anything else.
+# these go to an inbound of their own. If the core recovers a name, it can
+# replace the address and route normally. Otherwise the connection is blocked.
 ZGZ_POISON_V4="10.10.34.0/24"
 poison_port() {
 	echo $(( $(cfg tproxy_port 1082) + 2 ))
@@ -232,12 +232,47 @@ cfg() {
 	return 0
 }
 
+# Share the same memory ceiling between probes and the configuration form.
+probe_parallel_limit() {
+	local limit
+	limit="$(awk '
+		$1 == "MemTotal:" { kib = $2; exit }
+		END {
+			if (kib <= 32768) print 3
+			else if (kib <= 65536) print 5
+			else if (kib <= 131072) print 10
+			else if (kib <= 262144) print 20
+			else if (kib <= 524288) print 50
+			else print 100
+		}
+	' "${1:-/proc/meminfo}" 2>/dev/null)" || limit=3
+	printf '%s\n' "$limit"
+}
+
 cfg_bool() {
 	case "$(cfg "$1" "$2")" in
 		1|on|true|yes|enabled) echo 1 ;;
 		*) echo 0 ;;
 	esac
 	return 0
+}
+
+# Independent switches preserve existing Iran-only installations.
+direct_countries() {
+	local country
+	for country in ir ru cn; do
+		[ "$(cfg_bool "route_$country" 0)" != 1 ] || printf '%s\n' "$country"
+	done
+	return 0
+}
+
+# Russia is named category-ru in the default domain database.
+direct_country_geosite() {
+	case "$1" in
+		ru) printf 'category-ru\n' ;;
+		ir|cn) printf '%s\n' "$1" ;;
+		*) return 1 ;;
+	esac
 }
 
 # Strict DNS ports are handled before geographical and per-device routing.
@@ -271,36 +306,181 @@ zgz_version() {
 # accepts wins. An older core that cannot read a modern REALITY or xhttp
 # stanza is exactly what a version check would wave through, and it would
 # then fail at the only moment that matters.
-# patterniha's build - see zgz-cores - is one more Xray among them, offered
-# every configuration like the others.
+# The ordinary pool contains only the official Xray binaries.
 xray_paths() {
-	echo "$ZGZ_OWN_DIR/xray /usr/bin/xray /usr/local/bin/xray $(core_dir)/xray-patterniha"
+	local dir
+	dir="$(core_dir)"
+	[ "$dir" = "$ZGZ_OWN_DIR" ] || printf '%s\n' "$dir/xray"
+	printf '%s\n' "$ZGZ_OWN_DIR/xray" /usr/bin/xray /usr/local/bin/xray
 	return 0
 }
 
-# The Xray the settings insist on: the path on the Update page, or
-# patterniha's build when the Active core names it - and then whichever is
-# newest only if it is not there.
-xray_preferred() {
-	_xp="$(cfg core_xray '')"
-	if [ -z "$_xp" ] && [ "$(cfg core_engine xray)" = "xray-patterniha" ]; then
-		_xp="$(core_dir)/xray-patterniha"
+# Check availability without launching a core.
+xray_executable() {
+	local configured path
+	configured="$(xray_preferred "${1:-}")"
+	if [ -f "$configured" ] && [ -x "$configured" ]; then
+		printf '%s\n' "$configured"
+		return 0
 	fi
-	echo "$_xp"
-	return 0
+	for path in $(xray_paths); do
+		[ -f "$path" ] && [ -x "$path" ] || continue
+		printf '%s\n' "$path"
+		return 0
+	done
+	return 1
+}
+
+require_client_xray() {
+	{ xray_executable >/dev/null || patterniha_installed; } && return 0
+	say_status failed
+	log "Xray is required to start the tunnel. Install it on the App Update page."
+	return 1
+}
+
+legacy_patterniha_path() {
+	[ "$1" = xray ] || return 1
+	[ "$2" = "${3%/}/xray-patterniha" ]
+}
+
+patterniha_path() {
+	printf '%s/xray-patterniha\n' "$(core_dir)"
+}
+
+patterniha_installed() {
+	local path
+	path="$(patterniha_path)"
+	if [ -f "$path" ] && [ -x "$path" ]; then
+		return 0
+	fi
+	return 1
+}
+
+patterniha_selected() {
+	[ "$(cfg core_engine xray)" = xray-patterniha ] || return 1
+	patterniha_installed
+}
+
+# Keep custom official paths and honor the explicit fork selection.
+xray_preferred() {
+	local path
+	if [ "${1:-}" != official ] && patterniha_selected; then
+		patterniha_path
+		return
+	fi
+	path="$(cfg core_xray '')"
+	case "$path" in */xray-patterniha|xray-patterniha) path='' ;; esac
+	printf '%s\n' "$path"
+}
+
+# If official Xray rejects one of these outbounds, the fork can provide
+# compatibility for its transport. Ordinary routing does not use this fallback.
+patterniha_compatible_outbound() {
+	ucode -e '
+		import { readfile } from "fs";
+		let cfg = json(readfile(ARGV[0]));
+		for (let o in cfg.outbounds ?? []) {
+			let security = o.streamSettings?.security ?? "none";
+			if (o.protocol == "masque" ||
+			    ((o.protocol == "vless" || o.protocol == "trojan") && (security == "none" || security == "")))
+				exit(0);
+		}
+		exit(1);
+	' "$1" 2>/dev/null
+}
+
+valid_dial_mode() {
+	[ -n "$1" ] || return 0
+	CHECK_DIAL_MODE="$1" awk -v CHECK_DIAL_MODE="$1" -f "$ZGZ_LIB/zgz-parse" </dev/null
+}
+
+finalmask_pattern_min() {
+	grep -qE '"(paddings|yggdrasil|alphabet|dataChannel|paddingChannel|protocolVersion)"[[:space:]]*:' "$1" || return 0
+	ucode -e '
+		import { readfile } from "fs";
+		let cfg = json(readfile(ARGV[0])), padding = false, newer = false;
+		for (let direction in ["inbounds", "outbounds"])
+			for (let endpoint in cfg[direction] ?? []) {
+				let mask = endpoint.streamSettings?.finalmask;
+				for (let family in ["tcp", "tcp4", "tcp6", "udp", "udp4", "udp6"])
+					for (let item in mask?.[family] ?? []) {
+						if (item.type == "xmc") {
+								if (item.settings?.dataChannel != null || item.settings?.paddingChannel != null ||
+								    item.settings?.protocolVersion != null) { print("26.11.30"); exit(0); }
+								if (item.settings?.yggdrasil != null) newer = true;
+							if (item.settings?.paddings != null) padding = true;
+						}
+						if (item.type == "xdns")
+							for (let domain in item.settings?.domains ?? [])
+									if (domain.alphabet != null) newer = true;
+					}
+			}
+		if (newer) print("26.11.23");
+		else if (padding) print("26.11.22");
+	' "$1"
+}
+
+xray_flatten_config() {
+	local config="$1" mode="${2:-}" flat rc=0
+	grep -qE '"(vnext|servers|mux|multiplex|echOutbound)"[[:space:]]*:' "$config" || return 0
+	flat="$(mktemp "$config.flat.XXXXXX")" || return 1
+	ZGZ_ECH_MARK="${ZGZ_OUT_MARK:-255}" LC_ALL=C awk -v XCONFIG="${mode:-compat}" -f "$ZGZ_LIB/zgz-parse" "$config" > "$flat" || rc=$?
+	if [ "$rc" = 0 ]; then
+		mv -f "$flat" "$config" && return 0
+		rc=1
+	fi
+	rm -f "$flat"
+	[ "$rc" = 3 ]
+}
+
+xray_config_for() {
+	local config="$1" program="$2" mode=""
+	if [ -n "$program" ] && grep -qE '"mux"[[:space:]]*:' "$config" &&
+		core_version_cached "$program" | awk -F. 'NR == 1 { ok = $1 > 26 || ($1 == 26 && ($2 > 11 || ($2 == 11 && $3+0 >= 30))) } END { exit !ok }'; then
+		mode=modern
+	fi
+	xray_flatten_config "$config" "$mode"
 }
 
 find_xray() {
 	_cfg="$1"
+	[ -z "$_cfg" ] || xray_flatten_config "$_cfg" || return 1
 	_pref="$(xray_preferred)"
 	_xpool="$_pref $(xray_by_version)"
+	_pattern_min=''
+	if [ -s "$_cfg" ]; then
+		if grep -q '"skipHostsWhenFakeEnable"[[:space:]]*:[[:space:]]*true' "$_cfg"; then _pattern_min=26.11.9; fi
+		if grep -q '"close"[[:space:]]*:[[:space:]]*{' "$_cfg"; then _pattern_min=26.11.12; fi
+		if grep -qE '"(tcpHandshakeTimeout|tlsHandshakeTimeout|tcpKeepAliveCount|successDefinition|tcp4|tcp6|udp4|udp6|removeHeaderSpace)"|"(failedDialFallbackDialerProxy|noResponseFallbackDialerProxy|noIPFallbackDialerProxy)"|"dialMode"[[:space:]]*:[[:space:]]*"[^"]*oob[46]\.' "$_cfg"; then _pattern_min=26.11.20; fi
+		if grep -qE '"passPrimaryConnAddress"[[:space:]]*:[[:space:]]*true|"type"[[:space:]]*:[[:space:]]*"borrow"' "$_cfg"; then _pattern_min=26.11.21; fi
+		if grep -qE '"assuranceFirstInterleave"[[:space:]]*:[[:space:]]*true|"type"[[:space:]]*:[[:space:]]*"proxy-protocol"|"firewall"[[:space:]]*:[[:space:]]*\[|"address"[[:space:]]*:[[:space:]]*"udp\+local://' "$_cfg"; then _pattern_min=26.11.22; fi
+		local _mask_min
+		_mask_min="$(finalmask_pattern_min "$_cfg")" || return 1
+		_pattern_min="${_mask_min:-$_pattern_min}"
+		if grep -qE '"dialMode"[[:space:]]*:[[:space:]]*"([^"]*;)?ttl[46]?\.' "$_cfg"; then _pattern_min=26.11.30; fi
+	fi
+	if [ -n "$_pattern_min" ]; then
+		_xpool="$(patterniha_path)"
+		if [ ! -x "$_xpool" ] || ! core_version_cached "$_xpool" | awk -F. -v want="$_pattern_min" '
+			BEGIN { split(want, v, ".") }
+			{ for (i = 1; i <= 3; i++) { if ($i + 0 > v[i]) exit 0; if ($i + 0 < v[i]) exit 1 }; exit 0 }
+			END { if (NR == 0) exit 1 }
+		'; then
+			warn "These settings require Xray-patterniha $_pattern_min or newer. Update it on the App Update page."
+			return 1
+		fi
+	fi
 	if [ -s "$_cfg" ] && grep -q '"tag"[[:space:]]*:[[:space:]]*"aether-entry"' "$_cfg"; then
-		_xpool="$(core_dir)/xray-patterniha"
+		_xpool="$(patterniha_path)"
 		if [ ! -x "$_xpool" ]; then
 			say_message 'Aether entry settings require Xray-patterniha. Install it on the App Update page.'
 			warn 'Aether entry settings require Xray-patterniha. Install it on the App Update page.'
 			return 1
 		fi
+	elif [ -s "$_cfg" ] && [ -z "$_pattern_min" ] &&
+	   ! patterniha_selected && patterniha_installed &&
+	   patterniha_compatible_outbound "$_cfg"; then
+		_xpool="$_xpool $(patterniha_path)"
 	fi
 	# The configuration is offered to the core exactly as the service will run
 	# it, and that includes telling it where geoip.dat and geosite.dat are.
@@ -344,6 +524,7 @@ find_xray() {
 				fi
 				continue
 			fi
+			xray_config_for "$_cfg" "$_x" || return 1
 		else
 			"$_x" version >/dev/null 2>&1 || continue
 		fi
@@ -389,9 +570,11 @@ core_engine() {
 # the other: the official client carries it, beside either engine, so that
 # every directive of a profile works - see ovpn_conf in zgz-parse.
 wanted_engine() {
+	if [ "$(bridge_type)" = xray-profile ]; then echo xray; return 0; fi
+	if sb15_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	_we="$(core_engine)"
 	if bridge_is_aether && [ -z "$(aether_via)" ] &&
-	   { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ]; }; then
+	   { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ] || [ -n "$(aether_entry_timeout)" ]; }; then
 		echo xray; return 0
 	fi
 	if [ "$_we" = "xray" ] && [ -s "$ZGZ_ETC/bridge.json" ] && ! bridge_is_warp && ! bridge_is_ovpn && ! bridge_is_aether && ! bridge_is_l2tp && ! bridge_is_ppp && ! bridge_is_ikev2 && ! bridge_is_own &&
@@ -412,8 +595,10 @@ wanted_engine() {
 			xray) case "$_wp" in vless|vmess|trojan|shadowsocks|socks|http) _we=xray ;; esac ;;
 		esac
 	fi
-	# WARP over MASQUE is Xray's alone: sing-box has no such outbound.
-	if [ "$_we" = "singbox" ] && grep -q '"protocol":"masque"' "$ZGZ_BEST" 2>/dev/null; then
+	# A native MASQUE import keeps its own schema for the selected sing-box.
+	# WARP registrations generated for Xray still need Xray's transport.
+	if [ "$_we" = "singbox" ] && grep -q '"protocol":"masque"' "$ZGZ_BEST" 2>/dev/null &&
+	   ! grep -q '"sbNative"[[:space:]]*:' "$ZGZ_BEST" 2>/dev/null; then
 		_we=xray
 	fi
 	# A SOCKS node set to carry UDP over TCP: Xray would connect it, and send
@@ -449,7 +634,7 @@ bridge_is_ovpn() {
 # (Mihomo) and Shadowsocks through shadowsocks-rust.
 bridge_is_own() {
 	case "$(bridge_type)" in
-		ssr|ssrust|mieru|shadowquic|trusttunnel) return 0 ;;
+		ssr|ssrust|mieru|shadowquic|trusttunnel|xray-profile) return 0 ;;
 	esac
 	return 1
 }
@@ -519,6 +704,18 @@ aether_entry_setting() {
 	ucode -e 'import { readfile } from "fs"; let x=json(readfile(ARGV[0])); let v=x[ARGV[1]]; if (type(v)=="string") printf("%s",v);' "$ZGZ_ETC/bridge.json" "$1" 2>/dev/null
 }
 
+aether_entry_timeout() {
+	ucode -e 'import { readfile } from "fs";
+		let a = json(readfile(ARGV[0]));
+		let t = a.tut ?? "";
+		if (!match(t, /^[0-9]+$/) || int(t) <= 0 || int(t) > 2147483647) exit(0);
+		let masque = a.protocol in ["masque", "mim", "wg-over-masque"];
+		if (a.tor == "only" || a.psiphon == "only" ||
+		    (masque && (a.transport == "h2" || a.tor == "reverse" || a.psiphon == "reverse")))
+			print(int(t));
+	' "$ZGZ_ETC/bridge.json" 2>/dev/null
+}
+
 # The node an OpenVPN node is reached through, if any: its own pre-proxy,
 # written into the record by node_records, or else the one every node dials
 # through. zgz-mkconfig offers OpenVPN a SOCKS port that leaves by it, and
@@ -543,6 +740,8 @@ bridge_wanted() {
 	bridge_is_l2tp && return 0
 	bridge_is_ppp && return 0
 	bridge_is_ikev2 && return 0
+	if [ "$(bridge_type)" = trusttunnel ] && [ "${1:-$(active_engine)}" = singbox ] &&
+	   sb_is_lx "$(engine_singbox_path)"; then return 1; fi
 	bridge_is_own && return 0
 	[ "${1:-$(active_engine)}" = "xray" ] && return 0
 	return 1
@@ -575,16 +774,85 @@ core_title() {
 
 # Xray's configuration on stdin, sing-box's on stdout. What could not be
 # carried over is said on stderr, one line each, and ends up in the log.
+sb_lx_config() {
+	ucode -e '
+		let raw=ARGV[0], lx=raw ? json(raw) : {};
+		if (type(lx)!="object") die("sing-box-lx options must be a JSON object\n");
+		let list=(v)=>filter(split(v,/[, \t\r\n]+/), s=>length(s)>0);
+		if (ARGV[1] || ARGV[2] || ARGV[3] || ARGV[4]) {
+			let old=lx.quic_sniff_decoy;
+			lx.quic_sniff_decoy=type(old)=="object" ? old : {mode:type(old)=="string" ? old : (old ? "all" : "off")};
+			if (ARGV[1]) lx.quic_sniff_decoy.mode=ARGV[1];
+			if (ARGV[4]) lx.quic_sniff_decoy.send=ARGV[4];
+			if (ARGV[2]) lx.quic_sniff_decoy.outbound_type=list(ARGV[2]);
+			if (ARGV[3]) lx.quic_sniff_decoy.detour_type=list(ARGV[3]);
+		}
+		if (ARGV[5] || ARGV[6]) {
+			if (type(lx.detour) == "object") {
+				if (ARGV[5]) lx.detour.mtu_align=ARGV[5];
+				if (ARGV[6]) lx.detour.except_outbounds=list(ARGV[6]);
+			} else {
+				let old=lx.mtu_align;
+				lx.mtu_align=type(old)=="object" ? old : {mode:old || "clamp"};
+				if (ARGV[5]) lx.mtu_align.mode=ARGV[5];
+				if (ARGV[6]) lx.mtu_align.except=list(ARGV[6]);
+			}
+		}
+		if (ARGV[7]) lx.masque={...(lx.masque ?? {}),idle_timeout:ARGV[7]};
+		if (ARGV[8]) lx.trusttunnel={...(lx.trusttunnel ?? {}),idle_timeout:ARGV[8]};
+		if (ARGV[9] == "off") lx.detour=false;
+		else if (ARGV[9] == "on" || ARGV[10]) {
+			if (type(lx.detour) != "object") lx.detour={};
+			if (ARGV[10]) lx.detour.strip=ARGV[10] == "on";
+		}
+		printf("%J",lx);
+	' "$(cfg singbox_lx_options '')" "$(cfg lx_decoy_mode '')" \
+		"$(cfg lx_decoy_outbound '')" "$(cfg lx_decoy_detour '')" "$(cfg lx_decoy_send '')" \
+		"$(cfg lx_mtu_mode '')" "$(cfg lx_mtu_except '')" \
+		"$(cfg lx_masque_idle '')" "$(cfg lx_trusttunnel_idle '')" \
+		"$(cfg lx_detour_mode '')" "$(cfg lx_detour_strip '')"
+}
+
+sb_is_lx() {
+	core_version_cached "$1" | grep -q -- '-lx\.'
+}
+
+sb15_required() {
+	grep -Eq '"protocol"[[:space:]]*:[[:space:]]*"tailcat"|"sbHTTPAdvanced"[[:space:]]*:[[:space:]]*true' "$1" 2>/dev/null
+}
+
+sb15_available() {
+	[ -x "$1" ] || return 1
+	core_version_cached "$1" | awk -F'[.-]' '
+		/-lx\./ { exit 1 }
+		{ ok = ($1 + 0 > 1 || ($1 + 0 == 1 && $2 + 0 >= 15))
+		  if ($1 == 1 && $2 == 15 && $3 == 0 && $4 == "alpha" && $5 + 0 < 8) ok = 0 }
+		END { exit !ok }'
+}
+
 sbconfig() {
 	_sb_level="$(cfg loglevel warning)"
 	_sb_pin=""
 	sb_certpin "$(engine_singbox_path)" && _sb_pin=1
+	_sb_lx=""
+	sb_is_lx "$(engine_singbox_path)" && _sb_lx=1
+	_sb_lxlegacy=""
+	case "$(core_version_cached "$(engine_singbox_path)")" in 1.15.0-lx.1-rc.1) _sb_lxlegacy=1 ;; esac
+	# Keep saved LX preferences, but never pass them to an official sing-box.
+	# A protocol that requires LX is still checked by the engine selection
+	# and configuration validation paths.
+	_sb_options='{}'
+	if [ "$_sb_lx" = "1" ]; then
+		_sb_options="$(sb_lx_config)" || return 1
+	fi
+	_sb_official15=""
+	sb15_available "$(engine_singbox_path)" && _sb_official15=1
 	[ "$(cfg_bool log_node 1)" = "1" ] || _sb_level=none
 	ucode "$ZGZ_LIB/zgz-sbconfig" \
 		geoview="$(geoview_path)" geodir="$(geo_dir 2>/dev/null)" \
 		rsdir="$ZGZ_RUN/rs" api="$(cfg api_port 10853)" \
-		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" \
-		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" "$@"
+		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" hopping="$(cfg hysteria_hop_interval '')" \
+		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_pin" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$(engine_singbox_path)")" lx="$_sb_options" "$@"
 }
 
 # Does this sing-box pin a server's certificate by its hash - 1.15 on?
@@ -606,7 +874,8 @@ sb_certpin() {
 #                   rewritten in sing-box's words
 test_core() {
 	_tc_cfg="$1"
-	if [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] && _tc_sb="$(engine_singbox_path)" && [ -x "$_tc_sb" ]; then
+	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg"; } &&
+	   _tc_sb="$(engine_singbox_path)" && [ -x "$_tc_sb" ]; then
 		if sbconfig mode=test level=none < "$_tc_cfg" > "$_tc_cfg.sb" 2>/dev/null &&
 		   "$_tc_sb" check -c "$_tc_cfg.sb" >/dev/null 2>&1; then
 			mv -f "$_tc_cfg.sb" "$_tc_cfg"
@@ -615,6 +884,7 @@ test_core() {
 		fi
 		rm -f "$_tc_cfg.sb"
 	fi
+	sb15_required "$_tc_cfg" && return 1
 	_tc_x="$(find_xray "$_tc_cfg")" || return 1
 	echo "xray $_tc_x"
 	return 0
@@ -630,6 +900,10 @@ core_config() {
 		# is written only into a configuration that is going to be its.
 		ZGZ_FOR_SINGBOX=1 "$ZGZ_LIB/zgz-mkconfig" "$@" | sbconfig
 	else
+		if sb15_required "$ZGZ_BEST"; then
+			echo "This outbound requires official sing-box 1.15 or newer" >&2
+			return 1
+		fi
 		"$ZGZ_LIB/zgz-mkconfig" "$@"
 	fi
 }
@@ -834,7 +1108,12 @@ find_geoview() {
 # and this router does not have - one name a line, each once. What is in no
 # list here needs nothing beyond the engine.
 missing_cores() {
-	LC_ALL=C awk -v LIMIT=1000 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | cut -f3,6 | while IFS="$(printf '\t')" read -r _mc_p _mc_j; do
+	while IFS= read -r _mc_line || [ -n "$_mc_line" ]; do
+		case "$_mc_line" in
+			vpn://*|amnezia://*) printf '%s\n' "$_mc_line" | amnezia_resolve -offline 2>/dev/null || true ;;
+			*) printf '%s\n' "$_mc_line" ;;
+		esac
+	done | LC_ALL=C awk -v LIMIT=1000 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | cut -f3,6 | while IFS="$(printf '\t')" read -r _mc_p _mc_j; do
 		case "$_mc_p" in
 			hysteria2|hysteria|tuic|anytls|snell|ssh|ssplugin|openconnect|tailscale)
 				[ -x "$(singbox_path)" ] || [ -x "$(singbox_lx_path)" ] || find_singbox >/dev/null 2>&1 || echo sing-box ;;
@@ -851,7 +1130,7 @@ missing_cores() {
 				esac ;;
 			aether)
 				[ -x "$(aether_path)" ] || echo Aether
-				if printf '%s' "$_mc_j" | grep -qE '"(fm|dialMode)":"[^" ]'; then
+				if printf '%s' "$_mc_j" | grep -qE '"(fm|dialMode|tut)":"[^" ]'; then
 					[ -x "$(core_dir)/xray-patterniha" ] || echo xray-patterniha
 				fi ;;
 			openvpn)
@@ -904,17 +1183,10 @@ core_version_cached() {
 # from a laptop and from another program on the very same router. Versions are
 # compared as numbers, part by part; one that will not say comes last.
 #
-# patterniha's build is not among them: it is newer than the official one
-# more often than not, and "newest first" made it the core under Auto too,
-# and the one the Xray row of the Update page spoke of. It comes last, for a
-# configuration no official Xray will take - a VLESS or Trojan without TLS
-# to a public address - and first only when the Active core names it (see
-# xray_preferred).
+# The fork is selected separately by the config or by the user.
 xray_by_version() {
-	_xbv_p="$(core_dir)/xray-patterniha"
 	for _xv in $(xray_paths); do
 		[ -x "$_xv" ] || continue
-		[ "$_xv" = "$_xbv_p" ] && continue
 		# The path first: a version that will not say is an empty field, and
 		# an empty field first shifts every other one along - which made the
 		# path come out empty, and no core at all be found.
@@ -925,19 +1197,16 @@ xray_by_version() {
 		for (i = 1; i <= 4; i++) k = k sprintf("%06d", (i <= n && p[i] ~ /^[0-9]+$/) ? p[i] : 0)
 		print k, $1
 	}' | sort -r | awk '{ print $2 }'
-	[ -x "$_xbv_p" ] && echo "$_xbv_p"
 	return 0
 }
 
 # The newest official Xray, for the Xray row of the Update page: patterniha's
 # has a row of its own.
 xray_official() {
-	for _xo in $(xray_by_version); do
-		[ "$_xo" = "$(core_dir)/xray-patterniha" ] && continue
-		echo "$_xo"
-		return 0
-	done
-	return 1
+	local path
+	path="$(xray_by_version | head -1)"
+	[ -n "$path" ] || return 1
+	printf '%s\n' "$path"
 }
 
 # Which Xray a page should talk about, without starting any of them to find
@@ -952,23 +1221,23 @@ xray_installed() {
 core_version() {
 	[ -x "$1" ] || { echo ""; return 1; }
 	case "$1" in
-		*/aether) "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
+		*/aether) bounded 15 "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
 		# "OpenVPN 2.7.7 arm-openwrt-linux-gnu [SSL (OpenSSL)] ..."
-		*openvpn*)  "$1" --version 2>/dev/null | awk 'NR == 1 && $1 == "OpenVPN" { print $2 }' ;;
-		*sing-box*) "$1" version 2>/dev/null | sed -n 's/^sing-box version //p' | head -1 ;;
-		*geoview*)  "$1" -version 2>/dev/null | awk 'NR == 1 && $1 == "Geoview" { print $2 }' ;;
+		*openvpn*)  bounded 15 "$1" --version 2>/dev/null | awk 'NR == 1 && $1 == "OpenVPN" { print $2 }' ;;
+		*sing-box*) bounded 15 "$1" version 2>/dev/null | sed -n 's/^sing-box version //p' | head -1 ;;
+		*geoview*)  bounded 15 "$1" -version 2>/dev/null | awk 'NR == 1 && $1 == "Geoview" { print $2 }' ;;
 		# "Mihomo Meta v1.19.32 linux arm ..."
-		*mihomo*)   "$1" -v 2>/dev/null | awk 'NR == 1 { print $3 }' ;;
+		*mihomo*)   bounded 15 "$1" -v 2>/dev/null | awk 'NR == 1 { print $3 }' ;;
 		# "HAProxy version 3.2.21-..."
-		*haproxy*) "$1" -v 2>/dev/null | awk 'NR == 1 { sub(/-.*/, "", $3); print $3 }' ;;
+		*haproxy*) bounded 15 "$1" -v 2>/dev/null | awk 'NR == 1 { sub(/-.*/, "", $3); print $3 }' ;;
 		# "shadowsocks 1.25.0"
-		*sslocal*)  "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
+		*sslocal*)  bounded 15 "$1" --version 2>/dev/null | awk 'NR == 1 { print $2 }' ;;
 		# warp-plus says it on stderr, as the tag it was built from:
 		# "refs/tags/v1.2.6".
-		*warp-plus*|*vwarp*) "$1" version 2>&1 | head -1 | sed 's|^refs/tags/||' ;;
+		*warp-plus*|*vwarp*) bounded 15 "$1" version 2>&1 | head -1 | sed 's|^refs/tags/||' ;;
 		# Xray prints "Xray 26.9.9 (...)", a sing-box under any file name prints
 		# "sing-box version 1.14.2".
-		*)          "$1" version 2>/dev/null | head -1 | awk '$1 == "sing-box" { print $3; next } { print $2 }' ;;
+		*)          bounded 15 "$1" version 2>/dev/null | head -1 | awk '$1 == "sing-box" { print $3; next } { print $2 }' ;;
 	esac
 	return 0
 }
@@ -1137,8 +1406,11 @@ download_checked() {
 	# How far it has got, for the App Update page: the size expected and the
 	# file growing towards it.
 	printf '%s %s\n' "$_size" "$_dl_part" > "$ZGZ_RUN/download" 2>/dev/null || true
+	set --
+	[ -z "${ZGZ_CORE_SPEED_LIMIT:-}" ] || set -- --speed-limit "$ZGZ_CORE_SPEED_LIMIT" --speed-time 30
 	for _dl_try in "$_url" $(mirrors_for "$_url"); do
-		if curl -fsSL --connect-timeout 15 --max-time 900 --retry 2 -o "$_dl_part" "$_dl_try"; then
+		if curl -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+			--retry "${ZGZ_CORE_DOWNLOAD_RETRIES:-2}" "$@" -o "$_dl_part" "$_dl_try"; then
 			_dl_ok=1
 			[ "$_dl_try" = "$_url" ] || log "$_url was unreachable - took it from $_dl_try instead"
 			break
@@ -1501,6 +1773,7 @@ direct_dns() {
 				_dd_a="${_dd_v%%#*}"; _dd_port="53"
 				case "$_dd_v" in
 					*#*) _dd_port="${_dd_v#*#}" ;;
+					\[*\]:*) _dd_a="${_dd_v%%]*}"; _dd_a="${_dd_a#\[}"; _dd_port="${_dd_v##*:}" ;;
 					*.*.*.*:*) _dd_a="${_dd_v%:*}"; _dd_port="${_dd_v##*:}" ;;
 				esac
 				case "$_dd_port" in ''|*[!0-9]*) _dd_port=53 ;; esac
@@ -1671,6 +1944,42 @@ mux_json() {
 	return 0
 }
 
+# Use the bypass mark so an old tunnel policy cannot masquerade as an uplink.
+# A route without a source address is not ready to establish connections.
+wait_uplink() {
+	local remaining="${1:-60}" route
+	while :; do
+		for route in "$(ip -4 route get 1.1.1.1 mark 255 2>/dev/null)" \
+			"$(ip -6 route get 2606:4700:4700::1111 mark 255 2>/dev/null)"; do
+			case "$route" in ''|*unreachable*|*blackhole*|*prohibit*|*' dev lo '*) continue ;; esac
+			case "$route" in *' dev '*' src '*) return 0 ;; esac
+		done
+		[ "$remaining" -gt 0 ] || return 1
+		sleep 1
+		remaining=$((remaining - 1))
+	done
+}
+
+wan_isp_identity() {
+	local family identity target=1.1.1.1
+	for family in -4 -6; do
+		[ "$family" = -4 ] || target=2606:4700:4700::1111
+		identity="$(ip "$family" route get "$target" mark 255 2>/dev/null |
+			awk -v family="$family" 'NR == 1 {
+				for (i = 1; i < NF; i++) {
+					if ($i == "dev") dev = $(i+1)
+					if ($i == "src") src = $(i+1)
+					if ($i == "via") gateway = $(i+1)
+				}
+				if (dev != "" && dev != "lo" && src != "") print family, dev, src, gateway
+			}')"
+		[ -n "$identity" ] || continue
+		printf '%s\n' "$identity"
+		return 0
+	done
+	return 1
+}
+
 # The section named as the pre-proxy for every node, when it is switched on.
 # The pre-proxy of a shunt node, elsewhere; here the tunnel is that
 # shunt - Iran one way, everything else the other - so it is set once, here,
@@ -1763,7 +2072,8 @@ warp_natives() {
 # that needs nothing but the outbound, and the answer kept until the set of
 # Xray files changes.
 xray_has_masque() {
-	_xm_set="$(for _x in $(xray_by_version); do
+	_xm_pool="$(xray_preferred) $(xray_by_version) $(patterniha_path)"
+	_xm_set="$(for _x in $_xm_pool; do
 		[ -x "$_x" ] && printf '%s %s %s;' "$_x" "$(file_size "$_x")" "$(date -r "$_x" +%s 2>/dev/null)"
 	done)"
 	_xm_c="$ZGZ_RUN/masque.ok"
@@ -1775,7 +2085,7 @@ xray_has_masque() {
 	printf '%s
 ' '{"log":{"loglevel":"none"},"outbounds":[{"protocol":"masque","settings":{"address":"162.159.198.1","port":443},"streamSettings":{"network":"masque","security":"tls"}}]}' > "$_xm_cfg"
 	_xm_ok=no
-	for _x in $(xray_by_version); do
+	for _x in $_xm_pool; do
 		[ -x "$_x" ] || continue
 		"$_x" run -test -config "$_xm_cfg" >/dev/null 2>&1 && { _xm_ok=yes; break; }
 	done
@@ -1810,10 +2120,10 @@ masque_native() {
 # two sections naming each other cannot become a loop.
 chain_outbound() {
 	_co_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _co_link=""
-	if [ -n "$_co_link" ]; then
+	_co_record="$(uci -q get "zirgozar.$1.record" 2>/dev/null)" || _co_record=""
+	if [ -n "$_co_link$_co_record" ]; then
 		# A WARP node is read with its section, which names its account.
-		_co_link="$(section_links "$1")"
-		_co="$(printf '%s\n' "$_co_link" | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | head -1)"
+		_co="$(node_records "$1" 1 2>/dev/null | head -1)"
 	else
 		# Not a hand-added node: a subscription's own node that its landing
 		# chain goes through, kept beside the list by zgz-nodes under the
@@ -1827,7 +2137,7 @@ chain_outbound() {
 	[ -n "$_co" ] || return 1
 	case "$(printf '%s' "$_co" | cut -f3)" in
 		# A pre-proxy Xray cannot speak cannot be dialled through by Xray.
-		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether) return 1 ;;
+		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether|balancing|shunt|xray-profile) return 1 ;;
 	esac
 	printf '%s\n' "$_co" | cut -f6- | DOMSTRAT="${DOMSTRAT:-}" decorate |
 		sed -e "s/^{/{\"tag\":\"chain-$1\",/"
@@ -1836,13 +2146,28 @@ chain_outbound() {
 
 # Every chain-<section> the given outbounds dial through, as outbounds of
 # their own, one per line, each once.
+outbound_references() {
+	printf '%s\n' "$1" | grep -oE '"(dialerProxy|failedDialFallbackDialerProxy|noResponseFallbackDialerProxy|noIPFallbackDialerProxy)"[[:space:]]*:[[:space:]]*"chain-[A-Za-z0-9_]+"' |
+		sed 's/.*"chain-\([A-Za-z0-9_]*\)"/\1/' | sort -u
+}
+
+chain_dependency() {
+	local id="$1" path="$2" depth="$3" outbound refs ref
+	case " $path " in *" $id "*) printf "Outbound dependency cycle: %s %s\n" "$path" "$id" >&2; return 1 ;; esac
+	case " $CHAIN_SEEN " in *" $id "*) return 0 ;; esac
+	[ "$depth" -lt 32 ] || { echo 'Outbound dependency chain is too deep' >&2; return 1; }
+	outbound="$(chain_outbound "$id")" || { printf "Invalid pre-proxy or fallback '%s': missing node, unreadable link or unsupported protocol\n" "$id" >&2; return 1; }
+	refs="$(outbound_references "$outbound")"
+	for ref in $refs; do chain_dependency "$ref" "$path $id" "$((depth+1))" || return 1; done
+	CHAIN_SEEN="$CHAIN_SEEN $id"
+	printf '%s\n' "$outbound"
+}
+
 chain_outbounds() {
-	local dependencies
-	dependencies="$(printf '%s\n' "$1" | grep -o '"dialerProxy":"chain-[A-Za-z0-9_]*"' | sort -u |
-		sed 's/.*"chain-\([A-Za-z0-9_]*\)"/\1/' | while read -r _cs; do
-			[ -n "$_cs" ] || continue
-			chain_outbound "$_cs" || warn "the pre-proxy '$_cs' could not be read - it has been deleted, or Xray cannot speak it"
-		done)"
+	local dependencies references ref
+	references="$(outbound_references "$1")"
+	dependencies="$(CHAIN_SEEN=''; for ref in $references; do chain_dependency "$ref" '' 0 || exit 1; done)" || return 1
+	dependencies="$(printf '%s\n' "$dependencies" | awk '!seen[$0]++')"
 	[ -z "$dependencies" ] || printf '%s\n' "$dependencies"
 	# ECH bootstrap must leave directly, before the tunnel exists. Both the
 	# tunnel and measuring/exported configurations collect dependencies here.
@@ -1880,7 +2205,7 @@ node_domain_strategy() {
 # as the lines zgz-parse reads them from: "#!zgz-x.<key>=<value>". A
 # certificate keeps its lines with a bar between them, a JSON object loses its
 # line breaks. Nothing at all for a node that has none.
-NODE_EXTRA_KEYS="ech ech_repack tls_pin cert_name tls_pem cipher_suites user_agent finalmask dial_mode tcp_fast_open tcp_mptcp domain_strategy happy_eyeballs warpplus ws_heartbeat grpc_idle grpc_health grpc_window grpc_permit kcp_mtu kcp_tti kcp_uplink kcp_downlink kcp_read kcp_write kcp_congestion sb_mux sb_mux_streams sb_mux_padding sb_brutal_up sb_brutal_down wg_system ssrust hy_portmap"
+NODE_EXTRA_KEYS="ech ech_repack tls_pin cert_name tls_pem cipher_suites tls_session_resumption tls_handshake_timeout tcp_handshake_timeout tcp_keepalive_count happy_eyeballs_success happy_eyeballs_interleave happy_eyeballs_assure fallback_failed fallback_no_response fallback_pass_address fallback_no_ip fallback_wait_ms fallback_buffer_size user_agent finalmask dial_mode tcp_fast_open tcp_mptcp domain_strategy target_strategy happy_eyeballs warpplus ws_heartbeat grpc_idle grpc_health grpc_window grpc_permit kcp_mtu kcp_tti kcp_uplink kcp_downlink kcp_read kcp_write kcp_congestion sb_mux sb_mux_streams sb_mux_padding sb_brutal_up sb_brutal_down wg_system ssrust hy_portmap"
 
 node_extras() {
 	for _nk in $NODE_EXTRA_KEYS; do
@@ -1901,10 +2226,26 @@ node_extras() {
 # several pasted at once; it is split only where a new link begins, because
 # names have spaces in them. A name typed on the page goes after the # of a
 # link that has none of its own.
+amnezia_resolve() {
+	local binary proxy
+	binary="${ZGZ_AMNEZIA_BIN:-$ZGZ_OWN_DIR/zgz-amnezia}"
+	if [ ! -x "$binary" ] && [ -z "${ZGZ_AMNEZIA_BIN:-}" ]; then
+		binary="$(core_dir)/zgz-amnezia"
+	fi
+	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
+	proxy="$(cfg amnezia_proxy '')"
+	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
+}
+
 section_links() {
 	_sl_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || return 1
 	[ -n "$_sl_link" ] || return 1
 	_sl_name="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _sl_name=""
+	case "$_sl_link" in
+		vpn://*|amnezia://*)
+			_sl_link="$(printf '%s\n' "$_sl_link" | amnezia_resolve)" || return 1
+			;;
+	esac
 	# The node's own settings first; they hold for everything that follows.
 	node_extras "$1"
 	# Preserve JSON documents verbatim, including embedded Aether commands.
@@ -1971,7 +2312,7 @@ section_links() {
 balancing_members() {
 	# UCI's default separator loses spaces inside subscription references.
 	uci -q -d '
-' get "zirgozar.$1.balancing_node" 2>/dev/null
+' get "zirgozar.$1.balancing_node" 2>/dev/null | sed "s/^'//;s/'$//"
 }
 
 node_records() {
@@ -1983,6 +2324,12 @@ node_records() {
 	fi
 	_nd_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _nd_link=""
 	_nd_label="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _nd_label="$1"
+	if [ "$(uci -q get "zirgozar.$1.xray_full_profile" 2>/dev/null)" = 1 ]; then
+		[ "${3:-0}" != 1 ] || return 1
+		printf '%s\n' "$_nd_link" | PROFILE_ID="$1" PROFILE_NAME="$_nd_label" \
+			PROFILE_INBOUND="$(uci -q get "zirgozar.$1.xray_profile_entry" 2>/dev/null)" ucode "$ZGZ_LIB/zgz-xray-profile" record
+		return $?
+	fi
 	# Composite members must be real outbound nodes. Reject another virtual
 	# node before resolving it, including references back to this node.
 	case "$_nd_link" in
@@ -2261,7 +2608,7 @@ pkg_unlock() {
 }
 
 pkg_failure() {
-	local file="$1" message
+	local file="$1" operation="${2:-}" status="${3:-}" message details
 	if grep -qiE 'no space left|not enough space|insufficient space' "$file"; then
 		message='Package installation ran out of storage. Free space and try again.'
 	elif grep -qiE 'read.only file system' "$file"; then
@@ -2289,14 +2636,20 @@ pkg_failure() {
 		say_message "$message"
 	fi
 	warn "$message Log: $file"
-	tail -n 8 "$file" 2>/dev/null | while IFS= read -r detail; do warn "packages: $detail"; done
+	[ -z "$operation" ] || warn "packages: $operation failed (exit $status)"
+	# The package manager may list healthy feeds after the failing request.
+	details="$(grep -iE 'error|warning|failed|denied|not permitted|not found|cannot|unable|signature|untrusted|read.only|no space|timed? out|timeout|404' "$file" 2>/dev/null | tail -n 30)"
+	[ -n "$details" ] || details="$(tail -n 8 "$file" 2>/dev/null || true)"
+	printf '%s\n' "$details" | while IFS= read -r detail; do
+		[ -z "$detail" ] || warn "packages: $detail"
+	done
 	return 0
 }
 
 pkg_refresh() {
-	local manager="$1" file="$2" attempt partial="${3:-}"
+	local manager="$1" file="$2" attempt status partial="${3:-}"
 	for attempt in 1 2; do
-		if bounded 180 "$manager" update >>"$file" 2>&1; then return 0; fi
+		if bounded "${ZGZ_PACKAGE_REFRESH_TIMEOUT:-180}" "$manager" update >>"$file" 2>&1; then return 0; else status=$?; fi
 		# A missing optional feed must not block signed packages from healthy
 		# feeds. Only the dependency installer opts in; core updates stay strict.
 		if [ "$manager" = apk ] && [ "$partial" = partial ] &&
@@ -2309,6 +2662,6 @@ pkg_refresh() {
 		[ "$attempt" = 1 ] && grep -qiE 'timed? out|timeout|connection|temporary error|name resolution|DNS|resolve' "$file" || break
 		sleep 1
 	done
-	pkg_failure "$file"
+	pkg_failure "$file" "$manager update" "$status"
 	return 1
 }

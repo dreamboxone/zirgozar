@@ -22,7 +22,7 @@
 'require uci';
 'require zirgozar.i18n as i18n';
 'require zirgozar.ui as pui';
-'require zirgozar.checksites as checksites';
+'require zirgozar.connectionchecks as checksites';
 
 var _ = i18n.tr;
 
@@ -42,7 +42,7 @@ var stateRequest = 0;
 var mainSwitch = null, lastState = null;
 
 var STATE_CACHE_KEY = 'zirgozar.dashboard.state.v1';
-var STATE_FIELDS = ['enabled', 'running', 'connected', 'connectivity', 'status', 'server', 'protocol', 'host',
+var STATE_FIELDS = ['enabled', 'running', 'connected', 'connectivity', 'status', 'server', 'protocol', 'host', 'fixed_node',
 	'core_name', 'core_version', 'core_running', 'exit_cc', 'exit_ip', 'latency_ms',
 	'route_ir', 'geo_ready', 'stats_enabled', 'version'];
 
@@ -50,7 +50,7 @@ function cachedState() {
 	try {
 		var saved = JSON.parse(window.sessionStorage.getItem(STATE_CACHE_KEY) || 'null');
 		if (saved && saved.state && saved.state.enabled != null && Date.now() - saved.time < 86400000)
-			return saved.state;
+			return Object.assign({}, saved.state, { stale: true });
 	} catch (e) {}
 	return null;
 }
@@ -141,9 +141,16 @@ function renderUsage() {
 	if (panel) panel.setAttribute('aria-labelledby', 'pwp-period-' + usagePeriod);
 }
 
+function shortcut(page, label, anchor, inline) {
+	return E('a', { 'class': 'pwp-check-settings-link' + (inline ? ' pwp-shortcut-inline' : ''),
+		'href': L.url('admin', 'services', 'zirgozar', page) + (anchor ? '#' + anchor : ''),
+		'title': label, 'aria-label': label }, pui.icon('openCorner'));
+}
+
 function usageCard() {
 	var fa = i18n.get() === 'fa';
-	return E('section', { 'id': 'pwp-usage-card', 'class': 'mk-card pwp-usage-card', 'aria-label': _('Usage (GB)') }, [
+	return E('section', { 'id': 'pwp-usage-card', 'class': 'mk-card pwp-usage-card pwp-shortcut-card', 'aria-label': _('Usage (GB)') }, [
+		shortcut('other', _('Traffic statistics'), 'cbi-zirgozar-config-stats_enabled'),
 		E('div', { 'class': 'pwp-usage-title' }, [E('span', { 'class': 'mk-metric-ico', 'style': '--accent:#3b82f6' }, pui.icon('chart')), E('span', {}, _('Usage (GB)'))]),
 		E('div', { 'class': 'pwp-usage-body' }, [
 			E('div', { 'id': 'pwp-usage-panel', 'role': 'tabpanel', 'aria-labelledby': 'pwp-period-' + usagePeriod, 'class': 'pwp-usage-values', 'aria-live': 'polite' }, ['up', 'down', 'total'].map(function(key) {
@@ -167,13 +174,14 @@ function usageCard() {
 
 function socialCheck(id, name, mark, colour, url, icon) {
 	return E('button', { 'type': 'button', 'id': id, 'class': 'pwp-social-check', 'style': '--site-colour:' + colour, 'click': function() { return check(id, url); } }, [
-		E('span', { 'class': 'pwp-social-icon' }, icon ? E('img', { 'src': '/luci-static/resources/zirgozar/site-icons/' + icon, 'alt': '', 'aria-hidden': 'true' }) : brand(mark)), E('span', { 'class': 'pwp-social-name' }, name), E('span', { 'class': 'pwp-check-value', 'id': id + '-v' }, i18n.get() === 'fa' ? _('Connection check') : _('Check'))
+		E('span', { 'class': 'pwp-social-icon' }, icon ? E('img', { 'src': '/luci-static/resources/zirgozar/' + icon, 'alt': '', 'aria-hidden': 'true' }) : brand(mark)), E('span', { 'class': 'pwp-social-name' }, name), E('span', { 'class': 'pwp-check-value', 'id': id + '-v' }, i18n.get() === 'fa' ? _('Connection check') : _('Check'))
 	]);
 }
 
 /* The three sites' marks, drawn in one colour like every other icon on the
    page - white on the tile's own colour - rather than in their makers'. */
 var BRANDS = {
+	telegram: '<path d="M21.5 3.5 18 20c-.3 1.2-1 1.5-2 .9l-5.3-3.9-2.6 2.5c-.3.3-.5.5-1 .5l.4-5.4 9.8-8.8c.4-.4-.1-.6-.6-.2L4.6 13.2l-5-1.6c-1.1-.3-1.1-1.1.2-1.6L20 2.2c.9-.3 1.7.2 1.5 1.3Z"/>',
 	youtube: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9l6 3-6 3z" fill="var(--panel,#fff)"/>',
 	instagram:  '<path fill-rule="evenodd" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7zm5 3.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/>' +
 	            '<circle cx="17.5" cy="6.5" r="1.2"/>',
@@ -195,7 +203,7 @@ function badge(st) {
 	   its way down; off and still is simply off, whatever the last attempt
 	   ended as - a failed measurement from before is not news with the switch
 	   off. */
-	if (st.enabled == null)             { text = _('Status unavailable'); cls = 'warn'; }
+	if (st.stale || st.enabled == null)             { text = _('Status unavailable'); cls = 'warn'; }
 	else if (mainSwitch && mainSwitch.edited && mainSwitch.intent !== switchOn(st.enabled))
 	                                   { text = mainSwitch.intent ? _('Switch on pending apply') : _('Switch off pending apply'); cls = 'warn'; }
 	else if (!switchOn(st.enabled) && (st.running || st.connected))
@@ -272,12 +280,18 @@ function renderExit(st) {
 	});
 }
 
-function line(label, id) {
+function line(label, id, link) {
+	var ticker = E('span', { 'class': 'pwp-ticker' + (id === 'pwp-host' ? ' pwp-host-ticker' : ''), 'style': 'flex:1 1 auto;font-weight:600' }, [
+		E('span', { 'class': 'pwp-ticker-track' }, [ E('span', { 'id': id, 'dir': id === 'pwp-node' ? 'auto' : null }, '-') ])
+	]);
+	if (id === 'pwp-node') {
+		ticker = E('span', { 'class': 'pwp-node-value', 'dir': 'ltr' }, [ticker, link]);
+		link = null;
+	}
 	return E('div', { 'class': 'pwp-detail-row', 'style': 'display:flex;gap:10px;padding:4px 0;align-items:baseline' }, [
 		E('span', { 'style': 'flex:0 0 130px;color:var(--muted);font-size:13px' }, label),
-		E('span', { 'class': 'pwp-ticker' + (id === 'pwp-host' ? ' pwp-host-ticker' : ''), 'style': 'flex:1 1 auto;font-weight:600' }, [
-			E('span', { 'class': 'pwp-ticker-track' }, [ E('span', { 'id': id }, '-') ])
-		])
+		ticker,
+		link || ''
 	]);
 }
 
@@ -320,25 +334,129 @@ function tile(id, ico, colour, title, value, onclick) {
 	]);
 }
 
-function coreName(n) {
+function coreName(n, path) {
 	n = String(n || 'xray');
+	if (n === 'xray' && /(?:^|\/)xray-patterniha$/.test(path || ''))
+		return _('Xray (patterniha)');
+	if (n === 'openvpn') return 'OpenVPN';
+	if (n === 'zgz-ikev2') return 'ikev2';
 	return n == 'xray' ? 'Xray' : n;
 }
 
-function coreTile(id, word, name, version, running) {
-	var t = byId(id + '-t'), v = byId(id + '-v'), box = byId(id);
-	if (t) t.textContent = word + ' ' + name;
-	if (box) box.setAttribute('title', name + (version ? ' ' + version : ''));
-	if (t && version)
-		t.appendChild(E('div', { 'class': 'pwp-core-version' }, version));
+var IRANIAN_ISPS = [
+	[/\b(?:mobile communication company of iran|mci|hamrah[ -]?e?[ -]?aval)\b/i, 'همراه اول'],
+	[/\b(?:mtn[ -]?)?irancell\b/i, 'ایرانسل'],
+	[/\brightel\b|\brigh[ -]?tel\b|\btamin telecom\b/i, 'رایتل'],
+	[/\bshatel[ -]?mobile\b/i, 'شاتل موبایل'],
+	[/\b(?:aptel|amin pardaz mobile)\b/i, 'آپتل'],
+	[/\b(?:saman tel|samantel|kish cell pars)\b/i, 'سامانتل'],
+	[/\bazartel\b/i, 'آذرتل'],
+	[/\b(?:lotus tel|lotustel)\b/i, 'لوتوس‌تل'],
+	[/\biran telecommunication(?:s)? company\b|\btelecommunication(?:s)? company of iran\b|\btci\b/i, 'مخابرات ایران'],
+	[/\biranian net\b|\biranian[ -]?net\b/i, 'ایرانیان‌نت'],
+	[/\b(?:iranian telecommunication infrastructure|telecommunication infrastructure company|iran infrastructure communication)\b/i, 'شرکت ارتباطات زیرساخت'],
+	[/\b(?:mobin[ -]?net|mobin net communication)\b/i, 'مبین‌نت'],
+	[/\b(?:shatel|aria(?:ya)? tadbir resaneh|arya rasaneh tadbir)\b/i, 'شاتل'],
+	[/\b(?:asia[ -]?tech|asia[ -]?tak)\b/i, 'آسیاتک'],
+	[/\b(?:hi[ -]?web|dadeh gostar asr(?:e)? novin)\b/i, 'های‌وب'],
+	[/\bpars[ -]?online\b|\bparsan lin ertebatat\b/i, 'پارس‌آنلاین'],
+	[/\b(?:saba[ -]?net|saba gostar|neda gostar saba)\b/i, 'صبانت'],
+	[/\bpishgaman\b/i, 'پیشگامان'],
+	[/\b(?:fan[ -]?ava|fanava group)\b/i, 'فن‌آوا'],
+	[/\bafra[ -]?net\b/i, 'افرانت'],
+	[/\brespina\b/i, 'رسپینا'],
+	[/\b(?:mabna telecom|gostaresh ertebatat mabna)\b/i, 'گسترش ارتباطات مبنا'],
+	[/\b(?:halma gostar|aria shabakeh)\b/i, 'حلما گستر خاورمیانه'],
+	[/\b(?:resaneh mehr vatan|mehr vatan)\b/i, 'رسانه مهر وطن'],
+	[/\b(?:fanap telecom|pasargad arian|fanap tel)\b/i, 'فناپ تلکام'],
+	[/\b(?:d[ao]tak|d[ao]tec)\b/i, 'داتک'],
+	[/\b(?:l[ai]zer|laser telecommunication)\b/i, 'لایزر'],
+	[/\basr(?:e)? enteqal dadeh\b|\basr(?:e)? entegal dadeh\b/i, 'عصر انتقال داده‌ها'],
+	[/\bkara amin\b/i, 'کارا امین'],
+	[/\b(?:aria samaneh|arya samaneh)\b/i, 'آریا سامانه'],
+	[/\bertebat gostar amin kousha\b/i, 'ارتباط گستر امین کوشا'],
+	[/\b(?:khalij fars online|persian gulf online)\b/i, 'خلیج فارس آنلاین'],
+	[/\b(?:net[ -]?mihan|mihan[ -]?net)\b/i, 'نت میهن'],
+	[/\b(?:parsonline kish|pars kish)\b/i, 'پارس کیش'],
+	[/\b(?:sabanet kish|saba kish)\b/i, 'صبا کیش'],
+	[/\b(?:mehran[ -]?net)\b/i, 'مهران‌نت'],
+	[/\b(?:zitel|farabord dadeh)\b/i, 'زی‌تل'],
+	[/\b(?:arvan[ -]?cloud|abr arvan)\b/i, 'ابر آروان'],
+	[/\b(?:abr[ -]?baran|baran telecom)\b/i, 'باران تلکام'],
+	[/\b(?:abr[ -]?amad|abramad)\b/i, 'ابرامد']
+];
+
+function ispName(name, lang) {
+	if (!name || lang !== 'fa') return name;
+	for (var i = 0; i < IRANIAN_ISPS.length; i++)
+		if (IRANIAN_ISPS[i][0].test(name)) return IRANIAN_ISPS[i][1];
+	return name;
+}
+
+function renderIsp(st) {
+	var button = byId('pwp-isp-toggle');
+	var visible = button && button.getAttribute('aria-expanded') === 'true';
+	setNode('pwp-isp', visible && st && !st.stale ? ispName(st.wan_isp, i18n.get()) || '' : '');
+}
+
+function ispToggle() {
+	var button = E('button', {
+		'id': 'pwp-isp-toggle',
+		'class': 'pwp-isp-toggle',
+		'type': 'button',
+		'aria-label': _('Internet'),
+		'aria-controls': 'pwp-isp',
+		'aria-expanded': 'false',
+		'click': function() {
+			var visible = button.getAttribute('aria-expanded') !== 'true';
+			button.setAttribute('aria-expanded', String(visible));
+			button.textContent = '';
+			button.appendChild(pui.icon(visible ? 'eye' : 'eye-off'));
+			renderIsp(lastState);
+			window.requestAnimationFrame(updateTickers);
+		}
+	}, [pui.icon('eye-off')]);
+	return button;
+}
+
+function coreDetails(label, name, version) {
+	var details = E('div', {}, [
+		E('div', { 'class': 'pwp-core-role' }, label),
+		E('div', { 'class': 'pwp-core-name' }, [ E('bdi', {}, name) ])
+	]);
+	if (version) details.appendChild(E('div', { 'class': 'pwp-core-version' }, [ E('bdi', { dir: 'ltr' }, version) ]));
+	return details;
+}
+
+function coreCard() {
+	return E('div', { 'id': 'pwp-core', 'class': 'mk-metric pwp-shortcut-card' }, [
+		E('div', { 'class': 'pwp-usage-title' }, [
+			E('span', { 'class': 'mk-metric-ico', 'style': '--accent:#3b82f6' }, pui.icon('cpu')),
+			E('span', {}, _('Core'))
+		]),
+		E('div', { 'id': 'pwp-core-details' }),
+		E('div', { 'id': 'pwp-core-v', 'class': 'mk-big' }, '-'),
+		shortcut('update', _('Go to core installation'), 'pwp-cores')
+	]);
+}
+
+function coreTile(name, version, running, tunnel) {
+	var details = byId('pwp-core-details'), v = byId('pwp-core-v'), box = byId('pwp-core');
+	if (details) {
+		details.textContent = '';
+		details.appendChild(coreDetails(_('Traffic routing core'), name, version));
+		details.appendChild(coreDetails(_('VPN core'), tunnel ? coreName(tunnel.bridge) : (running ? name : '-'),
+			tunnel ? tunnel.bridge_version : (running ? version : '')));
+	}
+	if (box) box.setAttribute('title', _('Core') + ' ' + name + (version ? ' (' + version + ')' : ''));
 	if (v) {
-		v.className = 'mk-big ' + (running ? 'mk-on' : 'mk-bad');
-		v.textContent = running ? _('RUNNING') : _('NOT RUNNING');
+		v.className = 'mk-big ' + (running == null ? '' : (running ? 'mk-on' : 'mk-bad'));
+		v.textContent = running == null ? _('Status unavailable') : (running ? _('RUNNING') : _('NOT RUNNING'));
 	}
 }
 
 function statusMessage(st) {
-	var message = st.message || '';
+	var message = String(st.message || '').trim();
 	var listMessages = [
 		'Nothing in the list could be read as a node',
 		'No enabled manual configs are available. Add or enable a config on the Configs page.',
@@ -367,7 +485,17 @@ function renderState(st) {
 	if (statusCard) statusCard.setAttribute('data-connected', String(!!st.connected));
 	setNode('pwp-node', st.server || '-');
 	setNode('pwp-proto', st.protocol ? st.protocol : '-');
+	var members = byId('pwp-balancing-members');
+	if (members) {
+		members.style.display = st.protocol === 'balancing' && (st.balancing_members || []).length ? 'block' : 'none';
+		setNode('pwp-balancing-members', (st.balancing_members || []).map(function(member) {
+			var labels = { connected: _('Connected'), disconnected: _('Disconnected'), failed: _('Disconnected'),
+				starting: _('Starting…'), retrying: _('Retry'), stopped: _('Disconnected') };
+			return '#' + member.slot + ' ' + member.protocol + ': ' + (labels[member.status] || member.status);
+		}).join(' · '));
+	}
 	setNode('pwp-host', st.host ? st.host : '');
+	renderIsp(st);
 	renderExit(st);
 	setNode('pwp-latency', st.latency_ms > 0 ? pui.ms(st.latency_ms) : '-');
 	setNode('pwp-route', st.route_ir
@@ -375,14 +503,15 @@ function renderState(st) {
 		                : _('Iran split is on, but the routing data is missing'))
 		: _('Everything goes through the tunnel'));
 
-	/* The core: its name beside the word, on
-	   one line, and under it whether it is running, in green or in red. The
-	   version is there when the pointer rests on the tile. */
-	coreTile('pwp-core', _('Core'), coreName(st.core_name), st.core_version, st.core_running);
+	coreTile(st.stale ? '-' : coreName(st.core_name, st.core_running ? st.core_path : ''),
+		st.stale ? '' : st.core_version, st.stale ? null : st.core_running, !st.stale && st.bridge ? st : null);
 
 	/* Anything the user has to act on - and only that. The cross puts it away:
 	   a stored message is cleared, and one worked out fresh each time is
 	   remembered as dismissed so it does not come straight back. */
+	var missingXray = !st.stale && st.xray_missing === true;
+	var setup = byId('pwp-xray-setup');
+	if (setup) setup.style.display = missingXray ? 'flex' : 'none';
 	var msg = byId('pwp-msg');
 	if (msg) {
 		var text = statusMessage(st);
@@ -411,7 +540,7 @@ function renderState(st) {
 	   it only holds back Choose the fastest, which would run into it. */
 	var busy = (st.status == 'selecting' || st.status == 'starting');
 	var reselect = byId('pwp-reselect');
-	if (reselect) reselect.disabled = busy || !!st.job;
+	if (reselect) reselect.disabled = missingXray || busy || !!st.job;
 
 	/* Two passes, and they measure different things, so one bar that silently
 	   changes meaning half way through would be a lie told twice. */
@@ -420,17 +549,18 @@ function renderState(st) {
 	var bad = (st.status == 'failed') && !!st.enabled;
 	var pct = 0, label = '';
 
-	if (st.phase == 'prefilter' && st.total > 0) {
+	if (!st.fixed_node && st.phase == 'prefilter' && st.total > 0) {
 		pct = Math.min(100, Math.round((st.done || 0) * 100 / st.total));
 		label = _('Checking which of %d nodes answer at all — %d so far').format(st.total, st.alive || 0);
-	} else if (st.phase == 'urltest') {
+	} else if (!st.fixed_node && st.phase == 'urltest') {
 		pct = st.alive > 0 ? Math.min(100, Math.round((st.tested || 0) * 100 / st.alive)) : 0;
 		label = _('Measuring the %d that answered, best first — %d done').format(st.alive || 0, st.tested || 0);
 	} else if (bad) {
 		pct = 100;
-		label = st.alive > 0
-			? _('%d of %d nodes answered, but none completed a request').format(st.alive, st.total || 0)
-			: _('No node on the list answered at all');
+		if (!st.fixed_node)
+			label = st.alive > 0
+				? _('%d of %d nodes answered, but none completed a request').format(st.alive, st.total || 0)
+				: _('No node on the list answered at all');
 	} else if (ok) {
 		pct = 100;
 		label = '';
@@ -466,11 +596,17 @@ function renderTraffic(t) {
 	renderUsage();
 }
 
+function renderUnavailable() {
+	renderState(Object.assign({}, lastState || {}, { stale: true, connected: false, status: 'unknown' }));
+}
+
 function refreshState() {
 	var request = ++stateRequest;
 	return callState().then(function(st) {
-		if (request === stateRequest && st && st.enabled != null) { rememberState(st); renderState(st); }
-	}).catch(function() {});
+		if (request !== stateRequest) return;
+		if (st && st.enabled != null) { rememberState(st); renderState(st); }
+		else renderUnavailable();
+	}).catch(function() { if (request === stateRequest) renderUnavailable(); });
 }
 
 /* The connection check: press the tile, one request, timed. */
@@ -482,14 +618,20 @@ function check(id, url) {
 	if (v) {
 		v.className = 'pwp-check-value mk-wait';
 		v.textContent = _('Checking…');
+		v.title = '';
 	}
 	return callCheck(url).then(function(r) {
-		var ms = Number(r && r.ms) || 0;
+		var firstByte = Number(r && r.ttfb_ms) || 0;
+		var total = Number(r && r.ms) || 0;
+		var ms = firstByte || (r && r.ttfb_ms == null ? total : 0);
 		if (!v) return;
 		v.className = 'pwp-check-value ' + (ms > 0 ? (ms < 1000 ? 'mk-on' : ms < 2000 ? 'mk-wait' : 'mk-bad') : 'mk-bad');
 		if (r && Number(r.http_code) >= 400) v.className = 'pwp-check-value mk-wait';
 		v.textContent = ms > 0 ? pui.ms(ms) : r && /^[45][0-9]{2}$/.test(String(r.http_code)) ? 'HTTP ' + r.http_code : _('N/A');
-		v.title = r && r.http_code ? 'HTTP ' + r.http_code : '';
+		var details = [];
+		if (total > 0) details.push(_('Total request time: %s').replace('%s', pui.ms(total)));
+		if (r && r.http_code) details.push('HTTP ' + r.http_code);
+		v.title = details.join('\n');
 	}).catch(function() {
 		if (v) { v.className = 'pwp-check-value mk-bad'; v.textContent = _('N/A'); v.title = ''; }
 	}).then(function() { if (button) button.disabled = false; });
@@ -517,19 +659,29 @@ return baseclass.extend({
 		var tr = (data && data[1]) || null;
 		usageEnabled = st ? st.stats_enabled !== false : uci.get('zirgozar', 'config', 'stats_enabled') != '0';
 
-		var selectedChecks = checksites.selected(uci.get('zirgozar', 'config', 'connection_check_sites'));
+		var selectedChecks = checksites.selected(uci.get('zirgozar', 'config', 'connection_check_sites'),
+			uci.get('zirgozar', 'config', 'connection_check_custom_title'), uci.get('zirgozar', 'config', 'connection_check_custom_url'));
+		var checkSettings = L.url('admin/services/zirgozar/appearance') + '#zgz-connection-check-settings';
 		var tiles = E('div', { 'class': 'mk-grid mk-metrics pwp-status-row', 'style': 'margin-bottom:18px' }, [
-			tile('pwp-core', pui.icon('cpu'), '#3b82f6', _('Core'), '-'),
+			coreCard(),
 			E('section', { 'class': 'mk-card pwp-social-card', 'aria-label': _('Connection check') }, [
 				E('div', { 'class': 'pwp-usage-title' }, [E('span', { 'class': 'mk-metric-ico', 'style': '--accent:#3b82f6' }, pui.icon('globe')), E('span', {}, _('Connection check'))]),
+				shortcut('appearance', _('Connection check settings'), 'zgz-connection-check-settings'),
 			].concat(selectedChecks.length ? selectedChecks.map(function(site) {
-				return socialCheck('pwp-chk-' + site.id, _(site.name), site.mark, site.colour, site.url,
-					site.mark ? null : site.id + (site.id == 'arvancloud' ? '.svg' : '.ico'));
-			}) : [E('a', { 'href': L.url('admin/services/zirgozar/other') }, _('Select test sites in Other Settings.'))])),
+				var custom = site.id === 'custom';
+				var icon = custom ? 'logo.png' :
+					'site-icons/' + (site.icon || site.id + (site.id === 'arvancloud' ? '.svg' : '.ico'));
+				return socialCheck('pwp-chk-' + site.id, custom ? site.name : _(site.name), site.mark, site.colour, site.url,
+					site.mark ? null : icon);
+			}) : [E('a', { 'href': checkSettings }, _('Select test sites in Apearance.'))])),
 			usageCard()
 		]);
 
 		var status = pui.card(_('Status'), 'pulse', '#10b981', E('div', {}, [
+			E('div', { 'id': 'pwp-xray-setup', 'class': 'mk-alert', 'role': 'status', 'style': 'display:none' }, [
+				E('span', { 'style': 'flex:1 1 200px' }, _('Install Xray to start the Zirgozar tunnel.')),
+				E('a', { 'class': 'mk-btn soft-blue', 'href': L.url('admin', 'services', 'zirgozar', 'update') + '#pwp-cores' }, _('Go to core installation'))
+			]),
 			E('div', { 'id': 'pwp-msg', 'class': 'mk-alert', 'style': 'display:none' }, [
 				E('span', { 'id': 'pwp-msg-text', 'style': 'flex:1 1 200px' }, ''),
 				E('div', { 'id': 'pwp-msg-act', 'style': 'flex:1 1 100%;order:3' }),
@@ -555,9 +707,11 @@ return baseclass.extend({
 				]),
 				E('div', { 'id': 'pwp-pct', 'style': 'margin-top:5px;font-size:12px;color:var(--muted)' }, '')
 			]),
-			line(_('Node name'), 'pwp-node'),
+			line(_('Node name'), 'pwp-node', shortcut('settings', _('Choose node'), 'cbi-zirgozar-config-node', true)),
 			protoLine(),
+			E('div', { 'id': 'pwp-balancing-members', 'style': 'display:none;font-size:12px;margin:8px 0' }, ''),
 			line(_('Server'), 'pwp-host'),
+			line(_('Internet'), 'pwp-isp', ispToggle()),
 			E('div', { 'class': 'mk-row', 'style': 'margin-top:14px' }, [
 				E('button', {
 					'id': 'pwp-reselect',
@@ -566,11 +720,12 @@ return baseclass.extend({
 					'click': ui.createHandlerFn(null, function() {
 						return callAction('reselect', '').then(refreshState);
 					})
-				}, [ pui.icon('refresh'), E('span', {}, _('Choose fastest')) ])
+				}, [ pui.icon('rocket'), E('span', {}, _('Choose fastest')) ])
 			])
 		]));
 
-		status.classList.add('pwp-status-card', 'zgz-connection-card');
+		status.classList.add('pwp-status-card', 'zgz-connection-card', 'pwp-shortcut-card');
+		status.appendChild(shortcut('log', _('Runtime Logs')));
 		status.id = 'pwp-status-card';
 		var serverAddress = status.querySelector('#pwp-host');
 		serverAddress.classList.add('pwp-ip');
@@ -617,6 +772,7 @@ return baseclass.extend({
 				if (!byId('pwp-state') && tries++ < 100) { window.setTimeout(whenShown, 50); return; }
 				gotState.then(function(fresh) {
 					if (fresh && fresh.enabled != null) { rememberState(fresh); renderState(fresh); }
+					else renderUnavailable();
 				});
 				if (gotTraffic) gotTraffic.then(renderTraffic);
 			})();

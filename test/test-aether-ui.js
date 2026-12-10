@@ -9,7 +9,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js'), 'utf8');
 const offset = source.indexOf('\nreturn view.extend(');
 assert.ok(offset > 0);
-const api = new Function('rpc', 'i18n', source.slice(0, offset) + '\nreturn { parseLink, buildLink };')(
+const api = new Function('rpc', 'i18n', source.slice(0, offset) + '\nreturn { parseLink, buildLink, blankNode, AETHER_FIELDS };')(
 	{ declare: () => () => Promise.resolve({}) }, { tr: value => value });
 const exitNodes = new Function(source.slice(source.indexOf('function aetherExitNodes('), source.indexOf('\nfunction parseLink(')) + '\nreturn aetherExitNodes;')();
 assert.deepEqual(exitNodes([
@@ -73,3 +73,38 @@ const parsedAdvanced = api.parseLink(advanced);
 assert.deepEqual(api.parseLink(api.buildLink(parsedAdvanced, parsedAdvanced.name)), parsedAdvanced);
 for (const [i, key] of fields.entries()) assert.equal(parsedAdvanced['aether_' + key], 'test:' + i, key);
 console.log('All Aether 2.4 advanced fields survive form import and export');
+
+const form = { Value: Symbol('editable'), ListValue: Symbol('fixed'), Flag: Symbol('flag') };
+const options = {};
+function field(type, name, label) {
+	const option = { type, label, choices: [], depends(...args) { this.dependency = args; },
+		value(key, title) { this.choices.push([key, title]); } };
+	options[name] = option;
+	return option;
+}
+const editor = source.slice(source.indexOf('var aetherChoices ='), source.indexOf("o = s.option(form.ListValue, 'aether_exit_node'"));
+new Function('form', 's', 'field', '_', 'AETHER_FIELDS', 'i18n', 'f', 'data', 'var o;\n' + editor)(
+	form, { option: field }, field, value => value, api.AETHER_FIELDS, { get: () => 'en' }, { aether_sni: 'my.example' }, []);
+const sni = options.aether_sni;
+assert.equal(sni.label, 'MASQUE SNI');
+assert.equal(sni.type, form.Value, 'suggestions leave the field editable');
+assert.equal(sni.placeholder, 'chatgpt.com');
+assert.deepEqual(sni.dependency, ['_proto', 'aether']);
+assert.equal(options._aether_advanced.cfgvalue(), '0', 'a saved SNI does not open advanced options');
+assert.deepEqual(sni.choices.map(([host]) => host), [
+	'chatgpt.com', 'www.chatgpt.com', 'chat.openai.com', 'ws.chatgpt.com',
+	'android.chat.openai.com', 'tcr9i.chat.openai.com', 'chess.com', 'openai.com'
+]);
+const customSni = { ...imported, aether_sni: 'my.example' };
+assert.equal(api.parseLink(api.buildLink(customSni, imported.name)).aether_sni, 'my.example');
+assert.doesNotMatch(api.buildLink({ ...customSni, aether_sni: '' }, imported.name), /[?&]sni=/);
+const newAether = api.parseLink(api.buildLink({ ...api.blankNode(), proto: 'aether' }, 'New'));
+assert.deepEqual([
+	newAether.aether_protocol, newAether.aether_transport, newAether.aether_scan,
+	newAether.aether_ip, newAether.aether_sni, newAether.aether_psiphon, newAether.aether_region,
+	newAether.aether_endpoint
+], ['masque', 'h2', 'balanced', 'v4', 'chatgpt.com', 'chain', 'DE', '']);
+const saved = api.parseLink('aether://?protocol=masque&psiphon=off&region=NL');
+assert.match(api.buildLink(saved, ''), /[?&]psiphon=off&region=NL/);
+assert.deepEqual(options.aether_region.dependency, ['_proto', 'aether']);
+console.log('MASQUE SNI is editable in basic Aether options and shows the Zirgozar default');

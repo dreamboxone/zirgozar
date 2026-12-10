@@ -26,6 +26,14 @@ done
 
 echo '== repository-managed core version checks'
 . "$RIG/lib/zgz-common.sh"
+sed -n '/^apk_progress_percent() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/luci.zirgozar" > "$RIG/run/package-progress-functions.sh"
+. "$RIG/run/package-progress-functions.sh"
+printf '%s\n' '160/400 download' '1/3 install' 'invalid download' > "$RIG/run/apk-progress"
+check "$(apk_progress_percent "$RIG/run/apk-progress")" 40 'apk reports downloaded bytes when available'
+printf '%s\n' '400/400 download' '20/100 install' >> "$RIG/run/apk-progress"
+check "$(apk_progress_percent "$RIG/run/apk-progress")" 100 'apk retains the completed download through installation'
+printf '%s\n' '10/100 install' > "$RIG/run/apk-progress"
+check "$(apk_progress_percent "$RIG/run/apk-progress")" 10 'a cached apk package reports installation progress'
 sed -n '/^pkg_latest() {/,/^}/p; /^ovpn_latest() {/,/^}/p; /^cmd_latest() {/,/^}/p' "$RIG/lib/zgz-cores" > "$RIG/run/package-version-functions.sh"
 . "$RIG/run/package-version-functions.sh"
 LATEST_CACHE="$RIG/run/latest"
@@ -80,6 +88,15 @@ for manager in apk opkg; do
 	cmd_latest force openvpn
 	if [ ! -e "$CORE_RESULT" ] && [ ! -s "$ZGZ_MESSAGE" ]; then ok "$manager successful check clears only the matching legacy warning"; else bad 'legacy package warning survived'; fi
 done
+manager=opkg
+: > "$RIG/run/package-calls"
+pkg_lock
+cmd_latest force openvpn >/dev/null 2>&1
+check "$?" 1 'a manual package check fails while another transaction holds the lock'
+check "$(cat "$RIG/run/package-calls")" '' 'a busy package check does not invoke opkg'
+grep -q 'Another package operation is still running' "$CORE_RESULT" &&
+	ok 'the update page reports a busy package manager' || bad 'missing busy package message'
+pkg_unlock
 XRAY_REPO=XTLS/Xray-core
 LX_REPO=Leadaxe/sing-box-lx
 XRAY_VERSIONS="$RIG/run/xray-versions"
@@ -102,4 +119,40 @@ unset ZGZ_TEST_REFRESH_FAIL
 printf 'wgetFailed to send request: Operation not permitted\n' > "$RIG/run/blocked.log"
 ZGZ_PACKAGE_ERROR_FILE="$RIG/run/blocked.error" pkg_failure "$RIG/run/blocked.log"
 grep -q 'repository access was blocked' "$RIG/run/blocked.error" && ok 'blocked download has a precise network error' || bad 'generic blocked download error'
+
+echo '== bulk core queue'
+{
+	printf '#!/bin/sh\nset -e\n'
+	sed -n '/^cmd_batch() (/,/^)/p; /^tag_version() {/,/^}/p; /^ver_key() {/,/^}/p; /^ver_newer() {/,/^}/p' "$RIG/lib/zgz-cores"
+	cat <<'BULK'
+CORE_NAMES='xray xray-patterniha sing-box-lx geoview mihomo warp-plus aether'
+CORE_RESULT="$ZGZ_RUN/core-result"
+asset_for() { case "$1" in aether) echo - ;; *) echo armv7 ;; esac; }
+installed_core_path() {
+	case "$1" in xray|sing-box-lx|mihomo|warp-plus) printf '%s\n' "$1" ;; esac
+}
+core_version_cached() { echo 1.0; }
+cmd_latest() {
+	echo 'checked' >> "$ZGZ_RUN/batch.calls"
+	printf '%s\n' 'xray v2.0' 'sing-box-lx v2.0' 'xray-patterniha v2.0' 'geoview v2.0' 'warp-plus v1.0' > "$3"
+	return 1
+}
+case "$1" in
+	batch) cmd_batch "$2" ;;
+	install)
+		printf 'install %s %s\n' "$2" "${ZGZ_CORE_RELEASE:-none}" >> "$ZGZ_RUN/batch.calls"
+		case "$2" in xray|xray-patterniha) exit 124 ;; esac
+		;;
+esac
+BULK
+} > "$RIG/bin/batch-fixture"
+chmod +x "$RIG/bin/batch-fixture"
+"$RIG/bin/batch-fixture" batch install
+check "$(cat "$ZGZ_RUN/batch.calls")" "$(printf 'install xray-patterniha none\ninstall geoview none')" 'install skips existing and unsupported cores and advances after timeout'
+check "$(tail -1 "$ZGZ_RUN/core-batch-result")" 'install 1 1' 'install accumulates success and failure'
+: > "$ZGZ_RUN/batch.calls"
+"$RIG/bin/batch-fixture" batch update
+check "$(cat "$ZGZ_RUN/batch.calls")" "$(printf 'checked\ninstall xray v2.0\ninstall sing-box-lx v2.0')" 'update checks first and queues only confirmed newer installed releases'
+check "$(tail -1 "$ZGZ_RUN/core-batch-result")" 'update 1 2' 'update reports download and metadata failures'
+[ ! -e "$ZGZ_RUN/core-batch-active" ] && ok 'completed queue releases progress state' || bad 'completed queue leaves stale progress'
 rig_report

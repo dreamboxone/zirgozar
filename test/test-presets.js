@@ -67,6 +67,25 @@ idleTimeout.value='30';idleTimeout.dispatchEvent(new Event('input'));
 assert.equal(JSON.parse(text).quicParams.maxIdleTimeout,30,'numeric fields update the underlying mask while typing');
 const rawMerge=elements(formEditor).find(el=>el.tag==='textarea' && el['aria-label']==='Additional mask settings');
 assert.equal(JSON.parse(rawMerge.value).delayMs,50,'structured edits keep the advanced settings editor synchronized');
+text=JSON.stringify({
+ tcp:[{type:'xmc',settings:{paddings:[{direction:'s2c',length:'32-64'}],yggdrasil:{api:'https://example.test',extra:true}}}],
+ udp6:[{type:'xdns',settings:{domains:[{names:['example.test'],labelLimit:63}]}}]
+});
+const structured=editable.renderWidget('node',0,text);
+function setMaskField(label,value) {
+ const input=elements(structured).find(el=>el['aria-label']===label);
+ input.value=value;
+ input.dispatchEvent(new Event('change'));
+}
+setMaskField('Padding delay (ms)','20-50');
+setMaskField('Password',' secret ');
+setMaskField('XDNS alphabet','abcdefghijklmnopqrstuvwxyz234567');
+setMaskField('XDNS alphabet','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+assert.equal(JSON.parse(text).tcp[0].settings.paddings[0].delay,'20-50');
+assert.deepEqual(JSON.parse(text).tcp[0].settings.yggdrasil,{api:'https://example.test',extra:true,password:' secret '});
+assert.deepEqual(JSON.parse(text).udp6[0].settings.domains,[{names:['example.test'],labelLimit:63,alphabet:'abcdefghijklmnopqrstuvwxyz234567'}]);
+elements(structured).find(el=>el.tag==='button' && el.children==='Use default XMC padding').click();
+assert.equal(JSON.parse(text).tcp[0].settings.paddings,undefined);
 let savedMasks=0;
 const guarded=presets.withFinalMask({getUIElement:()=>widget,isActive:()=>true,formvalue:()=>text,parse:()=>{savedMasks++;return Promise.resolve();}});
 (async()=>{
@@ -78,6 +97,14 @@ const guarded=presets.withFinalMask({getUIElement:()=>widget,isActive:()=>true,f
 })().catch(error=>{console.error(error);process.exitCode=1;});
 assert.equal(mode.validate('', ''), true);
 assert.equal(mode.validate('', 'custom-core-mode'), true);
+for (const value of ['oob.0,_,12', 'oob._', 'oob.255,0']) assert.equal(mode.validate('', value), true);
+for (const value of ['oob4.0,0;oob6.5,_,8', 'oob6._', 'oob4.255']) assert.equal(mode.validate('', value), true);
+for (const value of ['oob4.0;oob6.256', 'oob.0;oob4.0', 'oob4.0;oob4.1', 'oob4.0;', 'custom;oob4.0']) assert.notEqual(mode.validate('', value), true);
+assert.equal(presets.validate('{"tcp4":[],"tcp6":[]}'),true);
+assert.equal(presets.validate('{"tcp":[],"tcp4":[]}'),false);
+assert.equal(presets.validate('{"udp6":[{"type":"udphop"}]}'),false);
+assert.equal(presets.validate('{"tcp4":{}}'),false);
+for (const value of ['oob.', 'oob.256', 'oob.1,,2', 'oob.-1', 'oob.1,', 'custom,mode']) assert.notEqual(mode.validate('', value), true);
 assert.notEqual(mode.validate('', 'mode; command'), true);
 const scan = new Function('baseclass', 'rpc', 'ui', 'i18n', source('aetherscan.js'))(
  { extend: x => x }, { declare: () => () => Promise.resolve({}) }, {}, { tr: x => x }

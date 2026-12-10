@@ -117,7 +117,7 @@ writefile(ARGV[1],compact); writefile(ARGV[2],d.protocol);
 ' "$WORK/payload.json" "$ZGZ_ETC/bridge.json" "$DIR/protocol" || fail_scan 'The draft is not an Aether config.'
 mkdir -p "$ZGZ_ETC/aether/$SID"
 if [ -d "$ORIGINAL_ETC/aether/$SID" ]; then cp -R "$ORIGINAL_ETC/aether/$SID/." "$ZGZ_ETC/aether/$SID/"; fi
-printf '%s\n' '{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":24923}]}}' > "$ZGZ_ETC/best.json"
+printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923}}' > "$ZGZ_ETC/best.json"
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/full.json" 2>> "$DIR/build.log" || fail_scan 'The scan configuration could not be built.'
 ucode -e 'import {readfile} from "fs"; let d=json(readfile(ARGV[0])); printf("%J",{log:{loglevel:"warning"},inbounds:[{tag:"aether-via",listen:"127.0.0.1",port:24924,protocol:"socks",settings:{udp:true}}],outbounds:d.outbounds,dns:d.dns,routing:d.routing});' "$WORK/full.json" > "$WORK/upstream.json"
 X="$(find_xray "$WORK/upstream.json")" || fail_scan 'No compatible Xray is available for this Aether entry.'

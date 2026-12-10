@@ -38,4 +38,4 @@ These checks do not constitute a penetration test. Trivy covers recognized depen
 
 ## Package signing and branch protection
 
-GitHub's signed provenance covers the final release files, including the package checksums. It does not replace the native OpenWrt APK signature or an authenticated IPK package feed. Native APK signing requires the existing matching private key, kept outside the public repository. Do not rotate or replace the trusted key without a documented migration. Repository branch protection must be configured by the repository administrator.
+GitHub's signed provenance covers the final release files, including the package checksums. It does not replace the native OpenWrt APK signature or an authenticated IPK package feed. The v5.9.19-r2 source includes native APK signing in the release build using the existing matching private key, kept outside the public repository. Do not treat the repository's public key as proof of the signature of a specific downloaded asset. Do not rotate or replace the trusted key without a documented migration. Repository branch protection must be configured by the repository administrator.

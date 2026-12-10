@@ -4,6 +4,7 @@
 """Check real package-manager ownership transfer in isolated install roots."""
 import argparse
 import io
+import shutil
 from pathlib import Path
 import subprocess
 import tarfile
@@ -11,6 +12,7 @@ import tempfile
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--apk', required=True)
+parser.add_argument('--apk-public-key', type=Path)
 parser.add_argument('--opkg')
 parser.add_argument('--arch', required=True)
 parser.add_argument('--dist', required=True)
@@ -21,6 +23,14 @@ version = (ROOT / 'build/packages.inc.sh').read_text().split('VERSION=', 1)[1].s
 revision = (ROOT / 'build/packages.inc.sh').read_text().split('RELEASE=', 1)[1].splitlines()[0]
 version += '-r' + revision
 ui = 'www/luci-static/resources/zirgozar/i18n.js'
+optional_core_files = {
+    f'{directory}/{name}'
+    for directory, names in (
+        ('usr/libexec/zirgozar', ('xray', 'sing-box')),
+        ('etc/zirgozar', ('xray-version', 'sing-box-version')),
+    )
+    for name in names
+}
 
 def command(*values):
     result = subprocess.run([str(v) for v in values], capture_output=True, text=True, timeout=120)
@@ -96,10 +106,29 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     assert (work / 'apk-root' / ui).exists(), 'Removing compatibility package must not remove UI'
     print('PASS: real apk split-to-unified upgrade, settings and ownership after shim removal')
     print('PASS: compatibility package does not pin or block a later main-only upgrade')
-    fresh = [args.apk, '--root', work / 'apk-fresh', '--arch', args.arch, '--allow-untrusted',
-             '--no-scripts', '--no-network']
+    fresh_root = work / 'apk-fresh'
+    fresh = [args.apk, '--root', fresh_root, '--arch', args.arch, '--no-scripts', '--no-network']
+    release_key = (ROOT / 'build/keys/zirgozar.pem').read_bytes()
+    if args.apk_public_key:
+        keys = fresh_root / 'etc/apk/keys'
+        keys.mkdir(parents=True)
+        fixture_key = work / 'test-dependencies.pem'
+        command('openssl', 'genpkey', '-quiet', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048',
+                '-out', fixture_key)
+        command('openssl', 'pkey', '-in', fixture_key, '-pubout', '-out', keys / fixture_key.name)
+        command(args.apk, 'adbsign', '--allow-untrusted', '--sign-key', fixture_key, dependency)
+        rejected = subprocess.run([str(v) for v in (*fresh, '--initdb', 'add', dependency, main_apk)],
+                                  capture_output=True, text=True, timeout=120)
+        assert rejected.returncode != 0 and 'UNTRUSTED signature' in rejected.stderr, rejected.stderr
+        key_name = 'zirgozar.pem' if args.apk_public_key.read_bytes() == release_key else 'zirgozar-build.pem'
+        shutil.copyfile(args.apk_public_key, keys / key_name)
+    else:
+        fresh.append('--allow-untrusted')
     command(*fresh, '--initdb', 'add', dependency, main_apk)
+    assert (fresh_root / 'etc/apk/keys/zirgozar.pem').read_bytes() == release_key
     assert (work / 'apk-fresh' / ui).exists()
+    for filename in optional_core_files:
+        assert not (work / 'apk-fresh' / filename).exists(), filename
     print('PASS: real apk fresh installation needs only the main application package')
 
     with tarfile.open(DIST / f'zirgozar_{version}_{args.arch}.ipk', 'r:gz') as outer:
@@ -107,7 +136,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
             assert b'Replaces: luci-app-zirgozar' in controls.extractfile('./control').read()
         with tarfile.open(fileobj=io.BytesIO(outer.extractfile('./data.tar.gz').read()), mode='r:gz') as payload:
             assert payload.extractfile('./' + ui).read() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
-    print('PASS: IPK contains complete UI and replacement metadata')
+            assert optional_core_files.isdisjoint(name.removeprefix('./') for name in payload.getnames())
+    print('PASS: IPK contains complete UI and replacement metadata, without bundled cores')
     if args.opkg:
         opkg_root = work / 'opkg-root'
         opkg_root.mkdir()

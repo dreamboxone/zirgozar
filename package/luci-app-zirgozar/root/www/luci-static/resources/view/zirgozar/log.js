@@ -36,19 +36,18 @@ function box() {
 	return E('pre', { 'dir': 'ltr', 'class': 'mk-log' }, '');
 }
 
-/* Kept at the bottom while the reader is at the bottom, and left alone once
-   they have scrolled up to read something. */
 function fill(el, text, empty) {
-	var atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 10;
-	el.textContent = text || empty;
-	if (atEnd || !el.dataset.drawn) el.scrollTop = el.scrollHeight;
-	el.dataset.drawn = '1';
+	var scrollTop = el.scrollTop;
+	var latestFirst = (text || '').replace(/\n+$/, '').split('\n').reverse().join('\n');
+	el.textContent = latestFirst || empty;
+	el.scrollTop = scrollTop;
 }
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	load: function() {
 		return Promise.all([
-			callLog().catch(function() { return {}; }),
+			Promise.resolve({}),
 			uci.load('zirgozar').catch(function() { return null; })
 		]);
 	},
@@ -80,7 +79,10 @@ return view.extend({
 
 		function draw(d) {
 			d = d || {};
-			fill(runtime, said('text', d.text), _('Nothing has been logged yet.'));
+			var text = String(said('text', d.text) || '').replace(
+				/^((?:.*?: )?)(Core installation failed for .+)$/gm,
+				function(line, prefix, message) { return prefix + _(message); });
+			fill(runtime, text, _('Nothing has been logged yet.'));
 			fill(core, said('core', d.core), uci.get('zirgozar', 'config', 'log_node') === '0'
 				? _('The node log is switched off in Settings → Log.')
 				: _('The core has not said anything yet.'));
@@ -126,7 +128,7 @@ return view.extend({
 		]);
 
 		/* Once LuCI has put the page in the document. */
-		window.setTimeout(function() { draw(data[0]); }, 0);
+		window.setTimeout(function() { callLog().then(draw).catch(function() {}); }, 0);
 		return page;
 	},
 

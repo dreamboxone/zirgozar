@@ -22,11 +22,17 @@ assert.equal(added.labels.node, 'Node name');
 async function run(fail) {
 	let requests = 0, complete;
 	const timers = [];
+	const cores = { xray: true, xray_patterniha: !fail, singbox: false, singbox_lx: false };
 	const formReady = new Promise((resolve, reject) => { complete = fail ? reject : resolve; });
 	const element = (tag, attrs, children) => ({ tag, attrs, children, appendChild(child) { this.child = child; } });
 	const page = new Function('view', 'rpc', 'uci', 'status', 'i18n', 'pui', 'E', 'window', source)(
 		{ extend: value => value },
-		{ declare: spec => () => { assert.equal(spec.method, 'subnodes'); requests++; throw new Error('subscription request must not block the form'); } },
+		{ declare: spec => () => {
+			if (spec.method === 'routing_cores') return Promise.resolve(cores);
+			assert.equal(spec.method, 'subnodes');
+			requests++;
+			throw new Error('subscription request must not block the form');
+		} },
 		{ load: () => Promise.resolve(), get: () => 'fa' },
 		{ load: () => Promise.resolve([null, null]), render: () => ({ top: ['dashboard'] }) },
 		{ tr: value => value, setLang() {} }, { page: children => children }, element,
@@ -35,7 +41,12 @@ async function run(fail) {
 	const data = await page.load();
 	assert.equal(requests, 0, 'initial load must not request subscriptions');
 	let rendered = false;
-	page.renderForm = result => { assert.equal(result[2].nodes.length, 0); rendered = true; return formReady; };
+	page.renderForm = result => {
+		assert.equal(result[2].nodes.length, 0);
+		assert.equal(result[3], cores);
+		rendered = true;
+		return formReady;
+	};
 	const mounted = page.render(data);
 	assert.equal(mounted[0], 'dashboard');
 	assert.equal(requests, 0, 'dashboard is returned before the deferred request');

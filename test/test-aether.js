@@ -33,7 +33,7 @@ if (['shell', 'unknown', 'quote', 'upstream', 'bind', 'cipher'].includes(mode) &
 	assert.ok(dns.domains.includes('full:www.cloudflare.com'));
 	assert.ok(dns.finalQuery);
 	assert.equal(c.routing.rules.find(r => r.inboundTag?.includes('dns-aether-bootstrap')).outboundTag, exit);
-	assert.equal(c.outbounds.find(o => o.tag === 'proxy').settings.servers[0].port, 10808);
+	assert.equal(c.outbounds.find(o => o.tag === 'proxy').settings.port, 10808);
 } else {
 	const args = data.trim().split('\n');
 	const option = key => args[args.lastIndexOf(key) + 1];

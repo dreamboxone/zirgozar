@@ -14,7 +14,7 @@ ZGZ_MESSAGE="$ZGZ_RUN/message"
 clear_message() { rm -f "$ZGZ_MESSAGE"; }
 say_message() { echo "$*" > "$ZGZ_MESSAGE"; }
 log() { :; }
-warn() { :; }
+warn() { printf '%s\\n' "$*" >> "$TEST_ROOT/runtime.log"; }
 forget_caps() { :; }
 firewall_backend() { echo none; }
 bounded() { shift; "$@"; }
@@ -60,17 +60,29 @@ stale) echo '1 unavailable, 1 stale; 11418 distinct packages available' ;;
 untrusted) echo 'UNTRUSTED signature'; echo '1 unavailable, 0 stale; 11418 distinct packages available' ;;
 empty) echo '1 unavailable, 0 stale; 0 distinct packages available' ;;
 dns) echo 'DNS lookup failed' ;;
+blocked)
+    echo 'wgetFailed to send request: Operation not permitted'
+    echo 'WARNING: updating https://example.test/packages.adb: unexpected end of file'
+    for feed in 1 2 3 4 5 6 7 8 9 10; do echo "[https://example.test/healthy/$feed]"; done ;;
 esac
 exit 1
 ''')
     (root / 'apk').chmod(0o755)
-    for scenario in ['partial', 'stale', 'untrusted', 'empty', 'dns']:
+    for scenario in ['partial', 'stale', 'untrusted', 'empty', 'dns', 'blocked']:
         for policy in ['', 'partial']:
             logfile = root / 'refresh.log'
             logfile.write_text('')
+            report = root / 'runtime.log'
+            report.write_text('')
             proc = subprocess.run(['sh', '-c', '. "$ZGZ_LIB/zgz-common.sh"; pkg_refresh apk "$TEST_ROOT/refresh.log" "$POLICY"'],
                                   env=dict(env, SCENARIO=scenario, POLICY=policy))
             assert (proc.returncode == 0) == (scenario == 'partial' and policy == 'partial'), (scenario, policy)
+            if scenario == 'blocked':
+                details = report.read_text()
+                assert 'apk update failed (exit 1)' in details
+                assert 'Operation not permitted' in details
+                assert 'https://example.test/packages.adb' in details
+                assert '/healthy/' not in details
     print('Dependency refresh: partial signed indexes accepted only by opt-in; stale, untrusted and empty indexes rejected')
 
     functions = root / 'deps-functions'

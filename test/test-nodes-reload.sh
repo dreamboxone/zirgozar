@@ -16,6 +16,7 @@ eval "$(sed -n '/^reload_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zi
 say_status() { :; }
 restart() { :; }
 STARTED_FLAG="$RIG/run/not-started"
+DNS="$RIG/lib/zgz-dns"
 
 for enabled in 0 1; do
 	rig_set enabled "$enabled"
@@ -27,4 +28,101 @@ for enabled in 0 1; do
 	reload_service
 	check "$(wc -l < "$RIG/run/candidates.tsv" | tr -d ' ')" 0 "apply last deletion clears cache with enabled=$enabled"
 done
+
+rig_set enabled 1
+STARTED_FLAG="$RIG/run/started"
+: > "$STARTED_FLAG"
+say_status() { printf '%s\n' "$1" > "$ZGZ_STATUS"; }
+tunnel_running() { return 0; }
+bridge_wanted() { return 1; }
+wanted_engine() { echo xray; }
+active_engine() { echo xray; }
+core_config() {
+	cat "$ZGZ_STATUS" > "$RIG/status-during-build"
+	echo 'test configuration error' >&2
+	return 1
+}
+say_status ready
+if reload_service; then bad 'invalid settings were accepted'; else ok 'invalid settings were rejected'; fi
+check "$(cat "$RIG/status-during-build")" ready 'configuration validation keeps the running tunnel ready'
+check "$(cat "$ZGZ_STATUS")" ready 'configuration failure keeps the running tunnel ready'
+
+rig_set core_dir "$RIG/core"
+touch "$RIG/core/xray-patterniha"
+chmod +x "$RIG/core/xray-patterniha"
+RULES="$RIG/bin/no-firewall"
+printf '#!/bin/sh\nexit 0\n' > "$RULES"
+chmod +x "$RULES"
+core_config() { printf '{}\n'; }
+find_xray() { if patterniha_selected; then patterniha_path; else printf '%s/xray\n' "$RIG/core"; fi; }
+start() { printf 'start\n' >> "$RIG/core-swaps"; }
+dns_signature() { :; }
+core_config > "$ZGZ_CONFIG_JSON"
+for f in balancing.instances balancing.applied rules.applied dns.applied; do : > "$ZGZ_RUN/$f"; done
+
+printf 'path=%s/core/xray\n' "$RIG" > "$ZGZ_RUN/core.info"
+rig_set core_engine xray-patterniha
+reload_service
+check "$(wc -l < "$RIG/core-swaps" | tr -d ' ')" 1 'manual fork selection replaces the running official core with identical JSON'
+printf 'path=%s/core/xray-patterniha\n' "$RIG" > "$ZGZ_RUN/core.info"
+rig_set core_engine xray
+reload_service
+check "$(wc -l < "$RIG/core-swaps" | tr -d ' ')" 2 'returning to Auto replaces the running fork with identical JSON'
+
+printf '#!/bin/sh\nexit 1\n' > "$RIG/lib/zgz-probe"
+say_status ready
+if reload_service; then bad 'an unreadable node was applied'; else ok 'an unreadable node is rejected before restarting'; fi
+check "$(cat "$ZGZ_STATUS")" ready 'an unreadable node keeps the old tunnel ready'
+check "$(wc -l < "$RIG/core-swaps" | tr -d ' ')" 2 'an unreadable node leaves the old core running'
+
+rpc="$RIG_SRC/package/zirgozar/files/luci.zirgozar"
+for fn in method_action apply_selected_node node_selection_in_effect; do
+	eval "$(sed -n "/^$fn() {/,/^}/p" "$rpc")"
+done
+NODES="$RIG/bin/rpc-nodes"
+PROBE="$RIG/bin/rpc-probe"
+cat > "$NODES" <<'NODES'
+#!/bin/sh
+[ "$1:$2" != origin:tracked ] || printf '%s\n' 'sub:s1:vless|example.com|443|Tracked'
+NODES
+printf '#!/bin/sh\n[ "$1:$2" = pick:measured ]\n' > "$PROBE"
+chmod +x "$NODES" "$PROBE"
+json_load() { :; }
+json_get_var() { case "$2" in name) name="$rpc_action" ;; arg) arg="$rpc_arg" ;; esac; }
+json_init() { :; }
+json_add_boolean() { :; }
+json_dump() { :; }
+fail() { bad "unexpected RPC error: $*"; }
+detach() { printf '%s\n' "$*" >> "$RIG/detached"; }
+uci() {
+	case "$*" in
+		'-q get zirgozar.manual') echo node ;;
+		'-q get zirgozar.config.'*) "$RIG/bin/uci" "$@" ;;
+		'-q set zirgozar.config.node='*) rig_set node "${3#*=}" ;;
+		'-q set zirgozar.config.enabled='*) rig_set enabled "${3#*=}" ;;
+		'-q delete zirgozar.config.node') rig_set node '' ;;
+		'-q commit zirgozar') return 0 ;;
+		*) "$RIG/bin/uci" "$@" ;;
+	esac
+}
+: > "$RIG/detached"
+rpc_action=use_node rpc_arg=manual method_action </dev/null
+check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'Use asks for reload on a running tunnel'
+check "$(cat "$ZGZ_STATUS")" ready 'Use keeps the current tunnel ready during validation'
+rpc_action=use_node rpc_arg=manual method_action </dev/null
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 1 'using the same active node does not queue another reload'
+say_message 'last apply failed'
+rpc_action=use_node rpc_arg=manual method_action </dev/null
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 2 'the same selection can be retried after a validation error'
+rpc_action=pick rpc_arg=tracked method_action </dev/null
+check "$(cfg node '')" 'sub:s1:vless|example.com|443|Tracked' 'picking a subscription node saves the original node'
+check "$(tail -1 "$RIG/detached")" '/etc/init.d/zirgozar reload' 'picking a subscription node also asks for reload'
+rpc_action=pick rpc_arg=measured method_action </dev/null
+check "$(cfg node '')" '' 'an untracked result keeps the configured selection on Auto'
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'each manual pick queues one reload'
+check "$(tail -1 "$RIG/detached")" '/etc/init.d/zirgozar reload' 'applying an untracked result keeps that result selected'
+rig_set enabled 0
+rpc_action=use_node rpc_arg=manual method_action </dev/null
+check "$(cfg node '')" manual 'Use while off saves the node'
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'Use still leaves a disabled tunnel off'
 rig_report

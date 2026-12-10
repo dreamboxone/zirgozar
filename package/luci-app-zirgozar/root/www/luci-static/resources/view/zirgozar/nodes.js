@@ -29,6 +29,7 @@ var nameFromLink = nodelink.nameFromLink;
 var withBrowse = nodelink.withBrowse;
 
 
+var callProbeLimits = rpc.declare({ object: 'luci.zirgozar', method: 'probelimits', expect: { '': {} } });
 var callNodes  = rpc.declare({ object: 'luci.zirgozar', method: 'nodes', expect: { '': {} } });
 var callTests  = rpc.declare({ object: 'luci.zirgozar', method: 'tests', expect: { '': {} } });
 var callInuse  = rpc.declare({ object: 'luci.zirgozar', method: 'inuse', expect: { '': {} } });
@@ -64,6 +65,23 @@ function pill(text, colour) {
    arrives with the next poll. */
 var TESTS = [ 'ping', 'tcp', 'url' ];
 var results = {};
+var aetherStages = {};
+var cancellingTests = {};
+var aetherStageLabels = {
+	preparing: 'Preparing Aether test',
+	active: 'Testing through the active Aether tunnel',
+	starting: 'Waiting for the Aether tunnel',
+	request: 'Aether tunnel ready. Testing the URL',
+	startup_failed: 'Aether tunnel did not become ready',
+	request_failed: 'Aether test URL did not respond',
+	cancelled: 'Aether test cancelled'
+};
+
+function aetherTestStage(key) {
+	var stage = aetherStages[key];
+	var label = aetherStageLabels[stage];
+	return { running: /^(preparing|active|starting|request)$/.test(stage), label: label && _(label) };
+}
 
 /* Tests asked for and not answered yet, by cell: what the cell said when it
    was pressed, and when. The list of every node is drawn again every few
@@ -124,6 +142,7 @@ function testCell(sid, kind) {
 		'click': function(ev) {
 			ev.preventDefault();
 			ev.stopPropagation();
+			if (aetherTestStage(key).running) return;
 			pending[key] = { prev: results[key], at: Date.now() };
 			out.textContent = '…';
 			out.setAttribute('style', 'cursor:pointer;user-select:none;white-space:nowrap');
@@ -133,15 +152,56 @@ function testCell(sid, kind) {
 	return out;
 }
 
+function testControl(cell, sid, kind) {
+	if (kind != 'url') return cell;
+	var key = sid + '.url';
+	var cancel = E('button', {
+		'type': 'button', 'class': 'mk-btn danger mk-small zgz-cancel-aether-test',
+		'click': function() {
+			cancellingTests[key] = true;
+			cancel.disabled = true;
+			return callAction('aether_cancel_test', sid).then(function(r) {
+				if (r && r.error) throw new Error(_(r.error));
+				cell.textContent = _('Cancelling Aether test');
+			}).catch(function(err) {
+				delete cancellingTests[key];
+				cancel.disabled = false;
+				pui.note(cancel, String(err), 'error');
+			});
+		}
+	}, _('Cancel'));
+	cell.setAttribute('aria-live', 'polite');
+	var wrapper = E('span', {}, [cell, ' ', cancel]);
+	updateAetherTestCell(cell, key, cancel, isPending(key));
+	return wrapper;
+}
+
+function updateAetherTestCell(cell, key, cancel, waiting) {
+	var stage = aetherTestStage(key);
+	if (cancel) {
+		cancel.style.display = stage.running ? '' : 'none';
+		cancel.disabled = !!cancellingTests[key] || !stage.running;
+	}
+	if (!stage.running) delete cancellingTests[key];
+	if (!stage.label || (!stage.running && (waiting || results[key] > 0 || results[key] == -1))) return false;
+	cell.textContent = cancellingTests[key] ? _('Cancelling Aether test') : stage.label;
+	cell.setAttribute('style', 'cursor:' + (stage.running ? 'default' : 'pointer') + ';user-select:none');
+	return true;
+}
+
 function renderTests(d) {
 	results = (d && d.tests) || {};
+	aetherStages = (d && d.aetherStages) || {};
 	var cells = document.querySelectorAll('.pwp-test-value');
 	for (var i = 0; i < cells.length; i++) {
 		var k = cells[i].getAttribute('data-key');
+		var waiting = isPending(k);
+		var cancel = cells[i].parentNode.querySelector('.zgz-cancel-aether-test');
+		if (updateAetherTestCell(cells[i], k, cancel, waiting)) continue;
 		/* A cell showing "…" for a test the router has not written anything
 		   about yet is a request in flight, not a stale value: leave it. */
 		if (!(k in results) && cells[i].textContent == '…') continue;
-		if (isPending(k)) { cells[i].textContent = '…'; continue; }
+		if (waiting) { cells[i].textContent = '…'; continue; }
 		/* On the list of every node, a cell nobody has pressed shows what the
 		   last measurement found rather than "Test". */
 		var v = (k in results) ? results[k] : (cells[i].getAttribute('data-measured') > 0 ? +cells[i].getAttribute('data-measured') : undefined);
@@ -176,6 +236,7 @@ function selected() {
 /* What kind of node a link is, from the link itself. */
 function linkType(link) {
 	var l = String(link || '').trim();
+	if (/^(vpn|amnezia):\/\//.test(l)) return 'amneziawg';
 	var m = l.match(/^([a-z][a-z0-9+.-]*):\/\//i);
 	if (m) {
 		var t = m[1].toLowerCase();
@@ -249,11 +310,13 @@ function addViaLinks() {
 	/* Where what the new configs need is said, with its install buttons; and
 	   once something was added, closing shows it in the list. */
 	var needsBox = E('div', {});
+	var captchaBox = E('div', {}), captchaInput = null, captchaLink = '';
 	var added = false;
 	ui.showModal(_('Import share links'), [
 		E('p', {}, _('Enter share links, one per line. Subscription links are not supported!')),
 		box,
 		needsBox,
+		captchaBox,
 		E('div', { 'class': 'right' }, [
 			E('button', { 'class': 'btn cbi-button cbi-button-neutral', 'click': function() {
 				ui.hideModal();
@@ -268,7 +331,31 @@ function addViaLinks() {
 						pui.note(b, _('Please enter the correct link.'), 'error');
 						return;
 					}
-					return callAction('add_links', box.value).then(function(r) {
+					var solving = captchaInput && captchaLink === box.value;
+					if (solving && !captchaInput.value.trim()) {
+						pui.note(b, _('Enter the Amnezia verification code shown below.'), 'error');
+						return;
+					}
+					return callAction(solving ? 'amnezia_captcha' : 'add_links', solving ? JSON.stringify({link:box.value, solution:captchaInput.value.trim()}) : box.value).then(function(r) {
+						while (captchaBox.firstChild) captchaBox.removeChild(captchaBox.firstChild);
+						captchaInput = null;
+						if (r && r.amnezia_captcha) {
+							try {
+								var challenge = JSON.parse(r.amnezia_captcha), image = String(challenge.image || '');
+								if (/^[A-Za-z0-9+/=\r\n]+$/.test(image)) image = 'data:image/png;base64,' + image.replace(/[\r\n]/g, '');
+								if (image.length < 524288 && /^data:image\/(png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/.test(image)) {
+									captchaBox.appendChild(E('img', {src:image, alt:_('Amnezia verification code'), style:'display:block;max-width:100%;margin:8px 0'}));
+									captchaInput = E('input', {type:'text', autocomplete:'off', maxlength:32, placeholder:_('Verification code'), style:'direction:ltr'});
+									captchaBox.appendChild(captchaInput);
+									captchaLink = box.value;
+								}
+							} catch (error) {}
+						}
+						if (r && r.import_error) {
+							added = added || !!r.added;
+							pui.note(b, _(r.import_error), 'error');
+							return;
+						}
 						if (r && !r.added && r.skipped) {
 							pui.note(b, _('They are already in the list.'), 'warn');
 							return;
@@ -349,13 +436,13 @@ function toolbar(s) {
 		/* The Add: the whole Node Config page, empty. Nothing is
 		   written until it is saved there, so leaving it adds nothing. */
 		pui.btn(_('Add'), 'success mk-small', function() {
-			window.location.href = L.url('admin', 'services', 'zirgozar', 'node') + '?new=1';
+			pui.navigate(L.url('admin', 'services', 'zirgozar', 'node') + '?new=1');
 		}, 'plus'),
 		pui.btn(_('Import share links'), 'primary mk-small', addViaLinks, 'link'),
 		/* A WireGuard .conf, an OpenVPN .ovpn, an Xray .json or a Clash
 		   .yaml, on the Node Config page as one node. */
 		pui.btn(_('Add file'), 'primary mk-small', function() {
-			window.location.href = L.url('admin', 'services', 'zirgozar', 'node') + '?new=file';
+			pui.navigate(L.url('admin', 'services', 'zirgozar', 'node') + '?new=file');
 		}, 'file-plus'),
 		pui.btn(_('Select all'), 'soft-blue mk-small', function(ev) {
 			all = !all;
@@ -431,14 +518,14 @@ function listTestCell(tag, kind, measured) {
 	if (isPending(key)) {
 		c.textContent = '…';
 		c.setAttribute('style', 'cursor:pointer;user-select:none;white-space:nowrap');
-		return c;
+		return testControl(c, tag, kind);
 	}
 	if (!(key in results) && measured > 0) {
 		c.setAttribute('data-measured', measured);
 		c.textContent = testText(measured);
 		c.setAttribute('style', 'cursor:pointer;user-select:none;white-space:nowrap;' + testColour(measured));
 	}
-	return c;
+	return testControl(c, tag, kind);
 }
 
 var nodeSnapshot = {}, selectedSource = '', sourceTabsSignature = '';
@@ -508,7 +595,8 @@ function nodeRecordForm(record) {
 	var element=E('div', { 'class':'zgz-node-editor' }, [fields(metadata), fields(config)]);
 	return { element:element, read:function() {
 		readers.forEach(function(read) { read(); });
-		var settings=config.settings || {}, endpoint=(settings.vnext || settings.servers || [])[0];
+		var settings=config.settings || {}, endpoint=(settings.vnext || settings.servers || [])[0] ||
+			(settings.address != null ? settings : null);
 		if (metadata.host != r[3] || metadata.port != +r[4]) {
 			if (endpoint) {endpoint.address=metadata.host;endpoint.port=metadata.port;}
 			if (config.server!=null) {config.server=metadata.host; if(config.server_port!=null) config.server_port=metadata.port; else config.port=metadata.port;}
@@ -530,7 +618,7 @@ function editListNode(n) {
 	return callAction('get_list_node', n.tag).then(function(r) {
 		if (!r || r.error || !r.record) return;
 		if (source == 'manual' && r.sid) {
-			window.location.href = L.url('admin', 'services', 'zirgozar', 'node') + '?sid=' + encodeURIComponent(r.sid);
+			pui.navigate(L.url('admin', 'services', 'zirgozar', 'node') + '?sid=' + encodeURIComponent(r.sid));
 			return;
 		}
 		var editor = nodeRecordForm(r.record);
@@ -631,7 +719,8 @@ function renderNodes(d) {
 		rows.push(E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td' }, [
 				E('div', { 'style': 'display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap' }, [
-					E('span', { 'style': n.current ? 'font-weight:700' : '' }, n.label || n.host),
+					E('span', { 'class': 'zgz-node-label', 'dir': 'auto', 'title': n.label || n.host,
+						'style': n.current ? 'font-weight:700' : '' }, n.label || n.host),
 					n.current ? pill(_('in use'), '#10b981') : E('span')
 				]),
 				address(n.host + ':' + n.port)
@@ -687,9 +776,10 @@ function renderNodes(d) {
 }
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	load: function() {
 		return Promise.all([
-			Promise.resolve({}),
+			callProbeLimits().catch(function() { return {}; }),
 			Promise.resolve({}),
 			uci.load('zirgozar').catch(function() { return null; })
 		]);
@@ -705,6 +795,7 @@ return view.extend({
 		   and the table would sit empty until the first poll five seconds
 		   later, for measurements the router had already finished. */
 		results = (data[1] && data[1].tests) || {};
+		aetherStages = (data[1] && data[1].aetherStages) || {};
 		showInfo = uci.get('zirgozar', 'config', 'show_node_info') == '1';
 
 		var m, s, o;
@@ -731,7 +822,7 @@ return view.extend({
 		s.renderMoreOptionsModal = function(section_id, ev) {
 			if (this.map.addedSection == section_id || !uci.get('zirgozar', section_id, 'link'))
 				return form.GridSection.prototype.renderMoreOptionsModal.apply(this, [ section_id, ev ]);
-			window.location.href = L.url('admin', 'services', 'zirgozar', 'node') + '?sid=' + encodeURIComponent(section_id);
+			pui.navigate(L.url('admin', 'services', 'zirgozar', 'node') + '?sid=' + encodeURIComponent(section_id));
 			return Promise.resolve();
 		};
 
@@ -764,6 +855,9 @@ return view.extend({
 		o.modalonly = false;
 		o.textvalue = function(section_id) {
 			var record = uci.get('zirgozar', section_id, 'record');
+			var format = uci.get('zirgozar', section_id, 'profile_format');
+			if (uci.get('zirgozar', section_id, 'xray_full_profile') === '1') return _('Complete Xray profile');
+			if (format == 'bpf' || format == 'toml') return format.toUpperCase();
 			return record ? record.split('\t')[2] : linkType(uci.get('zirgozar', section_id, 'link'));
 		};
 
@@ -834,7 +928,7 @@ return view.extend({
 		o.value('2', _('Landing Node'));
 
 		o = s.option(form.ListValue, 'preproxy_node', _('Preproxy Node'),
-			_('This node is reached through the one chosen here.'));
+			_('This node is reached through the one chosen here.') + ' ' + _('The pre-proxy must use a protocol Xray supports directly. L2TP and IKEv2 cannot be pre-proxies; they can be the main connection or balancing members.'));
 		o.modalonly = true;
 		o.depends('chain_proxy', '1');
 		others.forEach(function(n) {
@@ -867,7 +961,7 @@ return view.extend({
 			t.editable = true;
 			t.renderWidget = function(section_id) {
 				return E([
-					testCell(section_id, kind),
+					testControl(testCell(section_id, kind), section_id, kind),
 					new ui.Hiddenfield('', { id: this.cbid(section_id) }).render()
 				]);
 			};
@@ -898,6 +992,16 @@ return view.extend({
 		s.renderRowActions = function(section_id) {
 			var td = form.GridSection.prototype.renderRowActions.apply(this, [ section_id ]);
 			var box = td.querySelector('div') || td;
+			var edit = box.querySelector('.cbi-button-edit');
+			var remove = box.querySelector('.cbi-button-remove');
+			if (edit) {
+				edit.setAttribute('aria-label', edit.title || _('Edit'));
+				edit.replaceChildren(pui.icon('pencil'));
+			}
+			if (remove) {
+				remove.setAttribute('aria-label', remove.title || _('Delete'));
+				remove.replaceChildren(pui.icon('trash'));
+			}
 			var extra = [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-neutral',
@@ -907,7 +1011,7 @@ return view.extend({
 				}, _('To Top')),
 				/* Not for the node Basic Settings already names. */
 				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
+					'class': 'btn cbi-button cbi-button-positive',
 					'disabled': uci.get('zirgozar', 'config', 'node') == section_id ? '' : null,
 					'title': uci.get('zirgozar', 'config', 'node') == section_id ? _('This is the node in use.') : null,
 					'click': function(ev) {
@@ -921,10 +1025,11 @@ return view.extend({
 				}, _('Use')),
 				E('button', {
 					'class': 'btn cbi-button cbi-button-neutral',
+					'title': _('Copy'), 'aria-label': _('Copy'),
 					'click': ui.createHandlerFn(this, function(ev) {
 						return nodeAct(ev.currentTarget, 'copy_node', section_id, true);
 					})
-				}, _('Copy'))
+				}, pui.icon('copy'))
 			];
 			for (var i = extra.length - 1; i >= 0; i--)
 				box.insertBefore(extra[i], box.firstChild);
@@ -983,10 +1088,31 @@ return view.extend({
 			return _('Two passes. A quick handshake to every node, then a real request through the ones that answered — %d at a time (at most %d batches), best first, stopping at the first node faster than %d ms. Connecting therefore takes seconds, not a minute. WireGuard has no TCP port and skips the first pass; hysteria2, tuic and OpenVPN are not part of the automatic choice.')
 				.format(batch, most, good);
 		}
-		var selectionDescription = selectionText(parseInt(uci.get('zirgozar', 'config', 'batch_size')) || 30,
+		var probeLimit = Number(data[0] && data[0].parallel) || 3;
+		var batchLimit = Math.min(probeLimit, 50);
+
+		function limitProbeOption(option, limit) {
+			option.description += ' ' + _('This router’s RAM allows at most %d configs at once.').format(limit);
+			option.datatype = 'uinteger';
+			option.default = String(Math.min(30, limit));
+			option.cfgvalue = function(section) {
+				var saved = form.Value.prototype.cfgvalue.call(this, section);
+				return Number(saved) > limit ? String(limit) : saved;
+			};
+			option.validate = function(section, value) {
+				if (Number(value) < 1)
+					return _('positive integer value');
+				return Number(value) > limit
+					? _('This router’s RAM allows at most %d configs at once.').format(limit)
+					: true;
+			};
+		}
+
+		var selectionDescription = selectionText(Math.min(parseInt(uci.get('zirgozar', 'config', 'batch_size')) || 30, batchLimit),
 				parseInt(uci.get('zirgozar', 'config', 'good_ms')) || 1000,
 				parseInt(uci.get('zirgozar', 'config', 'max_batches')) || 5);
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('How the fastest node is chosen'), selectionDescription);
+		pui.collapseSection(s, 'fastest-node');
 		s.anonymous = true;
 
 		o = s.option(form.ListValue, 'prefilter', _('First pass'),
@@ -1003,8 +1129,7 @@ return view.extend({
 
 		o = s.option(form.Value, 'batch_size', _('Measured at a time'),
 			_('How many nodes are measured properly in one go.'));
-		o.datatype = 'range(1,50)';
-		o.default = '30';
+		limitProbeOption(o, batchLimit);
 
 		o = s.option(form.Value, 'max_batches', _('Batches at most'),
 			_('How far down the list to keep going when nothing is fast enough.'));
@@ -1012,9 +1137,8 @@ return view.extend({
 		o.default = '5';
 
 		o = s.option(form.Value, 'sift_parallel', _('Checked at once'),
-			_('How many handshakes run in parallel in the first pass. If your router has little RAM, lower this number.'));
-		o.datatype = 'range(1,100)';
-		o.default = '30';
+			_('How many handshakes run in parallel in the first pass.'));
+		limitProbeOption(o, probeLimit);
 
 		return m.render().then(function(mapEl) {
 			mapEl.querySelectorAll('.cbi-section-descr').forEach(function(desc) {
@@ -1054,7 +1178,7 @@ return view.extend({
 						return chain.then(function() {
 							var key = n['.name'] + '.url';
 							pending[key] = { prev: results[key], at: Date.now() };
-							renderTests({ tests: results });
+							renderTests({ tests: results, aetherStages: aetherStages });
 							return callAction('node_test', 'url:' + n['.name']).then(function(r) { if (r && r.error) { delete pending[key]; throw new Error(_(r.error)); } });
 						});
 					}, Promise.resolve()).catch(function(e) { pui.note(button, String(e), 'error'); }).then(function() { button.disabled = false; });
@@ -1076,7 +1200,7 @@ return view.extend({
 					}, 'refresh')
 				]),
 				E('div', { 'class': 'cbi-value-description zgz-card-help' },
-					_('“TCPing” is the handshake every node is checked with first, so it is filled in for all of them. “URL Test” is a complete request through the node, which is only run on the ones that answered and only until a fast enough one is found — so most of that column is empty by design. Both are the same measurements the buttons above take, done for the whole list at once.')),
+					_('Check all runs the configured reachability check. Click URL Test in a row to send a request through that config.')),
 				E('div', { 'class': 'zgz-source-toolbar' }, [
 					E('div', { 'id': 'pwp-source-tabs', 'class': 'zgz-source-tabs', 'role': 'tablist', 'aria-label': _('Config sources') }, []),
 					(function() { var b = pui.btn(_('Clear all nodes'), 'danger mk-small', clearSubscriptionNodes, 'trash');

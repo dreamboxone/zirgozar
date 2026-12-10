@@ -1,0 +1,59 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { stdin } from 'fs';
+
+function fail(message) {
+	warn(message + '\n');
+	exit(1);
+}
+
+let input;
+try {
+	input = json(stdin.read('all'));
+} catch (error) {
+	fail('Enter a complete Xray JSON configuration.');
+}
+
+let record = ARGV[0] == 'record';
+let config = record ? input : input?.config;
+if (record && type(input?.protocol) == 'string' && input.outbounds == null)
+	config = { outbounds: [input] };
+if (type(config) != 'object' || type(config.outbounds) != 'array' || !length(config.outbounds) ||
+    length(filter(config.outbounds, outbound => type(outbound?.protocol) != 'string' || !length(outbound.protocol))))
+	fail('Enter an Xray JSON profile or a single outbound.');
+if (config.aetherCommand != null)
+	fail('Import Aether command profiles through the regular file importer.');
+
+if (record) {
+	let tag = getenv('PROFILE_ID');
+	let label = replace(getenv('PROFILE_NAME') || config.remarks || tag, /[\t\r\n]/g, ' ');
+	printf('%s\t%s\txray-profile\t127.0.0.1\t0\t{"type":"xray-profile","config":%J,"entryTag":%J}\n',
+	       tag, label, config, getenv('PROFILE_INBOUND') ?? '');
+	exit(0);
+}
+
+let port = int(ARGV[1]), mark = int(ARGV[2]);
+if (port < 1 || port > 65535 || mark < 1) fail('Invalid Xray profile bridge settings.');
+let inbounds = config.inbounds ?? [];
+if (type(inbounds) != 'array') fail('Xray inbounds must be an array.');
+let entry;
+if (input.entryTag) {
+	entry = filter(inbounds, item => item?.tag == input.entryTag)[0];
+	if (!entry) fail('The selected Xray inbound tag does not exist in this profile.');
+} else {
+	entry = filter(inbounds, item => item?.protocol == 'socks')[0] ??
+		filter(inbounds, item => item?.protocol == 'tun')[0] ?? inbounds[0];
+}
+let inbound = { tag: entry?.tag || 'zirgozar-profile-in', listen: '127.0.0.1',
+	port, protocol: 'socks', settings: { udp: true } };
+if (entry?.sniffing != null) inbound.sniffing = entry.sniffing;
+config.inbounds = [inbound];
+delete config.api;
+delete config.metrics;
+for (let outbound in config.outbounds) {
+	outbound.streamSettings ??= {};
+	outbound.streamSettings.sockopt ??= {};
+	outbound.streamSettings.sockopt.mark = mark;
+}
+printf('%J\n', config);

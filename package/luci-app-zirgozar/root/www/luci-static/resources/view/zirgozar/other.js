@@ -8,9 +8,8 @@
  * After them, the two things of this program's own that are neither a basic
  * setting nor an update: the router's clock and the traffic history.
  *
- * The Sing-Box settings are not here. They fragment TLS over TCP, and
- * sing-box is only ever used here as the helper for hysteria2 and tuic nodes,
- * which are QUIC: there would be nothing for them to act on.
+ * Native sing-box-lx options sit beside the Xray settings and are passed to
+ * the native tunnel and helper configurations.
  */
 
 'use strict';
@@ -21,11 +20,9 @@
 'require uci';
 'require zirgozar.i18n as i18n';
 'require zirgozar.ui as pui';
-'require zirgozar.checksites as checksites';
 
 var _ = i18n.tr;
 
-var callLed = rpc.declare({ object: 'luci.zirgozar', method: 'led', expect: { '': {} } });
 var callLan = rpc.declare({ object: 'luci.zirgozar', method: 'lan', expect: { '': {} } });
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
@@ -45,13 +42,13 @@ var WEEK = [
 ];
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	load: function() {
 		return Promise.all([
 			/* One ubus list and a lookup per interface: a tenth of a second,
 			   for the interface list and nothing else. */
-			callLan().catch(function() { return {}; }),
-			uci.load('zirgozar').catch(function() { return null; }),
-			callLed().catch(function() { return {}; })
+			pui.loadInfo('lan', callLan).catch(function() { return {}; }),
+			uci.load('zirgozar').catch(function() { return null; })
 		]);
 	},
 
@@ -65,6 +62,7 @@ return view.extend({
 
 		/* ------------------------------------------------ Delay Settings */
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Delay Settings'));
+		pui.collapseSection(s, 'delay');
 		s.anonymous = true;
 
 		o = s.option(form.Flag, 'start_daemon', _('Open and close Daemon'),
@@ -119,6 +117,7 @@ return view.extend({
 
 		/* ------------------------------------------- Forwarding Settings */
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Forwarding Settings'));
+		pui.collapseSection(s, 'forwarding');
 		s.anonymous = true;
 
 		o = s.option(form.Value, 'tcp_no_redir_ports', _('Do not forward these TCP ports'));
@@ -196,9 +195,76 @@ return view.extend({
 		if (curlan && !seen[curlan])
 			o.value(curlan, curlan);
 
+		/* ---------------------------------------------- sing-box-lx Settings */
+		s = m.section(form.NamedSection, 'config', 'zirgozar', 'sing-box-lx');
+		pui.collapseSection(s, 'singbox-lx');
+		s.anonymous = true;
+		o = s.option(form.ListValue, 'lx_decoy_mode', _('QUIC anti-sniff paths'),
+			_('Requires sing-box-lx 1.14.4-lx.33 or newer. Retry sends a decoy only after a failed attempt.'));
+		o.value('', _('Default'));
+		[ 'off', 'direct', 'detour', 'all' ].forEach(function(v) { o.value(v); });
+		o = s.option(form.ListValue, 'lx_decoy_send', _('QUIC decoy timing'));
+		o.value('', _('Default')); o.value('retry', _('Retry')); o.value('always', _('Always'));
+		o = s.option(form.DynamicList, 'lx_decoy_outbound', _('QUIC decoy node types'));
+		[ 'masque', 'hysteria2', 'tuic', 'trusttunnel', 'vless', 'vmess', 'trojan', 'wireguard' ].forEach(function(v) { o.value(v); });
+		o.placeholder = 'masque';
+		o.validate = function(section_id, value) { return !value || /^(masque|hysteria2|tuic|trusttunnel|vless|vmess|trojan|wireguard)$/.test(value) || _('Invalid value.'); };
+		o = s.option(form.DynamicList, 'lx_decoy_detour', _('QUIC decoy relay types'));
+		o.placeholder = 'vless';
+		o.validate = function(section_id, value) { return !value || (/^[a-z][a-z0-9-]*$/.test(value) && !/^(selector|urltest|chain)$/.test(value)) || _('Invalid value.'); };
+		o = s.option(form.ListValue, 'lx_detour_mode', _('Detour processing'),
+			_('Requires sing-box-lx 1.14.4-lx.37 or newer. Turning this off uses upstream detour behavior.'));
+		o.value('', _('Default')); o.value('on', _('On')); o.value('off', _('Off'));
+		o = s.option(form.ListValue, 'lx_detour_strip', _('Detour strip filters'),
+			_('Controls whether sing-box-lx removes options that need a direct socket from detoured connections.'));
+		o.value('', _('Default')); o.value('on', _('On')); o.value('off', _('Off'));
+		o = s.option(form.ListValue, 'lx_mtu_mode', _('Tunnel MTU alignment'));
+		o.value('', _('Default')); [ 'off', 'fill', 'clamp' ].forEach(function(v) { o.value(v); });
+		o = s.option(form.DynamicList, 'lx_mtu_except', _('MTU alignment exceptions'),
+			_('Exact outbound or endpoint tags excluded from automatic MTU alignment. On lx.37 and newer these tags are also excluded from detour strip filters.'));
+		o.placeholder = 'proxy';
+		[ [ 'lx_masque_idle', 'MASQUE idle timeout' ], [ 'lx_trusttunnel_idle', 'TrustTunnel idle timeout' ] ].forEach(function(item) {
+			o = s.option(form.Value, item[0], _(item[1]), _('Duration such as 30s or 5m. Empty keeps the core default.'));
+			o.placeholder = '5m';
+			o.validate = function(section_id, value) { return !value || /^(0|(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s|m|h))+)$/.test(value) || _('Invalid value.'); };
+		});
+		o = s.option(form.TextValue, 'singbox_lx_options', _('Advanced sing-box-lx options (JSON)'),
+			_('Root lx object. Fields above override matching JSON settings. Removed awg_masquerade and mobile-only wg idle controls are rejected.'));
+		o.rows = 5; o.monospace = true;
+		o.validate = function(section_id, value) {
+			if (!value) return true;
+			try { var v=JSON.parse(value); if (v && typeof v == 'object' && !Array.isArray(v) && !Object.prototype.hasOwnProperty.call(v,'awg_masquerade') && (!v.wg || Object.keys(v.wg).length == 0)) return true; } catch (e) {}
+			return _('Enter supported sing-box-lx settings as a JSON object.');
+		};
+
 		/* -------------------------------------------------- Xray Settings */
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Xray Settings'));
+		pui.collapseSection(s, 'xray');
 		s.anonymous = true;
+
+		o = s.option(form.TextValue, 'freedom_close', 'Freedom close (JSON)',
+			_('Modify the first HTTP/1.1 request on the direct outbound. Supports rewriteHost, originalHostHeader, setHeaders, overrideHeaders, addHeaders, appendHeaders, removeHeaders, timeoutMs, onTimeout, nonHTTP and noHost. Empty disables it. Requires Xray-patterniha 26.11.12 or newer.') + ' ' + _('Set removeHeaderSpace to true to remove the space after HTTP header names. Requires Xray-patterniha 26.11.20 or newer.'));
+		o.rows = 6; o.monospace = true;
+		o.placeholder = '{"rewriteHost":"example.com","setHeaders":{"Connection":"close"}}';
+		o.validate = function(section_id, value) {
+			if (!value) return true;
+			try { var v = JSON.parse(value); if (v && typeof v == 'object' && !Array.isArray(v)) return true; } catch (e) {}
+			return _('Enter a JSON object.');
+		};
+
+		o = s.option(form.TextValue, 'freedom_firewall', _('Freedom firewall (JSON)'),
+			_('Rules for the direct Xray outbound, optionally with a reply. Enter a JSON array. Requires Xray-patterniha 26.11.22 or newer.'));
+		o.rows = 5; o.monospace = true; o.placeholder = '[]';
+		o.validate = function(section_id, value) {
+			if (!value || !value.trim()) return true;
+			try {
+				var rules = JSON.parse(value);
+				if (Array.isArray(rules) && rules.every(function(rule) {
+					return rule && typeof rule === 'object' && !Array.isArray(rule);
+				})) return true;
+			} catch (e) {}
+			return _('Enter a JSON array of firewall rules.');
+		};
 
 		o = s.option(form.Flag, 'fragment', _('Fragment'),
 			_('TCP fragments, which can deceive the censorship system in some cases, such as bypassing SNI blacklists.'));
@@ -294,66 +360,6 @@ return view.extend({
 		o.rmempty = false;
 
 		/* ----------------------------------------------- load balancing */
-		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Connection check settings'));
-		s.anonymous = true;
-		o = s.option(form.MultiValue, 'connection_check_sites', _('Test sites'), _('Select up to four sites. Changes are saved automatically.'));
-		o.widget = 'checkbox'; o.orientation = 'horizontal';
-		checksites.sites.forEach(function(site) { o.value(site.id, site.name); });
-		o.cfgvalue = function(section) { return checksites.selected(uci.get('zirgozar', section, this.option)).map(function(site) { return site.id; }); };
-		o.validate = function(section, value) { return !value || (Array.isArray(value) ? value : String(value).split(/\s+/)).length <= 4 || _('Select up to four sites.'); };
-		o.write = function(section, value) { uci.set('zirgozar', section, this.option, Array.isArray(value) && value.length ? value.join(' ') : 'none'); };
-		o.remove = function(section) { this.write(section, []); };
-		o.renderWidget = function(section, index, value) {
-			var readonly = this.readonly != null ? this.readonly : this.map.readonly;
-			var control = new ui.Select(value || [], this.transformChoices(), {
-				id: this.cbid(section), sort: this.keylist, multiple: true, widget: 'checkbox',
-				orientation: 'horizontal', optional: true, validate: this.getValidator(section), disabled: readonly
-			});
-			// LuCI Select reads radio buttons by default, even in checkbox mode.
-			control.getValue = function() {
-				return Array.from(this.node.querySelectorAll('input[type="checkbox"]')).filter(function(input) { return input.checked; }).map(function(input) { return input.value; });
-			};
-			control.setValue = function(values) {
-				values = Array.isArray(values) ? values : [];
-				Array.from(this.node.querySelectorAll('input[type="checkbox"]')).forEach(function(input) { input.checked = values.indexOf(input.value) >= 0; });
-			};
-			var widget = control.render();
-			Array.from(widget.querySelectorAll('input[type="checkbox"]')).forEach(function(input) {
-				control.setUpdateEvents(input, 'change', 'blur');
-				control.setChangeEvents(input, 'change');
-			});
-			widget.classList.add('pwp-check-sites');
-			function limit() {
-				var inputs = Array.from(widget.querySelectorAll('input[type="checkbox"]'));
-				var full = inputs.filter(function(input) { return input.checked; }).length >= 4;
-				inputs.forEach(function(input) { input.disabled = readonly || (full && !input.checked); });
-			}
-			widget.addEventListener('change', limit); limit();
-			var pending = Promise.resolve(), saved = control.getValue(), saving = 0;
-			document.addEventListener('click', function(event) {
-				var link = event.target.closest && event.target.closest('.mk-tabs a[href]');
-				if (!saving || !link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-				event.preventDefault();
-				var href = link.href;
-				pending.then(function() { window.location.href = href; });
-			}, true);
-			widget.addEventListener('change', function() {
-				var choices = control.getValue();
-				saving++;
-				pending = pending.then(function() {
-					return callAction('check_sites', choices.join(' ')).then(function(result) {
-						if (!result || !result.ok) throw new Error((result && result.error) || _('Could not save settings.'));
-						saved = choices;
-						uci.set('zirgozar', section, 'connection_check_sites', choices.length ? choices.join(' ') : 'none');
-					});
-				}).catch(function(error) {
-					if (control.getValue().join(' ') === choices.join(' ')) { control.setValue(saved); limit(); }
-					ui.addNotification(null, E('p', {}, error.message || _('Could not save settings.')), 'error');
-				}).finally(function() { saving--; });
-			});
-			return widget;
-		};
-
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Load Balancing'),
 			_('HAProxy, from App Update, spreads connections over the servers below and leaves out one that stops answering. Point a config at 127.0.0.1 and the port to use them.'));
 		s.anonymous = true;
@@ -435,34 +441,6 @@ return view.extend({
 				}, 'trash')
 			]);
 		};
-
-		var led = data[2] || {};
-		s = m.section(form.NamedSection, 'config', 'zirgozar', _('LED color'));
-		s.anonymous = true;
-		o = s.option(form.Flag, 'led_enabled', _('LED color'), led.supported
-			? _('Use URL test latency of the current connection. Disabled follows OpenWrt LED settings. Failed tests or a disconnected tunnel turn the indicator off.')
-			: _('No supported dimmable RGB indicator was detected on this router.'));
-		o.default = '0'; o.rmempty = false; o.readonly = !led.supported;
-		if (led.supported) {
-			var bounds = [ ['green', 200, _('Green below (ms)')], ['yellow', 300, _('Yellow below (ms)')], ['orange', 500, _('Orange below (ms)')], ['red', 0, _('Red')] ];
-			bounds.forEach(function(b) {
-				if (b[0] != 'red') {
-				var v = s.option(form.Value, 'led_' + b[0] + '_ms', b[2]);
-				v.default = String(b[1]); v.rmempty = false; v.datatype = 'range(1,60000)'; v.depends('led_enabled', '1');
-				v.validate = function(sid, value) {
-					var vals = bounds.slice(0, 3).map(function(x) {
-						var opt = m.lookupOption('led_' + x[0] + '_ms', sid);
-						return Number(opt && opt[0] ? opt[0].formvalue(sid) : x[1]);
-					});
-					return vals.every(function(n) { return Number.isInteger(n) && n >= 1 && n <= 60000; }) && vals[0] < vals[1] && vals[1] < vals[2]
-						? true : _('LED thresholds must increase: green, yellow, orange.');
-				};
-				}
-				var mode = s.option(form.ListValue, 'led_' + b[0] + '_mode', b[2] + ' — ' + _('Light mode'));
-				mode.value('steady', _('Steady')); if (led.blink) mode.value('blink', _('Blinking'));
-				mode.default = 'steady'; mode.rmempty = false; mode.depends('led_enabled', '1');
-			});
-		}
 
 		return m.render().then(function(mapEl) {
 			/* The router's clock: not a setting, one button. */

@@ -5,6 +5,7 @@
 'use strict';
 require('./test-checksites.js');
 require('./test-status-ui.js');
+require('./test-status-freshness.js');
 require('./test-home-ui.js');
 require('./test-nodes-ui.js');
 require('./test-balancing-ui.js');
@@ -17,12 +18,44 @@ require('./test-bpf.js');
 require('./test-toml.js');
 require('./test-node-load.js');
 require('./test-presets.js');
+require('./test-transport-ui.js');
 require('./test-xdrive.js');
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const resources = path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources');
+
+const settings = fs.readFileSync(path.join(resources, 'view/zirgozar/settings.js'), 'utf8');
+const routingCoreOption = new Function('form', '_',
+	settings.slice(settings.indexOf('function routingCoreOption('), settings.indexOf('\nreturn view.extend(')) + '\nreturn routingCoreOption;');
+const unavailable = { xray: false, xray_patterniha: false, singbox: false, singbox_lx: false };
+for (const [installed, expected, saved, shown] of [
+	[ { ...unavailable, xray: true }, ['xray'], 'xray-patterniha', 'xray' ],
+	[ { ...unavailable, singbox: true }, ['singbox'], 'sing-box', 'singbox' ],
+	[ { ...unavailable, singbox_lx: true }, ['singbox-lx'], 'singbox', 'singbox-lx' ],
+	[ { ...unavailable, xray_patterniha: true }, ['xray-patterniha'], 'xray', 'xray-patterniha' ],
+	[ { xray: true, xray_patterniha: true, singbox: true, singbox_lx: true },
+	  ['xray', 'xray-patterniha', 'singbox', 'singbox-lx'], 'singbox-lx', 'singbox-lx' ],
+	[ unavailable, [], 'xray', 'No core installed' ],
+	[ null, [], 'xray', 'Could not check installed cores.' ]
+]) {
+	const choices = [];
+	const field = { value: key => choices.push(key) };
+	const ListValue = function() {};
+	const DummyValue = function() {};
+	ListValue.prototype.cfgvalue = () => saved;
+	routingCoreOption({ ListValue, DummyValue }, text => text)({
+		taboption(tab, type, name) {
+			assert.equal(tab, 'main');
+			assert.equal(type, expected.length ? ListValue : DummyValue);
+			assert.equal(name, expected.length ? 'core_engine' : '_routing_core_status');
+			return field;
+		}
+	}, installed);
+	assert.deepEqual(choices, expected);
+	assert.equal(field.cfgvalue('config'), shown);
+}
 
 const logfa = new Function('baseclass', fs.readFileSync(path.join(resources, 'zirgozar/logfa.js'), 'utf8'))({ extend: value => value });
 for (const [file, pattern, prefix] of [
@@ -39,6 +72,14 @@ for (const [file, pattern, prefix] of [
 assert.equal(logfa.line('2026-10-17 16:00:33: DNS is isolated from the system upstream settings (port 1054)'),
 	'1405/07/25 16:00:33: DNS از تنظیمات سرورهای بالادستی سیستم جدا شده است (پورت 1054)');
 assert.equal(logfa.sentence('update: unknown diagnostic 192.0.2.1:443'), 'به‌روزرسانی: unknown diagnostic 192.0.2.1:443');
+assert.equal(logfa.line('2026-11-23 21:20:40: core rejected configuration: 2026/11/23 17:50:37.629748 [Info] infra/conf/serial: Reading config: &{Name:/var/etc/zirgozar.nogeo.json Format:json}'),
+	'1405/09/02 21:20:40: هسته پیکربندی را رد کرد: [اطلاعات] خواندن کانفیگ: /var/etc/zirgozar.nogeo.json (فرمت JSON)');
+assert.equal(logfa.sentence('core rejected configuration: Failed to start: main: failed to load config files: [/var/etc/zirgozar.nogeo.json] > infra/conf: failed to build outbound config with tag proxy > infra/conf: vless without TLS or other encryption is prohibited unless the server address is a private IP or domain'),
+	'هسته پیکربندی را رد کرد: راه‌اندازی ناموفق بود. خروجی «proxy» در کانفیگ /var/etc/zirgozar.nogeo.json رد شد: Xray استفاده از VLESS بدون TLS یا رمزنگاری دیگر را فقط برای IP یا دامنه خصوصی مجاز می‌داند.');
+assert.equal(logfa.sentence('core rejected configuration: Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 (go1.27.3 linux/arm)'),
+	'هسته پیکربندی را رد کرد: Xray 26.11.9، شناسه ساخت 676eaf6، Go 1.27.3 (linux/arm)');
+assert.equal(logfa.sentence('core rejected configuration: 2026/11/23 17:50:37.629748 [Warning] unfamiliar diagnostic'),
+	'هسته پیکربندی را رد کرد: 2026/11/23 17:50:37.629748 [Warning] unfamiliar diagnostic');
 console.log('Persian runtime logs passed: DNS protection and update failures');
 
 const logSource = fs.readFileSync(path.join(resources, 'view/zirgozar/log.js'), 'utf8');
@@ -70,11 +111,11 @@ assert.equal(languageControl.style.height, '48px');
 headerHeight = 0; matchHeight(languageControl, themeControl);
 assert.equal(languageControl.style.height, '48px');
 console.log('Language selector matches theme control height and follows size changes');
-const ui = new Function('baseclass', 'rpc', 'i18n', 'L', 'E', source)(
+const ui = new Function('baseclass', 'rpc', 'i18n', 'L', 'E', 'navigation', source)(
 	{ extend: value => value }, { declare: () => () => Promise.resolve({}) },
 	{ tr: value => value },
 	{ toArray: value => value == null ? [] : Array.isArray(value) ? value : [value] },
-	element
+	element, {mount(){}, navigate(){}}
 );
 
 function render(option, value) {
@@ -204,10 +245,10 @@ async function cacheCase(installed, stamp, seen, repeats = 1) {
 	assert.deepEqual(await cacheCase('5.7.19-3', 'same', 'same'), { fetched: 0, reloaded: 0 });
 	assert.deepEqual(await cacheCase('5.7.19-r4', 'same', 'same'), { fetched: 2, reloaded: 1 });
 	assert.deepEqual(await cacheCase('5.7.19-r3', 'new', 'old', 2), { fetched: 2, reloaded: 1 });
-	assert.deepEqual(await cacheCase('5.7.19-r3', 'first', null), { fetched: 2, reloaded: 0 });
+	assert.deepEqual(await cacheCase('5.7.19-r3', 'first', null, 2), { fetched: 2, reloaded: 1 });
 	assert.deepEqual(await cacheCase('5.7.19-r4', 'first', null, 2), { fetched: 2, reloaded: 1 });
 	assert.deepEqual(await cacheCase('', '', null), { fetched: 0, reloaded: 0 });
-	console.log('UI cache refresh passed: current revision, package suffix, update and hotpatch reload once, first visit stays open, unknown version');
+	console.log('UI cache refresh passed: first fingerprint, updates and hotpatches reload once');
 	let now = 0, tick, reads = 0, removed = false;
 	const uptimeNode = { isConnected: true, textContent: '' };
 	const sync = ui.uptimeTicker(uptimeNode,
@@ -230,3 +271,7 @@ async function cacheCase(installed, stamp, seen, repeats = 1) {
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
 require('./test-dns-form.js');
+
+require('./test-info-cache.js');
+
+require('./test-navigation.js');

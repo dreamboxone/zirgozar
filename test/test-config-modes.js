@@ -18,7 +18,8 @@ if (proxy.protocol === 'loopback') {
 		assert.ok(config.outbounds.some(o => o.tag === selected), 'missing member ' + selected);
 	}
 	assert.ok(config.outbounds.some(o => o.tag === balancer.fallbackTag), 'missing fallback');
-	assert.ok(config.observatory || config.burstObservatory, 'missing fallback observation dependency');
+	const interval = config.observatory?.probeInterval ?? config.burstObservatory?.pingConfig.interval;
+	assert.equal(interval, process.argv[3] || '10m', 'incorrect balancing probe interval');
 } else {
 	assert.equal(proxy.protocol, 'freedom');
 	assert.equal(proxy.streamSettings.sockopt.interface, 'eth0');

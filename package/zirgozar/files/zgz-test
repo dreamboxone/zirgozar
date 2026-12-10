@@ -11,6 +11,7 @@
 #   zgz-test url  <id>    a whole HTTP request carried by the node
 #   zgz-test current      can the node the tunnel is on carry a request?
 #   zgz-test exit         where the tunnel comes out: address and country
+#   zgz-test wan-isp      the router uplink's internet provider
 #   zgz-test json         every answer collected so far
 #   zgz-test clear        forget them
 #
@@ -212,11 +213,12 @@ url_ms() {
 	fi
 	_out="$(printf 'x\tx\tx\t%s\t%s\t%s\n' "${2:-}" "${3:-}" "$_payload" |
 		DOMSTRAT="$(node_domain_strategy)" decorate "${_gp:+chain-$_gp}" "$_ghp" | cut -f6-)"
+	_url_dependencies="$(chain_outbounds "$_out")" || { rmdir "$DIR/.url-lock" 2>/dev/null || true; echo -2; return 1; }
 	set -- $(direct_dns)
 	if [ "$1" = "tcp" ]; then _dns="{\"address\":\"tcp://$2:$3\"}"; else _dns="{\"address\":\"$2\",\"port\":$3}"; fi
 	printf '{"log":{"loglevel":"none"},"inbounds":[{"tag":"in","listen":"127.0.0.1","port":%d,"protocol":"socks","settings":{"udp":false}}],"outbounds":[%s%s,{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],"dns":{"tag":"dns-module","servers":[%s],"queryStrategy":"%s"},"routing":{"rules":[{"type":"field","inboundTag":["dns-module"],"outboundTag":"direct"},{"type":"field","inboundTag":["in"],"outboundTag":"out"}]}}' \
 		"$PORT" "$(printf '%s' "$_out" | sed 's/^{/{"tag":"out",/')" \
-		"$(chain_outbounds "$_out" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)" \
+		"$(printf '%s\n' "$_url_dependencies" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)" \
 		"$_dns" "$(node_domain_strategy)" > "$_cfg"
 
 	# Measured by the core the tunnel runs on - see test_core.
@@ -283,17 +285,23 @@ endpoint_url_ms() (
 	work="$(mktemp -d "$DIR/oc-test.XXXXXX")" || { rmdir "$DIR/.oc-lock"; echo -2; exit 1; }
 	trap '[ -z "$pid" ] || { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }; rm -f "$work"/*; rmdir "$work" "$DIR/.oc-lock" 2>/dev/null || true' EXIT
 	trap 'exit 1' INT TERM
-	[ "${2:-openconnect}" != hysteria2 ] || capability=with_quic
-	for core in "$(singbox_path)" "$(singbox_lx_path)"; do
-		[ -x "$core" ] && "$core" version 2>/dev/null | grep -q "$capability" && break
-		core=''
-	done
-	[ -n "$core" ] && command -v ucode >/dev/null 2>&1 || { echo -2; exit 1; }
 	umask 077
-	printf '%s\n' "$1" > "$work/node.json"
-	ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$work/node.json" bridgeport=24901 mark=255 lib="$ZGZ_LIB" etc="$ZGZ_ETC" > "$work/config.json" 2> "$work/error" &&
-		"$core" check -c "$work/config.json" >> "$work/error" 2>&1 || { echo -2; exit 1; }
-	"$core" run -c "$work/config.json" > "$work/run.log" 2>&1 &
+	if [ "${2:-}" = xray-profile ]; then
+		printf '%s\n' "$1" | ucode "$ZGZ_LIB/zgz-xray-profile" prepare 24901 "${ZGZ_OUT_MARK:-255}" > "$work/config.json" 2> "$work/error" &&
+			core="$(find_xray "$work/config.json" 2>> "$work/error")" || { echo -2; exit 1; }
+		XRAY_LOCATION_ASSET="$(geo_dir)" "$core" run -config "$work/config.json" > "$work/run.log" 2>&1 &
+	else
+		[ "${2:-openconnect}" != hysteria2 ] || capability=with_quic
+		for core in "$(singbox_path)" "$(singbox_lx_path)"; do
+			[ -x "$core" ] && "$core" version 2>/dev/null | grep -q "$capability" && break
+			core=''
+		done
+		[ -n "$core" ] && command -v ucode >/dev/null 2>&1 || { echo -2; exit 1; }
+		printf '%s\n' "$1" > "$work/node.json"
+		ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$work/node.json" bridgeport=24901 mark=255 lib="$ZGZ_LIB" etc="$ZGZ_ETC" > "$work/config.json" 2> "$work/error" &&
+			"$core" check -c "$work/config.json" >> "$work/error" 2>&1 || { echo -2; exit 1; }
+		"$core" run -c "$work/config.json" > "$work/run.log" 2>&1 &
+	fi
 	pid=$!
 	sleep 2
 	target="$(cfg test_url 'http://www.gstatic.com/generate_204')"
@@ -324,6 +332,7 @@ do_url() {
 	URL_DETAIL="$DIR/$1.url.trace"
 	rm -f "$URL_DETAIL"
 	_proto="$2"; _payload2="$3"
+	[ "$_proto" = aether ] || rm -f "$_out.stage"
 	echo -1 > "$_out"
 
 	# Protocol helpers keep their temporary processes separate from the live
@@ -333,11 +342,11 @@ do_url() {
 			_ovpn_ms="$(printf '%s\n' "$_payload2" | ZGZ_TEST_TRACE="$URL_DETAIL" "$ZGZ_LIB/zgz-openvpn" test 2>/dev/null)" || _ovpn_ms="${_ovpn_ms:-0}"
 			printf '%s\n' "$_ovpn_ms" > "$_out"
 			return 0 ;;
-		openconnect|hysteria2)
+		openconnect|hysteria2|xray-profile)
 			endpoint_url_ms "$_payload2" "$_proto" > "$_out" 2>/dev/null || true
 			return 0 ;;
 		l2tp|pptp|sstp|ikev2)
-			_l2tp_ms="$(printf '%s\n' "$_payload2" | "$ZGZ_LIB/$(tunnel_helper "$_proto")" test url 2>/dev/null)" || _l2tp_ms=0
+			_l2tp_ms="$(printf '%s\n' "$_payload2" | ZGZ_IKEV2_WAIT_FOR_TEST=1 "$ZGZ_LIB/$(tunnel_helper "$_proto")" test url 2>/dev/null)" || _l2tp_ms=0
 			printf '%s\n' "$_l2tp_ms" > "$_out"
 			return 0 ;;
 		aether)
@@ -395,7 +404,10 @@ cmd_live() {
 	[ "$_sp" -ge 1 ] && [ "$_sp" -le 65535 ] || { echo 0; return 1; }
 	_probe_urls="$(cfg test_url 'http://www.gstatic.com/generate_204')"
 	if [ "$_probe_urls" = 'http://www.gstatic.com/generate_204' ]; then
-		case "$(bridge_type)" in openconnect|hysteria2) _probe_urls="$_probe_urls https://www.google.com/generate_204" ;; esac
+		case "$(bridge_type)" in
+			ikev2) _probe_urls='https://www.gstatic.com/generate_204 https://www.google.com/generate_204' ;;
+			openconnect|hysteria2) _probe_urls="$_probe_urls https://www.google.com/generate_204" ;;
+		esac
 	fi
 	for _probe_url in $_probe_urls; do
 	if _time="$(curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_sp" \
@@ -435,6 +447,40 @@ cmd_connectivity() {
 		mv -f "$ZGZ_RUN/connectivity.$$" "$ZGZ_RUN/connectivity"
 	fi
 	rmdir "$lock" 2>/dev/null || true
+}
+
+# ------------------------------------------------------------------ WAN ISP
+
+wan_isp_lookup() {
+	local family="$1" device="$2" source="$3" url="$4" response
+	response="$(curl -q "$family" -fsS --noproxy '*' --interface "if!$device" \
+		--connect-timeout 4 --max-time 6 --max-filesize 4096 "$url" 2>/dev/null)" || return 1
+	ucode -e '
+		let data = json(ARGV[0]);
+		let name = ARGV[1] == "domestic"
+			? (data?.status == "success" && data.countryCode == "IR" ? data.isp : null)
+			: (data?.success == true ? data.connection?.isp : null);
+		if (type(name) == "string" && length(name) <= 256)
+			print(trim(replace(name, /[[:cntrl:]]+/g, " ")));
+	' "$response" "$source" 2>/dev/null
+}
+
+cmd_wan_isp() {
+	local cache="$ZGZ_RUN/wan-isp" identity family device address gateway name
+	identity="$(wan_isp_identity)" || return 0
+	[ -z "$(find "$cache.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$cache.lock" 2>/dev/null || true
+	mkdir "$cache.lock" 2>/dev/null || return 0
+	read -r family device address gateway <<EOF
+$identity
+EOF
+	name="$(wan_isp_lookup "$family" "$device" domestic 'https://api.ipmyp.ir/json?fields=status,countryCode,isp')" || name=""
+	if [ -z "$name" ]; then
+		name="$(wan_isp_lookup "$family" "$device" international 'https://ipwho.is/?fields=success,connection.isp')" || name=""
+	fi
+	if [ "$(wan_isp_identity)" = "$identity" ]; then
+		printf '%s\n%s\n' "$identity" "$name" > "$cache.$$" && mv -f "$cache.$$" "$cache"
+	fi
+	rmdir "$cache.lock" 2>/dev/null || true
 }
 
 # ------------------------------------------------------------------ exit
@@ -484,7 +530,7 @@ cmd_json() {
 	_first=1
 	for _f in "$DIR"/*; do
 		[ -f "$_f" ] || continue
-		case "$_f" in *.trace|*.tmp) continue ;; esac
+		case "$_f" in *.trace|*.tmp|*.stage) continue ;; esac
 		_k="$(basename "$_f")"
 		_v="$(cat "$_f" 2>/dev/null)"
 		# Anything that is not one of the two markers or a plain number is a
@@ -508,6 +554,16 @@ cmd_json() {
 		ucode -e 'import { readfile } from "fs"; print(sprintf("%J", substr(readfile(ARGV[0]) ?? "", 0, 32768)));' "$_f"
 		_first=0
 	done
+	printf '},"aetherStages":{'
+	_first=1
+	for _f in "$DIR"/*.url.stage; do
+		[ -f "$_f" ] || continue
+		_v="$(cat "$_f" 2>/dev/null)"
+		case "$_v" in preparing|active|starting|request|done|startup_failed|request_failed|cancelled) : ;; *) continue ;; esac
+		[ "$_first" = 1 ] || printf ','
+		printf '"%s":"%s"' "$(json_escape "$(basename "$_f" .stage)")" "$_v"
+		_first=0
+	done
 	printf '}}\n'
 	return 0
 }
@@ -528,7 +584,7 @@ cmd_run() {
 	case "$_kind:$_proto" in
 		tcp:l2tp|tcp:pptp|tcp:sstp|tcp:ikev2)
 			put "$_id.tcp" -1
-			_l2tp_ms="$(printf '%s\n' "$_payload" | "$ZGZ_LIB/$(tunnel_helper "$_proto")" test tcp 2>/dev/null)" || _l2tp_ms=0
+			_l2tp_ms="$(printf '%s\n' "$_payload" | ZGZ_IKEV2_WAIT_FOR_TEST=1 "$ZGZ_LIB/$(tunnel_helper "$_proto")" test tcp 2>/dev/null)" || _l2tp_ms=0
 			put "$_id.tcp" "$_l2tp_ms"
 			return 0 ;;
 		ping:aether)
@@ -623,8 +679,9 @@ case "${1:-json}" in
 	current) cmd_current ;;
 	live)    cmd_live ;;
 	connectivity) cmd_connectivity ;;
+	wan-isp) cmd_wan_isp ;;
 	exit)    cmd_exit ;;
 	json)  cmd_json ;;
 	clear) rm -f "$DIR"/* 2>/dev/null || true ;;
-	*) echo "usage: $0 ping|tcp|url <id>|current|exit|json|clear" >&2; exit 1 ;;
+	*) echo "usage: $0 ping|tcp|url <id>|current|exit|wan-isp|json|clear" >&2; exit 1 ;;
 esac

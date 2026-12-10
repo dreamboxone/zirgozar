@@ -35,6 +35,14 @@ for strategy in random roundRobin leastPing leastLoad; do
 	fi
 done
 
+rig_set b1.probeInterval 1m
+sh "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/custom-interval.json"
+if node "$RIG_SRC/test/test-config-modes.js" "$WORK/custom-interval.json" 1m; then
+	ok 'saved balancing interval overrides the default'
+else
+	bad 'saved balancing interval was changed'
+fi
+
 reject_cycle() {
 	_rc=0
 	timeout -k 1 3 sh -c '. "$ZGZ_LIB/zgz-common.sh"; node_records "$1" 1' sh "$1" > "$WORK/cycle.tsv" 2>/dev/null || _rc=$?

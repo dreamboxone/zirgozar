@@ -20,9 +20,15 @@
 'require baseclass';
 
 var T = [
+	[ 'Main switch is off - not waiting for the tunnel', 'کلید اصلی خاموش شد؛ انتظار برای اتصال تونل متوقف شد.' ],
+	[ "access control rule {}: could not prepare L2TP node '{}'; blocking this rule", 'قانون کنترل دسترسی {1}: آماده‌سازی کانفیگ L2TP با نام {2} ناموفق بود؛ ترافیک این قانون مسدود می‌شود.' ],
+	[ 'the core would not read the routing data - connected with country bypass and routing-data blocking off', 'هسته داده‌های مسیریابی را نخواند؛ اتصال با عبور مستقیم کشورها و مسدودسازی مبتنی بر داده‌های مسیریابی خاموش برقرار شد.' ],
+	[ 'Geoview is not installed; firewall bypass for {} is unavailable - install Geoview on the App Update page', 'ابزار Geoview نصب نیست؛ عبور مستقیم فایروال برای {1} در دسترس نیست. آن را از صفحه به‌روزرسانی نصب کنید.' ],
+	[ 'Geoview could not extract addresses for {}; keeping the previous list', 'استخراج آدرس‌های {1} با Geoview ناموفق بود؛ فهرست قبلی حفظ می‌شود.' ],
+	[ 'could not refresh the country firewall sets', 'به‌روزرسانی مجموعه آدرس کشورهای فایروال ناموفق بود.' ],
 	/* ------------------------------------------------------ start and stop */
 	[ 'Start running...', 'شروع اجرا...' ],
-	[ 'core rejected configuration: {}', 'هسته پیکربندی را رد کرد: {1}' ],
+	[ 'Recovering the LuCI RPC interface; the tunnel is left running.', 'رابط RPC در LuCI در حال بازیابی است و تونل همچنان فعال است.' ],
 	[ 'Xray rejected this configuration - using a compatible sing-box', 'Xray این پیکربندی را رد کرد؛ از sing-box سازگار استفاده می‌شود' ],
 	[ 'Running complete!', 'اجرا کامل شد!' ],
 	[ 'Clearing and closing related programs complete.', 'پاک‌سازی و بستن برنامه‌های مرتبط کامل شد.' ],
@@ -85,6 +91,7 @@ var T = [
 	[ 'DNS protection failed: could not migrate the system resolver', 'حفاظت DNS ناموفق بود: انتقال تنظیمات سرویس DNS سیستم ممکن نشد' ],
 	[ 'DNS protection failed: could not prepare independent Iranian DNS', 'حفاظت DNS ناموفق بود: آماده‌سازی DNS مستقل ایران ممکن نشد' ],
 	[ 'DNS protection failed: could not prepare Iranian domain firewall sets', 'حفاظت DNS ناموفق بود: ساخت مجموعه‌های فایروال دامنه‌های ایران ممکن نشد' ],
+	[ 'DNS protection failed: could not remove the legacy domain firewall shortcut', 'حفاظت DNS ناموفق بود: حذف قواعد قدیمی عبور مستقیم دامنه‌ها از فایروال ممکن نشد' ],
 	[ 'DNS protection failed: could not stop the isolated resolver', 'حفاظت DNS ناموفق بود: توقف سرویس اختصاصی DNS ممکن نشد' ],
 	[ 'DNS protection failed: unknown DNS mode', 'حفاظت DNS ناموفق بود: حالت DNS ناشناخته است' ],
 	[ 'DNS protection failed: invalid DNS port', 'حفاظت DNS ناموفق بود: پورت DNS معتبر نیست' ],
@@ -222,12 +229,12 @@ var T = [
 	[ 'update: Could not install dnsmasq-full. See the dependency installation log.', 'به‌روزرسانی: نصب dnsmasq-full ممکن نشد. گزارش نصب پیش‌نیازها را بررسی کنید.' ],
 	[ 'update: GitHub could not be reached.', 'به‌روزرسانی: اتصال به گیت‌هاب ممکن نشد.' ],
 	[ 'update: This router does not say what processor it has.', 'به‌روزرسانی: معماری پردازنده روتر مشخص نیست.' ],
-	[ 'update: No package manager found on this router.', 'به‌روزرسانی: مدیر بسته‌ای روی روتر پیدا نشد.' ],
+	[ 'update: No package manager found on this router.', 'به‌روزرسانی: ابزار نصب نرم‌افزار روی روتر پیدا نشد.' ],
 	[ 'update: The latest release has no package for this router.', 'به‌روزرسانی: آخرین انتشار بسته‌ای برای این روتر ندارد.' ],
 	[ 'update: The latest release is incomplete.', 'به‌روزرسانی: فایل‌های آخرین انتشار کامل نیستند.' ],
 	[ "update: A downloaded file does not match the release's checksum - nothing was installed.", 'به‌روزرسانی: مجموع بررسی فایل دانلودشده با نسخه منتشرشده نمی‌خواند؛ چیزی نصب نشد.' ],
 	[ 'update: Not enough room.', 'به‌روزرسانی: فضای کافی وجود ندارد.' ],
-	[ 'update: The package manager refused the new version. The Log page has the details.', 'به‌روزرسانی: مدیر بسته نسخه جدید را نپذیرفت. جزییات در صفحه گزارش اجراست.' ],
+	[ 'update: The package manager refused the new version. The Log page has the details.', 'به‌روزرسانی: هنگام نصب نسخه جدید خطایی رخ داد. جزییات در گزارش اجراست.' ],
 	[ 'update: {}', 'به‌روزرسانی: {1}' ],
 	[ 'nothing missing', 'چیزی کم نیست' ],
 	[ 'installing: {}', 'در حال نصب: {1}' ],
@@ -298,6 +305,8 @@ var RX = T.map(function(t) {
 });
 
 function sentence(s) {
+	var rejected = /^core rejected configuration: (.*)$/.exec(s);
+	if (rejected) return 'هسته پیکربندی را رد کرد: ' + coreLine(rejected[1]);
 	for (var i = 0; i < RX.length; i++) {
 		var m = RX[i][0].exec(s);
 		if (m) return RX[i][1].replace(/\{(\d+)\}/g, function(w, n) { return m[+n] != null ? m[+n] : ''; });
@@ -355,8 +364,13 @@ var LEVEL = { Debug: 'اشکال‌زدایی', Info: 'اطلاعات', Warning:
 
 var CORE = [
 	[ 'core: Xray {} started', 'هسته: Xray {1} شروع به کار کرد' ],
-	[ 'infra/conf/serial: Reading config: &{Name:{} Format:json}', 'خواندن کانفیگ: {1}' ],
+	[ 'Xray {} (Xray, Penetrates Everything.) {} (go{} {})', 'Xray {1}، شناسه ساخت {2}، Go {3} ({4})' ],
+	[ 'infra/conf/serial: Reading config: &{Name:{} Format:json}', 'خواندن کانفیگ: {1} (فرمت JSON)' ],
 	[ 'A unified platform for anti-censorship.', 'یک بستر یکپارچه برای مقابله با سانسور.' ],
+	[ 'Failed to start: main: failed to load config files: [{}] > infra/conf: failed to build outbound config with tag {} > infra/conf: vless without TLS or other encryption is prohibited unless the server address is a private IP or domain',
+	  'راه‌اندازی ناموفق بود. خروجی «{2}» در کانفیگ {1} رد شد: Xray استفاده از VLESS بدون TLS یا رمزنگاری دیگر را فقط برای IP یا دامنه خصوصی مجاز می‌داند.' ],
+	[ 'Failed to start: main: failed to load config files: [{}] > core: Failed to get format of {}',
+	  'راه‌اندازی ناموفق بود. هنگام بارگذاری {1}، Xray نتوانست فرمت فایل {2} را تشخیص دهد.' ],
 	[ 'infra/conf: The "{}" setting is deprecated and will be removed. {}', 'تنظیم «{1}» منسوخ شده و حذف خواهد شد. {2}' ],
 	[ 'inbound/{}[{}]: inbound connection from {}', 'ورودی {2}: اتصال ورودی از {3}' ],
 	[ 'inbound/{}[{}]: inbound packet connection from {}', 'ورودی {2}: اتصال بسته‌ای ورودی از {3}' ],
@@ -390,7 +404,12 @@ function coreSentence(s) {
 function coreLine(l) {
 	l = l.replace(/\x1b\[[0-9;]*m/g, '');
 	var m = /^\w{3} (\w{3}) +(\d+) (\d{2}:\d{2}:\d{2}) (\d{4}) [a-z]+\.[a-z]+ ([^\s:]+?)(?:\[\d+\])?: (.*)$/.exec(l);
-	if (!m) return coreSentence(l);
+	if (!m) {
+		var standalone = /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)? \[(Debug|Info|Warning|Error)\] (.*)$/.exec(l);
+		if (!standalone) return coreSentence(l);
+		var translated = coreSentence(standalone[2]);
+		return translated == standalone[2] ? l : '[' + LEVEL[standalone[1]] + '] ' + translated;
+	}
 	var date = MONTHS[m[1]] ? jalali(+m[4], MONTHS[m[1]], +m[2]) + ' ' + m[3] : m[1] + ' ' + m[2] + ' ' + m[3];
 	var who = m[5], s = m[6];
 	/* The core's own date after the system log's: Xray's in UTC, sing-box's

@@ -7,10 +7,9 @@
  *
  * A node is kept as its share link, because that is what every other part of
  * the program reads. This page takes the link apart into its fields, and on
- * save puts it back together from them, so nothing else has to change. What a
- * link has no place for - ECH, the certificate checks, TCP Fast Open and the
- * rest of the lower half - is kept as settings of the node beside it,
- * and zgz-parse puts them into the outbound.
+ * save puts it back together from them. Settings without a link parameter,
+ * such as TCP Fast Open and the outbound target strategy, stay beside the
+ * link and zgz-parse puts them into the outbound.
  *
  * A node that is a whole file - a WireGuard or AmneziaWG .conf, an OpenVPN
  * profile - or several links pasted into one, is edited as the text it is.
@@ -30,6 +29,7 @@
 'require zirgozar.ui as pui';
 'require zirgozar.nodelink as nodelink';
 'require zirgozar.presets as presets';
+'require zirgozar.transport as transport';
 'require zirgozar.aetherscan as aetherscan';
 
 var _ = i18n.tr;
@@ -56,6 +56,7 @@ SCHEMES.balancing = '_balancing';
 SCHEMES.shunt = '_shunt';
 SCHEMES.interface = '_iface';
 SCHEMES.aether = 'aether';
+SCHEMES.masque = 'masque';
 SCHEMES.l2tp = 'l2tp';
 SCHEMES['l2tp+ipsec'] = 'l2tp';
 SCHEMES.pptp = 'pptp';
@@ -140,7 +141,10 @@ function parseQuery(q) {
 	String(q || '').split('&').forEach(function(kv) {
 		if (!kv) return;
 		var i = kv.indexOf('=');
-		out[dec(i < 0 ? kv : kv.slice(0, i))] = i < 0 ? '' : dec(kv.slice(i + 1));
+		var key = dec(i < 0 ? kv : kv.slice(0, i));
+		var value = i < 0 ? '' : kv.slice(i + 1);
+		if (/^(fm|cp|echOutbound|headers)$/.test(key)) value = value.replace(/\+/g, '%20');
+		out[key] = dec(value);
 	});
 	return out;
 }
@@ -158,7 +162,7 @@ function aetherExitNodes(sections, sid) {
 		var link = String(n.link || '').trim();
 		if (/^\[interface\]/i.test(link))
 			return !/^\s*(jc|jmin|jmax|s[1-4]|h[1-4]|i[1-5])\s*=/im.test(link);
-		return /^(vless|vmess|trojan|ss|shadowsocks|socks|socks5|http|https|wireguard|wg|warp):\/\//i.test(link);
+		return /^(vless|vmess|trojan|ss|shadowsocks|socks|socks5|http|https|wireguard|wg|warp|masque):\/\//i.test(link);
 	}).map(function(n) {
 		return { tag: n['.name'], label: n.name || n['.name'] };
 	});
@@ -208,7 +212,10 @@ function parseLink(link) {
 		f.security = (j.tls == 'tls' || j.tls == 'reality') ? j.tls : 'none';
 		f.sni = j.sni || ''; f.alpn = j.alpn || ''; f.fp = j.fp || '';
 		f.name = f.name || j.ps || '';
-		if (f.type == 'grpc') { f.service_name = f.path; f.grpc_mode = j.mode || ''; f.path = ''; delete j.mode; }
+		if (f.type == 'grpc') {
+			f.service_name = f.path; f.grpc_mode = j.mode || (j.type == 'multi' ? 'multi' : '');
+			j.authority = j.authority || f.host; f.path = ''; delete j.mode;
+		}
 		if (f.type == 'kcp') { f.kcp_seed = f.path; f.path = ''; }
 		['v', 'ps', 'add', 'port', 'id', 'aid', 'scy', 'net', 'type', 'host', 'path', 'tls', 'sni', 'alpn', 'fp']
 			.forEach(function(k) { delete j[k]; });
@@ -322,6 +329,20 @@ function parseLink(link) {
 	f.address = hp.host; f.port = hp.port;
 
 	function take(k) { var v = q[k]; delete q[k]; return v == null ? '' : v; }
+	function takeTransport() {
+		f.type = take('type') || 'tcp'; f.host = take('host'); f.path = take('path');
+		f.service_name = take('serviceName'); f.header_type = take('headerType');
+		var mode = take('mode');
+		if (f.type == 'grpc') f.grpc_mode = mode; else f.xhttp_mode = mode;
+		f.extra = take('extra');
+		if (f.type == 'xdrive') f.xdrive_settings = take('xdriveSettings');
+		if (f.type == 'kcp') { f.kcp_seed = take('seed') || f.path; f.path = ''; }
+	}
+	function takeTls(defaultSecurity) {
+		f.security = take('security') || defaultSecurity;
+		f.sni = take('sni'); f.fp = take('fp'); f.alpn = take('alpn');
+		f.pbk = take('pbk'); f.sid = take('sid'); f.spx = take('spx'); f.pqv = take('pqv');
+	}
 
 	if (proto == 'l2tp') {
 		var li = cred.indexOf(':');
@@ -357,16 +378,8 @@ function parseLink(link) {
 		} else {
 			f.password = dec(cred);
 		}
-		f.security = take('security') || (proto == 'trojan' ? 'tls' : 'none');
-		f.sni = take('sni'); f.fp = take('fp'); f.alpn = take('alpn');
-		f.pbk = take('pbk'); f.sid = take('sid'); f.spx = take('spx'); f.pqv = take('pqv');
-		f.type = take('type') || 'tcp'; f.host = take('host'); f.path = take('path');
-		f.service_name = take('serviceName'); f.header_type = take('headerType');
-		var mode = take('mode');
-		if (f.type == 'grpc') f.grpc_mode = mode; else f.xhttp_mode = mode;
-		f.extra = take('extra');
-		if (f.type == 'xdrive') f.xdrive_settings = take('xdriveSettings');
-		if (f.type == 'kcp') { f.kcp_seed = take('seed') || f.path; f.path = ''; }
+		takeTls(proto == 'trojan' ? 'tls' : 'none');
+		takeTransport();
 	} else if (proto == 'shadowsocks') {
 		var c = cred.indexOf('@plain@') == 0 ? cred.slice(7) : (b64dec(cred) || dec(cred));
 		if (c.indexOf(':') < 0) c = dec(cred);
@@ -375,6 +388,8 @@ function parseLink(link) {
 		var pl = take('plugin'), pi = pl.indexOf(';');
 		f.ss_plugin = pi >= 0 ? pl.slice(0, pi) : pl; f.ss_plugin_opts = pi >= 0 ? pl.slice(pi + 1) : '';
 		if (f.ss_plugin == 'simple-obfs' || f.ss_plugin == 'obfs') f.ss_plugin = 'obfs-local';
+		takeTls('none');
+		takeTransport();
 	} else if (proto == 'socks' || proto == 'http') {
 		if (cred) {
 			var u = b64dec(cred);
@@ -384,13 +399,9 @@ function parseLink(link) {
 		}
 		/* This program's own query - see do_proxy in zgz-parse. */
 		f.uot = take('uot') == '1' ? '1' : '0';
-		f.type = take('type') || 'tcp'; f.host = take('host'); f.path = take('path');
-		f.service_name = take('serviceName'); f.header_type = take('headerType');
-		var pmode = take('mode');
-		if (f.type == 'grpc') f.grpc_mode = pmode; else f.xhttp_mode = pmode;
-		f.extra = take('extra');
-		if (f.type == 'xdrive') f.xdrive_settings = take('xdriveSettings');
-		if (f.type == 'kcp') { f.kcp_seed = take('seed') || f.path; f.path = ''; }
+		f.http_version = take('httpVersion') || '';
+		f.http_no_fallback = take('httpNoFallback') == '1' ? '1' : '0';
+		takeTransport();
 	} else if (proto == 'hysteria2' || proto == 'hysteria') {
 		f.password = dec(cred);
 		if (proto == 'hysteria') {
@@ -441,6 +452,14 @@ function parseLink(link) {
 		f.user = dec(ni >= 0 ? cred.slice(0, ni) : cred); f.password = ni >= 0 ? dec(cred.slice(ni + 1)) : '';
 		f.naive_quic = /^naive\+quic:/i.test(s) ? '1' : '0';
 		f.sni = take('sni');
+	} else if (proto == 'masque') {
+		f.masque_key = dec(cred);
+		f.masque_peer = take('publickey');
+		f.masque_address = take('address');
+		f.masque_dns = take('dns');
+		f.masque_headers = take('headers');
+		f.host = take('host'); f.path = take('path');
+		f.sni = take('sni'); f.fp = take('fp'); f.alpn = take('alpn') || 'h3';
 	} else if (proto == 'wireguard') {
 		/* wireguard://PRIVATE-KEY@endpoint?address=…&publickey=… - see
 		   do_wireguard in zgz-parse. */
@@ -466,6 +485,12 @@ function transportQuery(f, q) {
 	if (f.type == 'kcp') q.seed = f.kcp_seed;
 }
 
+function tlsQuery(f, q) {
+	q.security = f.security;
+	if (f.security != 'none') { q.sni = f.sni; q.fp = f.fp; q.alpn = f.alpn; }
+	if (f.security == 'reality') { q.pbk = f.pbk; q.sid = f.sid; q.spx = f.spx; q.pqv = f.pqv; }
+}
+
 /* An empty node, for Add: every field a value the page can show, whichever
    protocol is chosen first. */
 function blankNode() {
@@ -474,6 +499,8 @@ function blankNode() {
 		encryption: 'none', security: 'none', type: 'tcp', header_type: 'none',
 		alter_id: '0', vmess_security: 'auto', ss_method: 'aes-128-gcm', uot: '0', insecure: '0',
 		warp_mode: 'warp', warp_country: 'AT', warp_scan: '1', warp_noize: 'off', warp_mt: 'h2',
+		aether_protocol: 'masque', aether_transport: 'h2', aether_ip: 'v4', aether_scan: 'balanced',
+		aether_sni: 'chatgpt.com', aether_psiphon: 'chain', aether_region: 'DE',
 		snell_version: '4', oc_flavor: 'anyconnect', naive_quic: '0'
 	};
 }
@@ -482,6 +509,13 @@ function blankNode() {
 function buildLink(f, name) {
 	var p = f.proto, frag = name ? '#' + enc(name) : '', q = {};
 	Object.keys(f.rest || {}).forEach(function(k) { q[k] = f.rest[k]; });
+	if (q.fm) {
+		try { q.fm = JSON.stringify(JSON.parse(q.fm)); } catch (e) {}
+	}
+	if (/^(vless|vmess|trojan|shadowsocks|socks|http|aether|masque)$/.test(p)) {
+		q.tut = q.tut || q.tcpUserTimeout;
+		delete q.tcpUserTimeout;
+	}
 	if (p == '_balancing') return 'balancing://config' + frag;
 	if (p == '_shunt') return 'shunt://config' + frag;
 	if (p == '_iface') return 'interface://config' + frag;
@@ -495,8 +529,10 @@ function buildLink(f, name) {
 	if (p == 'vmess') {
 		var j = {
 			v: '2', ps: name || '', add: f.address, port: f.port, id: f.uuid, aid: f.alter_id || '0',
-			scy: f.vmess_security || 'auto', net: f.type || 'tcp', type: f.header_type || 'none',
-			host: f.host || '', path: f.type == 'grpc' ? (f.service_name || '') : (f.type == 'kcp' ? (f.kcp_seed || '') : (f.path || '')),
+			scy: f.vmess_security || 'auto', net: f.type || 'tcp',
+			type: f.type == 'grpc' ? f.grpc_mode || 'none' : f.header_type || 'none',
+			host: f.type == 'grpc' ? q.authority || '' : f.host || '',
+			path: f.type == 'grpc' ? (f.service_name || '') : (f.type == 'kcp' ? (f.kcp_seed || '') : (f.path || '')),
 			tls: f.security == 'none' ? '' : f.security, sni: f.sni || '', alpn: f.alpn || '', fp: f.fp || ''
 		};
 		if (f.type == 'grpc' && f.grpc_mode) j.mode = f.grpc_mode;
@@ -530,11 +566,19 @@ function buildLink(f, name) {
 	}
 
 	var hp = joinHostPort(f.address, f.port);
+	if (p == 'masque') {
+		q.type = 'masque'; q.security = 'tls'; q.alpn = f.alpn || 'h3';
+		q.sni = f.sni; q.fp = f.fp; q.host = f.host; q.path = f.path;
+		q.publickey = f.masque_peer; q.address = f.masque_address;
+		q.dns = f.masque_dns; q.headers = f.masque_headers;
+		if (q.headers) {
+			try { q.headers = JSON.stringify(JSON.parse(q.headers)); } catch (e) {}
+		}
+		return 'masque://' + (f.masque_key ? enc(f.masque_key) + '@' : '') + hp + '?' + buildQuery(q) + frag;
+	}
 	if (p == 'vless' || p == 'trojan') {
 		if (p == 'vless') { q.encryption = f.encryption || 'none'; q.flow = f.flow; }
-		q.security = f.security;
-		if (f.security != 'none') { q.sni = f.sni; q.fp = f.fp; q.alpn = f.alpn; }
-		if (f.security == 'reality') { q.pbk = f.pbk; q.sid = f.sid; q.spx = f.spx; q.pqv = f.pqv; }
+		tlsQuery(f, q);
 		transportQuery(f, q);
 		var cred = p == 'vless' ? f.uuid : f.password;
 		var qs = buildQuery(q);
@@ -561,6 +605,10 @@ function buildLink(f, name) {
 	}
 	if (p == 'shadowsocks') {
 		q.plugin = f.ss_plugin ? f.ss_plugin + (f.ss_plugin_opts ? ';' + f.ss_plugin_opts : '') : '';
+		if (!f.ss_plugin) {
+			if (f.security && f.security != 'none') tlsQuery(f, q);
+			if ((f.type && f.type != 'tcp') || (f.header_type && f.header_type != 'none')) transportQuery(f, q);
+		}
 		var qs2 = buildQuery(q);
 		return 'ss://' + b64enc((f.ss_method || '') + ':' + (f.password || '')).replace(/=+$/, '') + '@' + hp +
 			(qs2 ? '?' + qs2 : '') + frag;
@@ -595,6 +643,10 @@ function buildLink(f, name) {
 		if ((f.type || 'tcp') != 'tcp' || (f.header_type && f.header_type != 'none'))
 			transportQuery(f, q);
 		if (p == 'socks' && f.uot == '1') q.uot = '1';
+		if (p == 'http' && /^[23]$/.test(f.http_version || '')) {
+			q.httpVersion = f.http_version;
+			if (f.http_no_fallback == '1') q.httpNoFallback = '1';
+		}
 		var qs5 = buildQuery(q);
 		return p + '://' + auth + hp + (qs5 ? '?' + qs5 : '') + frag;
 	}
@@ -882,6 +934,7 @@ function nodePicker(o, nodes) {
 /* --------------------------------------------------------------- the page */
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	load: function() {
 		var params = new URLSearchParams(window.location.search);
 		if (!params.get('sid') && params.get('new') === 'file') {
@@ -889,20 +942,36 @@ return view.extend({
 				return [config, {nodes:[]}, {interfaces:[]}, {}, [], []];
 			});
 		}
-		return Promise.all([
-			uci.load('zirgozar').catch(function() { return null; }),
-			callNodes().catch(function() { return {}; }),
-			callLan().catch(function() { return {}; })
+		return uci.load('zirgozar').catch(function() { return null; }).then(function(config) {
+			var sid = params.get('sid');
+			var link = sid && uci.get ? String(uci.get('zirgozar', sid, 'link') || '') : '';
+			if (/^\s*[\[{]/.test(link) && !/^\s*\[(interface|peer)\]/i.test(link))
+				return [config, {nodes:[]}, {interfaces:[]}, {}, [], []];
+			var needsOrigins = !sid || /^balancing:\/\//i.test(link);
+			return Promise.all([
+			Promise.resolve(config),
+			needsOrigins ? callNodes().catch(function() { return {}; }) : Promise.resolve({nodes:[]}),
+			pui.loadInfo('lan', callLan).catch(function() { return {}; })
 		]).then(function(data) {
 			var nodes = (data[1] && data[1].nodes) || [];
+			var profileOrigins = {};
+			var unresolved = nodes.filter(function(n) {
+				var source = (n.sources || []).find(function(s) { return /^file:[A-Za-z0-9_]+$/.test(s); });
+				if (!source) return true;
+				profileOrigins[n.tag] = source.slice(5);
+				return false;
+			});
 			return Promise.all([
-				callNodeOrigins(nodes.map(function(n) { return n.tag; }).join(' ')).catch(function() { return {}; }),
-				callSubNodes().catch(function() { return {}; }),
-				callBalancingNodes().catch(function() { return {}; })
+				unresolved.length ? callNodeOrigins(unresolved.map(function(n) { return n.tag; }).join(' ')).catch(function() { return {}; }) : Promise.resolve({origins:{}}),
+				pui.loadInfo('subnodes', callSubNodes, pui.infoRevision()).catch(function() { return {}; }),
+				pui.loadInfo('balancingnodes', callBalancingNodes, pui.infoRevision()).catch(function() { return {}; }),
+				sid && /^aether:\/\//i.test(link) ? callAction('aether_psiphon_regions', sid).catch(function() { return {}; }) : {}
 			]).then(function(results) {
-				data.push(results[0].origins || {}, results[1].nodes || [], results[2].nodes || []);
+				data.push(Object.assign(profileOrigins, results[0].origins || {}), results[1].nodes || [], results[2].nodes || [],
+					results[3].regions || []);
 				return data;
 			});
+		});
 		});
 	},
 
@@ -934,7 +1003,8 @@ return view.extend({
 		}
 
 		var link = uci.get('zirgozar', sid, 'link') || '';
-		var f = isFile ? null : (isNew ? blankNode() : parseLink(link));
+		var fullProfile = uci.get('zirgozar', sid, 'xray_full_profile') === '1';
+		var f = isFile || fullProfile ? null : (isNew ? blankNode() : parseLink(link));
 		var structured = !!f;
 
 		var m = new form.Map('zirgozar');
@@ -960,7 +1030,13 @@ return view.extend({
 		uci.sections('zirgozar', 'node').forEach(function(n) { if (n.group) groups[n.group] = true; });
 		Object.keys(groups).sort().forEach(function(g) { o.value(g); });
 
-		if (isFile) {
+		if (isFile || fullProfile) {
+			o = s.option(form.Flag, 'xray_full_profile', _('Run as a complete Xray profile'),
+				_('Accepts a complete Xray file or a single custom outbound. The profile uses a local SOCKS entry and the router keeps its own LAN rules.'));
+			o.default = '0';
+			o = s.option(form.Value, 'xray_profile_entry', _('Xray inbound tag'),
+				_('Optional. Selects which inbound’s routing rules apply to traffic from the router.'));
+			o.depends('xray_full_profile', '1');
 			o = s.option(form.TextValue, 'link', _('Share link'),
 				_('A share link, several of them one per line, a whole WireGuard .conf file or an OpenVPN .ovpn profile. Choose a file and its contents are put in the box for you.'));
 			o.rows = 8;
@@ -969,6 +1045,23 @@ return view.extend({
 			o.placeholder = 'vless://…';
 			nodelink.withBrowse(o, _('Supported files: .bpf, .toml, .json, .yaml, .yml, .conf, .ovpn, .txt'));
 			o.validate = function(section, value) {
+				if (this.section.formvalue(section, 'xray_full_profile') == '1') {
+					try {
+						var config = JSON.parse(value);
+						var tag = this.section.formvalue(section, 'xray_profile_entry');
+						if (config && typeof config.protocol === 'string' && config.protocol && config.outbounds == null)
+							return !tag || _('The selected Xray inbound tag does not exist in this profile.');
+						if (config && config.aetherCommand == null && Array.isArray(config.outbounds) &&
+						    config.outbounds.length && config.outbounds.every(function(v) {
+							return v && typeof v.protocol === 'string' && v.protocol.length;
+						})) {
+							return !tag || (Array.isArray(config.inbounds) && config.inbounds.some(function(v) {
+								return v && v.tag === tag;
+							})) || _('The selected Xray inbound tag does not exist in this profile.');
+						}
+					} catch (e) {}
+					return _('Enter an Xray JSON profile or a single outbound.');
+				}
 				return nodelink.validateProfileInput(value);
 			};
 		}
@@ -981,6 +1074,23 @@ return view.extend({
 			x.write = function(section_id, value) { f[key] = value; };
 			x.remove = function() { f[key] = (type === form.Flag) ? '0' : ''; };
 			return x;
+		}
+
+		function linkOption(option, param, legacy, alias) {
+			var previous = legacy && uci.get('zirgozar', sid, legacy);
+			if (previous && !f.rest[param]) f.rest[param] = previous;
+			option.cfgvalue = function(section) {
+				var value = legacy ? uci.get('zirgozar', section, legacy) : null;
+				return value == null ? (f.rest[param] || (alias && f.rest[alias]) || '') : value;
+			};
+			option.write = function(section, value) {
+				if (legacy) uci.unset('zirgozar', section, legacy);
+				if (alias) delete f.rest[alias];
+				if (value) f.rest[param] = value;
+				else delete f.rest[param];
+			};
+			option.remove = function(section) { this.write(section, ''); };
+			return option;
 		}
 
 		if (uci.get('zirgozar', sid, 'record')) {
@@ -1000,7 +1110,7 @@ return view.extend({
 				var v = JSON.parse(value);
 				uci.set('zirgozar', section_id, 'record', ['n0', storedRecord[1], v.protocol, v.host, v.port, JSON.stringify(v.config)].join('\t'));
 			};
-		} else if (!structured && !isFile) {
+		} else if (!structured && !isFile && !fullProfile) {
 			/* A whole file, or several links: edited as text. */
 			o = s.option(form.TextValue, 'link', _('Share link'),
 				_('A share link, several of them one per line, a whole WireGuard .conf file or an OpenVPN .ovpn profile.'));
@@ -1017,6 +1127,7 @@ return view.extend({
 			if (/^\s*hysteria2\+realm(\+http)?:\/\//im.test(link))
 				s.option(form.Flag, 'hy_portmap', _('Port mapping'), _('Opens a port on the modem by UPnP or NAT-PMP, for a better chance of a direct connection.'));
 			if (/^\s*(client\s*$|remote\s+\S+|<ca>)/im.test(link)) {
+				nodelink.withBrowse(o, _('an .ovpn file'), { accept: '.ovpn' });
 				o = s.option(form.Value, 'ovpn_user', _('OpenVPN user name'));
 				o = s.option(form.Value, 'ovpn_pass', _('OpenVPN password'));
 				o.password = true;
@@ -1025,7 +1136,7 @@ return view.extend({
 			}
 		} else if (structured) {
 			var XR = [ 'vless', 'vmess', 'trojan', 'shadowsocks', 'socks', 'http' ];
-			var TLSP = [ 'vless', 'vmess', 'trojan' ];
+			var TLSP = [ 'vless', 'vmess', 'trojan', 'shadowsocks' ];
 			/* What has a transport to choose: the TLS protocols, and SOCKS and
 			   HTTP. */
 			var TRP = TLSP.concat([ 'socks', 'http' ]);
@@ -1035,7 +1146,7 @@ return view.extend({
 			  [ 'socks', 'Socks' ], [ 'http', 'HTTP' ], [ 'hysteria2', 'Hysteria2' ], [ 'hysteria', 'Hysteria (v1)' ], [ 'tuic', 'TUIC' ], [ 'ssh', 'SSH' ],
 			  [ 'anytls', 'AnyTLS' ], [ 'snell', 'Snell' ], [ 'naive', 'NaiveProxy' ], [ 'openconnect', 'OpenConnect' ],
 			  [ 'tailscale', 'Tailscale' ], [ 'warp', 'WARP' ],
-			  [ 'wireguard', 'WireGuard' ], [ 'openvpn', 'OpenVPN' ], [ 'l2tp', 'L2TP / IPsec' ], [ 'pptp', 'PPTP' ], [ 'sstp', 'SSTP' ], [ 'ikev2', 'IKEv2' ], [ '_balancing', 'Balancing' ],
+			  [ 'wireguard', 'WireGuard' ], [ 'masque', 'MASQUE' ], [ 'openvpn', 'OpenVPN' ], [ 'l2tp', 'L2TP / IPsec' ], [ 'pptp', 'PPTP' ], [ 'sstp', 'SSTP' ], [ 'ikev2', 'IKEv2' ], [ '_balancing', 'Balancing' ],
 			  [ '_shunt', 'Shunt' ], [ '_iface', 'Custom Interface' ], [ 'aether', 'Aether' ] ]
 				.forEach(function(v) { o.value(v[0], v[1]); });
 
@@ -1097,7 +1208,7 @@ return view.extend({
 
 			o = s.option(form.Value, 'probeInterval', _('Probe Interval'));
 			o.depends('_proto', '_balancing');
-			o.default = '1m';
+			o.default = '10m';
 			if (i18n.get() == 'fa') {
 				var intervalWidget = o.renderWidget;
 				if (typeof intervalWidget == 'function') o.renderWidget = function() {
@@ -1118,7 +1229,7 @@ return view.extend({
 						.replace(/\s*ثانیه\s*$/, 's').replace(/\s*دقیقه\s*$/, 'm').replace(/\s*ساعت\s*$/, 'h').trim();
 				}
 				o.cfgvalue = function(section_id) {
-					var value = uci.get('zirgozar', section_id, 'probeInterval') || '1m';
+					var value = uci.get('zirgozar', section_id, 'probeInterval') || this.default;
 					return value.replace(/^([0-9]+)(s|m|h)$/, function(all, number, unit) {
 						return number.replace(/[0-9]/g, function(d) { return '۰۱۲۳۴۵۶۷۸۹'[Number(d)]; }) + ' ' + ({ s: 'ثانیه', m: 'دقیقه', h: 'ساعت' })[unit];
 					});
@@ -1181,7 +1292,7 @@ return view.extend({
 			o.monospace = true;
 			o.rmempty = false;
 			o.depends('_proto', 'openvpn');
-			nodelink.withBrowse(o, _('an .ovpn file'));
+			nodelink.withBrowse(o, _('an .ovpn file'), { accept: '.ovpn' });
 			o.validate = function(section_id, value) {
 				if (!value) return true;
 				return /^\s*(client\s*$|remote\s+\S+|<ca>)/im.test(value) ? true : _('That is not an OpenVPN profile.');
@@ -1218,7 +1329,7 @@ return view.extend({
 				tor: _('Tor mode'), psiphon: _('Psiphon mode'), noize: _('Obfuscation profile'),
 				endpoint: _('Aether endpoint'), dns: _('Aether DNS'), exit_loc: _('Exit countries'),
 				fragment: _('TLS fragmentation'), fragment_size: _('Fragment size'), fragment_delay: _('Fragment delay'),
-				ech: 'ECH', ech_dns: _('ECH resolver'), ech_domain: _('ECH domain'), fingerprint: _('Fingerprint'), sni: 'SNI',
+				ech: 'ECH', ech_dns: _('ECH resolver'), ech_domain: _('ECH domain'), fingerprint: _('Fingerprint'), sni: 'MASQUE SNI',
 				api_address: _('WARP account API address'), api_ech: _('WARP account ECH'), api_ech_dns: _('WARP account ECH resolver'),
 				psiphon_mode: _('Psiphon connection mode'), region: _('Exit country'), tor_bridges: _('Tor bridges'),
 				tor_relays: _('Tor relay source'), bridges: _('Tor bridge lines'), psiphon_bundled: _('Psiphon bundled servers'),
@@ -1251,7 +1362,7 @@ return view.extend({
 				disable_ocsp_stapling: _('Disable OCSP stapling'), disable_sct: _('Disable certificate timestamps'),
 				disable_session_ticket: _('Disable TLS session tickets'), disable_extension_permutation: _('Keep TLS extension order')
 			});
-			var aetherBasic = [ 'protocol', 'transport', 'scan', 'ip', 'outer', 'inner', 'endpoint', 'tor', 'psiphon' ];
+			var aetherBasic = [ 'protocol', 'transport', 'scan', 'ip', 'outer', 'inner', 'endpoint', 'tor', 'psiphon', 'region', 'sni' ];
 			o = s.option(form.Flag, '_aether_advanced', _('Advanced Aether options'));
 			o.depends('_proto', 'aether');
 			o.cfgvalue = function() { return AETHER_FIELDS.some(function(k) { return aetherBasic.indexOf(k) < 0 && f['aether_' + k]; }) ? '1' : '0'; };
@@ -1283,6 +1394,11 @@ return view.extend({
 							return !value || /^!?[A-Z]{2}(,[A-Z]{2})*$/.test(value) || _('Use uppercase two-letter country codes separated by commas, optionally starting with !.');
 						};
 					} else {
+						var countryNames = typeof Intl.DisplayNames === 'function' ?
+							new Intl.DisplayNames([i18n.get()], { type: 'region' }) : null;
+						(data[6] || []).forEach(function(code) {
+							x.value(code, countryNames ? '%s (%s)'.format(countryNames.of(code), code) : code);
+						});
 						x.description = _('Requests a Psiphon exit country. Empty selects automatically. You can enter another uppercase two-letter country code; availability depends on Psiphon servers.');
 						x.validate = function(section, value) {
 							return !value || /^[A-Z]{2}$/.test(value) || _('Use one uppercase two-letter country code, such as DE.');
@@ -1294,6 +1410,13 @@ return view.extend({
 				if (k == 'api_ech') x.description = _('Used only to create WARP keys; it does not enable ECH on the tunnel.');
 				if (k == 'api_ech_dns') x.placeholder = 'udp://8.8.8.8';
 				if (k == 'api_address') x.placeholder = _('Auto');
+				if (k == 'sni') {
+					x.placeholder = 'chatgpt.com';
+					[ 'chatgpt.com', 'www.chatgpt.com', 'chat.openai.com', 'ws.chatgpt.com',
+					  'android.chat.openai.com', 'tcr9i.chat.openai.com', 'chess.com', 'openai.com' ].forEach(function(host) {
+						x.value(host, host);
+					});
+				}
 				if (k == 'api_host' || k == 'api_sni') x.placeholder = 'api.devices.cloudflare.com';
 				if (k == 'outer' || k == 'endpoint') x.description = _('Leave empty to scan automatically. A fixed endpoint disables automatic endpoint selection.');
 				if (aetherBasic.indexOf(k) >= 0) x.depends('_proto', 'aether');
@@ -1334,6 +1457,10 @@ return view.extend({
 			};
 			o = presets.withDialMode(aetherEntryField(s.option(form.Value, 'aether_exit_dial_mode', _('Exit-node dialMode')), 'dialMode'));
 			o.depends('_proto', 'aether');
+			o = linkOption(s.option(form.Value, '_aether_tcp_user_timeout', _('Exit-node TCP user timeout (ms)'),
+				_('Applies to Aether’s direct entry when it connects over TCP.')), 'tut');
+			o.datatype = 'range(1,2147483647)';
+			o.depends('_proto', 'aether');
 			o = s.option(form.Button, '_aether_endpoint_scan', _('Endpoint scan'));
 			o.depends('_proto', 'aether');
 			o.inputtitle = _('Scan endpoints');
@@ -1357,7 +1484,7 @@ return view.extend({
 
 			/* A server of its own for all but WARP and OpenVPN, whose profile
 			   names its own. */
-			var SERVERS = XR.concat([ 'ssr', 'mieru', 'shadowquic', 'hysteria2', 'hysteria', 'tuic', 'ssh', 'anytls', 'snell', 'naive', 'openconnect', 'wireguard', 'l2tp', 'pptp', 'sstp', 'ikev2' ]);
+			var SERVERS = XR.concat([ 'ssr', 'mieru', 'shadowquic', 'hysteria2', 'hysteria', 'tuic', 'ssh', 'anytls', 'snell', 'naive', 'openconnect', 'wireguard', 'masque', 'l2tp', 'pptp', 'sstp', 'ikev2' ]);
 			o = field(form.Value, 'address', _('Address (Support Domain Name)'));
 			o.rmempty = false;
 			o.validate = function(section_id, value) {
@@ -1439,6 +1566,34 @@ return view.extend({
 			o = s.option(form.DummyValue, '_ikev2_help', _('IKEv2 tests'));
 			o.depends('_proto', 'ikev2');
 			o.cfgvalue = function() { return _('IKEv2 uses UDP ports 500 and 4500, and strongSwan on the router. The server certificate is checked. Ping measures the server address. TCPing measures a TCP connection through the tunnel to the test URL; URL Test measures the full request.'); };
+
+			o = field(form.Value, 'masque_key', _('Private Key'));
+			o.password = true;
+			o.depends('_proto', 'masque');
+			o.validate = function(section, value) {
+				return !!value == !!this.section.formvalue(section, '_masque_peer') || _('Enter both MASQUE keys or leave both empty.');
+			};
+			o = field(form.Value, 'masque_peer', _('Peer Public Key'));
+			o.depends('_proto', 'masque');
+			o.validate = function(section, value) {
+				return !!value == !!this.section.formvalue(section, '_masque_key') || _('Enter both MASQUE keys or leave both empty.');
+			};
+			o = field(form.Value, 'masque_address', _('Local Address'));
+			o.depends('_proto', 'masque');
+			o = field(form.Value, 'masque_dns', _('MASQUE remote DNS'));
+			o.depends('_proto', 'masque');
+			o = field(form.TextValue, 'masque_headers', _('MASQUE headers (JSON)'));
+			o.rows = 3;
+			o.depends('_proto', 'masque');
+			o.validate = function(section, value) {
+				if (!value) return true;
+				try {
+					var data = JSON.parse(value);
+					if (data && typeof data === 'object' && !Array.isArray(data) &&
+					    Object.keys(data).every(function(k) { return typeof data[k] === 'string'; })) return true;
+				} catch (e) {}
+				return _('Enter a JSON object with text values for the headers.');
+			};
 
 			/* ------------------------------------------------- WireGuard
 			   The fields of a [Interface] and [Peer] pair, entered by hand.
@@ -1620,6 +1775,14 @@ return view.extend({
 			o.placeholder = 'controlplane.tailscale.com';
 			o.depends('_proto', 'tailscale');
 
+			o = field(form.ListValue, 'http_version', _('HTTP proxy version'),
+				_('HTTP/2 and HTTP/3 require official sing-box 1.15 or newer and a compatible HTTPS proxy. UDP uses CONNECT-UDP when supported by the server.'));
+			o.value('', _('Default')); o.value('2', 'HTTP/2'); o.value('3', 'HTTP/3');
+			o.depends({ '_proto': 'http', '_type': 'tcp', '_header_type': 'none' });
+			o = field(form.Flag, 'http_no_fallback', _('Disable HTTP version fallback'));
+			o.depends({ '_proto': 'http', '_http_version': '2' });
+			o.depends({ '_proto': 'http', '_http_version': '3' });
+
 			o = field(form.Flag, 'uot', _('UDP over TCP'),
 				_('UDP is carried inside the TCP connection, for a SOCKS server that takes it that way. Only sing-box does this, so a node with it on is carried by sing-box when there is one.'));
 			/* sing-box's socks has no transport, so plain TCP only. */
@@ -1720,6 +1883,7 @@ return view.extend({
 				});
 				if (withHyTuic) { x.depends('_proto', 'hysteria2'); x.depends('_proto', 'hysteria'); x.depends('_proto', 'tuic'); x.depends('_proto', 'naive'); }
 				x.depends('_proto', 'anytls');
+				x.depends('_proto', 'masque');
 			}
 
 			o = field(form.Value, 'sni', _('SNI Domain'));
@@ -1733,10 +1897,15 @@ return view.extend({
 			o.depends('_proto', 'anytls');
 			o.depends('_proto', 'shadowquic');
 			o.depends('_proto', 'hysteria');
+			o.depends('_proto', 'masque');
+			o.validate = function(section, value) {
+				return this.section.formvalue(section, '_proto') != 'masque' || !value || /^(h2|h3)$/.test(value) ||
+					_('MASQUE requires h2 or h3.');
+			};
 
 			o = field(form.Value, 'fp', _('Finger Print'));
 			o.value('', _('Default'));
-			[ 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized' ]
+			[ 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized', 'unsafe' ]
 				.forEach(function(v) { o.value(v); });
 			onTls(o, false);
 
@@ -1767,6 +1936,7 @@ return view.extend({
 			o.value('gecko', 'gecko');
 			o.depends('_proto', 'hysteria2');
 			o = field(form.Value, 'hy2_obfs_password', _('Obfuscation password'));
+			o.password = true;
 			o.depends('_hy2_obfs', 'salamander');
 			o.depends('_hy2_obfs', 'gecko');
 
@@ -1788,6 +1958,7 @@ return view.extend({
 
 			/* Hysteria, both versions. */
 			o = field(form.Value, 'hy1_obfs', _('Obfuscation password'));
+			o.password = true;
 			o.depends('_proto', 'hysteria');
 			o = field(form.Value, 'hy_ports', _('Port hopping'), _('Ports the server hops over, such as 20000-30000. Empty for none.'));
 			o.validate = function(section_id, value) {
@@ -1796,7 +1967,12 @@ return view.extend({
 			o.depends('_proto', 'hysteria2');
 			o.depends('_proto', 'hysteria');
 			o = field(form.Value, 'hy_hop', _('Hop interval (s)'));
-			o.datatype = 'uinteger';
+			o.validate = function(section, value) {
+				if (!value || /^[1-9][0-9]{0,8}[mh]$/.test(value)) return true;
+				var range = /^([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?$/.exec(value);
+				return !!range && (!range[2] || Number(range[1]) <= Number(range[2])) ||
+					_('Enter positive seconds or an ascending range.');
+			};
 			o.placeholder = '30';
 			o.depends('_proto', 'hysteria2');
 			o.depends('_proto', 'hysteria');
@@ -1844,7 +2020,7 @@ return view.extend({
 
 			o = field(form.TextValue, 'xdrive_settings', _('XDRIVE settings (JSON)'),
 				_('Set service, remoteFolder and secrets here. Optional xmux and template settings are preserved, including hrefPath. For HTTP/3, select TLS and set ALPN to h3 only. Requires Xray 26.10.22 or newer.') + ' ' +
-				_('S3 requires Xray 26.10.29 or newer: set service to s3, secrets to [AccessKeyID, SecretAccessKey, optional SessionToken], and s3 to {endpoint, region, bucket, pathStyle}. Google Drive slot mode requires compatible cores on both ends.'));
+				_('S3 requires Xray 26.10.29 or newer: set service to s3, secrets to [AccessKeyID, SecretAccessKey, optional SessionToken], and s3 to {endpoint, region, bucket, pathStyle}. Google Drive slot mode requires compatible cores on both ends.') + ' ' + _('For Google Drive, use Xray 26.11.9 or newer with the same version on both client and server.'));
 			o.rows = 10; o.monospace = true; o.rmempty = false;
 			o.placeholder = '{"service":"google-drive","remoteFolder":"folder-id","secrets":["ClientID","ClientSecret","RefreshToken"]}';
 			o.validate = function(section_id, value) { return nodelink.validateXdrive(value); };
@@ -1855,10 +2031,12 @@ return view.extend({
 			onType(o, [ 'tcp' ]);
 
 			o = field(form.Value, 'host', 'Host');
+			o.depends('_proto', 'masque');
 			onType(o, [ 'ws', 'httpupgrade', 'http', 'xhttp' ]);
 			TRP.forEach(function(p) { o.depends({ '_proto': p, '_type': 'tcp', '_header_type': 'http' }); });
 
 			o = field(form.Value, 'path', 'Path');
+			o.depends('_proto', 'masque');
 			onType(o, [ 'ws', 'httpupgrade', 'http', 'xhttp' ]);
 			TRP.forEach(function(p) { o.depends({ '_proto': p, '_type': 'tcp', '_header_type': 'http' }); });
 
@@ -1890,8 +2068,13 @@ return view.extend({
 			onType(o, [ 'kcp' ]);
 			o = field(form.Value, 'kcp_seed', _('mKCP Seed'));
 			onType(o, [ 'kcp' ]);
-			[ [ 'kcp_mtu', 'MTU', '1350' ], [ 'kcp_tti', 'TTI (ms)', '50' ],
-			  [ 'kcp_uplink', _('Uplink capacity (MB/s)'), '5' ], [ 'kcp_downlink', _('Downlink capacity (MB/s)'), '20' ],
+			[ [ 'mtu', 'MTU', '1350' ], [ 'tti', 'TTI (ms)', '50' ] ].forEach(function(k) {
+				o = linkOption(s.option(form.Value, '_kcp_' + k[0], k[1]), k[0], 'kcp_' + k[0]);
+				o.datatype = 'range(0,65535)';
+				o.placeholder = k[2];
+				onType(o, [ 'kcp' ]);
+			});
+			[ [ 'kcp_uplink', _('Uplink capacity (MB/s)'), '5' ], [ 'kcp_downlink', _('Downlink capacity (MB/s)'), '20' ],
 			  [ 'kcp_read', _('Read buffer (MB)'), '2' ], [ 'kcp_write', _('Write buffer (MB)'), '2' ] ].forEach(function(k) {
 				o = s.option(form.Value, k[0], k[1]);
 				o.datatype = 'uinteger';
@@ -1916,26 +2099,52 @@ return view.extend({
 			o = s.option(form.Value, 'grpc_window', _('Initial window size'));
 			o.datatype = 'uinteger';
 			onType(o, [ 'grpc' ]);
+			o = linkOption(s.option(form.Value, '_grpc_authority', _('gRPC authority')), 'authority');
+			onType(o, [ 'grpc' ]);
 
 			/* ------------------- The lower half: settings of the node */
-			function xr(x) { XR.forEach(function(p) { x.depends('_proto', p); }); return x; }
-			function tlsOnly(x) { TLSP.forEach(function(p) { x.depends({ '_proto': p, '_security': 'tls' }); }); return x; }
+			function xr(x) { XR.concat('masque').forEach(function(p) { x.depends('_proto', p); }); return x; }
+			function tlsOnly(x) { TLSP.forEach(function(p) { x.depends({ '_proto': p, '_security': 'tls' }); }); x.depends('_proto', 'masque'); return x; }
 
-			o = tlsOnly(s.option(form.Value, 'tls_pin', _('TLS Chain Fingerprint (SHA256)'),
-				_('Once set, connects only when the server’s chain fingerprint matches.')));
-			o = tlsOnly(s.option(form.Value, 'cert_name', _('TLS Certificate Name (CertName)'),
-				_('TLS is used to verify the leaf certificate name.')));
+			o = tlsOnly(linkOption(s.option(form.Value, '_tls_pin', _('TLS Chain Fingerprint (SHA256)'),
+				_('Once set, connects only when the server’s chain fingerprint matches.')), 'pcs', 'tls_pin'));
+			o = tlsOnly(linkOption(s.option(form.ListValue, '_tls_session_resumption', _('TLS session resumption'),
+				_('Reuse TLS sessions, including uTLS fingerprints with Xray-patterniha 26.11.9 or newer. Default uses the core setting.')), 'esr', 'tls_session_resumption'));
+			o.value('', _('Default')); o.value('1', _('Enabled')); o.value('0', _('Disabled'));
+			o = tlsOnly(linkOption(s.option(form.Value, '_tls_curves', _('TLS curve preferences'),
+				_('Enter TLS group names in order, separated by commas.')), 'cp'));
+			o.placeholder = 'X25519,P-256';
+			o.validate = function(section, value) {
+				return !value || /^[A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*$/.test(value.trim()) ||
+					_('Enter TLS group names in order, separated by commas.');
+			};
+			o = tlsOnly(linkOption(s.option(form.Value, '_cert_name', _('TLS Certificate Name (CertName)'),
+				_('TLS is used to verify the leaf certificate name.')), 'vcn', 'cert_name'));
 			o = tlsOnly(s.option(form.TextValue, 'tls_pem', _('TLS Certificate (PEM)'),
 				_('A certificate the server’s chain is checked against, in place of the usual ones.')));
 			o.rows = 4;
 			o.monospace = true;
-			o = tlsOnly(s.option(form.Value, 'ech', 'ECH',
-				_('An ECH configuration, or a domain and the DNS that publishes it, such as cloudflare-ech.com+https://1.1.1.1/dns-query.')));
+			o = tlsOnly(linkOption(s.option(form.Value, '_ech', 'ECH',
+				_('An ECH configuration, or a domain and the DNS that publishes it, such as cloudflare-ech.com+https://1.1.1.1/dns-query.')), 'ech', 'ech'));
+			o = tlsOnly(linkOption(s.option(form.TextValue, '_ech_outbound', _('ECH outbound (JSON)'),
+				_('Routes ECH lookups through this Xray outbound. Set an ECH configuration and give the outbound a distinct tag.')), 'echOutbound'));
+			o.rows = 3;
+			o.monospace = true;
+			o.validate = function(section, value) {
+				if (!value || !value.trim()) return true;
+				try {
+					var data = JSON.parse(value);
+					if (data && typeof data.protocol === 'string' && data.protocol &&
+					    typeof data.tag === 'string' && data.tag.trim() && !/[\x00-\x1f\x7f]/.test(data.tag) &&
+					    !/^(?:proxy|direct$|block$)/.test(data.tag)) return true;
+				} catch (e) {}
+				return _('Enter an Xray outbound JSON object with a protocol and a distinct tag.');
+			};
 			o = tlsOnly(s.option(form.Flag, 'ech_repack', _('ECH DNS through TLS (echOutbound)'),
 				_('Fetches ECH keys with h2c through 1.1.1.1:443 using the Microsoft TLS preset. Requires Xray with echSockopt and fromMitM support. An explicit ECH query domain is preserved; otherwise SNI is used.')));
 			o.default = '0';
-			o = tlsOnly(s.option(form.Value, 'cipher_suites', _('Cipher Suites'),
-				_('Configures the list of supported cipher suites, separated by colons.')));
+			o = tlsOnly(linkOption(s.option(form.Value, '_cipher_suites', _('Cipher Suites'),
+				_('Configures the list of supported cipher suites, separated by colons.')), 'cs', 'cipher_suites'));
 			[ 'TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256',
 			  'TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256:TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256' ]
 				.forEach(function(v) { o.value(v); });
@@ -1947,11 +2156,19 @@ return view.extend({
 			o.value('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15', 'Safari');
 			onType(o, [ 'ws', 'httpupgrade', 'xhttp', 'grpc' ]);
 
-			o = presets.withFinalMask(xr(s.option(form.TextValue, 'finalmask', 'FinalMask',
-				_('Xray’s finalmask for this node, as a JSON object. The fragment and noise of the Xray tab are still added, unless this has its own.'))));
+			o = presets.withFinalMask(xr(linkOption(s.option(form.TextValue, '_node_finalmask', 'FinalMask',
+				_('Xray’s finalmask for this node, as a JSON object. The fragment and noise of the Xray tab are still added, unless this has its own.')), 'fm', 'finalmask')));
 			o.rows = 4;
 			o.monospace = true;
-			o = presets.withDialMode(xr(s.option(form.Value, 'dial_mode', 'dialMode')));
+			o = presets.withDialMode(xr(linkOption(s.option(form.Value, '_dial_mode', 'dialMode'), 'dialMode', 'dial_mode')));
+			o = xr(linkOption(s.option(form.Value, '_tcp_user_timeout', _('TCP user timeout (ms)'),
+				_('Maximum time TCP data may remain unacknowledged. Leave empty to use the system default.')), 'tut', null, 'tcpUserTimeout'));
+			o.datatype = 'range(1,2147483647)';
+			o = xr(s.option(form.ListValue, 'target_strategy', _('Outbound target strategy'),
+				_('Controls how Xray resolves the destination requested through this outbound.')));
+			o.value('', _('Default'));
+			[ 'AsIs', 'UseIP', 'UseIPv4', 'UseIPv6', 'UseIPv4v6', 'UseIPv6v4',
+			  'ForceIP', 'ForceIPv4', 'ForceIPv6', 'ForceIPv4v6', 'ForceIPv6v4' ].forEach(function(v) { o.value(v); });
 
 			o = xr(s.option(form.Flag, 'tcp_fast_open', _('TCP Fast Open'), _('Need node support required')));
 			o = xr(s.option(form.Flag, 'tcp_mptcp', 'tcpMptcp',
@@ -1972,6 +2189,7 @@ return view.extend({
 
 			o = xr(s.option(form.Flag, 'happy_eyeballs', _('Enable Happy Eyeballs'),
 				_('Attempts IPv4 and IPv6 simultaneously; automatically uses the faster connection.')));
+			transport.addFields(s, xr, tlsOnly, sid);
 
 			/* Multiplex, for the sing-box engine. */
 			o = s.option(form.ListValue, 'sb_mux', _('sing-box Mux'), _('Only with the sing-box engine.'));
@@ -2001,7 +2219,7 @@ return view.extend({
 		o.value('1', _('Preproxy Node'));
 		o.value('2', _('Landing Node'));
 		o = s.option(form.ListValue, 'preproxy_node', _('Preproxy Node'),
-			_('This node is reached through the one chosen here.'));
+			_('This node is reached through the one chosen here.') + ' ' + _('The pre-proxy must use a protocol Xray supports directly. L2TP and IKEv2 cannot be pre-proxies; they can be the main connection or balancing members.'));
 		[ 'vless', 'vmess', 'trojan', 'shadowsocks', 'socks', 'http', 'hysteria2', 'tuic', 'warp', 'wireguard', 'openvpn' ]
 			.forEach(function(p) { o.depends({ 'chain_proxy': '1', '_proto': p }); });
 		others.forEach(function(n) { o.value(n['.name'], n.name || n['.name']); });
@@ -2053,6 +2271,7 @@ return view.extend({
 				return m.parse().then(function() {
 					var l = String(uci.get('zirgozar', sid, 'link') || '').trim();
 					var scope = uci.sections('zirgozar', 'node').map(function(n) { return n['.name']; }).join(',');
+					if (uci.get('zirgozar', sid, 'xray_full_profile') == '1') return {};
 					return l ? callAction('node_dup', sid + '|' + scope + ';' + l) : {};
 				}).then(function(d) {
 					if (d && d.error) {
@@ -2068,7 +2287,7 @@ return view.extend({
 					pkgs = (d && d.packages) || '';
 					return save.apply(self, args);
 				}).then(function(r) {
-					window.history.replaceState(null, '', back);
+					window.history.replaceState(window.history.state, '', back);
 					/* Said with the buttons that install what is missing. */
 					var cores = pui.listOf(needs), packages = pui.listOf(pkgs);
 					if (cores.length || packages.length)

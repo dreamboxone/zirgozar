@@ -68,6 +68,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check Persian and English release notes
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))
+        run: |
+          version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
+          revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
+          sh build/release-notes.sh "v${version}-r${revision}" >/dev/null
+
+      - name: Set up Go for the Amnezia importer
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Test the Amnezia importer
+        run: |
+          cd tools/amnezia && go test -race ./...
+          cd ../..
+          sh build/build-amnezia.sh x86_64
+          sh test/test-amnezia.sh
+          node test/test-amnezia-ui.js
+
       - name: Resolve the official Xray release
         id: xray-version
         run: |
@@ -78,8 +99,8 @@ jobs:
       - name: Test automatic Xray version selection
         run: python3 test/test-build-xray-version.py
 
-      - name: Install firewall and DNS test tools
-        run: sudo apt-get update -qq && sudo apt-get install -y nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
+      - name: Install parser, firewall and DNS test tools
+        run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
 
       - name: Check dependency installation outcomes
         run: python3 test/test-deps-install.py
@@ -92,6 +113,11 @@ jobs:
 
       - name: Check subscription import
         run: node test/test-subs-ui.js
+
+      - name: Check complete subscription remarks
+        run: |
+          node test/test-node-labels.js
+          node test/test-nodes-ui.js
 
       - name: Check XDRIVE and inbound source filters
         env:
@@ -130,19 +156,18 @@ jobs:
           cmake --install "$tools/ucode-build"
           echo "$tools/ucode/bin" >> "$GITHUB_PATH"
           curl -fsSL --retry 3 -o "$tools/sing-box.tar.gz" \
-            https://github.com/SagerNet/sing-box/releases/download/v1.14.3/sing-box-1.14.3-linux-amd64.tar.gz
-          tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.3-linux-amd64/sing-box
+            https://github.com/SagerNet/sing-box/releases/download/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz
+          tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.8-linux-amd64/sing-box
           "$tools/sing-box" version
 
       - name: Fetch the routing data the split needs
         run: |
           set -euo pipefail
-          # The lite pair, because the tests only need the categories to exist
-          # and the full pair is twenty-five megabytes.
+          # Full country lists are needed to validate Iran, Russia and China.
           mkdir -p geo
-          base=https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release
-          curl -fsSL --retry 3 -o geo/geoip.dat   "$base/geoip-lite.dat"
-          curl -fsSL --retry 3 -o geo/geosite.dat "$base/geosite-lite.dat"
+          base=https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release
+          curl -fsSL --retry 3 -o geo/geoip.dat   "$base/geoip.dat"
+          curl -fsSL --retry 3 -o geo/geosite.dat "$base/geosite.dat"
           ls -l geo/
 
       - name: Test package
@@ -159,6 +184,32 @@ jobs:
         run: |
           sh test/test-package-install.sh
           python3 test/test-rpcd-reload.py
+
+      - name: Test sing-box-lx options and schemas
+        run: |
+          set -euo pipefail
+          for tag in 1.14.4-lx.33 1.14.4-lx.35 1.14.7-lx.50 1.15.0-lx.1-rc.1; do
+            mkdir -p ".test-tools/lx-$tag"
+            curl -fsSL --retry 3 -o ".test-tools/lx-$tag/core.tar.gz" \
+              "https://github.com/Leadaxe/sing-box-lx/releases/download/v$tag/sing-box-$tag-linux-amd64.tar.gz"
+            tar -xzf ".test-tools/lx-$tag/core.tar.gz" -C ".test-tools/lx-$tag" --strip-components=1
+          done
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-lx-options" sh test/test-lx-options.sh
+          RIG_LX_STABLE="$PWD/.test-tools/lx-1.14.4-lx.33/sing-box" \
+            RIG_LX_GUARD="$PWD/.test-tools/lx-1.14.4-lx.35/sing-box" \
+            RIG_LX_CURRENT="$PWD/.test-tools/lx-1.14.7-lx.50/sing-box" \
+            RIG_LX_NEW="$PWD/.test-tools/lx-1.15.0-lx.1-rc.1/sing-box" python3 test/test-lx-config.py
+
+      - name: Test patterniha extensions
+        run: |
+          set -euo pipefail
+          mkdir -p .test-tools/patterniha
+          curl -fsSL --retry 3 -o .test-tools/patterniha/core.zip \
+            https://github.com/patterniha/Xray-core/releases/download/v26.11.20/Xray-linux-64.zip
+          unzip -q .test-tools/patterniha/core.zip xray -d .test-tools/patterniha
+          chmod +x .test-tools/patterniha/xray
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-patterniha" \
+            RIG_PATTERNIHA_XRAY="$PWD/.test-tools/patterniha/xray" sh test/test-patterniha.sh
 
       - name: Test OpenConnect measurement and DNS package replacement
         run: |
@@ -182,6 +233,13 @@ jobs:
       - name: Test IKEv2 bootstrap and service readiness
         run: sh test/test-ikev2.sh
 
+      - name: Test direct domain and IP rules
+        run: |
+          node test/test-direct-rules-ui.js
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-direct-rules" sh test/test-direct-rules.sh
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-transport" RIG_PATTERNIHA_XRAY="$PWD/.test-tools/patterniha/xray" sh test/test-transport.sh
+          python3 test/test-transport-live.py "$PWD/.test-tools/patterniha/xray"
+
       - name: Test LED control
         run: sh test/test-led.sh
 
@@ -194,6 +252,7 @@ jobs:
             ZGZ_GEO_DIR="$PWD/geo" \
             PATH="$PATH" \
             timeout -k 5 90 sh test/test-sources.sh
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-profile-nodes" timeout -k 5 90 sh test/test-profile-nodes.sh
 
       - name: Test node list reload
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-nodes-reload" timeout -k 5 90 sh test/test-nodes-reload.sh
@@ -267,6 +326,18 @@ jobs:
             ZGZ_GEO_DIR="$PWD/geo" \
             PATH="$PATH" \
             timeout -k 5 90 sh test/test-rules.sh
+
+      - name: Test cancellation while connecting
+        run: RIG_ROOT="$RUNNER_TEMP/zirgozar-start-cancel" sh test/test-start-cancel.sh
+
+      - name: Test independent L2TP access control and country bypass
+        run: |
+          set -euo pipefail
+          export RIG_XRAY="$PWD/prebuilt/x86_64/xray"
+          export RIG_SINGBOX="$PWD/.test-tools/sing-box"
+          export RIG_GEO_DIR="$PWD/geo"
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-acl-l2tp" sh test/test-acl-l2tp.sh
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-country-routing" sh test/test-country-routing.sh
 
       - name: Test acl
         run: |
@@ -422,6 +493,8 @@ jobs:
             openwrt_arch: arm_xscale
           - name: aarch64_cortex-a53    # filogic, rockchip, newer ARM64 routers
             openwrt_arch: aarch64_cortex-a53
+          - name: aarch64_cortex-a53_neon-vfpv4    # GL.iNet Flint 3 (QSDK)
+            openwrt_arch: aarch64_cortex-a53_neon-vfpv4
           - name: aarch64_cortex-a72    # bcm27xx, Raspberry Pi 4
             openwrt_arch: aarch64_cortex-a72
           - name: aarch64_cortex-a76    # Raspberry Pi 5
@@ -461,12 +534,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch the Xray core for ${{ matrix.name }}
+      - name: Set up Go for the Amnezia importer
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Build the Amnezia importer
+        run: sh build/build-amnezia.sh ${{ matrix.openwrt_arch }}
+
+      - name: Fetch Xray for the live smoke test
+        if: matrix.name == 'x86_64'
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
         run: |
           set -euo pipefail
-          sh ./build/build-core.sh ${{ matrix.name }}
+          . ./build/packages.inc.sh
+          ensure_xray "$PWD" x86_64
           ls -l prebuilt/${{ matrix.openwrt_arch }}/xray
           file prebuilt/${{ matrix.openwrt_arch }}/xray
 
@@ -519,11 +603,14 @@ jobs:
           # A few hundred megabytes, fetched by every architecture at once:
           # downloads.openwrt.org has broken one such transfer off mid-way
           # over HTTP/2 (curl error 92), which --retry alone does not retry.
-          curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 10 \
+          curl -fsSL --http1.1 --connect-timeout 20 --max-time 180 \
+               --retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 540 \
                -o sdk.tar "$base/$name"
           mkdir -p sdk
           case "$name" in
-            *.zst) sudo apt-get update -qq && sudo apt-get install -y zstd
+            *.zst) if ! command -v unzstd >/dev/null 2>&1; then
+                     sudo -E sh build/ci-install-apt.sh zstd
+                   fi
                    tar --use-compress-program=unzstd -xf sdk.tar -C sdk --strip-components=1 ;;
             *.xz)  tar -xJf sdk.tar -C sdk --strip-components=1 ;;
           esac
@@ -531,26 +618,57 @@ jobs:
           echo "APK_BIN=$PWD/sdk/staging_dir/host/bin/apk" >> "$GITHUB_ENV"
           "$PWD/sdk/staging_dir/host/bin/apk" --version
 
-      - name: Package for ${{ matrix.openwrt_arch }}
+      - name: Verify Psiphon server entries
+        run: python3 build/fetch-psiphon-entries.py package/zirgozar/files/psiphon-server-entries
+
+      - name: Build and sign APK packages for ${{ matrix.openwrt_arch }}
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
+          RELEASE_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release ')) }}
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
         run: |
           set -euo pipefail
-          # as root so packaged files are owned by root:root
-          sudo -E sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
-          sudo -E sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
-          ls -l dist/
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/zirgozar-apk-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          if [ "$RELEASE_BUILD" = true ]; then
+            test -n "$ZGZ_RELEASE_APK_KEY" || { echo "::error::ZGZ_RELEASE_APK_KEY is required for releases"; exit 1; }
+            printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$key"
+          else
+            openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key"
+          fi
+          unset ZGZ_RELEASE_APK_KEY
+          umask 022
+          keys="$RUNNER_TEMP/zirgozar-apk-keys"
+          mkdir -p "$keys"
+          openssl pkey -in "$key" -pubout -out "$keys/zirgozar.pem"
+          if [ "$RELEASE_BUILD" = true ]; then
+            cmp "$keys/zirgozar.pem" build/keys/zirgozar.pem
+          fi
+          mkdir -p dist
+          # Package files must be owned by root:root.
+          sudo -E ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
+          cp "$keys/zirgozar.pem" dist/zirgozar-build.pem
+          echo "ZGZ_APK_KEYS_DIR=$keys" >> "$GITHUB_ENV"
+
+      - name: Build IPK packages for ${{ matrix.openwrt_arch }}
+        env:
+          XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
+        run: sudo -E sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
 
       - name: Verify the packages
         run: |
           set -euo pipefail
           for f in dist/*.apk; do
             echo "== $f"
-            "$APK_BIN" adbdump "$f" | grep -E '^[[:space:]]*(name|version|arch):' || true
+            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$f"
+            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump "$f" | grep -E '^[[:space:]]*(name|version|arch):' || true
           done
 
           rm -rf verify && mkdir -p verify/apk verify/ipk
-          "$APK_BIN" extract --destination verify/apk --allow-untrusted --no-chown dist/zirgozar-*.apk
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump dist/zirgozar-*.apk > verify/apk-metadata
+          grep -Fx '  arch: ${{ matrix.openwrt_arch }}' verify/apk-metadata
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verify/apk --no-chown dist/zirgozar-*.apk
 
           tar -xzf dist/zirgozar_*_${{ matrix.openwrt_arch }}.ipk -C verify/ipk
           mkdir -p verify/ipk/data verify/ipk/control
@@ -562,7 +680,12 @@ jobs:
           # shipped without its executable bit is a package that installs
           # perfectly and then does nothing at all.
           for base in verify/apk verify/ipk/data; do
-            test -x "$base/usr/libexec/zirgozar/xray"
+            test ! -e "$base/usr/libexec/zirgozar/xray"
+            test ! -e "$base/usr/libexec/zirgozar/sing-box"
+            test -x "$base/etc/init.d/zirgozar-clients"
+            test -x "$base/usr/libexec/rpcd/luci.zirgozar_clients"
+            test -x "$base/usr/libexec/zgz-clients-firewall"
+            test -s "$base/etc/config/zirgozar_clients"
             test -x "$base/etc/init.d/zirgozar"
             test -x "$base/etc/init.d/zirgozar-dns"
             test -x "$base/usr/libexec/rpcd/luci.zirgozar"
@@ -571,9 +694,9 @@ jobs:
                 echo "::error::$base/usr/libexec/$s is not executable"; exit 1; }
             done
             test -s "$base/etc/zirgozar/version"
+            test -s "$base/usr/share/zirgozar/psiphon-server-entries"
           done
           echo "== every shipped helper is executable in both formats"
-          file verify/apk/usr/libexec/zirgozar/xray
 
           # The version the web interface shows has to be the version that
           # was built, not one somebody forgot to bump.
@@ -585,7 +708,7 @@ jobs:
           # The main package owns the complete UI. The old package name is
           # kept only as a compatibility package without UI files.
           rm -rf verifyl && mkdir -p verifyl/apk verifyl/ipk
-          "$APK_BIN" extract --destination verifyl/apk --allow-untrusted --no-chown dist/luci-app-zirgozar-*.apk
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verifyl/apk --no-chown dist/luci-app-zirgozar-*.apk
           tar -xzf dist/luci-app-zirgozar_*_all.ipk -C verifyl/ipk
           mkdir -p verifyl/ipk/data && tar -xzf verifyl/ipk/data.tar.gz -C verifyl/ipk/data
           for base in verifyl/apk verifyl/ipk/data; do
@@ -597,6 +720,9 @@ jobs:
             test -s "$base/usr/share/rpcd/acl.d/luci-app-zirgozar.json"
             for module in package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/*.js; do
               cmp "$module" "$base/www/luci-static/resources/zirgozar/$(basename "$module")"
+            done
+            for font in package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/fonts/*; do
+              cmp "$font" "$base/www/luci-static/resources/zirgozar/fonts/$(basename "$font")"
             done
             for v in settings nodes node subscribe other update traffic geoview acl log; do
               test -s "$base/www/luci-static/resources/view/zirgozar/$v.js"
@@ -610,8 +736,9 @@ jobs:
             echo "== menu entry $view.js is in the package"
           done
 
-          # both formats must ship exactly the same tree
-          ( cd verify/apk && find . -type f | grep -v '^./lib/apk' | sort ) > apk.list
+          # The trusted release key is specific to APK.
+          cmp build/keys/zirgozar.pem verify/apk/etc/apk/keys/zirgozar.pem
+          ( cd verify/apk && find . -type f ! -path './lib/apk/*' ! -path './etc/apk/keys/zirgozar.pem' | sort ) > apk.list
           ( cd verify/ipk/data && find . -type f | sort ) > ipk.list
           diff apk.list ipk.list
           echo "== both formats ship $(wc -l < ipk.list) identical paths"
@@ -619,7 +746,8 @@ jobs:
       - name: Verify unified package migration
         run: |
           sudo python3 test/test-unified-packages.py \
-            --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist
+            --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist \
+            --apk-public-key "$ZGZ_APK_KEYS_DIR/zirgozar.pem"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -628,6 +756,7 @@ jobs:
           path: |
             dist/*.apk
             dist/*.ipk
+            dist/zirgozar-build.pem
 
   release:
     needs: build
@@ -648,6 +777,24 @@ jobs:
         with:
           path: artifacts
 
+      - name: Set up Go for the ARM soft-float build
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          # The pinned Psiphon TLS fork checks the Go TLS struct layout at startup.
+          go-version: '1.22.10'
+          cache: false
+
+      - name: Build and test ARM cores without hardware floating point
+        run: |
+          set -euo pipefail
+          sudo -E sh build/ci-install-apt.sh qemu-user libclang-dev
+          sh build/build-amnezia.sh arm_cortex-a9
+          RIG_AMNEZIA_ARCH=arm_cortex-a9 RIG_AMNEZIA_CPU=cortex-a9,vfp=off,vfp-d32=off,neon=off sh test/test-amnezia.sh
+          sh build/build-warp-softfloat.sh warp-plus release
+          sh build/build-warp-softfloat.sh vwarp release
+          sh build/build-arm-softfloat.sh sing-box-lx release
+          sh build/build-arm-softfloat.sh aether release
+
       - name: Lay the files out for the release
         run: |
           set -euo pipefail
@@ -665,11 +812,12 @@ jobs:
             for f in "$dir"/*.ipk; do cp -f "$f" "release/$(basename "$f")"; done
           done
           ls -l release/
+          cp build/keys/zirgozar.pem release/zirgozar.pem
           python3 build/package-chunks.py release
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
           (cd release && sha256sum * > SHA256SUMS)
 
-      - name: Attest release artifacts
+      - name: Attest final release assets
         id: provenance
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
@@ -702,27 +850,7 @@ jobs:
           esac
           test "$tag" = "$expected"
 
-          cat > notes.md <<'NOTES'
-          Pick the package that matches your router. OpenWrt changed package
-          manager in 25.12, so both formats are here.
-
-          | Your OpenWrt | Files |
-          |---|---|
-          | 25.12 and later | `zirgozar-<version>.<arch>.apk` |
-          | 24.10, 23.05 | `zirgozar_<version>_<arch>.ipk` |
-
-          Your architecture is `DISTRIB_ARCH` in `/etc/openwrt_release`.
-
-          Then open LuCI, go to **Services -> Zirgozar**, turn on the Main switch and press **Save & Apply**.
-
-          راهنمای کامل: README.md · Full guide in English: README.en.md
-          NOTES
-          sed -i 's/^          //' notes.md
-          if [ -f ".github/release-notes/$tag.md" ]; then
-            cp ".github/release-notes/$tag.md" notes.md
-          elif [ -f ".github/release-notes/${tag%-r*}.md" ]; then
-            cp ".github/release-notes/${tag%-r*}.md" notes.md
-          fi
+          sh build/release-notes.sh "$tag" > notes.md
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" release/* --clobber

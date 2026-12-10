@@ -23,8 +23,8 @@ FAIL=0
 echo "== every shell script parses"
 for f in "$ROOT"/package/zirgozar/files/zgz-* "$ROOT"/package/zirgozar/files/zirgozar.init "$ROOT"/package/zirgozar/files/zirgozar-led.init "$ROOT"/package/zirgozar/files/zirgozar-dns.init "$ROOT"/package/zirgozar/files/zirgozar-server.init \
          "$ROOT"/package/zirgozar/files/zirgozar-killswitch.init "$ROOT"/package/zirgozar/files/zirgozar-killswitch.hotplug \
-         "$ROOT"/package/zirgozar/files/luci.zirgozar "$ROOT"/build/*.sh "$ROOT"/test/*.sh; do
-	case "$f" in *zgz-parse|*zgz-sbconfig|*zgz-sbstats|*zgz-l2tpconfig|*zgz-ikev2config|*zgz-delta-plan|*zgz-aether-scan-result) continue ;; esac
+         "$ROOT"/package/zirgozar/files/luci.zirgozar "$ROOT"/package/zirgozar/files/luci.zirgozar_clients "$ROOT"/package/zirgozar/files/zirgozar-clients.init "$ROOT"/build/*.sh "$ROOT"/test/*.sh; do
+	case "$f" in *zgz-parse|*zgz-sbconfig|*zgz-sbstats|*zgz-l2tpconfig|*zgz-ikev2config|*zgz-delta-plan|*zgz-aether-scan-result|*zgz-xray-profile) continue ;; esac
 	if sh -n "$f" 2>/dev/null; then
 		ok "$(basename "$f")"
 	else
@@ -38,6 +38,39 @@ if echo '' | awk -f "$ROOT/package/zirgozar/files/zgz-parse" >/dev/null 2>&1; th
 else
 	bad "zgz-parse does not compile"
 fi
+
+echo "== upgrading preserves saved DNS, server and client settings"
+(
+	upgrade="$(mktemp -d)" || exit 1
+	trap 'rm -rf "$upgrade"' EXIT
+	for format in standalone sdk; do
+		root="$upgrade/$format"
+		mkdir -p "$root/etc/config" || exit 1
+		case "$format" in
+			standalone) source="$ROOT/build/packages.inc.sh"; unescape='s/\\\$/\$/g' ;;
+			sdk) source="$ROOT/package/zirgozar/Makefile"; unescape='s/\$\$/\$/g' ;;
+		esac
+		sed -n '/^# Preserve saved settings/,/^# Preserve cores/{ /^# Preserve cores/d; p; }' "$source" |
+			sed -e "$unescape" -e "s|/etc/|$root/etc/|g" > "$root/save.sh"
+		sed -n '/^upgrade_configs=/,/^fi$/p' "$source" |
+			sed -e "$unescape" -e "s|/etc/|$root/etc/|g" > "$root/restore.sh"
+		grep -q 'tar -cf' "$root/save.sh" && grep -q 'tar -xf' "$root/restore.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			printf 'saved %s\n' "$config" > "$root/etc/config/$config"
+			cp "$root/etc/config/$config" "$root/$config.expected"
+		done
+		sh "$root/save.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			printf 'package default\n' > "$root/etc/config/$config"
+		done
+		sh "$root/restore.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
+		done
+		[ ! -e "$root/etc/zirgozar/.config-before-upgrade.tar" ] || exit 1
+	done
+) && ok "both package hooks preserve installed configuration files" ||
+	bad "a package hook overwrites installed configuration files"
 
 echo "== the two packaging paths ship the same helpers"
 MK=$(sed -n 's/^ZGZ_SCRIPTS:=//p' "$ROOT/package/zirgozar/Makefile" | tr ' ' '\n' | grep . | sort)
@@ -200,6 +233,13 @@ done
 MISSING=""
 for f in $LUCI_FILES; do
 	[ -f "$ROOT/package/luci-app-zirgozar/root/$f" ] || MISSING="$MISSING $f(not in the tree)"
+	case "$f" in
+		www/luci-static/resources/view/zirgozar/users/*.js)
+			grep -Fq "${f%/*}/*.js" "$ROOT/package/zirgozar/Makefile" || MISSING="$MISSING $f(Makefile)"
+			grep -Fq "${f%/*}/\"*.js" "$ROOT/build/packages.inc.sh" || MISSING="$MISSING $f(packages.inc.sh)"
+			continue
+			;;
+	esac
 	grep -qw "$(basename "$f")" "$ROOT/package/zirgozar/Makefile" || MISSING="$MISSING $f(Makefile)"
 	# Without the extension: the shell builder installs the three views from a
 	# loop over their names, so the file name never appears in it whole.
@@ -221,11 +261,25 @@ echo "== the staged web package contains every application module"
 	stage_luci "$_stage" "$ROOT"
 	[ ! -e "$_stage/luci-app-zirgozar/www" ] || exit 1
 	cmp -s "$ROOT/LICENSE" "$_stage/luci-app-zirgozar/usr/share/doc/luci-app-zirgozar/LICENSE" || exit 1
-	for _source in "$ROOT"/package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/*.js; do
-		_module="$(basename "$_source")"
-		cmp -s "$_source" "$_stage/zirgozar/www/luci-static/resources/zirgozar/$_module" || exit 1
+	for _file in $LUCI_FILES; do
+		cmp -s "$ROOT/package/luci-app-zirgozar/root/$_file" "$_stage/zirgozar/$_file" || exit 1
 	done
 ) && ok 'all application modules reach the staged package unchanged' || bad 'an application module is missing or changed in the staged package'
+
+echo "== every bundled font and its license reaches the package"
+(
+	set -e
+	_font_stage="$(mktemp -d)"
+	trap 'rm -rf "$_font_stage"' EXIT
+	. "$ROOT/build/packages.inc.sh"
+	printf 'exit 0\n' > "$_font_stage/zirgozar.postinst"
+	stage_luci_assets "$_font_stage" "$ROOT"
+	for _font in "$ROOT"/package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/fonts/*; do
+		_font_name="$(basename "$_font")"
+		grep -Fq "fonts/$_font_name" "$ROOT/package/zirgozar/Makefile"
+		cmp "$_font" "$_font_stage/zirgozar/www/luci-static/resources/zirgozar/fonts/$_font_name"
+	done
+) && ok 'font bytes and licenses are included in both packaging paths' || bad 'a font or its license is missing from the package'
 
 # A shared helper must not take a variable name away from whoever called it.
 #
@@ -404,10 +458,10 @@ if [ -s "$RIG/postinst.sh" ] && sh -n "$RIG/postinst.sh" 2>/dev/null; then
 else
 	bad "the generated postinst does not parse"
 fi
-if grep -q 'luci.zirgozar' "$RIG/postinst.sh"; then
-	ok "and it checks rpcd really registered the object rather than assuming"
+if grep -q 'zgz-rpc ensure' "$RIG/postinst.sh" && ! grep -q '/etc/init.d/rpcd reload' "$RIG/postinst.sh"; then
+	ok "and it verifies RPC execution without leaking reloads"
 else
-	bad "the postinst reloads rpcd without checking it took"
+	bad "the postinst does not verify RPC execution safely"
 fi
 
 # Nothing may call `timeout` directly.

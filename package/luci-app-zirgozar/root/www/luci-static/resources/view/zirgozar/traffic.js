@@ -17,6 +17,7 @@
 'use strict';
 'require view';
 'require form';
+'require fs';
 'require rpc';
 'require poll';
 'require uci';
@@ -37,15 +38,13 @@ var WEEK = [
 	[ '4', 'Every Thursday' ], [ '5', 'Every Friday' ]
 ];
 
-/* Where the two files can come from: the list, with the Iranian
-   project this program has always used first, and its small editions for a
-   router short of flash. */
+/* List the Iranian defaults and their lite editions first. */
 function sources(what) {
 	var f = what + '.dat', lite = what + '-lite.dat';
 	return [
-		[ 'https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/' + f, 'Chocolate4U/' + what + ' (IR)' ],
-		[ 'https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/' + lite, 'Chocolate4U/' + what + '-lite (IR)' ],
-		[ 'https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download/' + f, 'Chocolate4U/' + what + ' (IR, release)' ],
+		[ 'https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/' + f, 'FDeghy/' + what + ' (IR)' ],
+		[ 'https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/' + lite, 'FDeghy/' + what + '-lite (IR)' ],
+		[ 'https://github.com/FDeghy/Iran-v2ray-rules/releases/latest/download/' + f, 'FDeghy/' + what + ' (IR, release)' ],
 		[ 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/' + f, 'Loyalsoldier/' + what ],
 		[ 'https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/' + f, 'Loyalsoldier/' + what + ' (CDN)' ],
 		[ 'https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/' + f, 'MetaCubeX/' + what ],
@@ -67,7 +66,6 @@ function removableCustom(o, list) {
 		var rm = E('button', {
 			'type': 'button',
 			'class': 'btn cbi-button cbi-button-remove',
-			'style': 'margin:6px 0',
 			'click': function(ev) {
 				ev.preventDefault();
 				var el = self.getUIElement(section_id);
@@ -82,12 +80,12 @@ function removableCustom(o, list) {
 		function show() {
 			var el = self.getUIElement(section_id);
 			var v = el ? el.getValue() : cfgvalue;
-			rm.style.display = (v && !known[v]) ? '' : 'none';
+			rm.hidden = !v || !!known[v];
 		}
 		w.addEventListener('cbi-dropdown-change', function() { window.setTimeout(show, 0); });
 		window.setTimeout(show, 0);
-		rm.style.display = (cfgvalue && !known[cfgvalue]) ? '' : 'none';
-		return E('div', {}, [ w, rm ]);
+		rm.hidden = !cfgvalue || !!known[cfgvalue];
+		return E('div', { 'class': 'zgz-geo-source' }, [ w, rm ]);
 	};
 }
 
@@ -174,7 +172,7 @@ function drawShuntRules(box) {
 		}
 	}
 	function keepAndGo(url) {
-		return uci.save().then(function() { window.location.href = url; });
+		return uci.save().then(function() { pui.navigate(url); });
 	}
 
 	var rows = [ E('tr', { 'class': 'tr cbi-section-table-titles' }, [
@@ -271,6 +269,64 @@ function hostname(v) {
 	return /^[A-Za-z0-9_]([A-Za-z0-9_-]{0,62}\.)*[A-Za-z0-9_-]{1,63}\.?$/.test(v);
 }
 
+function renderRebindDomains(option, defaults, cfgvalue) {
+	function normalize(domain) { return domain.trim().toLowerCase().replace(/\.$/, ''); }
+	var configured = Array.isArray(cfgvalue) ? cfgvalue : (cfgvalue || '').split(/\s+/);
+	var custom = Array.from(new Set(configured.map(normalize).filter(function(domain) {
+		return domain && defaults.indexOf(domain) === -1;
+	})));
+	var readonly = option.readonly != null ? option.readonly : option.map.readonly;
+	var select = E('select', { 'aria-label': _('Domains'), 'dir': 'ltr' });
+	var input = E('input', { 'type': 'text', 'dir': 'ltr', 'placeholder': 'example.ir',
+		'aria-label': _('Custom domains') });
+	var status = E('p', { 'role': 'status', 'class': 'zgz-routing-status' });
+	var remove = pui.btn(_('Remove'), 'danger mk-small', function() {
+		var index = custom.indexOf(select.value);
+		if (index === -1) return;
+		custom.splice(index, 1);
+		refresh(custom[index] || custom[index - 1] || '');
+		select.focus();
+	}, 'trash');
+	function refresh(selected) {
+		function group(label, domains) {
+			return E('optgroup', { 'label': _(label) }, domains.map(function(domain) {
+				return E('option', { 'value': domain }, domain);
+			}));
+		}
+		while (select.firstChild) select.removeChild(select.firstChild);
+		select.appendChild(E('option', { 'value': '' }, _('Select a domain')));
+		select.appendChild(group('Built-in domains', defaults));
+		if (custom.length) select.appendChild(group('Custom domains', custom));
+		select.value = selected;
+		showRemove();
+	}
+	function showRemove() { remove.hidden = readonly || custom.indexOf(select.value) === -1; }
+	function addDomain() {
+		var domain = normalize(input.value);
+		if (!domain || domain.length > 253 || !hostname(domain)) {
+			status.textContent = _('That does not look like a domain name');
+			return;
+		}
+		if (defaults.indexOf(domain) === -1 && custom.indexOf(domain) === -1) custom.push(domain);
+		input.value = '';
+		status.textContent = '';
+		refresh(domain);
+	}
+	select.addEventListener('change', showRemove);
+	input.addEventListener('keydown', function(ev) {
+		if (ev.key === 'Enter') { ev.preventDefault(); addDomain(); }
+	});
+	option.formvalue = function() { return custom.slice(); };
+	refresh('');
+	return E('div', { 'class': 'zgz-rebind-domains' }, [
+		E('div', { 'class': 'zgz-rebind-row' }, [ select, remove ]),
+		readonly ? null : E('div', { 'class': 'zgz-rebind-row' }, [
+			input, pui.btn(_('Add'), 'primary mk-small', addDomain, 'plus')
+		]),
+		status
+	]);
+}
+
 var routingSaved = {};
 
 function routingManager() {
@@ -345,9 +401,14 @@ function routingManager() {
  panel = E('section', {'class':'cbi-section zgz-routing-manager','aria-labelledby':'zgz-routing-heading'}, [
   E('h3', {id:'zgz-routing-heading'}, _('Traffic management')),
   E('p', {}, _('Changes here are saved and applied automatically.')),
-  toggle('route_ir','Direct pass for Iranian traffic','Iranian sites and addresses skip the tunnel. Download the routing data first.'),
+  E('h3', {}, _('Direct traffic bypass')),
+  E('p', {'class':'cbi-value-description zgz-section-help'}, _('Choose countries independently: one, two, or all three. Sites and destination IPs listed for enabled countries connect directly, using your normal internet connection. Requires routing data containing those countries; custom shunt and device rules take priority.')),
+  toggle('route_ir','Iran','Send Iranian sites and destination IPs directly. Turn off to use the normal routing policy.'),
+  toggle('route_ru','Russia','Send Russian sites and destination IPs directly. Turn off to use the normal routing policy.'),
+  toggle('route_cn','China','Send Chinese sites and destination IPs directly. Turn off to use the normal routing policy.'),
   E('h3', {}, _('Block')),
   toggle('block_ads','Block advertising','Block advertising for every device. Requires the routing data.'),
+  toggle('block_porn','Block porn sites','Block domains listed as porn sites. Requires the routing data.'),
   toggle('block_torrent','Block BitTorrent','Block BitTorrent traffic for every device.'),
   E('div', {'class':'zgz-routing-control'}, [E('label',{},[E('strong',{'class':'zgz-routing-title'},_('Refuse QUIC')),quic]), E('p',{'class':'cbi-value-description'},_('Makes browsers fall back to TCP. Automatic follows the active tunnel transport.'))]),
   E('h3', {}, _('Games')),
@@ -362,10 +423,13 @@ function routingManager() {
 }
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	load: function() {
 		return Promise.all([
 			uci.load('zirgozar').catch(function() { return null; }),
-			callGeo().catch(function() { return {}; })
+			fs.read('/usr/share/zirgozar/rebind-domains').then(function(content) {
+				return content.trim().split(/\s+/).filter(Boolean);
+			}).catch(function() { return []; })
 		]);
 	},
 
@@ -480,14 +544,15 @@ return view.extend({
 
 		/* ------------------------------------------------------ rebind */
 		s = m.section(form.NamedSection, 'config', 'zirgozar', _('Sites with a rebind weakness'));
+		pui.collapseSection(s, 'rebind');
 		s.anonymous = true;
 
-		o = s.option(form.DynamicList, 'rebind_domain', _('Domains'));
+		var rebindDefaults = data[1];
+		o = s.option(rebindDefaults.length ? form.DynamicList : form.DummyValue, 'rebind_domain', _('Domains'));
 		o.description = _('Some sites answer with a private address — Iranian banks and government services among them, which resolve to 10.x addresses inside the country. The router’s DNS protection against rebind attacks refuses those answers, and the site simply does not open. Every name listed here is excused from that protection, together with everything under it.');
-		o.placeholder = 'example.ir';
-		o.validate = function(section_id, value) {
-			if (!value || hostname(value)) return true;
-			return _('That does not look like a domain name');
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			return rebindDefaults.length ? renderRebindDomains(this, rebindDefaults, cfgvalue) :
+				E('p', { 'role': 'status' }, _('Could not load settings. Reload this page to retry.'));
 		};
 
 		/* --------------------------------------------------- direct names */
@@ -497,19 +562,34 @@ return view.extend({
 		o = s.option(form.DynamicList, 'direct_ip', _('Direct IP List'),
 			E('span', { 'style': 'color:#ef4444' },
 				_('These had been joined ip addresses will connect directly (not entering the core).')));
-		o.datatype = 'ipmask4';
-		o.placeholder = '1.2.3.4 or 5.6.0.0/16';
+		o.validate = function(section_id, value) {
+			if (!value) return true;
+			value = value.trim();
+			if (/^geoip:!?[a-zA-Z0-9_-]+$/.test(value) || /^ext:[a-zA-Z0-9_.-]+:[a-zA-Z0-9_!@-]+$/.test(value)) return true;
+			var parts = value.split('/'), octets = parts[0].split('.');
+			var mask = parts[1] && parts[1].split('.');
+			var dottedMask = mask && mask.length === 4 && mask.every(function(v) { return /^\d{1,3}$/.test(v) && Number(v) <= 255; });
+			if (parts.length <= 2 && octets.length === 4 && octets.every(function(v) { return /^\d{1,3}$/.test(v) && Number(v) <= 255; }) &&
+				(parts.length === 1 || dottedMask || /^\d{1,2}$/.test(parts[1]) && Number(parts[1]) <= 32)) return true;
+			return _('Invalid value.');
+		};
+		o.write = function(section_id, value) { uci.set('zirgozar', section_id, this.option, (value || []).map(function(v) { return v.trim(); })); };
+		o.placeholder = '1.2.3.4 or ext:geoip_IR.dat:ir';
+		o.description = _('Use regexp:, geosite: or ext:geosite_IR.dat:ir for domains; use geoip: or ext:geoip_IR.dat:ir for IP rules. External .dat files must exist in the configured geo directory and contain the requested tag.');
 
 		o = s.option(form.DynamicList, 'direct_domain', _('Domains'));
-		o.description = _('These sites always go straight out, never through the tunnel. A name covers everything under it: example.com also covers www.example.com. Xray’s own forms — full:, regexp:, keyword: — are accepted as written.');
+		o.description = _('These sites always go straight out, never through the tunnel. A name covers everything under it: example.com also covers www.example.com. Xray’s own forms — full:, regexp:, keyword: — are accepted as written.') + ' ' + _('Use regexp:, geosite: or ext:geosite_IR.dat:ir for domains; use geoip: or ext:geoip_IR.dat:ir for IP rules. External .dat files must exist in the configured geo directory and contain the requested tag.');
 		o.placeholder = 'example.com';
 		o.validate = function(section_id, value) {
 			if (!value) return true;
+			value = value.trim();
+			if (/^geosite:[a-zA-Z0-9_@!-]+$/.test(value) || /^geoip:!?[a-zA-Z0-9_-]+$/.test(value) || /^ext:[a-zA-Z0-9_.-]+:[a-zA-Z0-9_!@-]+$/.test(value)) return true;
 			if (/^(domain|full):/.test(value)) value = value.replace(/^[a-z]+:/, '');
 			else if (/^(regexp|keyword):./.test(value)) return true;
 			if (hostname(value.replace(/^\./, ''))) return true;
 			return _('That does not look like a domain name');
 		};
+		o.write = function(section_id, value) { uci.set('zirgozar', section_id, this.option, (value || []).map(function(v) { return v.trim(); })); };
 
 		return m.render().then(function(el) {
 			/* Under the rule status. */
@@ -519,7 +599,7 @@ return view.extend({
 			else el.appendChild(shunt);
 			/* Filled in once it is in the document, then kept current - a
 			   download takes a while, and this is where it shows. */
-			window.setTimeout(function() { renderGeo(data[1]); }, 0);
+			window.setTimeout(function() { callGeo().then(renderGeo).catch(function() {}); }, 0);
 			poll.add(function() {
 				return callGeo().then(renderGeo).catch(function() {});
 			}, 5);

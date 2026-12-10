@@ -23,51 +23,55 @@
 
 <p dir="ltr" align="left">1. <strong>支持的核心</strong></p>
 
-<table dir="ltr" width="100%">
+<table dir="ltr">
   <tr>
     <td dir="ltr"><a href="https://github.com/Leadaxe/sing-box-lx">Sing-Box-LX</a></td>
     <td dir="ltr"><a href="https://github.com/SagerNet/sing-box">Sing-Box</a></td>
     <td dir="ltr"><a href="https://github.com/patterniha/Xray-core">Xray (Patterniha)</a></td>
     <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
-    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
-    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
   </tr>
   <tr>
+    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
+    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
     <td dir="ltr"><a href="https://github.com/OpenVPN/openvpn">OpenVPN</a></td>
     <td dir="ltr"><a href="https://github.com/CluvexStudio/Aether">Aether</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
     <td dir="ltr"><a href="https://github.com/haproxy/haproxy">HAProxy</a></td>
     <td dir="ltr"><a href="https://github.com/shadowsocks/shadowsocks-rust">ss-rust</a></td>
     <td dir="ltr"><a href="https://github.com/MetaCubeX/mihomo">Mihomo</a></td>
-    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
 <p dir="ltr" align="left">2. <strong>支持的协议和配置类型</strong></p>
 
-<table dir="ltr" width="100%">
+<table dir="ltr">
   <tr>
     <td dir="ltr">WIREGUARD</td>
     <td dir="ltr">TROJAN</td>
     <td dir="ltr">VMESS</td>
     <td dir="ltr">VLESS</td>
-    <td dir="ltr">AnyTLS</td>
   </tr>
   <tr>
+    <td dir="ltr">AnyTLS</td>
     <td dir="ltr">IKEv2</td>
     <td dir="ltr">OpenVPN</td>
     <td dir="ltr">AMNEZIAWG (所有版本)</td>
-    <td dir="ltr">ShadowQUIC</td>
-    <td dir="ltr">MASQUE</td>
   </tr>
   <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
     <td dir="ltr">SSR</td>
     <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
     <td dir="ltr">TUIC</td>
     <td dir="ltr">HYSTERIA1,2</td>
     <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
   </tr>
   <tr>
-    <td dir="ltr">Socks</td>
     <td dir="ltr">TailScale</td>
     <td dir="ltr">OpenConnect</td>
     <td dir="ltr">NaiveProxy</td>
@@ -78,14 +82,18 @@
     <td dir="ltr">SSH</td>
     <td dir="ltr">L2TP</td>
     <td dir="ltr">SSTP</td>
-    <td dir="ltr">PPTP</td>
   </tr>
   <tr>
+    <td dir="ltr">PPTP</td>
     <td dir="ltr">ShadowSocks</td>
     <td dir="ltr">Balancing</td>
     <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
     <td dir="ltr">自定义配置</td>
     <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
@@ -229,7 +237,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 安装后主开关保持关闭，程序不会自行启用隧道。
 
-**DNS 前置条件：** 现在依赖 `dnsmasq-full`。已有安装的依赖安装器会保留 DNS/DHCP 配置并替换普通 dnsmasq：apk 在一次事务中完成；opkg 先下载所需文件和离线回滚包，失败时恢复普通 dnsmasq。全新 opkg 安装可能需先手动替换，命令和回滚步骤见[波斯语安装示例](docs/guide.fa.md)。应用内更新会自动准备。
+**DNS 前置条件：** 现在依赖 `dnsmasq-full`。已有安装的依赖安装器会保留 DNS/DHCP 配置并替换普通 dnsmasq：apk 在一次事务中完成；opkg 先下载所需文件和离线回滚包，失败时恢复普通 dnsmasq。全新 opkg 安装可能需先手动替换，命令和回滚步骤见[波斯语安装示例](README.md#-۲-نصب)。应用内更新会自动准备。
 
 **依赖与软件源错误。** Router requirements 检查只报告状态；安装软件包或替换 DNS 需要执行安装操作。L2TP、PPTP、SSTP、IKEv2 和 OpenVPN 可能需要额外软件包或内核模块。在 APK 路由器上，如果健康索引可用且没有过期索引、签名或证书错误，单个软件源不可用不会阻止安装其他可用软件包。包管理器仍检查签名、依赖和兼容性。此行为也适用于 OpenVPN、HAProxy、xz 和更新应用时准备 DNS。
 
@@ -485,7 +493,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 **Traffic history：** `stats_flush_minutes=5` 控制写闪存频率；尚未写入的数据断电会丢失。Forget all recorded traffic 清空历史并重新计数。**Set router clock** 设置伊朗时间，错误时间会影响 TLS。
 
-**LED color：** 默认关闭，仅支持匹配的三路独立调光 RGB 指示灯。开启后每 15 秒做当前连接的 URL 测试：<200 ms 绿、200–299 黄、300–499 橙、≥500 红，失败/断开则熄灭。三条边界可改，各色可按硬件支持常亮/闪烁；禁用恢复 OpenWrt 设置。
+**LED color** 位于外观设置页面。支持 RGB 的设备可添加规则，设置 URL 测试延迟范围、颜色和常亮或闪烁模式。闪烁频率可调。范围包含两个端点，规则不可重叠。无匹配规则或测试失败时为红色常亮。关闭功能后恢复 OpenWrt 指示灯设置。
 
 ### ⬆️ 4.5 App Update：更新
 
@@ -511,7 +519,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 | 选项 / 键 | 默认及作用 |
 |---|---|
-| GeoIP / Geosite URL | `geoip_url`、`geosite_url`；默认 Chocolate4U 伊朗数据，也有 lite、Loyalsoldier、MetaCubeX、runetfreedom。 |
+| GeoIP / Geosite URL | `geoip_url`、`geosite_url`；默认 FDeghy 伊朗数据，也有 lite、Loyalsoldier、MetaCubeX、runetfreedom。 |
 | Location / `geo_dir` | `/etc/zirgozar/geo`；完整文件约 17 MB 和 8 MB，可改 USB 或 lite。 |
 | Auto Update / `geo_update_week_mode` | Disable；日/周/Loop 更新，运行中会重启隧道载入。 |
 | Time / Interval | `geo_update_time_mode=0:00`、`geo_update_interval_mode=2` 小时。 |
@@ -527,7 +535,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 | Block advertising / `block_ads` | 关闭；使用 `category-ads-all`。 |
 | Block BitTorrent / `block_torrent` | 关闭。 |
 | Refuse QUIC / `block_quic` | 关闭；可让不能正常转发 UDP 的连接改用 TCP。 |
-| Rebind exceptions / `rebind_domain` | 伊朗银行/服务等允许返回私有地址的域名及子域。 |
+| Rebind exceptions / `rebind_domain` | 下拉列表显示内置域名和自定义域名。删除按钮适用于自定义域名。例外规则也适用于子域名。 |
 | Direct IP List / `direct_ip` | 直接绕过核心的地址。 |
 | Direct domains / `direct_domain` | 域名含子域，支持 `full:`、`regexp:`、`keyword:`。 |
 
@@ -580,7 +588,6 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 | `test_timeout` | 完整请求 6 秒。 |
 | `fresh_seconds` | 3600 秒内的测量复用。 |
 | `https_probe` | 依赖检查下载的 GitHub 小文件。 |
-| `rebind_seeded` | `1`，初始 rebind 列表已添加，不反复覆盖用户修改。 |
 | `subs_scheduled` | `1`，已迁移独立订阅计划。 |
 
 手动配置和订阅以稳定的 `n…` / `s…` ID 引用，增删排序不改变其他项引用。1.0.x 升级：`stats_flush_seconds` 改用 `stats_flush_minutes`，`ir_dns` 改 Direct DNS，`autostart` 改主开关；默认订阅仍每 15 分钟更新，其他订阅各有计划。
@@ -648,11 +655,9 @@ GNU AGPL v3 或更新版本（AGPL-3.0-or-later），全文见 [LICENSE](LICENSE
 
 ## 🙏 10. 致谢
 
-感谢 Zirgozar 所支持的所有核心的作者和维护者。
-
 感谢 **Tuhin Garai (nightcodex7)** 开发并发布 [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager)。Zirgozar 的用户管理功能是基于该 Apache-2.0 许可项目改编的。
 
-默认免费公共配置为 [@Raydikalx](https://t.me/raydikalx) 维护的 **TOP 100**；伊朗路由数据来自 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)，查询使用 [Geoview](https://github.com/snowie2000/geoview)，WARP 使用 [warp-plus](https://github.com/bepass-org/warp-plus)。本项目不运营自己的代理服务器，只测试和选择这些来源在你所在网络可用的配置。
+感谢 [patterniha](https://github.com/patterniha) 的 [Xray-core](https://github.com/patterniha/Xray-core) 和 [PattN](https://github.com/patterniha/PattN)，它们使核心及链接参数兼容成为可能。默认订阅使用 [Patterniha-F](https://github.com/patterniha/Free-Configs)。感谢 [@Raydikalx](https://t.me/raydikalx) 维护早期版本提供的公共 **TOP 100** 列表。伊朗路由数据来自 [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules)，该项目派生自 [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules)，查询使用 [Geoview](https://github.com/snowie2000/geoview)，WARP 使用 [warp-plus](https://github.com/bepass-org/warp-plus)。本项目不运营自己的代理服务器，只测试和选择这些来源在你所在网络可用的配置。
 
 ## 💚 11. 支持项目
 
@@ -664,5 +669,3 @@ GNU AGPL v3 或更新版本（AGPL-3.0-or-later），全文见 [LICENSE](LICENSE
 
 > [!WARNING]
 > 此地址仅接收 BEP20（BSC）上的 USDT；其他币种或通过其他网络发送的 USDT 会丢失。
-
-[Telegram 频道](https://t.me/routekernel1) · [YouTube 频道](https://www.youtube.com/@routekernel)

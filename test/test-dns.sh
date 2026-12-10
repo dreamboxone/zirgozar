@@ -12,13 +12,19 @@ firewall_backend() { case "$DNS_TEST" in ipt-*) echo ipt ;; unknown) echo unknow
 iptables() {
  printf '%s\n' "$*" >> "$ZGZ_RUN/iptables.calls"
  case "$DNS_TEST:$*" in ipt-install-fail:*) return 1 ;; ipt-verify-fail:*' -C '*) return 1 ;; esac
+ case "$DNS_TEST:$*" in
+  'ipt-off:-w 2 -t nat -S PREROUTING') printf '%s\n' '-A PREROUTING -i br-lan -j ZGZ_DNSLAN' '-A PREROUTING -i br-lan -j ZGZ_DNSLAN_N' ;;
+  'ipt-off:-w 2 -t filter -S FORWARD') printf '%s\n' '-A FORWARD -i br-lan -j ZGZ_DNSFWD' '-A FORWARD -i br-lan -j ZGZ_DNSFWD_N' ;;
+ esac
  return 0
 }
 ip6tables() { printf 'IPv6 ' >> "$ZGZ_RUN/iptables.calls"; iptables "$@"; }
 lan_devices() { echo br-lan; }
 nft() {
  case "$*" in
-  '-f -') _rules=$(cat); case "$_rules" in *'add table inet zirgozar_ir'*) printf '%s\n' "$_rules" > "$ZGZ_RUN/ir-guard.nft" ;; *) printf '%s\n' "$_rules" > "$ZGZ_RUN/guard.nft" ;; esac; echo guard >> "$ZGZ_RUN/events"; [ "$DNS_TEST" != install-fail ] ;;
+  '-f -') cat > "$ZGZ_RUN/guard.nft"; echo guard >> "$ZGZ_RUN/events"; [ "$DNS_TEST" != install-fail ] ;;
+  'list table inet zirgozar_ir') [ -f "$ZGZ_RUN/legacy-domain-table" ] ;;
+  'delete table inet zirgozar_ir') rm -f "$ZGZ_RUN/legacy-domain-table" ;;
   'list chain inet zirgozar_dns dnsmasq_out') [ "$DNS_TEST" != verify-fail ] ;;
   *) return 0 ;;
  esac
@@ -50,7 +56,7 @@ if run_dns success; then ok 'guarded isolated startup succeeds'; else bad "start
 check "$(head -1 "$RIG/run/events")" guard 'guard precedes private startup'
 if grep -q main-restart "$RIG/run/events"; then bad 'normal startup must not restart DHCP'; else ok 'normal startup leaves DHCP running'; fi
 grep -q 'redirect to :1054' "$RIG/run/guard.nft" && ok 'LAN DNS targets isolated port' || bad 'isolated port missing'
-grep -q 'type nat hook output' "$RIG/run/guard.nft" && ok 'router DNS gets output NAT' || bad 'router redirect missing'
+grep -qF 'type nat hook output priority -100' "$RIG/run/guard.nft" && ok 'router DNS gets output NAT at numeric destination-NAT priority' || bad 'router redirect missing or has an incompatible priority'
 grep -q 'oifname "lo" meta l4proto { tcp, udp } th dport 53' "$RIG/run/guard.nft" && ok 'router redirect is confined to local DNS services' || bad 'local-output condition missing'
 grep -q 'meta skuid != { 453 } return' "$RIG/run/guard.nft" && ok 'second guard uses real daemon UID' || bad 'runtime guard missing'
 DNS_UID=0 run_dns success
@@ -74,8 +80,37 @@ check "$(grep -c main-restart "$RIG/run/events")" 1 'subsequent starts do not re
 reset_dns
 if run_dns ipt-success; then ok 'iptables startup succeeds'; else bad 'iptables startup failed'; fi
 grep -q -- '-t nat -A ZGZ_DNSROUTER_N -o lo -p tcp --dport 53 -j REDIRECT --to-ports 1054' "$RIG/run/iptables.calls" && ok 'iptables captures local router TCP DNS' || bad 'iptables router capture missing'
+if grep -q . /proc/net/if_inet6 2>/dev/null; then
+ grep -q '^IPv6 .* -A ZGZ_DNSLAN_N -p udp --dport 53 -j REDIRECT --to-ports 1054$' "$RIG/run/iptables.calls" && ok 'legacy IPv6 redirects plain LAN DNS' || bad 'legacy IPv6 LAN redirect missing'
+ grep -q '^IPv6 .* -A ZGZ_DNSOUT_N .* -p tcp --dport 53 -j DROP$' "$RIG/run/iptables.calls" && ok 'legacy IPv6 protects plain router DNS' || bad 'legacy IPv6 router filter missing'
+fi
 DNS_UID='453 65534' run_dns ipt-success
 if grep -q -- '--uid-owner 65534' "$RIG/run/iptables.calls"; then ok 'iptables protects multiple daemon UIDs'; else bad 'second daemon UID missing'; fi
+rig_set dns_hijack 0
+sed -n '/^dns_signature() {$/,/^}$/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init" > "$RIG/dns-signature"
+signature_off=$(sh -c '. "$ZGZ_LIB/zgz-common.sh"; . "$RIG/dns-signature"; dns_signature')
+rm -f "$RIG/run/iptables.calls"
+run_dns ipt-off || bad 'disabling legacy LAN DNS intercept failed'
+for chain in ZGZ_DNSLAN ZGZ_DNSLAN_N ZGZ_DNSFWD ZGZ_DNSFWD_N; do
+ grep -q -- " -D .* -j $chain$" "$RIG/run/iptables.calls" &&
+ grep -q -- " -X $chain$" "$RIG/run/iptables.calls" && ok "iptables removes $chain" || bad "legacy chain $chain remains"
+done
+grep -q -- '-C OUTPUT -j ZGZ_DNSROUTER$' "$RIG/run/iptables.calls" && ok 'router redirect survives disabling LAN redirect' || bad 'router redirect disappeared'
+run_dns success || bad 'disabling nft LAN DNS intercept failed'
+if grep -q 'chain dns_lan\|chain dns_fwd' "$RIG/run/guard.nft"; then bad 'nft LAN redirect remains'; else ok 'nft removes the LAN chains'; fi
+rig_set dns_hijack 1
+signature_on=$(sh -c '. "$ZGZ_LIB/zgz-common.sh"; . "$RIG/dns-signature"; dns_signature')
+if [ "$signature_off" != "$signature_on" ]; then ok 'DNS-only reload detects a redirect toggle'; else bad 'redirect toggle did not change the DNS signature'; fi
+for invalid in 53 1053 65536; do
+ reset_dns
+ rig_set dnsmasq_port "$invalid"
+ if run_dns success || [ -e "$RIG/run/events" ]; then bad "invalid port $invalid altered DNS or DHCP"; else ok "invalid port $invalid rejected before any DNS or DHCP action"; fi
+done
+rig_set dnsmasq_port 1054
+rig_set dns_port 53
+reset_dns
+if run_dns success || [ -e "$RIG/run/events" ]; then bad 'invalid core port altered DNS or DHCP'; else ok 'invalid core port rejected before any DNS or DHCP action'; fi
+rig_set dns_port 1053
 rig_set dns_mode direct
 reset_dns
 run_dns success
@@ -124,6 +159,17 @@ if grep -Eq '^(conf-|resolv-file|dhcp-range|enable-ra|enable-tftp)' "$RIG/run/re
 grep -q '^host-record=printer.lan,192.168.2.9' "$RIG/run/resolver.conf" && ok 'local records survive included files' || bad 'included local records lost'
 grep -q '^192.168.2.30 laptop laptop.lan$' "$RIG/run/resolver.hosts" && ok 'live DHCP names are imported' || bad 'live DHCP name missing'
 if grep -q 'expired\|\*' "$RIG/run/resolver.hosts"; then bad 'expired or invalid hostname imported'; else ok 'expired and invalid DHCP names are excluded'; fi
+cat > "$RIG/system-dns/dnsmasq.conf.guest" <<EOF
+domain=guest
+dhcp-leasefile=$RIG/guest.leases
+EOF
+printf '0 aa:bb:cc:dd:ee:11 198.51.100.20 tablet *\n' > "$RIG/guest.leases"
+sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/resolver.conf"
+sh "$RIG/lib/zgz-dns-local" hosts
+check "$(cat "$RIG/run/resolver.hosts")" '192.168.2.30 laptop laptop.lan
+198.51.100.20 tablet tablet.guest' 'DHCP names keep the domain of their own dnsmasq instance'
+rm -f "$RIG/system-dns/dnsmasq.conf.guest"
+sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/resolver.conf"
 # Exercise private_up with the real renderer and a controlled service boundary.
 mkdir -p "$RIG/private-bin"
 cat > "$RIG/private-bin/dnsmasq" <<'EOF'
@@ -137,13 +183,15 @@ cat > "$RIG/private-runner" <<'EOF'
 PATH="$RIG/private-bin:$PATH"; export PATH
 private_ready() { [ "$DNS_TEST" != listen-fail ] && [ -f "$ZGZ_RUN/private-listening" ]; }
 bounded() {
- echo restart >> "$ZGZ_RUN/private-events"
+ echo "$3" >> "$ZGZ_RUN/private-events"
  [ "$DNS_TEST" = listen-fail ] || touch "$ZGZ_RUN/private-listening"
 }
 sleep() { :; }
 if [ "$DNS_TEST" = repeat ]; then
  private_up 1054
  private_up 1054
+elif [ "$DNS_TEST" = local-change ]; then
+ cmd_refresh_local
 else
  private_up 1054
 fi
@@ -152,6 +200,13 @@ if DNS_TEST=repeat sh "$RIG/private-runner"; then ok 'private startup and repeat
 check "$(wc -l < "$RIG/run/private-events" | tr -d ' ')" 1 'healthy unchanged private resolver is not restarted'
 if DNS_TEST=syntax-fail sh "$RIG/private-runner"; then bad 'syntax failure accepted'; else ok 'invalid private config prevents service launch'; fi
 if DNS_TEST=listen-fail sh "$RIG/private-runner"; then bad 'missing listener accepted'; else ok 'missing listener prevents ready status'; fi
+printf 'cname=copy.lan,printer.lan\n' >> "$RIG/system-dns/extra/local.conf"
+rig_set dnsmasq_port 19999
+DNS_TEST=local-change sh "$RIG/private-runner" || bad 'local record refresh failed'
+check "$(tail -1 "$RIG/run/private-events")" start 'local change updates the resolver instance without stopping its watcher'
+grep -q '^cname=copy.lan,printer.lan$' "$RIG/run/resolver.conf" && ok 'local CNAME change applies' || bad 'local CNAME change was missed'
+check "$(sed -n 's/^port=//p' "$RIG/run/resolver.conf")" 1054 'local refresh preserves the applied listener port'
+rig_set dnsmasq_port 1054
 if [ -n "${RIG_DNSMASQ:-}" ] || command -v dnsmasq >/dev/null 2>&1; then
  binary="${RIG_DNSMASQ:-$(command -v dnsmasq)}"
  if "$binary" --test --conf-file="$RIG/run/resolver.conf" >"$RIG/dnsmasq.err" 2>&1; then ok 'real dnsmasq accepts isolated configuration'; else bad "dnsmasq: $(cat "$RIG/dnsmasq.err")"; fi
@@ -209,6 +264,15 @@ splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
 grep -q '/aparat.com/example.ir/ir/192.0.2.53#53' "$splitfile" && ok 'only Iranian zones have the direct upstream' || bad 'Iranian upstream missing'
 check "$(grep '^server=127' "$RIG/run/split.conf")" 'server=127.0.0.1#1053' 'foreign upstream remains core-only'
 if grep -q 'cloudflare.com' "$splitfile"; then bad 'foreign zone entered direct list'; else ok 'foreign names have no direct fallback'; fi
+if grep -q '^nftset=' "$splitfile"; then bad 'shared DNS addresses bypass the core by default'; else ok 'Iranian DNS remains split without learning shared addresses'; fi
+printf 'meedc.net\n' >> "$RIG/etc/ir-domains.list"
+sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
+splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
+if grep -q '^server=.*/\*\.meedc\.net/' "$splitfile" && ! grep -q '^server=.*/meedc\.net/' "$splitfile"; then
+	ok 'split DNS leaves meedc.net to the core and retains its subdomains'
+else
+	bad 'split DNS overrides the core record or loses the subdomains'
+fi
 cp "$RIG/run/split.conf" "$RIG/run/split-first.conf"
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
 cmp -s "$RIG/run/split-first.conf" "$RIG/run/split.conf" && ok 'unchanged split data does not restart DNS' || bad 'split file path changes without data changes'
@@ -231,16 +295,13 @@ grep -q 'meta skuid 32769 ip daddr 192.0.2.53' "$RIG/run/guard.nft" && ok 'only 
 if command -v nft >/dev/null 2>&1; then
  if nft --check -f "$RIG/run/guard.nft" > "$RIG/nft.err" 2>&1; then ok 'split DNS mark and guard parse'; else bad "split guard: $(head -2 "$RIG/nft.err")"; fi
 fi
-grep -q 'priority -151' "$RIG/run/ir-guard.nft" && ok 'domain addresses bypass interception before mangle' || bad 'domain bypass hook missing'
-if grep -q 'flush set\|delete table\|timeout' "$RIG/run/ir-guard.nft"; then bad 'core restart loses cached domain mappings'; else ok 'learned mappings survive resolver refresh and core restart'; fi
-grep -q '8.8.8.8' "$RIG/run/ir-guard.nft" && ok 'known encrypted DNS endpoints stay outside domain bypass' || bad 'encrypted DNS endpoints can bypass interception'
-if command -v nft >/dev/null 2>&1; then
- if nft --check -f "$RIG/run/ir-guard.nft" > "$RIG/nft.err" 2>&1; then ok 'persistent domain set and rules parse'; else bad "domain rules: $(head -2 "$RIG/nft.err")"; fi
+touch "$RIG/run/legacy-domain-table" "$RIG/run/ir-domains.applied"
+run_dns success || bad 'cleanup of old domain bypass failed'
+if [ -e "$RIG/run/legacy-domain-table" ] || [ -e "$RIG/run/ir-domains.applied" ]; then
+ bad 'legacy DNS-learned routes remain active'
+else
+ ok 'legacy DNS-learned routes are removed'
 fi
-rig_set encrypted_dns_policy strict
-rig_set dns_guard_ports '1853 8853'
-run_dns success || bad 'strict split DNS failed'
-grep -q 'th dport != { 53,853,1853,5353,8853 }' "$RIG/run/ir-guard.nft" && ok 'domain bypass preserves strict DNS ports' || bad 'domain bypass overrides strict DNS ports'
 rig_set route_ir 0
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split-off.conf"
 if grep -q '^conf-file=' "$RIG/run/split-off.conf"; then bad 'disabled split retains direct zones'; else ok 'disabling Iran split removes direct DNS zones'; fi

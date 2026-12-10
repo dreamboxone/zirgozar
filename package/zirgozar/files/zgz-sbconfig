@@ -53,6 +53,26 @@ function warn(msg) {
 	stderr.write(`warn: ${msg}\n`);
 }
 
+function port_hopping(out, node, range_supported) {
+	out.server_ports = map(split(node.ports, ','), (x) => replace(x, '-', ':'));
+	let interval = node.hop_interval || (node.hop_interval_max ? '' : args.hopping) || '';
+	if (!interval && !node.hop_interval_max) return;
+	let bounds = match(interval, /^([1-9][0-9]*)-([1-9][0-9]*)$/);
+	if (!bounds) {
+		if (match(interval, /^[1-9][0-9]*$/)) out.hop_interval = interval + 's';
+		else if (node.hop_interval) out.hop_interval = interval;
+		if (node.hop_interval_max) {
+			if (range_supported) out.hop_interval_max = node.hop_interval_max;
+			else warn('the selected Hysteria core uses the minimum port hopping interval');
+		}
+		return;
+	}
+	if (int(bounds[1]) > int(bounds[2])) return;
+	out.hop_interval = bounds[1] + 's';
+	if (range_supported) out.hop_interval_max = bounds[2] + 's';
+	else warn('the selected Hysteria core uses the minimum port hopping interval');
+}
+
 function camel2snake(s) {
 	return lc(replace(s, /([A-Z])/g, '_$1'));
 }
@@ -93,8 +113,72 @@ if (type(X) != 'object') {
 	stderr.write('error: the Xray configuration could not be read\n');
 	exit(2);
 }
+if (X.dns?.skipHostsWhenFakeEnable || length(filter(X.outbounds ?? [], o => type(o.settings?.close) == 'object')))
+	die('Freedom close and skipHostsWhenFakeEnable require Xray-patterniha.\n');
+if (length(filter(X.dns?.servers ?? [], server => match(type(server) == 'string' ? server : server.address ?? '', /^udp\+local:\/\//))))
+	die('Local UDP DNS requires Xray-patterniha 26.11.22 or newer.\n');
+for (let outbound in X.outbounds ?? []) {
+	let stream = outbound.streamSettings ?? {}, sock = stream.sockopt ?? {}, mask = stream.finalmask ?? {};
+	if (sock.tcpUserTimeout != null || (outbound.targetStrategy && outbound.targetStrategy != 'AsIs'))
+		die('TCP user timeout and outbound target strategy require a compatible Xray core.\n');
+	if (stream.tlsSettings?.echOutbound)
+		die('A custom ECH outbound requires Xray.\n');
+	if (match(sock.dialMode ?? '', /(^|;)ttl[46]?\./))
+		die('TTL dial modes require Xray-patterniha 26.11.30 or later.\n');
+	if (length(outbound.settings?.firewall ?? []) || sock.happyEyeballs?.assuranceFirstInterleave ||
+		length(filter([...(mask.tcp ?? []), ...(mask.tcp4 ?? []), ...(mask.tcp6 ?? [])], m => m.type == 'borrow' || m.type == 'proxy-protocol')))
+		die('These advanced settings require a compatible Xray core.\n');
+	if (sock.tcpHandshakeTimeout != null || sock.tcpKeepAliveCount != null || sock.fallback != null ||
+		stream.tlsSettings?.tlsHandshakeTimeout != null || sock.happyEyeballs?.successDefinition != null ||
+		mask.tcp4 != null || mask.tcp6 != null || mask.udp4 != null || mask.udp6 != null || match(sock.dialMode ?? '', /oob[46]\./))
+		die('Advanced transport settings require Xray-patterniha 26.11.20 or newer.\n');
+}
 
 let MARK = int(args.mark ?? 255);
+let LX = args.lx ? json(args.lx) : {};
+if (type(LX) != 'object') die('sing-box-lx options must be a JSON object.\n');
+if (length(keys(LX)) && args.lxcore != '1') die('These settings require sing-box-lx.\n');
+if (args.lxlegacy == '1' && 'quic_sniff_decoy' in LX)
+	die('QUIC decoy controls require the 1.14.4-lx.33 stable line; the 1.15.0-lx.1-rc.1 preview uses an older schema.\n');
+if (args.newmasque == '1' && LX.masque?.idle_timeout)
+	die('MASQUE idle_timeout is not implemented on the 1.15 line; set on_demand on the masque-client endpoint instead.\n');
+if ('awg_masquerade' in LX) die('lx.awg_masquerade was removed; use quic_sniff_decoy instead.\n');
+if (length(keys(LX.wg ?? {}))) die('lx.wg idle controls require a mobile build and cannot run on this router.\n');
+if (type(LX.quic_sniff_decoy) == 'string') LX.quic_sniff_decoy = { mode: LX.quic_sniff_decoy };
+else if (type(LX.quic_sniff_decoy) == 'bool') LX.quic_sniff_decoy = { mode: LX.quic_sniff_decoy ? 'all' : 'off' };
+// The LX revision continues across upstream patches in the 1.14 series.
+// The 1.15 preview uses a separate configuration schema.
+let lxver = match(args.lxversion ?? '', /^v?1\.14\.[0-9]+-lx\.([0-9]+)(-rc\.[0-9]+)?$/);
+if (lxver && int(lxver[1]) >= 37 && 'mtu_align' in LX) {
+	let legacy = LX.mtu_align;
+	if (LX.detour != false) {
+		if (LX.detour == null || LX.detour == true) LX.detour = {};
+		if (type(LX.detour) != 'object') die('lx.detour must be a boolean or an object.\n');
+		if (type(legacy) == 'string') legacy = { mode:legacy };
+		if (type(legacy) != 'object') die('lx.mtu_align must be a mode or an object.\n');
+		if (LX.detour.mtu_align == null && legacy.mode != null) LX.detour.mtu_align = legacy.mode;
+		if (LX.detour.except_outbounds == null && legacy.except != null) LX.detour.except_outbounds = legacy.except;
+	}
+	delete LX.mtu_align;
+}
+if ('detour' in LX && !(lxver && int(lxver[1]) >= 37))
+	die('Detour controls require sing-box-lx 1.14.4-lx.37 or newer on the stable line.\n');
+if (lxver && int(lxver[1]) >= 34 && 'quic_sniff_decoy' in LX) {
+	let decoy = LX.quic_sniff_decoy;
+	if (type(decoy) != 'object') die('QUIC decoy settings must be an object.\n');
+	let mode = decoy.mode ?? 'off', send = decoy.send ?? 'retry';
+	if (!(mode in {off:1, direct:1, detour:1, all:1}) || !(send in {retry:1, always:1}))
+		die('Invalid QUIC decoy mode or send policy.\n');
+	let paths = { '*': 'never', direct: 'never' };
+	let label = send == 'always' ? 'suspect' : 'clean';
+	if (mode == 'direct' || mode == 'all') paths.direct = label;
+	if (mode == 'detour' || mode == 'all')
+		for (let carrier in decoy.detour_type ?? ['vless']) paths[carrier] = label;
+	let guard = { nodes: { outbound_type: decoy.outbound_type ?? ['masque'] },
+		quic: { method: mode == 'off' ? 'off' : 'decoy_first_byte', detour_type: paths } };
+	LX.sniff_guard = native_defaults(LX.sniff_guard ?? {}, guard);
+	delete LX.quic_sniff_decoy;
+}
 let GEOVIEW = args.geoview;
 let GEODIR = args.geodir;
 let RSDIR = args.rsdir ?? '/var/run/zirgozar/rs';
@@ -122,6 +206,12 @@ function awg_endpoint(b, tag, mark) {
 const ENDPOINT_TYPES = { wireguard: true, openconnect: true, tailscale: true };
 
 function bridge_node(b, tag, mark) {
+	if (b.type == 'trusttunnel' && args.lxcore == '1') {
+		if (b.native) return { ...b.native, tag, routing_mark: mark };
+		return { type:'trusttunnel', tag, server:b.server, server_port:int(b.port),
+			username:b.username, password:b.password, quic:!!b.quic, routing_mark:mark,
+			tls:{enabled:true,server_name:b.sni || b.server,insecure:!!b.insecure} };
+	}
 	if (b.type == 'amneziawg')
 		return awg_endpoint(b, tag, mark);
 	// A pinned certificate is sing-box 1.15's.
@@ -182,11 +272,9 @@ function bridge_node(b, tag, mark) {
 				r.realm.port_mapping = { enabled: true };
 		}
 		// Port hopping: the server's port and the range it hops over.
-		if (b.ports && !rm) {
-			r.server_ports = map(split(b.ports, ','), (x) => replace(x, '-', ':'));
-			if (b.hop_interval)
-				r.hop_interval = b.hop_interval;
-		}
+		let version = match(args.lxversion ?? '', /^v?([0-9]+)\.([0-9]+)/);
+		if (b.ports && !rm)
+			port_hopping(r, b, version && (int(version[1]) > 1 || (int(version[1]) == 1 && int(version[2]) >= 14)));
 		r.tls = pin({ enabled: true, server_name: sni, insecure: !!b.insecure });
 		break;
 	case 'hysteria':
@@ -196,11 +284,7 @@ function bridge_node(b, tag, mark) {
 		r.down_mbps = int(b.down_mbps) > 0 ? int(b.down_mbps) : 50;
 		if (b.obfs)
 			r.obfs = b.obfs;
-		if (b.ports) {
-			r.server_ports = map(split(b.ports, ','), (x) => replace(x, '-', ':'));
-			if (b.hop_interval)
-				r.hop_interval = b.hop_interval;
-		}
+		if (b.ports) port_hopping(r, b, false);
 		r.tls = { enabled: true, server_name: sni, insecure: !!b.insecure, alpn: b.alpn ? split(b.alpn, ',') : [ 'hysteria' ] };
 		break;
 	case 'tuic':
@@ -351,6 +435,7 @@ if (args.mode == 'bridge') {
 		push(c.outbounds, node._extra);
 		delete node._extra;
 	}
+	if (length(keys(LX))) c.lx = LX;
 	print(sprintf('%J', c), '\n');
 	exit(0);
 }
@@ -452,6 +537,8 @@ function tls_of(ss) {
 	}
 	if (st.cipherSuites)
 		t.cipher_suites = split(st.cipherSuites, /[:, ]+/);
+	if (st.curvePreferences)
+		t.curve_preferences = st.curvePreferences;
 	for (let c in arr(st.certificates))
 		if (c.usage == 'verify' && c.certificate)
 			t.certificate = [ join('\n', arr(c.certificate)) ];
@@ -555,7 +642,7 @@ function transport_of(ss, tag) {
 function native_bridge(o) {
 	if (o.tag != 'proxy' || o.protocol != 'socks' || !args.bridge)
 		return null;
-	let sv = (o.settings?.servers ?? [])[0];
+	let sv = (o.settings?.servers ?? [])[0] ?? o.settings;
 	if (!sv || sv.address != '127.0.0.1' || sv.port != int(args.bridgeport ?? 10808))
 		return null;
 	let raw = readfile(args.bridge);
@@ -569,12 +656,27 @@ function conv_outbound(o) {
 	if (o.streamSettings?.tlsSettings?.echSockopt?.dialerProxy == 'tls-repack-dns')
 		return fail_out(o.tag, 'ECH TLS repacking requires Xray; sing-box cannot preserve echSockopt/fromMitM');
 	let tag = o.tag;
-	if (o.protocol == 'masque' && o.sbNative?.type == 'masque') {
+	if (o.protocol == 'tailcat' || (o.protocol == 'http' && (o.sbNative?.version > 1 || o.sbNative?.disable_version_fallback))) {
+		if (args.sbofficial != '1')
+			return fail_out(tag, 'This outbound requires official sing-box 1.15 or newer');
 		let r = { ...o.sbNative, tag };
 		let sock = o.streamSettings?.sockopt ?? {};
 		if (sock.dialerProxy) r.detour = sock.dialerProxy;
-		else r.routing_mark = sock.mark ?? MARK;
+		else if (!r.detour) r.routing_mark = sock.mark ?? MARK;
 		push(outbounds, r);
+		out_tags[tag] = true;
+		return;
+	}
+	if (o.protocol == 'masque' && o.sbNative && (o.sbNative.type == 'masque' || o.sbNative.type == 'masque-client')) {
+		let r = { ...o.sbNative, tag };
+		if (r.type == 'masque-client' && args.newmasque != '1')
+			return fail_out(tag, 'masque-client requires sing-box-lx 1.15 or newer');
+		if (r.type == 'masque' && args.newmasque == '1')
+			return fail_out(tag, 'legacy MASQUE requires sing-box-lx 1.14; on 1.15 import a masque-client endpoint with TLS client certificate and key');
+		let sock = o.streamSettings?.sockopt ?? {};
+		if (sock.dialerProxy) r.detour = sock.dialerProxy;
+		else r.routing_mark = sock.mark ?? MARK;
+		push(r.type == 'masque-client' ? endpoints : outbounds, r);
 		out_tags[tag] = true;
 		return;
 	}
@@ -642,11 +744,11 @@ function conv_outbound(o) {
 		out_tags[tag] = true;
 		return;
 	} else {
-		let v = (s.vnext ?? s.servers ?? [])[0];
-		if (!v)
+		let v = (s.vnext ?? s.servers ?? [])[0] ?? s;
+		if (!v.address)
 			return fail_out(tag, 'no server in the outbound');
 		r = { type: null, tag, server: v.address, server_port: v.port };
-		let u = (v.users ?? [])[0] ?? {};
+		let u = (v.users ?? [])[0] ?? v;
 		switch (proto) {
 		case 'vless':
 			r.type = 'vless';
@@ -720,7 +822,7 @@ function conv_outbound(o) {
 				r.multiplex.padding = true;
 			if (mx.brutal?.enabled)
 				r.multiplex.brutal = { enabled: true, up_mbps: int(mx.brutal.up_mbps), down_mbps: int(mx.brutal.down_mbps) };
-		} else if (o.mux?.enabled)
+		} else if (o.mux?.enabled || s.multiplex)
 			warn(`outbound ${tag}: mux.cool has no sing-box equivalent and is left off`);
 	}
 
@@ -963,6 +1065,10 @@ function with_action(c, outbound) {
 
 let xr = X.routing?.rules ?? [];
 for (let ri, r in xr) {
+	if ((r.dns_server_address || r.dns_search_domain) && args.sbofficial != '1') {
+		warn('DNS source matching requires official sing-box 1.15 or newer; rule skipped');
+		continue;
+	}
 	let tags = arr(r.inboundTag);
 	if (length(tags) == 1 && (tags[0] == 'api-in' || tags[0] == 'dns-in'))
 		continue;
@@ -973,6 +1079,10 @@ for (let ri, r in xr) {
 	}
 
 	let base = {};
+	if (r.dns_server_address)
+		base.dns_server_address = r.dns_server_address;
+	if (r.dns_search_domain)
+		base.dns_search_domain = r.dns_search_domain;
 	if (length(tags))
 		base.inbound = tags;
 	let nw = r.network;
@@ -1018,7 +1128,8 @@ for (let ri, r in xr) {
 
 	// The last rule says where everything else goes: that is not a rule here,
 	// it is `final` - or, for a blackhole, a rule that drops what is left.
-	if (ri == length(xr) - 1 && !r.domain && !r.ip && !r.protocol && !r.port && !r.source && !length(tags) && !r.invert) {
+	if (ri == length(xr) - 1 && !r.domain && !r.ip && !r.protocol && !r.port && !r.source && !length(tags) && !r.invert &&
+	    !r.dns_server_address && !r.dns_search_domain) {
 		if (to == 'block')
 			push(rules, with_action({}, 'block'));
 		else
@@ -1056,6 +1167,24 @@ for (let ri, r in xr) {
 // -------------------------------------------------------------------- DNS
 
 let QS = { UseIPv4: 'ipv4_only', UseIPv6: 'ipv6_only', UseIP: null };
+let sb_dns_version = match(args.lxversion ?? '', /^([0-9]+)\.([0-9]+)\.([0-9]+)(-alpha\.([0-9]+))?/);
+// Standalone translation targets the current schema. A selected older core
+// passes its version explicitly through sbconfig.
+let dns_response_rules = !sb_dns_version ||
+	(int(sb_dns_version[1]) > 1 || (int(sb_dns_version[1]) == 1 && int(sb_dns_version[2]) >= 14 &&
+	 !(int(sb_dns_version[2]) == 14 && int(sb_dns_version[3]) == 0 && sb_dns_version[5] && int(sb_dns_version[5]) < 10)));
+
+function dns_rule_options(sv, qs) {
+	return {
+		...(qs && !dns_response_rules ? { strategy: qs } : {}),
+		...(sv.clientIp ? { client_subnet: sv.clientIp } : {})
+	};
+}
+
+function restrict_dns_family(rules, rule, qs) {
+	if (dns_response_rules && qs)
+		push(rules, { ...rule, query_type: qs == 'ipv4_only' ? 'AAAA' : 'A', action: 'predefined', rcode: 'NOERROR' });
+}
 
 function dns_server(sv) {
 	let a = sv.address;
@@ -1100,8 +1229,10 @@ function dns_server(sv) {
 
 let dns = { servers: [], rules: [] };
 let dns_final = null;
+let dns_final_source = null;
 let have_direct_dns = false;
 let have_node_dns = false;
+let dns_strategies = {};
 
 let hosts = X.dns?.hosts ?? {};
 if (length(keys(hosts))) {
@@ -1118,22 +1249,41 @@ for (let sv in X.dns?.servers ?? []) {
 		continue;
 	push(dns.servers, s);
 	let qs = QS[sv.queryStrategy];
+	dns_strategies[s.tag] = qs;
 	if (sv.domains) {
 		if (sv.tag == 'dns-direct')
 			have_direct_dns = true;
 		if (sv.tag == 'dns-nodes')
 			have_node_dns = true;
 		for (let g in name_groups(split_names(sv.domains))) {
-			push(dns.rules, { ...g, action: 'route', server: sv.tag });
+			restrict_dns_family(dns.rules, g, qs);
+			push(dns.rules, { ...g, action: 'route', server: s.tag, ...dns_rule_options(sv, qs) });
 		}
 	} else {
 		dns_final = s.tag;
-		if (qs)
-			dns.strategy = qs;
+		dns_final_source = sv;
 	}
 }
-if (dns_final)
+if (dns_final) {
 	dns.final = dns_final;
+	let qs = dns_strategies[dns_final];
+	let options = dns_rule_options(dns_final_source, qs);
+	let excluded = arr(dns_final_source.unexpectedIPs);
+	restrict_dns_family(dns.rules, {}, qs);
+	if (length(excluded) && dns_response_rules) {
+		push(dns.rules, { action: 'evaluate', server: dns_final, ...options });
+		push(dns.rules, { match_response: true, ip_cidr: excluded, action: 'predefined', rcode: 'SERVFAIL' });
+		push(dns.rules, { action: 'respond' });
+	} else if (length(excluded)) {
+		// Legacy address rules check the reply before returning it. A rejected
+		// address response must never reach the same server as an unfiltered fallback.
+		push(dns.rules, { ip_cidr: excluded, invert: true, action: 'route', server: dns_final, ...options });
+		push(dns.rules, { query_type: [ 'A', 'AAAA', 'HTTPS' ], invert: true, action: 'route', server: dns_final, ...options });
+		push(dns.rules, { action: 'predefined', rcode: 'SERVFAIL' });
+	} else if (length(keys(options))) {
+		push(dns.rules, { action: 'route', server: dns_final, ...options });
+	}
+}
 if (X.dns?.disableCache)
 	dns.disable_cache = true;
 
@@ -1166,15 +1316,18 @@ for (let o in [ ...outbounds ]) {
 	delete o._strategy;
 }
 if (have_direct_dns) {
-	route.default_domain_resolver = { server: 'dns-direct', strategy: 'ipv4_only' };
+	route.default_domain_resolver = { server: 'dns-direct' };
 } else if (node_dns) {
 	route.default_domain_resolver = { server: node_dns };
-	if (QS[X.dns?.queryStrategy])
-		route.default_domain_resolver.strategy = QS[X.dns.queryStrategy];
 }
 
 if (!route.default_domain_resolver && dns_final)
 	route.default_domain_resolver = { server: dns_final };
+let resolver_strategy = dns_strategies[route.default_domain_resolver?.server ?? ''];
+if (resolver_strategy)
+	route.default_domain_resolver.strategy = resolver_strategy;
+if (route.default_domain_resolver?.server == dns_final && dns_final_source?.clientIp)
+	route.default_domain_resolver.client_subnet = dns_final_source.clientIp;
 
 let cfg = {
 	log: level ? { level, timestamp: true } : { disabled: true },
@@ -1183,6 +1336,7 @@ let cfg = {
 	outbounds: [ ...outbounds, { type: 'direct', tag: 'direct', routing_mark: MARK } ],
 	route
 };
+if (length(keys(LX))) cfg.lx = LX;
 if (args.mode != 'test')
 	cfg.experimental = { clash_api: { external_controller: `127.0.0.1:${args.api ?? 10853}` } };
 if (length(endpoints))

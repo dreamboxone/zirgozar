@@ -189,7 +189,26 @@ else
 	bad "a base64 subscription decodes to links"
 fi
 
+if command -v busybox >/dev/null 2>&1; then
+	test_proto="$(LC_ALL=C busybox awk -v LIMIT=1 -f "$RIG/lib/zgz-parse" "$WORK/dec.txt" | cut -f3)"
+	check "$test_proto" vless 'BusyBox imports a VLESS share link'
+	test_proto="$(printf '%s' "$BLOB" | LC_ALL=C busybox awk -v DECODE=1 -f "$RIG/lib/zgz-parse" |
+		LC_ALL=C busybox awk -v LIMIT=1 -f "$RIG/lib/zgz-parse" | cut -f3)"
+	check "$test_proto" vless 'BusyBox imports a base64 VLESS subscription'
+fi
+
 # ------------------------------------------------------ subscriptions in JSON
+
+tailcat_record() {
+	printf '{"type":"tailcat","tag":"Tailcat","server_public_key":"fixture","server_disco_key":"fixture"%s}\n' "$1" |
+		LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f3
+}
+check "$(tailcat_record ',"derp_region":1')" tailcat 'Tailcat accepts a DERP region'
+check "$(tailcat_record ',"derp_servers":["localhost"]')" tailcat 'Tailcat accepts custom DERP servers'
+check "$(tailcat_record '')" '' 'Tailcat rejects a missing DERP configuration'
+check "$(tailcat_record ',"derp_servers":[]')" '' 'Tailcat rejects an empty DERP server list'
+check "$(tailcat_record ',"derp_servers":["localhost"],"derp_region":1')" '' 'Tailcat rejects conflicting DERP choices'
+check "$(tailcat_record ',"derp_servers":["localhost"],"http_client":{}')" '' 'Tailcat rejects HTTP client settings with custom DERP servers'
 #
 # A provider hands back a configuration as often as a list now: an Xray file,
 # a sing-box file, a Clash proxy list, an array of nodes. And one of the
@@ -516,6 +535,28 @@ if printf '%s' "$WGOUT" | grep -q 'allowedIPs\|"dns"'; then
 else
 	ok "AllowedIPs and DNS are left out"
 fi
+
+# The primary outbound is read as one object, even if it is spread over lines.
+{ printf '\n'; printf '%s\n' "$WGOUT" | cut -f6- | sed 's/^{/{\n/'; } > "$RIG/etc/best.json"
+printf 'protocol=wireguard\nhost=192.0.2.24\nport=51820\n' > "$RIG/etc/best.meta"
+if "$RIG/lib/zgz-mkconfig" nogeo > "$WORK/wg-selected.json" &&
+   grep -q '"tag":"proxy","protocol":"wireguard"' "$WORK/wg-selected.json"; then
+	ok 'a stored multiline WireGuard outbound remains the primary proxy'
+	if [ -n "$RIG_XRAY" ]; then
+		"$RIG_XRAY" run -test -config "$WORK/wg-selected.json" >/dev/null 2>&1 &&
+			ok 'Xray accepts the generated WireGuard config' || bad 'Xray refused the generated WireGuard config'
+	fi
+else
+	bad 'the stored WireGuard outbound is missing from the generated config'
+fi
+printf '\n   \n' > "$RIG/etc/best.json"
+if "$RIG/lib/zgz-mkconfig" nogeo > "$WORK/wg-selected.json" 2> "$WORK/wg-selected.err" ||
+   [ -s "$WORK/wg-selected.json" ] || ! grep -q 'does not contain a readable outbound' "$WORK/wg-selected.err"; then
+	bad 'an empty selected outbound should fail before emitting JSON'
+else
+	ok 'an empty selected outbound fails before emitting JSON'
+fi
+rm -f "$RIG/etc/best.json" "$RIG/etc/best.meta"
 
 # Half a file is not half a node.
 printf '[Interface]\nPrivateKey = abc\n' > "$WG"
@@ -953,10 +994,11 @@ case "$BV" in
 	*) bad "the bridge runs Vwarp with its options (got [$BV])" ;;
 esac
 check "$(sh -c '. "$ZGZ_LIB/zgz-common.sh"; core_version "$ZGZ_OWN_DIR/vwarp"')" "v2.2.2" "Vwarp's version is read like warp-plus's"
-case " $(sh -c '. "$ZGZ_LIB/zgz-common.sh"; xray_paths') " in
-	*"/xray-patterniha "*) ok "patterniha's Xray is one of the Xrays offered every configuration" ;;
-	*) bad "patterniha's Xray is one of the Xrays offered every configuration" ;;
-esac
+if sh -c '. "$ZGZ_LIB/zgz-common.sh"; xray_paths' | grep -q '/xray-patterniha$'; then
+	bad "the regular routing pool includes Patterniha"
+else
+	ok "the regular routing pool excludes Patterniha"
+fi
 
 # PattN's share links: the cipher suites in "cs", and a trojan that says it
 # has no TLS taken at its word.
@@ -1031,6 +1073,7 @@ for want in \
 	'"clientIp":"5.1.2.3"' \
 	'"dns.example.net":"9.9.9.9"' \
 	'"router.lan":"192.168.1.1"' \
+	'"meedc.net":"78.38.228.130"' \
 	'"inboundTag":["dns-remote"],"outboundTag":"proxy"'; do
 	if tr -d '\n' < "$WORK/xtab.json" | grep -qF "$want"; then
 		ok "carried through: $want"
@@ -1038,6 +1081,15 @@ for want in \
 		bad "carried through: $want"
 	fi
 done
+rig_set dns_hosts 'MEEDC.NET 192.0.2.9'
+sh "$RIG/lib/zgz-mkconfig" > "$WORK/meedc-host.json"
+if grep -q '"meedc.net":"192.0.2.9"' "$WORK/meedc-host.json" &&
+   ! grep -q '"meedc.net":"78.38.228.130"' "$WORK/meedc-host.json"; then
+	ok 'user DNS override takes priority for meedc.net'
+else
+	bad 'bundled meedc.net record overrides the user setting'
+fi
+rig_set dns_hosts 'router.lan 192.168.1.1'
 # The mask goes on the hop that meets the network: the pre-proxy, not the
 # node carried inside it.
 PROXY_LINE="$(grep '"tag":"proxy"' "$WORK/xtab.json")"
@@ -1089,6 +1141,21 @@ for want in \
 		bad "carried through: $want"
 	fi
 done
+
+# Adult site blocking is opt-in and uses the installed site category.
+mkdir -p "$WORK/porn-geo"
+echo fixture > "$WORK/porn-geo/geoip.dat"
+echo fixture > "$WORK/porn-geo/geosite.dat"
+rig_set geo_dir "$WORK/porn-geo"
+sh "$RIG/lib/zgz-mkconfig" 2>/dev/null | grep -q 'geosite:category-porn' &&
+	bad "adult site blocking defaults off" || ok "adult site blocking defaults off"
+rig_set block_porn 1
+sh "$RIG/lib/zgz-mkconfig" 2>/dev/null | grep -q '"domain":\["geosite:category-porn"\],"outboundTag":"block"' &&
+	ok "adult site category has a block rule" || bad "adult site category has a block rule"
+sh "$RIG/lib/zgz-mkconfig" nogeo 2>/dev/null | grep -q 'geosite:category-porn' &&
+	bad "nogeo skips the adult site category" || ok "nogeo skips the adult site category"
+rig_set block_porn ''
+rig_set geo_dir ''
 
 # BitTorrent is refused only when asked.
 rig_set block_torrent ''
@@ -1303,7 +1370,11 @@ second['outbounds'][0]['settings']['vnext'][0]['address'] = 'second.example'
 records = parse([profile, second])
 assert len(records) == 2
 assert [r[1] for r in records] == ['Custom profile', 'Second profile']
-assert json.loads(records[0][5]) == {k: v for k, v in outbound.items() if k != 'tag'}
+expected = {k: v for k, v in outbound.items() if k not in ('tag', 'settings')}
+server = outbound['settings']['vnext'][0]
+expected['settings'] = {k: v for k, v in server.items() if k != 'users'} | server['users'][0]
+assert json.loads(records[0][5]) == expected
+assert json.loads(parse(expected)[0][5]) == expected
 assert len(parse([profile, second], '-v', 'LIMIT=1')) == 1
 assert len(parse([profile, profile])) == 1
 assert len(parse(profile)) == 1

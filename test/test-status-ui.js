@@ -9,6 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgoza
 function element(tag, attrs, children) {
 	const el = { tag, attrs: attrs || {}, children: [], textContent: typeof children === 'string' ? children : '',
 		appendChild(child) { this.children.push(child); return child; },
+		getAttribute(key) { return this.attrs[key] ?? null; },
 		setAttribute(key, value) { this.attrs[key] = value; },
 		querySelector(selector) { for (const child of this.children) { if (child.id === selector.slice(1)) return child; const found = child.querySelector?.(selector); if (found) return found; } return null; }
 	};
@@ -22,16 +23,60 @@ function element(tag, attrs, children) {
 }
 let language = 'fa', requests = 0, finish;
 const storage = new Map();
-const api = new Function('rpc', 'i18n', 'pui', 'E', 'document', 'Node', 'window', 'uci', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn {statusMessage, badge, bindMainSwitch, mainSwitchChanged, syncMainSwitch, savedUsagePeriod, usageTotals, usageCard, socialCheck, check, setEnabled: function(value) {usageEnabled=value;renderUsage();}, setScope: function(nodes) {scope=nodes;}, setTraffic: function(data) {usageData=data;renderUsage();}};')(
+const api = new Function('rpc', 'i18n', 'pui', 'E', 'document', 'Node', 'window', 'uci', 'L', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn {coreName, coreTile, coreCard, statusMessage, badge, bindMainSwitch, mainSwitchChanged, syncMainSwitch, savedUsagePeriod, usageTotals, usageCard, socialCheck, check, line, shortcut, ispToggle, setEnabled: function(value) {usageEnabled=value;renderUsage();}, setScope: function(nodes) {scope=nodes;}, setTraffic: function(data) {usageData=data;renderUsage();}};')(
 	{ declare: spec => spec.method === 'check' ? () => { requests++; return new Promise(resolve => { finish = resolve; }); } : () => Promise.resolve({}) },
-	{ tr: value => value, get: () => language }, { ms: value => value + ' ms', icon: name => element('span', {class:'mk-ico'}, '') }, element, { getElementById: () => null, createTextNode: text => ({textContent:text}) }, class Node {},
-	{ localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } }, { get: () => '0' }
+	{ tr: value => value, get: () => language }, { ms: value => value + ' ms', icon: name => element('span', {class:'mk-ico', name}, '') }, element, { getElementById: () => null, createTextNode: text => ({textContent:text}) }, class Node {},
+	{ requestAnimationFrame() {}, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } }, { get: () => '0' },
+	{ url: (...parts) => '/' + parts.join('/') }
 );
+assert.equal(api.coreName('xray', '/usr/libexec/zirgozar/xray-patterniha'), 'Xray (patterniha)');
+assert.equal(api.coreName('xray', '/usr/libexec/zirgozar/xray'), 'Xray');
+assert.equal(api.coreName('xray'), 'Xray');
+assert.equal(api.coreName('sing-box-lx', '/usr/libexec/zirgozar/sing-box-lx'), 'sing-box-lx');
+const coreCard = api.coreCard();
+api.setScope([coreCard]);
+api.coreTile('Xray (patterniha)', '26.12.1', true, { bridge: 'openvpn', bridge_version: '2.7.8' });
+assert.equal(coreCard.children[0].attrs.class, 'pwp-usage-title');
+assert.deepEqual(coreCard.children[0].children.map(el => el.textContent), ['', 'Core']);
+const details = coreCard.querySelector('#pwp-core-details');
+const coreRows = () => details.children.map(row => row.children.map(el => el.textContent));
+assert.deepEqual(coreRows(), [['Traffic routing core', 'Xray (patterniha)', '26.12.1'], ['VPN core', 'OpenVPN', '2.7.8']]);
+assert.equal(coreCard.querySelector('#pwp-core-v').textContent, 'RUNNING');
+api.coreTile('Xray', '26.12.1', true, { bridge: 'zgz-ikev2' });
+assert.deepEqual(coreRows()[1], ['VPN core', 'ikev2']);
+api.coreTile('Xray', '26.12.1', true);
+assert.deepEqual(coreRows()[1], ['VPN core', 'Xray', '26.12.1']);
+api.coreTile('-', '', null);
+assert.deepEqual(coreRows(), [['Traffic routing core', '-'], ['VPN core', '-']]);
+const nodeShortcut = api.shortcut('settings', 'Choose node', 'cbi-zirgozar-config-node', true);
+const nodeRow = api.line('Node name', 'pwp-node', nodeShortcut);
+const nodeValue = nodeRow.children[1];
+assert.equal(nodeValue.attrs.dir, 'ltr');
+assert.equal(nodeValue.children[0].querySelector('#pwp-node').id, 'pwp-node');
+assert.equal(nodeValue.children[1], nodeShortcut);
+assert.match(nodeShortcut.attrs.href, /settings#cbi-zirgozar-config-node$/);
+
+const ispToggle = api.ispToggle();
+const ispRow = api.line('Internet', 'pwp-isp', ispToggle);
+api.setScope([ispRow]);
+api.syncMainSwitch({wan_isp: 'Iran Telecommunication Company'});
+assert.equal(ispToggle.attrs['aria-expanded'], 'false');
+assert.equal(ispToggle.children[0].attrs.name, 'eye-off');
+ispToggle.attrs.click();
+assert.equal(ispToggle.attrs['aria-expanded'], 'true');
+assert.equal(ispToggle.children[0].attrs.name, 'eye');
+assert.equal(ispRow.querySelector('#pwp-isp').textContent, 'مخابرات ایران');
+ispToggle.attrs.click();
+assert.equal(ispToggle.attrs['aria-expanded'], 'false');
+assert.equal(ispToggle.children[0].attrs.name, 'eye-off');
+assert.equal(ispRow.querySelector('#pwp-isp').textContent, '-');
+
 const traffic = { today: { up: 1e9, down: 2e9 }, week: { up: 4e9, down: 8e9 }, month: { up: 99e9, down: 99e9 }, days: [
 	{ d: '2026-09-17', up: 900e9, down: 900e9 }, { d: '2026-09-18', up: 2e9, down: 3e9 }, { d: '2026-10-17', up: 1e9, down: 2e9 }
 ] };
 assert.deepEqual(api.usageTotals(traffic, 'month'), { up: 3e9, down: 5e9 });
 const usage = api.usageCard(); api.setScope([usage]); api.setTraffic(traffic);
+assert.equal(usage.children.find(child => child.tag === 'a').attrs.href, '/admin/services/zirgozar/other#cbi-zirgozar-config-stats_enabled');
 assert.equal(usage.querySelector('#pwp-usage-total').textContent, '3.00');
 assert.equal(usage.querySelector('#pwp-period-today').attrs['aria-selected'], 'true');
 usage.querySelector('#pwp-period-week').attrs.click();
@@ -54,14 +99,15 @@ assert.equal(usage.querySelector('#pwp-period-month').disabled, false);
 language = 'en'; assert.equal(api.usageCard().querySelector('#pwp-period-month').textContent, '1m');
 const social = api.socialCheck('site', 'Instagram', 'instagram', '#df458e', 'https://www.instagram.com'); api.setScope([social]);
 const pending = social.attrs.click(); social.attrs.click(); assert.equal(requests, 1); assert.equal(social.disabled, true);
-finish({ms:321,http_code:200});
+finish({ms:321,ttfb_ms:123,http_code:200});
 pending.then(async () => {
-	assert.equal(social.querySelector('#site-v').textContent, '321 ms'); assert.equal(social.disabled, false);
+	assert.equal(social.querySelector('#site-v').textContent, '123 ms'); assert.equal(social.disabled, false);
+	assert.equal(social.querySelector('#site-v').title, 'Total request time: 321 ms\nHTTP 200');
 	const failed = social.attrs.click(); finish({ms:0,http_code:403}); await failed;
 	assert.equal(social.querySelector('#site-v').textContent, 'HTTP 403');
 	const refused = social.attrs.click(); finish({ms:250,http_code:403}); await refused;
 	assert.equal(social.querySelector('#site-v').textContent, '250 ms');
-	assert.equal(social.querySelector('#site-v').title, 'HTTP 403');
+	assert.equal(social.querySelector('#site-v').title, 'Total request time: 250 ms\nHTTP 403');
 	assert.match(social.querySelector('#site-v').className, /mk-wait/);
 	console.log('Status cards passed: real URL results, duplicate prevention, GB totals, 7/30-day ranges and languages');
 }).catch(error => { console.error(error); process.exitCode=1; });
@@ -105,7 +151,8 @@ const stateCache = new Function('rpc', 'i18n', 'window', source.slice(0, source.
 );
 assert.equal(stateCache.cachedState(), null);
 stateCache.rememberState({enabled:true, connected:true, server:'Home', core_name:'Xray', core_version:'26.10.31', message:'Old warning', password:'secret'});
-assert.deepEqual(stateCache.cachedState(), {enabled:true, connected:true, server:'Home', core_name:'Xray', core_version:'26.10.31'});
+assert.deepEqual(stateCache.cachedState(), {enabled:true, connected:true, server:'Home', core_name:'Xray', core_version:'26.10.31', stale:true});
+assert.equal(api.badge({enabled:true, connected:true, stale:true}).textContent, 'Status unavailable');
 stateCache.rememberState({});
 assert.equal(stateCache.cachedState().connected, true, 'empty responses preserve the last valid snapshot');
 stateCache.rememberState({enabled:false, connected:false, core_running:false});

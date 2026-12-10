@@ -8,8 +8,10 @@
 #
 #   ./build/build-apk.sh [openwrt-arch] [path-to-apk-binary]
 #
-# Neither package compiles anything, so the only thing an OpenWrt SDK is
-# really needed for is `apk mkpkg`. This performs the same steps
+# Set ZGZ_APK_SIGN_KEY to the path of a private PEM key to sign the APKs.
+#
+# The cores are prebuilt and the Amnezia importer is cross-compiled with Go;
+# the OpenWrt SDK supplies `apk mkpkg`. This performs the same steps
 # include/package-pack.mk performs - file list, conffiles and checksums,
 # install and removal scripts - and then calls it.
 
@@ -28,6 +30,11 @@ fi
 
 ARCH="${1:-arm_cortex-a7_neon-vfpv4}"
 APK="${2:-$APK_BIN}"
+SIGN_KEY="${ZGZ_APK_SIGN_KEY:-}"
+if [ -n "$SIGN_KEY" ] && [ ! -r "$SIGN_KEY" ]; then
+	echo "Cannot read the APK signing key." >&2
+	exit 1
+fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/build/packages.inc.sh"
@@ -44,9 +51,7 @@ fi
 	exit 1
 }
 
-CORE="$ROOT/prebuilt/$ARCH/xray"
-ensure_xray "$ROOT" "$ARCH"
-[ -f "$CORE" ] || { echo "missing xray: $CORE (run build/build-core.sh)"; exit 1; }
+sh "$ROOT/build/build-amnezia.sh" "$ARCH"
 
 echo ">>> apk tool : $APK"
 echo ">>> arch     : $ARCH"
@@ -133,6 +138,7 @@ finalize() {
 	rm -f "$out"
 	set --
 	[ "$name" != zirgozar ] || set -- --info "replaces:luci-app-zirgozar"
+	[ -z "$SIGN_KEY" ] || set -- "$@" --sign-key "$SIGN_KEY"
 
 	"$APK" mkpkg \
 		--info "name:$name" \
@@ -145,6 +151,7 @@ finalize() {
 		--info "maintainer:$MAINTAINER" \
 		--info "depends:$deps" \
 		"$@" \
+		--script "pre-install:$adir/pre-upgrade" \
 		--script "post-install:$adir/post-install" \
 		--script "pre-upgrade:$adir/pre-upgrade" \
 		--script "post-upgrade:$adir/post-upgrade" \
@@ -155,8 +162,9 @@ finalize() {
 	echo ">>> built $(basename "$out") ($(du -h "$out" | cut -f1))"
 }
 
-stage_zgz "$WORK" "$ROOT" "$CORE"
+stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia"
 stage_luci_assets "$WORK" "$ROOT"
+install -D -m 0644 "$ROOT/build/keys/zirgozar.pem" "$WORK/zirgozar/etc/apk/keys/zirgozar.pem"
 finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
 
 stage_luci "$WORK" "$ROOT"

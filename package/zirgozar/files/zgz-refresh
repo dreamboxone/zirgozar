@@ -40,26 +40,9 @@ log_trim
 # Subscription maintenance and tunnel health use independent schedules.
 [ "${1:-}" = health ] || exit 0
 
-# Is the web interface actually reachable?
-#
-# Everything the pages do goes through one rpcd object, and rpcd only
-# learns about it when it is told to reload. That happens at install
-# time - and on a fresh router it has been seen to report success and
-# leave the object unregistered. What that looks like is a page that
-# draws perfectly and does nothing at all: no server list, no Connect,
-# no settings saved, and not one word anywhere saying why, because every
-# script behind those buttons is fine and none of them was ever called.
-#
-# It costs one ubus call every quarter of an hour to make that state
-# repair itself instead of needing somebody to find it.
-if command -v ubus >/dev/null 2>&1 && ! ubus list 2>/dev/null | grep -q "^luci.zirgozar$"; then
-	log "the web interface is not registered with rpcd - reloading it"
-	bounded 15 /etc/init.d/rpcd reload >/dev/null 2>&1 || true
-	sleep 2
-	if ! ubus list 2>/dev/null | grep -q "^luci.zirgozar$"; then
-		bounded 20 /etc/init.d/rpcd restart >/dev/null 2>&1 || true
-	fi
-fi
+# A registered object can still have a broken execution path after rpcd reload.
+# Use the health call and bounded restart recovery shared with the RPC watchdog.
+"$ZGZ_LIB/zgz-rpc" watch >/dev/null 2>&1 || true
 
 [ "$(cfg enabled 0)" = "1" ] || exit 0
 
@@ -112,6 +95,13 @@ if tunnel_running; then
 	# Twice before acting. One failed request is a blip, and reconnecting
 	# on a blip drops every connection in progress to fix nothing.
 	if _ms="$("$ZGZ_LIB/zgz-test" live 2>/dev/null)"; then
+		if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = balancing ]; then
+			say_status ready
+			case "$(cat "$ZGZ_MESSAGE" 2>/dev/null)" in 'Balancing '*) clear_message ;; esac
+		elif [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = ikev2 ] &&
+		     [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = failed ]; then
+			"$ZGZ_LIB/zgz-ikev2" verify || true
+		fi
 		rm -f "$ZGZ_RUN/health.fail"
 		case "$_ms" in ''|*[!0-9]*) exit 0 ;; esac
 		_baseline="$(cat "$ZGZ_RUN/health.baseline" 2>/dev/null)" || _baseline=0
@@ -152,6 +142,13 @@ if tunnel_running; then
 	esac
 	_fails=$((_fails + 1))
 	echo "$_fails" > "$ZGZ_RUN/health.fail"
+	if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = balancing ]; then
+		say_status failed
+		say_message "Balancing connectivity test failed. Check the member logs and uplink."
+		# Workers recover independently; restarting the entire group here
+		# discards their backoff and interrupts its surviving connections.
+		exit 0
+	fi
 	if [ "$_fails" -lt 2 ]; then
 		log "the tunnel carried nothing this time - waiting for the next health check"
 		exit 0
@@ -159,6 +156,10 @@ if tunnel_running; then
 
 	log "the tunnel is up but has carried nothing twice running - choosing again"
 	rm -f "$ZGZ_RUN/health.fail"
+	if [ "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)" = ikev2 ]; then
+		"$ZGZ_LIB/zgz-ikev2" verify || true
+		exit 0
+	fi
 	# A subscription's node found again by testing its look-alikes is tested
 	# again: the one that worked then may be the one that does not now.
 	rm -f "$ZGZ_RUN/resolve.cache"

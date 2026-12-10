@@ -38,7 +38,15 @@ PY
  [ "$?" = 0 ] && ok 'DoT uses authenticated TLS over the selected tunnel' || bad 'DoT wiring is incorrect'
  if [ -n "$RIG_XRAY" ]; then
   if "$RIG_XRAY" run -test -config "$RIG/work/config.json" > "$RIG/work/core-test" 2>&1; then ok 'real core accepts DoT'; else bad "core rejected DoT: $(tail -2 "$RIG/work/core-test")"; fi
-  RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_XRAY" "$RIG/work/config.json" && ok 'live TLS DNS checks' || bad 'live TLS DNS checks failed'
+  cp "$RIG/work/config.json" "$RIG/work/tunnel-dot.json"
+  rig_set remote_dns_protocol udp
+  rig_set remote_dns 1.1.1.2
+  rig_set remote_dns_detour direct
+  if make_config; then
+   RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_XRAY" "$RIG/work/tunnel-dot.json" xray "$RIG/work/config.json" &&
+    ok 'live DNS poisoning and TLS checks' || bad 'live DNS poisoning or TLS checks failed'
+  else bad 'explicit direct UDP DNS config generation failed'; fi
+  rig_set remote_dns_protocol tls
  else echo '  skip - live TLS DNS checks require RIG_XRAY'; fi
 else bad "DoT generation failed: $(cat "$RIG/work/error")"; fi
 rig_set remote_dns_detour direct
@@ -91,11 +99,16 @@ for ports in '1853 8853' '443' '65536' 'bad'; do
 done
 rig_set dns_guard_ports ''
 if command -v ucode >/dev/null 2>&1; then
+ sb_version=''
+ if [ -n "$RIG_SINGBOX" ]; then
+  sb_version="$("$RIG_SINGBOX" version | awk '/^sing-box version / { print $3; exit }')"
+ fi
  rig_set remote_dns_detour remote
+ rig_set remote_dns_client_ip 192.0.2.33
  for protocol in tls doh quic http3; do
   rig_set remote_dns_protocol "$protocol"
   rig_set remote_dns_doh 'https://dns.example.net/dns-query,9.9.9.9'
-  if ZGZ_FOR_SINGBOX=1 make_config && ucode "$RIG/lib/zgz-sbconfig" level=none < "$RIG/work/config.json" > "$RIG/work/native-$protocol.json"; then
+  if ZGZ_FOR_SINGBOX=1 make_config && ucode "$RIG/lib/zgz-sbconfig" level=none lxversion="$sb_version" < "$RIG/work/config.json" > "$RIG/work/native-$protocol.json"; then
    python3 - "$RIG/work/native-$protocol.json" "$protocol" <<'PYCODE'
 import json,sys
 c=json.load(open(sys.argv[1])); p=sys.argv[2]
@@ -105,12 +118,59 @@ assert s['detour']=='proxy'
 assert s['tls']['insecure'] is False
 assert s['server'] in ('1.1.1.1','9.9.9.9')
 assert not any(o.get('tag','').startswith('dns-tls') for o in c['outbounds'])
+assert any(r.get('server') == 'dns-remote' and r.get('client_subnet') == '192.0.2.33' for r in c['dns']['rules'])
+assert any(r.get('ip_cidr') == ['10.10.34.0/24'] for r in c['dns']['rules'])
 PYCODE
    [ "$?" = 0 ] && ok "native $protocol preserves encryption, bootstrap IP and tunnel" || bad "native $protocol has incorrect DNS wiring"
    if [ -n "$RIG_SINGBOX" ]; then
     if "$RIG_SINGBOX" check -c "$RIG/work/native-$protocol.json" > "$RIG/work/native-$protocol.err" 2>&1; then ok "sing-box accepts $protocol"; else bad "sing-box rejected $protocol: $(tail -2 "$RIG/work/native-$protocol.err")"; fi
    fi
   else bad "native $protocol generation failed"; fi
+ done
+ rig_set remote_dns_protocol tcp
+ rig_set dns_mode direct
+ rig_set direct_dns_query_strategy UseIPv6
+ rig_set remote_dns_query_strategy UseIPv4
+ sed -i 's/127\.0\.0\.1/node.example/g' "$RIG/etc/best.json" "$RIG/etc/best.meta"
+ for endpoint in '2606:4700:4700::1111' '[2606:4700:4700::1111]:5353'; do
+  rig_set remote_dns "$endpoint"
+  port=53
+  case "$endpoint" in \[*\]:*) port="${endpoint##*:}" ;; esac
+  if ZGZ_FOR_SINGBOX=1 make_config && ucode "$RIG/lib/zgz-sbconfig" level=none lxversion="$sb_version" < "$RIG/work/config.json" > "$RIG/work/native-tcp-v6.json" &&
+     python3 - "$RIG/work/native-tcp-v6.json" "$port" <<'PYCODE'
+import json, os, sys
+with open(sys.argv[1]) as file:
+    config = json.load(file)
+dns = config['dns']
+remote = next(server for server in dns['servers'] if server['tag'] == 'dns-remote')
+assert (remote['type'], remote['server'], remote['server_port']) == ('tcp', '2606:4700:4700::1111', int(sys.argv[2]))
+if os.path.exists('/proc/net/if_inet6') and open('/proc/net/if_inet6').read().strip():
+    assert next(inbound for inbound in config['inbounds'] if inbound['tag'] == 'dns-in')['listen'] == '::'
+if any(rule['action'] == 'evaluate' for rule in dns['rules']):
+    assert any(rule.get('domain') == ['node.example'] and rule.get('query_type') == 'A' for rule in dns['rules'])
+    assert any(rule.get('query_type') == 'AAAA' and rule['action'] == 'predefined' for rule in dns['rules'])
+else:
+    assert any(rule.get('server') == 'dns-direct' and rule.get('strategy') == 'ipv6_only' for rule in dns['rules'])
+    assert any(rule.get('server') == 'dns-remote' and rule.get('strategy') == 'ipv4_only' for rule in dns['rules'])
+assert config['route']['default_domain_resolver']['strategy'] == 'ipv6_only'
+PYCODE
+  then ok "TCP IPv6 DNS and per-resolver query strategy: $endpoint"
+  else bad "TCP IPv6 DNS or query strategy failed: $endpoint"
+  fi
+ done
+ for endpoint in '192.0.2.53:5353' '[2001:db8::53]:5353' 'udp://[2001:db8::53]:5353'; do
+  rig_set node_dns "$endpoint"
+  case "$endpoint" in *'['*) host='2001:db8::53' ;; *) host='192.0.2.53' ;; esac
+  if make_config && python3 - "$RIG/work/config.json" "$host" <<'PYCODE'
+import json, sys
+with open(sys.argv[1]) as file:
+    config = json.load(file)
+server = next(server for server in config['dns']['servers'] if server['tag'] == 'dns-nodes')
+assert (server['address'], server['port']) == (sys.argv[2], 5353)
+PYCODE
+  then ok "node DNS separates the IP address and port: $endpoint"
+  else bad "node DNS endpoint parsing failed: $endpoint"
+  fi
  done
  if [ -n "$RIG_SINGBOX" ]; then
   RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_SINGBOX" "$RIG/work/native-tls.json" singbox

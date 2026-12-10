@@ -34,6 +34,7 @@ set -e
 
 NODE="$ZGZ_ETC/bridge.json"
 PORT="$(cfg bridge_port 10808)"
+PROFILE_CONFIG="$ZGZ_RUN/xray-profile.json"
 
 jget() {
 	sed -n "s/.*\"$1\"[ \t]*:[ \t]*\"\([^\"]*\)\".*/\1/p" "$NODE" 2>/dev/null | head -1
@@ -74,6 +75,24 @@ cmd_needed() {
 	return 0
 }
 
+xray_profile_command() (
+	local profile_dir profile_file profile_core
+	umask 077
+	profile_dir="$(mktemp -d "$ZGZ_RUN/xray-profile.XXXXXX")" || return 1
+	profile_file="$profile_dir/config.json"
+	trap 'rm -f "$profile_file"; rmdir "$profile_dir"' EXIT
+	if ! ucode "$ZGZ_LIB/zgz-xray-profile" prepare "$PORT" "${ZGZ_OUT_MARK:-255}" < "$NODE" > "$profile_file"; then
+		say_message 'The custom Xray profile could not be prepared.'
+		return 1
+	fi
+	if ! profile_core="$(find_xray "$profile_file")"; then
+		say_message 'The custom profile was rejected by the installed Xray cores.'
+		return 1
+	fi
+	mv -f "$profile_file" "$PROFILE_CONFIG" || return 1
+	printf '%s run -config %s\n' "$profile_core" "$PROFILE_CONFIG"
+)
+
 # --------------------------------------------------------------- sing-box
 
 singbox_config() {
@@ -90,8 +109,11 @@ singbox_config() {
 		fi
 		_pin=""
 		sb_certpin "$_sb" && _pin=1
-		ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$NODE" bridgeport="$PORT" etc="$ZGZ_ETC" certpin="$_pin" \
-			lib="$ZGZ_LIB" rsdir="$ZGZ_RUN/rs" mark="$ZGZ_OUT_MARK" > "$ZGZ_BRIDGE_JSON.new" 2>"$ZGZ_RUN/bridge.err" || {
+		_lx=""; sb_is_lx "$_sb" && _lx=1
+		_lxlegacy=""; case "$(core_version_cached "$_sb")" in 1.15.0-lx.1-rc.1) _lxlegacy=1 ;; esac
+		_lx_options="$(sb_lx_config)" || return 1
+		ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$NODE" bridgeport="$PORT" etc="$ZGZ_ETC" certpin="$_pin" hopping="$(cfg hysteria_hop_interval '')" \
+			lib="$ZGZ_LIB" rsdir="$ZGZ_RUN/rs" mark="$ZGZ_OUT_MARK" lxcore="$_lx" lxlegacy="$_lxlegacy" lxversion="$(core_version_cached "$_sb")" lx="$_lx_options" > "$ZGZ_BRIDGE_JSON.new" 2>"$ZGZ_RUN/bridge.err" || {
 			rm -f "$ZGZ_BRIDGE_JSON.new"
 			say_message "$(sed -n 's/^error: //p' "$ZGZ_RUN/bridge.err" | head -1)"
 			return 1
@@ -326,10 +348,10 @@ ovpn_config() {
 	_ovb="$(find_openvpn)"
 	_ohas=""
 	if [ -n "$_oc" ] && [ "$_oc" != "none" ]; then
-		if "$_ovb" --show-ciphers 2>/dev/null | grep -qi "^${_oc}[[:space:]]"; then
+		if "$_ovb" --show-ciphers 2>/dev/null | grep -qi "^$_oc[[:space:]]"; then
 			_ohas=1
 		elif ! grep -q '^providers[[:space:]]' "$_ovf.new" &&
-		     "$_ovb" --providers legacy default --show-ciphers 2>/dev/null | grep -qi "^${_oc}[[:space:]]"; then
+		     "$_ovb" --providers legacy default --show-ciphers 2>/dev/null | grep -qi "^$_oc[[:space:]]"; then
 			echo "providers legacy default" >> "$_ovf.new"
 			_ohas=1
 		else
@@ -380,6 +402,11 @@ EOF
 
 cmd_config() {
 	cmd_needed || { echo "no bridge needed" >&2; return 1; }
+	if [ "$(bridge_type)" = xray-profile ]; then
+		xray_profile_command >/dev/null || return 1
+		echo "$PROFILE_CONFIG"
+		return 0
+	fi
 	if bridge_is_l2tp; then
 		"$ZGZ_LIB/zgz-l2tp" check || return 1
 		echo "$NODE"
@@ -467,6 +494,10 @@ cmd_config() {
 # is a procd instance like any other and gets its respawning for free.
 cmd_command() {
 	cmd_needed || return 1
+	if [ "$(bridge_type)" = xray-profile ]; then
+		xray_profile_command
+		return $?
+	fi
 	if bridge_is_l2tp; then
 		"$ZGZ_LIB/zgz-l2tp" check || return 1
 		echo "$ZGZ_LIB/zgz-l2tp run"

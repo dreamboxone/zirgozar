@@ -99,6 +99,12 @@ else bad 'JSON choice fingerprint missing'; fi
 rm -f "$RIG/run/subs/s.links"
 sh "$RIG/lib/zgz-nodes" subnodes > "$RIG/choices.tsv"
 check "$(cut -f4 "$RIG/choices.tsv")" json.example 'JSON choices work without a links file'
+mkdir "$RIG/resolve"
+ref='sub:s:vless|json.example|443|Custom JSON'
+check "$(ZGZ_RESOLVE_DIR="$RIG/resolve" "$RIG/lib/zgz-nodes" resolve "$ref" | cut -f4)" json.example 'balancing resolution captures the parsed list'
+rm -f "$RIG/run/subs/s.tsv"
+check "$(ZGZ_RESOLVE_DIR="$RIG/resolve" "$RIG/lib/zgz-nodes" resolve "$ref" | cut -f4)" json.example 'balancing members share the same list during a refresh'
+cp "$RIG/resolve/s.tsv" "$RIG/run/subs/s.tsv"
 sections 0 1
 check "$(sh "$RIG/lib/zgz-nodes" subnodes | wc -l | tr -d ' ')" 0 'disabled JSON subscription is excluded'
 echo '== concurrent list writers'

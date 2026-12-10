@@ -207,6 +207,7 @@ function done(b, r, ok) {
 }
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	load: function() {
 		return Promise.all([
 			Promise.resolve({}),
@@ -289,7 +290,7 @@ return view.extend({
 			uci.set('zirgozar', section_id, 'name', subscriptionName(url, value, section_id));
 		};
 
-		o = column(s, '_info', _('Subscribe Info'), function(sid) {
+		o = column(s, '_info', _('Node num'), function(sid) {
 			return E('div', { 'class': 'pwp-subinfo', 'data-sub': sid }, infoCell(sid));
 		});
 
@@ -342,7 +343,7 @@ return view.extend({
 		o.rows = 6;
 		nodelink.withBrowse(o, _('Supported files: .bpf, .toml, .json, .yaml, .yml, .conf, .ovpn, .txt'));
 
-		o = s.taboption('main', form.Flag, 'enabled', _('On'));
+		o = s.taboption('main', form.Flag, 'enabled', _('Status'));
 		o.default = '1';
 		o.rmempty = false;
 		o.editable = true;
@@ -479,7 +480,7 @@ return view.extend({
 		o.value('2', _('Landing Node'));
 
 		o = s.taboption('chain', form.ListValue, 'preproxy_node', _('Preproxy Node'),
-			_('Every node of this subscription is reached through the one chosen here.'));
+			_('Every node of this subscription is reached through the one chosen here.') + ' ' + _('The pre-proxy must use a protocol Xray supports directly. L2TP and IKEv2 cannot be pre-proxies; they can be the main connection or balancing members.'));
 		o.modalonly = true;
 		o.depends('chain_proxy', '1');
 		manual.forEach(function(n) { o.value(n['.name'], n.name || n['.name']); });
@@ -490,7 +491,7 @@ return view.extend({
 		o.depends('chain_proxy', '2');
 		manual.forEach(function(n) { o.value(n['.name'], n.name || n['.name']); });
 
-		column(s, '_remove', _('Delete Nodes'), function(sid) {
+		column(s, '_remove', '', function(sid) {
 			return pui.btn(_('Delete Nodes'), 'danger zgz-sub-action', function(ev) {
 				var b = ev.currentTarget;
 				return callAction('forget_nodes', sid).then(function(r) {
@@ -500,7 +501,7 @@ return view.extend({
 			}, 'trash');
 		});
 
-		column(s, '_update', _('Update'), function(sid) {
+		column(s, '_update', '', function(sid) {
 			return pui.btn(_('Update'), 'primary zgz-sub-action', function(ev) {
 				var b = ev.currentTarget;
 				return callAction('refresh_nodes', sid).then(function(r) {
@@ -599,6 +600,13 @@ return view.extend({
 		};
 
 		return m.render().then(function(mapEl) {
+			var table = mapEl.querySelector('.cbi-section-table');
+			if (table) {
+				var scroll = E('div', { 'class': 'zgz-sub-table-scroll', 'role': 'region',
+					'aria-label': _('Subscriptions'), 'tabindex': '0' });
+				table.parentNode.insertBefore(scroll, table);
+				scroll.appendChild(table);
+			}
 			var create = mapEl.querySelector('.cbi-section-create');
 			var toolbar = mapEl.querySelector('#zgz-subscription-toolbar');
 			var add = create && create.querySelector('.cbi-button-add');

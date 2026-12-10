@@ -42,6 +42,9 @@ for (const [language, catalog] of Object.entries({ zh: zh.strings, ru: ru.string
 i18n.setLang('fa');
 assert.equal(i18n.dir(), 'rtl');
 assert.equal(i18n.tr('Import share links'), 'وارد کردن لینک');
+assert.equal(i18n.tr('an .ovpn file'), 'یک فایل \u2066.ovpn\u2069');
+assert.match(i18n.tr('The whole .ovpn profile. Choose the file and its contents are put in the box for you.'),
+	/\u2066\.ovpn\u2069 را وارد کنید/u);
 assert.equal(original._('Save'), 'ذخیره');
 i18n.setLang('en');
 assert.equal(i18n.tr('All configs'), 'All nodes');
@@ -49,4 +52,38 @@ assert.equal(original._('Save'), 'host:Save');
 i18n.setLang('unknown');
 assert.equal(i18n.get(), 'en');
 assert.deepEqual(Object.keys(i18n.languages()), ['en', 'fa', 'zh', 'ru']);
+
+const ikev2Warning = 'IKEv2 is connected, but the server is not responding.';
+for (const [language, warning] of [
+	['en', ikev2Warning],
+	['fa', 'اتصال برقرار است اما سرور جواب نمی‌دهد.'],
+	['zh', 'IKEv2 已连接，但服务器没有响应。'],
+	['ru', 'IKEv2 подключён, но сервер не отвечает.']
+]) {
+	i18n.setLang(language);
+	assert.equal(i18n.tr(ikev2Warning), warning);
+}
+
+const installReasons = [
+	'the downloaded archive does not match the release SHA-256 checksum',
+	'the version check was killed (SIGKILL). Check the kernel log for an out-of-memory event',
+	'could not write the executable to the installation path'
+];
+for (const [language, catalog] of Object.entries({ fa: dictionaries, zh: zh.strings, ru: ru.strings })) {
+	i18n.setLang(language);
+	for (const reason of installReasons) {
+		const summary = catalog['Core installation failed for %s: %s.'].replace('%s', 'xray').replace('%s', catalog[reason]);
+		const message = 'Core installation failed for xray: ' + reason;
+		assert.equal(i18n.tr(message + '.'), summary);
+		assert.equal(i18n.tr(message + ' (exit status 137). Details: write error at $&/%s'),
+			summary + ' ' + catalog['Exit status: %s.'].replace('%s', '137') + ' ' +
+			catalog['Details: %s'].replace('%s', () => 'write error at $&/%s'));
+	}
+}
+i18n.setLang('fa');
+assert.match(i18n.tr('Core installation failed for vwarp: the version check ended with an illegal instruction (SIGILL). Check CPU compatibility (exit status 132). Details: Illegal instruction'),
+	/دستور نامعتبر پردازنده$/);
+i18n.setLang('en');
+const rawFailure = 'Core installation failed for xray: the executable failed its version check (exit status 1). Details: invalid config';
+assert.equal(i18n.tr(rawFailure), rawFailure);
 console.log('Languages: complete Chinese/Russian catalogs, formatting, language switching, LuCI controls and Persian direction passed');

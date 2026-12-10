@@ -26,6 +26,12 @@ RULES="${ZGZ_LIB:-/usr/libexec}/zgz-rules"
 
 MODE="${1:-connect}"
 
+if [ "$MODE" = prepare ]; then
+	xray_executable >/dev/null || patterniha_installed || exit 0
+else
+	require_client_xray || exit 1
+fi
+
 if ! zgz_lock; then
 	# Something is already choosing. Two measurements at once would fight over
 	# the same listening ports and both would come back wrong.
@@ -89,11 +95,13 @@ if [ "$MODE" = degraded ]; then
 fi
 if [ -n "$FIXED" ]; then
 	say_status starting
-	if ! "$PROBE" use "$FIXED" >/dev/null 2>&1; then
+	"$PROBE" use "$FIXED" >/dev/null 2>&1 || {
+		_use_status=$?
 		say_status failed
-		say_message "The node chosen in Basic Settings cannot be read. Choose another there, or set it back to Auto."
+		[ "$_use_status" = 2 ] ||
+			say_message "The node chosen in Basic Settings cannot be read. Choose another there, or set it back to Auto."
 		exit 0
-	fi
+	}
 	if [ "$MODE" = "prepare" ]; then
 		say_status idle
 		exit 0

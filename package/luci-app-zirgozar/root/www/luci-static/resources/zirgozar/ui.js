@@ -5,8 +5,7 @@
  *
  * The frame every page is drawn in, built the way Makhzan builds its own -
  * the same author's other LuCI application - out of Makhzan's stylesheet and
- * Makhzan's pieces: the banner with the logo and the version, a tab bar under
- * it, cards, metrics, buttons, and the footer with the Telegram group. Light
+ * Makhzan's pieces: the banner with the logo and the version, a collapsible sidebar, cards, metrics, buttons, and the footer with the Telegram group. Light
  * and dark follow the LuCI theme until the reader picks one.
  */
 
@@ -16,12 +15,13 @@
 'require ui';
 'require uci';
 'require zirgozar.i18n as i18n';
+'require zirgozar.navigation as navigation';
 
 var _ = i18n.tr;
 
 /* Put on the stylesheet's and the logo's addresses, so a browser holding the
    previous release's copies fetches these. Kept in step with PKG_VERSION. */
-var BUILD = '5.8.12-r2';
+var BUILD = '5.9.19-r2';
 
 var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
@@ -29,25 +29,34 @@ var callState = rpc.declare({ object: 'luci.zirgozar', method: 'state', expect: 
 
 /* Makhzan's icon set, and the few this program needs besides. */
 var ICONS = {
+	menu:     '<path d="M4 6h16M4 12h16M4 18h16"/>',
+	pin:      '<path d="m15 4 5 5-3 1-3 3v4l-3-3-5 5 5-5-3-3h4l3-3z"/>',
+	close:    '<path d="m6 6 12 12M18 6 6 18"/>',
 	home:     '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
 	server:   '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/>',
 	shield:   '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+	lock:     '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
 	users:    '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6 6 0 0 0-3-5.2"/>',
 	wrench:   '<path d="M14.5 4.5a4.5 4.5 0 0 0 5 6.2L11 19.2a2.1 2.1 0 0 1-3-3l8.5-8.5a4.5 4.5 0 0 1-2-3.2z"/>',
-	/* Settings as three sliders: it stays legible at the tab bar's size,
+	/* Settings as three sliders: it stays legible at small sizes,
 	   where the wrench's thin diagonal broke up into a smudge. */
 	sliders:  '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
 	grid:     '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 	download: '<g class="mk-download-arrow"><path d="M12 3v12M7 10l5 5 5-5"/></g><path d="M4 17v4h16v-4"/>',
+	openCorner: '<path d="M20 4H4v16M9 9l11 11m-7 0h7v-7"/>',
 	book:     '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M9 7h6"/>',
 	power:    '<path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
 	cpu:      '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
 	globe:    '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+	search:   '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
 	send:     '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="M10 13 21 3"/>',
 	sun:      '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 	moon:     '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>',
+	monitor:  '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4M8 21h8"/>',
 	refresh:  '<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>',
+	rocket:   '<path d="M12 16 8 12c2-6 6-9 13-9 0 7-3 11-9 13Z"/><circle cx="16" cy="8" r="2"/><path d="m8 12-5 1 4-6 5-1M12 16l-1 5 6-4 1-5M7 17c-1 0-3 1-4 4 3-1 4-3 4-4Z"/>',
 	trash:    '<path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/>',
+	pencil:   '<path d="m4 16-1 5 5-1L20 8l-4-4L4 16zm10-10 4 4"/>',
 	check:    '<path d="M5 12l5 5 9-10"/>',
 	alert:    '<path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/>',
 	pulse:    '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
@@ -75,6 +84,23 @@ function icon(name, cls) {
 	return s;
 }
 
+function iconPaint() {
+	var paint = E('span', { 'class': 'zgz-icon-paint', 'aria-hidden': 'true' });
+	/* Use viewBox coordinates so the reflection aligns across separate paths. */
+	paint.innerHTML = '<svg width="0" height="0" focusable="false" xmlns="http://www.w3.org/2000/svg"><defs>' +
+		'<linearGradient id="zgz-icon-cobalt" gradientUnits="userSpaceOnUse" x1="3" y1="1" x2="20" y2="23">' +
+			'<stop offset="0" class="zgz-icon-light"/><stop offset=".32" class="zgz-icon-mid"/>' +
+			'<stop offset=".41" class="zgz-icon-glint"/><stop offset=".64" class="zgz-icon-mid"/>' +
+			'<stop offset="1" class="zgz-icon-deep"/>' +
+		'</linearGradient>' +
+		'<linearGradient id="zgz-icon-ice" gradientUnits="userSpaceOnUse" x1="3" y1="1" x2="20" y2="23">' +
+			'<stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#f0f7ff"/>' +
+			'<stop offset="1" stop-color="#90ddff"/>' +
+		'</linearGradient>' +
+	'</defs></svg>';
+	return paint;
+}
+
 /* The artwork, transparent, at the height asked for - sixty on the banner, as
    Makhzan's own wordmark is. The banner is dark, so it takes the light
    version; the footer shows whichever suits the page. */
@@ -87,17 +113,26 @@ function logoImg(file, height, cls) {
 	});
 }
 
+var PROJECT_URL = 'https://github.com/dreamboxone/zirgozar';
+
+function projectLogo(cls, images) {
+	var label = _('Download Zirgozar');
+	return E('a', { 'class': 'mk-project-logo ' + (cls || ''), 'href': PROJECT_URL,
+		'target': '_blank', 'rel': 'noopener noreferrer', 'aria-label': label, 'title': label }, images);
+}
+
 /* The browser keeps these files, and LuCI asks for them under its own
    version, not this program's - so after an update a browser went on running
    the old pages against the new router, asking for files the update had
    removed. When the router says another version than the one these pages
    were built for, each file is fetched again past the cache and the page
    reloaded, once. */
-var OWN_FILES = [ 'zirgozar/ui', 'zirgozar/i18n', 'zirgozar/lang_ru', 'zirgozar/lang_zh', 'zirgozar/status', 'zirgozar/qr', 'zirgozar/logfa', 'zirgozar/nodelink', 'zirgozar/presets', 'zirgozar/aetherscan',
+var OWN_FILES = [ 'zirgozar/ui', 'zirgozar/navigation', 'zirgozar/i18n', 'zirgozar/lang_ru', 'zirgozar/lang_zh', 'zirgozar/status', 'zirgozar/connectionchecks', 'zirgozar/qr', 'zirgozar/logfa', 'zirgozar/nodelink', 'zirgozar/presets', 'zirgozar/aetherscan',
 	'view/zirgozar/settings', 'view/zirgozar/nodes', 'view/zirgozar/node', 'view/zirgozar/server', 'view/zirgozar/subscribe', 'view/zirgozar/other',
-	'view/zirgozar/shunt_rule',
+	'view/zirgozar/shunt_rule', 'view/zirgozar/appearance',
 	'view/zirgozar/update', 'view/zirgozar/traffic', 'view/zirgozar/geoview', 'view/zirgozar/acl',
-	'view/zirgozar/log' ];
+	'view/zirgozar/log', 'zirgozar/clients', 'view/zirgozar/users/dashboard', 'view/zirgozar/users/details',
+	'view/zirgozar/users/wifi', 'view/zirgozar/users/firewall', 'view/zirgozar/users/bandwidth' ];
 
 /* The version is not enough on its own: a file replaced on the router without
    a new version - a fix put in place by hand - left the browser with the old
@@ -107,15 +142,16 @@ var OWN_FILES = [ 'zirgozar/ui', 'zirgozar/i18n', 'zirgozar/lang_ru', 'zirgozar/
 
    A known fingerprint changing also reloads once after fetching the files:
    otherwise LuCI keeps already-loaded classes from the previous patch and
-   mixes them with newly loaded views. A first visit only primes the cache. */
+   mixes them with newly loaded views. A first visit can also have cached
+   modules from an earlier patch, before a fingerprint was stored. */
 function freshen(installed, stamp) {
 	var have = String(BUILD).replace(/-(?:r)?(\d+)$/, '-r$1');
 	var want = String(installed || '').replace(/-(?:r)?(\d+)$/, '-r$1');
 	var seen = null;
 	try { seen = window.localStorage.getItem('zirgozar-ui'); } catch (e) {}
 	var older = !!(want && have != want);
-	var changed = !!(stamp && seen && seen != stamp);
-	if (!older && !(stamp && seen != stamp)) return;
+	var changed = !!(stamp && seen != stamp);
+	if (!older && !changed) return;
 	var key = 'zirgozar-freshened-' + want + '-' + (stamp || '');
 	try {
 		if (window.sessionStorage.getItem(key)) return;
@@ -211,6 +247,36 @@ function card(title, ico, colour, body) {
 	]);
 }
 
+function detailsToggle(panel) {
+	panel.hidden = true;
+	var details = btn(_('Details'), 'soft-blue mk-small', function() {
+		panel.hidden = !panel.hidden;
+		details.setAttribute('aria-expanded', String(!panel.hidden));
+		details.lastElementChild.textContent = panel.hidden ? _('Details') : _('Hide details');
+		details.replaceChild(icon(panel.hidden ? 'chevron-down' : 'chevron-up'), details.firstElementChild);
+	}, 'chevron-down');
+	details.setAttribute('aria-expanded', 'false');
+	details.setAttribute('aria-controls', panel.id);
+	return E('div', { 'class': 'zgz-details-toggle' }, details);
+}
+
+function collapseSection(section, id) {
+	var render = section.render;
+	section.render = function() {
+		return Promise.resolve(render.apply(this, arguments)).then(function(node) {
+			var fields = node.querySelector(':scope > .cbi-section-node');
+			if (!fields) return node;
+			var description = node.querySelector(':scope > .cbi-section-descr');
+			var panel = E('div', { 'id': 'zgz-details-' + id });
+			node.insertBefore(detailsToggle(panel), description || fields);
+			node.insertBefore(panel, description || fields);
+			if (description) panel.appendChild(description);
+			panel.appendChild(fields);
+			return node;
+		});
+	};
+}
+
 /* Makhzan's metric: an icon tile, a title, and a big value under it. */
 function metric(id, ico, colour, title, value, onclick) {
 	return E('div', {
@@ -245,13 +311,24 @@ function bytes(n) {
    empty text takes the message away. */
 function note(anchor, text, kind) {
 	if (!anchor || !anchor.parentNode) return;
-	var n = anchor.nextElementSibling;
+	var row = anchor.closest && anchor.closest('.cbi-section-actions') && anchor.closest('tr');
+	var messageRow = row && row.nextElementSibling;
+	if (row && (!messageRow || !messageRow.classList.contains('pwp-node-message'))) {
+		messageRow = E('tr', {'class':'tr pwp-node-message', 'dir':i18n.get() === 'fa' ? 'rtl' : 'ltr'}, [
+			E('td', {'class':'td', 'colspan':row.children.length}, [
+				E('span', {'class':'pwp-note', 'role':'status'})
+			])
+		]);
+		row.parentNode.insertBefore(messageRow, row.nextSibling);
+	}
+	var n = row ? messageRow.querySelector('.pwp-note') : anchor.nextElementSibling;
 	if (!n || !n.classList.contains('pwp-note')) {
 		n = E('span', { 'class': 'pwp-note', 'role': 'status' });
 		anchor.parentNode.insertBefore(n, anchor.nextSibling);
 	}
 	kind = kind || 'info';
 	n.className = 'pwp-note ' + kind;
+	if (messageRow && row) messageRow.hidden = !text;
 	n.textContent = text || '';
 	n.style.display = text ? '' : 'none';
 	window.clearTimeout(n.pwpTimer);
@@ -531,11 +608,83 @@ function matchControlHeight(control, reference) {
 		control.style.setProperty('height', height + 'px', 'important');
 }
 
-function hero(root, version) {
-	var fa = i18n.get() === 'fa';
+function languagePicker() {
+	var current = i18n.get();
+	var names = i18n.languages();
+	var codes = Object.keys(names);
+	var label = _('Language');
+	names.zh = '中文';
 
+	function save(code, control) {
+		if (code === current || control.disabled) return;
+		control.disabled = true;
+		return callAction('set_lang', code).then(function(result) {
+			if (result && result.error) throw new Error(result.error);
+			location.reload();
+		}).catch(function(error) {
+			control.disabled = false;
+			if (control.tagName === 'SELECT') control.value = current;
+			ui.addNotification(null, E('p', {}, error.message));
+		});
+	}
+
+	if (!HTMLElement.prototype.showPopover) {
+		var select = E('select', { 'class': 'mk-language', 'aria-label': label,
+			'change': function(ev) { save(ev.currentTarget.value, ev.currentTarget); }
+		}, codes.map(function(code) {
+			return E('option', { 'value': code, 'lang': code, 'selected': current === code ? '' : null }, names[code]);
+		}));
+		return { trigger: select, elements: [ select ] };
+	}
+
+	var abbreviations = { en: 'EN', fa: 'فا', zh: '中', ru: 'РУ' };
+	var id = 'zgz-language-menu';
+	var trigger = E('button', {
+		'type': 'button', 'class': 'mk-language', 'dir': 'ltr', 'popovertarget': id,
+		'aria-label': label + ' (' + names[current] + ')', 'title': label
+	}, [ icon('globe'), E('span', { 'lang': current }, abbreviations[current]) ]);
+	var menu = E('div', { 'id': id, 'class': 'mk-language-menu', 'popover': 'auto',
+		'role': 'group', 'aria-label': label
+	}, codes.map(function(code) {
+		return E('button', { 'type': 'button', 'class': 'mk-language-option', 'lang': code, 'dir': 'auto',
+			'aria-current': current === code ? 'true' : null,
+			'click': function() {
+				menu.hidePopover();
+				save(code, trigger);
+			}
+		}, names[code]);
+	}));
+
+	function position() {
+		var bounds = trigger.getBoundingClientRect();
+		var viewport = document.documentElement;
+		var width = Math.min(250, viewport.clientWidth - 16);
+		var below = viewport.clientHeight - bounds.bottom - 16;
+		var above = bounds.top - 16;
+		var openAbove = below < 166 && above > below;
+		var start = current === 'fa' ? bounds.right - width : bounds.left;
+		menu.style.width = width + 'px';
+		menu.style.left = Math.max(8, Math.min(start, viewport.clientWidth - width - 8)) + 'px';
+		menu.style.top = openAbove ? 'auto' : bounds.bottom + 8 + 'px';
+		menu.style.bottom = openAbove ? viewport.clientHeight - bounds.top + 8 + 'px' : 'auto';
+		menu.style.maxHeight = Math.max(0, openAbove ? above : below) + 'px';
+	}
+	menu.addEventListener('beforetoggle', function(ev) {
+		if (ev.newState === 'open') {
+			position();
+			window.addEventListener('resize', position);
+			document.addEventListener('scroll', position, true);
+		} else {
+			window.removeEventListener('resize', position);
+			document.removeEventListener('scroll', position, true);
+		}
+	});
+	return { trigger: trigger, elements: [ trigger, menu ] };
+}
+
+function hero(root, version) {
 	function themeBtn(mode, text, ico) {
-		return E('button', { 'type': 'button', 'class': 'mk-btn glass', 'click': function() {
+		return E('button', { 'type': 'button', 'class': 'mk-btn glass', 'aria-label': text, 'title': text, 'click': function() {
 			var dark = mode === 'dark';
 			try { localStorage.setItem('zirgozar-theme', mode); } catch (e) {}
 			root.classList.toggle('mk-follow', mode === 'auto');
@@ -546,9 +695,9 @@ function hero(root, version) {
 			document.body.classList.toggle('pwp-dark', dark);
 			paint();
 			if (root.zgzSyncTheme) root.zgzSyncTheme();
-		} }, [ icon(ico), E('span', {}, text) ]);
+		} }, [ icon(ico) ]);
 	}
-	var auto = themeBtn('auto', _('Follow LuCI theme'), 'sun');
+	var auto = themeBtn('auto', _('Follow LuCI theme'), 'monitor');
 	var light = themeBtn('light', _('Light'), 'sun'), dark = themeBtn('dark', _('Dark'), 'moon');
 	function paint() {
 		[auto, light, dark].forEach(function(button, index) {
@@ -560,24 +709,7 @@ function hero(root, version) {
 	root.zgzPaintTheme = paint;
 	paint();
 
-	var names = i18n.languages();
-	var lang = E('select', {
-		'class': 'mk-btn glass mk-language', 'aria-label': _('Language'),
-		'change': ui.createHandlerFn(null, function(ev) {
-			var select = ev.currentTarget;
-			select.disabled = true;
-			return callAction('set_lang', select.value).then(function(result) {
-				if (result && result.error) throw new Error(result.error);
-				location.reload();
-			}).catch(function(error) {
-				select.disabled = false;
-				select.value = i18n.get();
-				ui.addNotification(null, E('p', {}, error.message));
-			});
-		})
-	}, Object.keys(names).map(function(code) {
-		return E('option', { 'value': code, 'lang': code, 'selected': i18n.get() === code ? '' : null }, names[code]);
-	}));
+	var language = languagePicker();
 
 	var ver = E('span', { 'class': 'mk-version', 'id': 'pwp-version' }, versionText(version || BUILD));
 	var uptime = E('span', { 'class': 'mk-uptime-value', 'id': 'pwp-uptime', 'dir': 'auto' }, '-');
@@ -590,13 +722,13 @@ function hero(root, version) {
 		freshen(st.version, st.ui);
 	}).catch(function() {});
 
-	var heroLogo = E('span', { 'class': 'zgz-hero-logo' }, [
+	var heroLogo = projectLogo('zgz-hero-logo', [
 		logoImg('logo-light.png', 60, 'zgz-logo-inverse'),
 		logoImg('logo.png', 60, 'zgz-logo-normal')
 	]);
 
-	var themes = E('div', { 'class': 'mk-seg', 'role': 'group', 'aria-label': _('Display mode') }, [ auto, light, dark ]);
-	root.zgzSyncHeader = function() { matchControlHeight(lang, themes); };
+	var themes = E('div', { 'class': 'mk-seg mk-theme-switch', 'role': 'group', 'aria-label': _('Display mode') }, [ auto, light, dark ]);
+	root.zgzSyncHeader = function() { matchControlHeight(language.trigger, themes); };
 	return E('div', { 'class': 'mk-hero' }, [
 		E('div', { 'class': 'mk-brand' }, [ E('div', {}, [
 			E('h2', { 'aria-label': 'Zirgozar' }, [ heroLogo, ver ]),
@@ -604,65 +736,165 @@ function hero(root, version) {
 		]) ]),
 		E('div', { 'class': 'mk-row mk-hero-controls' }, [
 			themes,
-			E('div', { 'class': 'mk-language-column' }, [ lang,
+			E('div', { 'class': 'mk-language-column' }, language.elements.concat([
 				E('div', { 'class': 'mk-uptime' }, [ E('span', {}, _('Uptime')), uptime ])
-			])
+			]))
 		])
 	]);
 }
 
-/* Makhzan's tab bar, under the banner, for this program's pages. LuCI's own
-   row of tabs above the page says the same thing and is hidden by the
-   stylesheet, so there is one way between pages and it looks like Makhzan's. */
+/* Navigation shared by all Zirgozar pages. */
 var PAGES = [
 	[ 'settings',  'home',     'Home' ],
-	[ 'nodes',     'server',   'Configs' ],
+	[ 'nodes',     'layers',   'Configs' ],
 	[ 'subscribe', 'rss',      'Subscriptions' ],
 	[ 'other',     'grid',     'Other Settings' ],
+	[ 'appearance','sliders', 'Apearance' ],
 	[ 'update',    'download', 'App Update' ],
 	[ 'traffic',   'shield',   'Rule Manage' ],
 	[ 'geoview',   'globe',    'Geoview' ],
-	[ 'server',    'cpu',      'Server-Side' ],
-	[ 'acl',      'users',    'Access Control' ],
+	[ 'server',    'server',   'Server-Side' ],
+	[ 'acl',      'lock',     'Access Control' ],
+	[ 'users',    'users',    'User Management' ],
 	[ 'log',      'book',     'Runtime Logs' ]
 ];
 
-function tabs() {
-	var colours = { settings: '#3b82f6', nodes: '#8b5cf6', subscribe: '#ea580c', other: '#64748b',
-		update: '#0284c7', traffic: '#16a34a', geoview: '#0d9488', server: '#9333ea', acl: '#db2777', log: '#b45309' };
+/* Cache read-only choice lists across page navigation. Never cache UCI
+   settings or action results; callers supply a configuration revision for
+   lists whose contents depend on saved settings. */
+var infoRequests = {};
+function infoRevision(configs) {
+	var text = JSON.stringify((configs || ['zirgozar']).map(function(config) { return uci.sections(config); }));
+	var hash = 2166136261;
+	for (var i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+	return String(hash >>> 0);
+}
+function loadInfo(key, request, revision) {
+	var storageKey = 'zirgozar.info.v1.' + key;
+	var identity = storageKey + ':' + (revision || '');
+	if (infoRequests[identity]) return infoRequests[identity];
+	try {
+		var saved = JSON.parse(window.sessionStorage.getItem(storageKey) || 'null');
+		if (saved && saved.revision === (revision || '') && Date.now() - saved.time >= 0 && Date.now() - saved.time < 15000)
+			return Promise.resolve(saved.value);
+	} catch (e) {}
+	var pending = Promise.resolve().then(request).then(function(value) {
+		if (value && !value.error) {
+			try { window.sessionStorage.setItem(storageKey, JSON.stringify({time:Date.now(), revision:revision || '', value:value})); } catch (e) {}
+		}
+		return value;
+	}).finally(function() { delete infoRequests[identity]; });
+	infoRequests[identity] = pending;
+	return pending;
+}
+
+function sidebar(root) {
 	var here = (L.env.dispatchpath || [])[3] || 'settings';
-	if (here === 'overview') here = 'settings';
-	if (here === 'node') here = 'nodes';
-	if (here === 'shunt_rule') here = 'traffic';
-	return E('nav', { 'class': 'mk-tabs', 'role': 'tablist' }, PAGES.map(function(p) {
-		return E('a', {
-			'class': 'mk-tab' + (p[0] === here ? ' mk-tab-on' : ''),
-			'style': '--tab-icon-colour:' + colours[p[0]],
-			'role': 'tab',
-			'aria-selected': String(p[0] === here),
-			'href': L.url('admin', 'services', 'zirgozar', p[0])
-		}, [ icon(p[1]), E('span', {}, _(p[2])) ]);
-	}));
+	here = ({ overview: 'settings', node: 'nodes', shunt_rule: 'traffic' })[here] || here;
+	var storageKey = 'zirgozar.sidebar.pinned';
+	var pinned = false;
+	try { pinned = window.localStorage.getItem(storageKey) === '1'; } catch (e) {}
+
+	var pin = E('button', { 'type': 'button', 'class': 'mk-sidebar-button mk-sidebar-pin',
+		'aria-label': _('Pin sidebar'), 'title': _('Pin sidebar') }, icon('pin'));
+	function setPinned(value) {
+		pinned = value;
+		root.classList.toggle('mk-sidebar-pinned', value);
+		pin.setAttribute('aria-pressed', String(value));
+	}
+	setPinned(pinned);
+	pin.addEventListener('click', function() {
+		setPinned(!pinned);
+		try { window.localStorage.setItem(storageKey, pinned ? '1' : '0'); } catch (e) {}
+	});
+
+	var toggle = E('button', { 'type': 'button', 'class': 'mk-sidebar-button mk-sidebar-toggle',
+		'aria-controls': 'zgz-sidebar-panel', 'aria-expanded': 'false', 'aria-label': _('Open menu') }, icon('menu'));
+	var close = E('button', { 'type': 'button', 'class': 'mk-sidebar-button mk-sidebar-close',
+		'aria-label': _('Close menu') }, icon('close'));
+	var backdrop = E('div', { 'class': 'mk-sidebar-backdrop', 'aria-hidden': 'true' });
+	var panel = E('aside', { 'id': 'zgz-sidebar-panel', 'class': 'mk-sidebar-panel' }, [
+		E('div', { 'class': 'mk-sidebar-brand' }, [
+			projectLogo('', [
+				logoImg('logo.png', 29, 'mk-sidebar-logo-dark'),
+				logoImg('logo-light.png', 29, 'mk-sidebar-logo-light')
+			]),
+			E('span', { 'class': 'mk-sidebar-label' }, i18n.get() === 'fa' ? 'زیرگذر' : 'Zirgozar'),
+			pin, close
+		]),
+		E('nav', { 'class': 'mk-sidebar-links', 'aria-label': _('Zirgozar navigation') }, PAGES.map(function(p) {
+			var label = _(p[2]);
+			return E('a', {
+				'class': 'mk-sidebar-link',
+				'aria-current': p[0] === here ? 'page' : null,
+				'aria-label': label,
+				'title': label,
+				'href': L.url('admin', 'services', 'zirgozar', p[0])
+			}, [ icon(p[1]), E('span', { 'class': 'mk-sidebar-label' }, label) ]);
+		}))
+	]);
+	root.zgzRevealMenuLink = function() {
+		if (!root.classList.contains('mk-menu-horizontal')) return;
+		var current = panel.querySelector('[aria-current=page]');
+		if (!current) return;
+		var nav = current.parentElement;
+		if (nav.scrollWidth <= nav.clientWidth) return;
+		var linkBox = current.getBoundingClientRect(), navBox = nav.getBoundingClientRect();
+		nav.scrollLeft += Math.min(0, linkBox.left - navBox.left) + Math.max(0, linkBox.right - navBox.right);
+	};
+	function setOpen(open, restoreFocus) {
+		if (!open && !root.classList.contains('mk-sidebar-open')) return;
+		root.classList.toggle('mk-sidebar-open', open);
+		toggle.setAttribute('aria-expanded', String(open));
+		if (open) window.requestAnimationFrame(function() {
+			if (root.classList.contains('mk-sidebar-open')) close.focus();
+		});
+		else if (restoreFocus) toggle.focus();
+	}
+	root.zgzCloseMenu = function() { setOpen(false, true); };
+	toggle.addEventListener('click', function() { setOpen(true); });
+	close.addEventListener('click', root.zgzCloseMenu);
+	backdrop.addEventListener('click', root.zgzCloseMenu);
+	panel.addEventListener('keydown', function(ev) {
+		if (!root.classList.contains('mk-sidebar-open')) return;
+		if (ev.key === 'Escape') {
+			ev.preventDefault();
+			root.zgzCloseMenu();
+		}
+		if (ev.key === 'Tab') {
+			var lastLink = panel.querySelector('.mk-sidebar-link:last-child');
+			if (ev.shiftKey && ev.target === close) {
+				ev.preventDefault();
+				lastLink.focus();
+			}
+			else if (!ev.shiftKey && ev.target === lastLink) {
+				ev.preventDefault();
+				close.focus();
+			}
+		}
+	});
+	return E('div', { 'class': 'mk-sidebar' }, [toggle, backdrop, panel]);
 }
 
 function footer() {
 	return E('div', { 'class': 'mk-footer' }, [
-		logoImg('logo.png', 26, 'mk-logo-dark'),
-		logoImg('logo-light.png', 26, 'mk-logo-light'),
+		projectLogo('', [
+			logoImg('logo.png', 26, 'mk-logo-dark'),
+			logoImg('logo-light.png', 26, 'mk-logo-light')
+		]),
 		E('div', {}, 'Zirgozar · Copyright © 2026 dreamboxone · GNU AGPLv3 · ' + _('No warranty')),
 		E('a', { 'href': 'https://t.me/routekernel1', 'target': '_blank', 'rel': 'noopener noreferrer', 'class': 'mk-link' },
 			[ icon('send'), 'Telegram · t.me/routekernel1' ]),
 		/* The AGPL asks that people using this over a network can get its
 		   source. This is where it is. */
-		E('a', { 'href': 'https://github.com/dreamboxone/zirgozar', 'target': '_blank', 'rel': 'noopener noreferrer', 'class': 'mk-link' },
+		E('a', { 'href': PROJECT_URL, 'target': '_blank', 'rel': 'noopener noreferrer', 'class': 'mk-link' },
 			[ icon('code'), _('Source code') ])
 	]);
 }
 
 /* page(children, { version: '1.1.0' })
 
-   Everything a view returns goes in here: Makhzan's root, banner, tab bar
-   and footer around it. The right-to-left box for Persian is i18n's, inside
+   The shared shell places the sidebar next to the banner, view and footer. The right-to-left box for Persian is i18n's, inside
    this one. */
 function optionHelp(root) {
 	var active = null, connected = false;
@@ -673,6 +905,34 @@ function optionHelp(root) {
 		active = null;
 	}
 	function enhance(scope) {
+		scope.querySelectorAll('input.cbi-input-password, input[type="password"]').forEach(function(input) {
+			if (input.hasAttribute('data-zgz-secret')) return;
+			var button = input.nextElementSibling;
+			if (button && (!button.matches('button.cbi-button-neutral') || !/^[*∗]$/.test(button.textContent.trim())))
+				button = null;
+			input.setAttribute('data-zgz-secret', '');
+			input.type = 'password';
+			var toggle = E('button', { 'class': 'zgz-secret-toggle', 'type': 'button' });
+			function paint() {
+				var visible = input.type === 'text';
+				var label = visible ? _('Hide value') : _('Show value');
+				toggle.title = label;
+				toggle.setAttribute('aria-label', label);
+				toggle.setAttribute('aria-pressed', String(visible));
+				toggle.replaceChildren(icon(visible ? 'eye' : 'eye-off'));
+			}
+			toggle.addEventListener('click', function() {
+				input.type = input.type === 'password' ? 'text' : 'password';
+				paint();
+			});
+			paint();
+			if (button) button.replaceWith(toggle);
+			else {
+				var group = E('span', { 'class': 'zgz-secret-group' });
+				input.replaceWith(group);
+				group.append(input, toggle);
+			}
+		});
 		scope.querySelectorAll('.cbi-value-description').forEach(function(desc) {
 			if (desc.closest('.zgz-help') || !desc.textContent.trim()) return;
 			var row = desc.closest('.cbi-value, .zgz-routing-control');
@@ -747,21 +1007,61 @@ function optionHelp(root) {
 	window.addEventListener('resize', close);
 }
 
+var sharedFrame = null, sharedContent = null;
+var menuLayoutKey = 'zirgozar.menu.layout';
+var menuLayout = 'vertical';
+try {
+	if (window.localStorage.getItem(menuLayoutKey) === 'horizontal') menuLayout = 'horizontal';
+} catch (e) {}
+
+function setMenuLayout(layout) {
+	if (layout !== 'horizontal' && layout !== 'vertical') return;
+	menuLayout = layout;
+	try { window.localStorage.setItem(menuLayoutKey, layout); } catch (e) {}
+	if (sharedFrame) {
+		sharedFrame.zgzCloseMenu();
+		sharedFrame.zgzPlaceMenu();
+		sharedFrame.zgzRevealMenuLink();
+	}
+}
+
 function page(children, opts) {
+	function scrollToSection() {
+		var id = window.location.hash.slice(1);
+		if (!/^(?:zgz-connection-check-settings|cbi-zirgozar-config-(?:node|stats_enabled)|pwp-cores)$/.test(id)) return;
+		window.requestAnimationFrame(function() {
+			var section = document.getElementById(id);
+			if (section) section.scrollIntoView({ block: 'start' });
+		});
+	}
+	if (sharedFrame && sharedFrame.isConnected && sharedContent) {
+		sharedFrame.zgzCloseMenu();
+		var content = E('div', {'class':'zgz-page-content'}, i18n.page(children));
+		sharedContent.replaceWith(content);
+		sharedContent = content;
+		optionHelp(content);
+		scrollToSection();
+		return sharedFrame;
+	}
 	opts = opts || {};
 	var fa = i18n.get() === 'fa';
 	/* Kept out of sight until its stylesheet has arrived. Drawn before, it is
 	   a page of full-size icons and bare text for a moment, which reads as
 	   broken rather than as loading. A stylesheet that never comes still lets
 	   the page be seen after a second and a half. */
-	var root = E('div', { 'class': 'mk', 'lang': i18n.get(), 'dir': fa ? 'rtl' : 'ltr', 'style': 'visibility:hidden' });
-	function show() { root.style.visibility = ''; }
+	var root = E('div', { 'class': 'mk mk-page-shell', 'lang': i18n.get(), 'dir': fa ? 'rtl' : 'ltr', 'style': 'visibility:hidden' });
+	function show() {
+		if (root.style.visibility === 'hidden') scrollToSection();
+		root.style.visibility = '';
+		if (root.zgzRevealMenuLink) root.zgzRevealMenuLink();
+	}
 	root.appendChild(E('link', {
 		'rel': 'stylesheet',
 		'href': L.resource('zirgozar/theme.css') + '?v=' + BUILD,
 		'load': show,
 		'error': show
 	}));
+	root.appendChild(iconPaint());
 	window.setTimeout(show, 1500);
 	var dark = themeMode() === 'dark';
 	if (dark) root.classList.add('mk-dark');
@@ -770,12 +1070,20 @@ function page(children, opts) {
 	document.body.classList.toggle('pwp-dark', dark);
 	document.body.classList.toggle('pwp-fa', fa);
 	document.body.classList.add('pwp-active');
-	root.appendChild(hero(root, opts.version));
-	root.appendChild(tabs());
-	root.appendChild(i18n.page(children));
-	root.appendChild(footer());
+	sharedContent = E('div', {'class':'zgz-page-content'}, i18n.page(children));
+	var menu = sidebar(root);
+	var main = E('div', { 'class': 'mk-page-main' }, [hero(root, opts.version), sharedContent, footer()]);
+	root.appendChild(main);
+	root.zgzPlaceMenu = function() {
+		var horizontal = menuLayout === 'horizontal';
+		root.classList.toggle('mk-menu-horizontal', horizontal);
+		if (horizontal) main.insertBefore(menu, sharedContent);
+		else root.insertBefore(menu, main);
+	};
+	root.zgzPlaceMenu();
 	root.zgzSyncTheme = followTheme(root);
-	optionHelp(root);
+	optionHelp(sharedContent);
+	sharedFrame = root;
 	window.setTimeout(root.zgzSyncTheme, 0);
 	return root;
 }
@@ -955,6 +1263,10 @@ function listOf(s) {
 }
 
 return baseclass.extend({
+	mount: navigation.mount,
+	navigate: navigation.navigate,
+	loadInfo: loadInfo,
+	infoRevision: infoRevision,
 	installNotice: installNotice,
 	installButtons: installButtons,
 	installsIn: installsIn,
@@ -968,6 +1280,8 @@ return baseclass.extend({
 	copyBtn: copyBtn,
 	copyText: copyText,
 	card: card,
+	detailsToggle: detailsToggle,
+	collapseSection: collapseSection,
 	metric: metric,
 	bytes: bytes,
 	ms: ms,
@@ -976,5 +1290,7 @@ return baseclass.extend({
 	uptimeTicker: uptimeTicker,
 	note: note,
 	sortable: sortable,
+	getMenuLayout: function() { return menuLayout; },
+	setMenuLayout: setMenuLayout,
 	page: page
 });

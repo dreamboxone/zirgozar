@@ -96,8 +96,10 @@ check() {
 }
 
 cleanup() {
-	trap - EXIT INT TERM
-	[ "${IKE:-0}" != 1 ] || ikev2config stop "$NODE" "$DEV" >/dev/null 2>&1 || true
+	trap - EXIT INT TERM USR1
+	if [ "${IKE:-0}" = 1 ]; then
+		stop_session || warn 'IKEv2: could not confirm that the previous session was removed'
+	fi
 	if [ "${ROUTES:-0}" = 1 ]; then
 		ip -4 rule del pref "$TABLE" oif "$DEV" lookup "$TABLE" 2>/dev/null || true
 		ip -4 route flush table "$TABLE" 2>/dev/null || true
@@ -134,6 +136,75 @@ established() {
 	return 1
 }
 
+stop_session() {
+	local attempt=0 sas
+	bounded 10 ucode "$ZGZ_LIB/zgz-ikev2config" stop "$NODE" "$DEV" >/dev/null 2>&1 || return 1
+	while [ "$attempt" -lt 3 ]; do
+		sas="$(bounded 3 swanctl --list-sas --ike "$(conn)" --raw 2>/dev/null)" || return 1
+		case "$sas" in *state=*) ;; *) return 0 ;; esac
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	return 1
+}
+
+# Restart just the supervised bridge. Wait for a different worker to have
+# finished configuring its CHILD_SA and routes before the caller probes it.
+reconnect() {
+	local old new attempt=0
+	old="$(cat "$STATE/ready" 2>/dev/null)" || return 1
+	case "$old" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$(cat "$STATE/pid" 2>/dev/null)" = "$old" ] || return 1
+	[ -r "/proc/$old/cmdline" ] &&
+		tr '\000' '\n' < "/proc/$old/cmdline" | grep -Fxq "$ZGZ_LIB/zgz-ikev2" || return 1
+	kill -USR1 "$old" || return 1
+	while [ "$attempt" -lt 55 ]; do
+		new="$(cat "$STATE/ready" 2>/dev/null)" || new=''
+		if [ -n "$new" ] && [ "$new" != "$old" ] && [ "$(cat "$STATE/pid" 2>/dev/null)" = "$new" ] &&
+		   established; then
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	return 1
+}
+
+received_packets() {
+	cat "/sys/class/net/$DEV/statistics/rx_packets" 2>/dev/null
+}
+
+probe_traffic() {
+	local before after
+	before="$(received_packets)" || return 1
+	"$ZGZ_LIB/zgz-test" live >/dev/null 2>&1 || return 1
+	after="$(received_packets)" || return 1
+	[ "$after" -gt "$before" ] 2>/dev/null
+}
+
+verify_traffic() {
+	local message='IKEv2 is connected, but the server is not responding.'
+	if ! probe_traffic; then
+		log 'IKEv2: connectivity check failed; renewing only the IPsec session'
+		say_status starting
+		if ! reconnect; then
+			[ -s "$ZGZ_MESSAGE" ] || say_message 'IKEv2 did not connect. The Runtime Logs page says how far it got.'
+			say_status failed
+			log 'IKEv2: failed to renew the IPsec session'
+			return 1
+		fi
+		if ! probe_traffic; then
+			say_message "$message"
+			say_status failed
+			log 'IKEv2: connectivity check failed after session renewal'
+			return 1
+		fi
+		log 'IKEv2: traffic recovered on the new session'
+	fi
+	[ "$(cat "$ZGZ_MESSAGE" 2>/dev/null)" != "$message" ] || clear_message
+	say_status ready
+}
+
 connect() {
 	ensure_dependencies
 	check
@@ -146,14 +217,13 @@ connect() {
 	[ ! -d "$STATE" ] || [ -f "$STATE/pid" ] || sleep 2
 	if [ -d "$STATE" ] || [ -n "$(ip -4 route show table "$TABLE" 2>/dev/null)" ]; then
 		alive && fail 'The IKEv2 routing table is already in use.'
-		[ ! -S /var/run/charon.vici ] || ikev2config stop "$NODE" "$DEV" >/dev/null 2>&1 || true
 		ip -4 rule del pref "$TABLE" oif "$DEV" lookup "$TABLE" 2>/dev/null || true
 		ip -4 route flush table "$TABLE" 2>/dev/null || true
 		ip -6 rule del pref "$TABLE" oif "$DEV" lookup "$TABLE" 2>/dev/null || true
 		ip -6 route flush table "$TABLE" 2>/dev/null || true
 		ip -4 addr flush dev "$DEV" 2>/dev/null || true
 		rm -rf "$STATE"
-		log "IKEv2: cleared what an earlier connection left behind"
+		log "IKEv2: removed the previous worker's local routes"
 	fi
 	umask 077
 	# Taken in one step: of two runs starting together, one makes the
@@ -200,6 +270,7 @@ connect() {
 		/etc/init.d/swanctl start >/dev/null 2>&1 || true
 	fi
 	wait_ipsec || fail 'The IPsec service did not start.'
+	stop_session || fail 'IKEv2 could not remove the previous session. Check Runtime Logs.'
 	IKE=1
 	ikev2config load "$NODE" "$DEV" "$_ip" "$_src" > "$STATE/log" 2>&1 || {
 		tail -5 "$STATE/log" >&2
@@ -252,22 +323,31 @@ case "$MODE" in
 	prepare) ensure_dependencies; check ;;
 	run)
 		trap cleanup EXIT
-		trap 'exit 1' INT TERM
+		trap 'exit 1' INT TERM USR1
 		connect
+		printf '%s\n' "$$" > "$STATE/ready"
 		# procd starts the whole connection again when the server drops it,
 		# dead peer detection gives up on it, or the address is gone.
 		while established && ip -4 addr show dev "$DEV" 2>/dev/null | grep -q 'inet '; do
-			sleep 10
+			sleep 10 &
+			wait "$!" || true
 		done
 		log "IKEv2: the connection was lost"
 		exit 1 ;;
+	verify) verify_traffic ;;
 	test)
 		KIND="${2:-url}"
 		case "$KIND" in tcp|url) : ;; *) exit 1 ;; esac
 		# One account measured at a time, L2TP and PPP ones included: each
 		# pauses the router's own traffic going into the tunnel while it
 		# connects.
-		mkdir "$ZGZ_RUN/.l2tp-test-lock" 2>/dev/null || { echo -2; exit 1; }
+		lock_wait=0
+		[ "${ZGZ_IKEV2_WAIT_FOR_TEST:-0}" != 1 ] || lock_wait=20
+		while ! mkdir "$ZGZ_RUN/.l2tp-test-lock" 2>/dev/null; do
+			[ "$lock_wait" -gt 0 ] || { echo -2; exit 1; }
+			sleep 1
+			lock_wait=$((lock_wait - 1))
+		done
 		TEST_LOCK=1
 		DEV=zgzikev2t; TABLE=19017; STATE="$ZGZ_RUN/ikev2-test"
 		TEST_IN="$ZGZ_RUN/ikev2-test.$$"
@@ -290,5 +370,5 @@ case "$MODE" in
 		fi
 		connect
 		measure ;;
-	*) echo 'usage: zgz-ikev2 check|prepare|run|test tcp|url' >&2; exit 1 ;;
+	*) echo 'usage: zgz-ikev2 check|prepare|run|verify|test tcp|url' >&2; exit 1 ;;
 esac

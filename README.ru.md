@@ -23,51 +23,55 @@
 
 <p dir="ltr" align="left">1. <strong>Поддерживаемые ядра</strong></p>
 
-<table dir="ltr" width="100%">
+<table dir="ltr">
   <tr>
     <td dir="ltr"><a href="https://github.com/Leadaxe/sing-box-lx">Sing-Box-LX</a></td>
     <td dir="ltr"><a href="https://github.com/SagerNet/sing-box">Sing-Box</a></td>
     <td dir="ltr"><a href="https://github.com/patterniha/Xray-core">Xray (Patterniha)</a></td>
     <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
-    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
-    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
   </tr>
   <tr>
+    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
+    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
     <td dir="ltr"><a href="https://github.com/OpenVPN/openvpn">OpenVPN</a></td>
     <td dir="ltr"><a href="https://github.com/CluvexStudio/Aether">Aether</a></td>
+  </tr>
+  <tr>
+    <td dir="ltr">&nbsp;</td>
     <td dir="ltr"><a href="https://github.com/haproxy/haproxy">HAProxy</a></td>
     <td dir="ltr"><a href="https://github.com/shadowsocks/shadowsocks-rust">ss-rust</a></td>
     <td dir="ltr"><a href="https://github.com/MetaCubeX/mihomo">Mihomo</a></td>
-    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
 <p dir="ltr" align="left">2. <strong>Поддерживаемые протоколы и типы конфигураций</strong></p>
 
-<table dir="ltr" width="100%">
+<table dir="ltr">
   <tr>
     <td dir="ltr">WIREGUARD</td>
     <td dir="ltr">TROJAN</td>
     <td dir="ltr">VMESS</td>
     <td dir="ltr">VLESS</td>
-    <td dir="ltr">AnyTLS</td>
   </tr>
   <tr>
+    <td dir="ltr">AnyTLS</td>
     <td dir="ltr">IKEv2</td>
     <td dir="ltr">OpenVPN</td>
     <td dir="ltr">AMNEZIAWG (все версии)</td>
-    <td dir="ltr">ShadowQUIC</td>
-    <td dir="ltr">MASQUE</td>
   </tr>
   <tr>
+    <td dir="ltr">ShadowQUIC</td>
+    <td dir="ltr">MASQUE</td>
     <td dir="ltr">SSR</td>
     <td dir="ltr">Aether</td>
+  </tr>
+  <tr>
     <td dir="ltr">TUIC</td>
     <td dir="ltr">HYSTERIA1,2</td>
     <td dir="ltr">HTTP</td>
+    <td dir="ltr">Socks</td>
   </tr>
   <tr>
-    <td dir="ltr">Socks</td>
     <td dir="ltr">TailScale</td>
     <td dir="ltr">OpenConnect</td>
     <td dir="ltr">NaiveProxy</td>
@@ -78,14 +82,18 @@
     <td dir="ltr">SSH</td>
     <td dir="ltr">L2TP</td>
     <td dir="ltr">SSTP</td>
-    <td dir="ltr">PPTP</td>
   </tr>
   <tr>
+    <td dir="ltr">PPTP</td>
     <td dir="ltr">ShadowSocks</td>
     <td dir="ltr">Balancing</td>
     <td dir="ltr">Shunt</td>
+  </tr>
+  <tr>
     <td dir="ltr">Пользовательская конфигурация</td>
     <td dir="ltr">MIERU</td>
+    <td dir="ltr">&nbsp;</td>
+    <td dir="ltr">&nbsp;</td>
   </tr>
 </table>
 
@@ -229,7 +237,7 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 После установки главный переключатель выключен: туннель сам не запускается.
 
-**DNS:** требуется `dnsmasq-full`. Установщик зависимостей заменяет обычный dnsmasq с сохранением DNS/DHCP. apk делает это одной транзакцией; opkg сначала скачивает необходимые файлы и пакет для автономного отката, а при неудаче восстанавливает обычный dnsmasq. Новая установка через opkg может потребовать предварительной ручной замены; команды и откат приведены в [примере на персидском](docs/guide.fa.md). Встроенное обновление выполняет подготовку автоматически.
+**DNS:** требуется `dnsmasq-full`. Установщик зависимостей заменяет обычный dnsmasq с сохранением DNS/DHCP. apk делает это одной транзакцией; opkg сначала скачивает необходимые файлы и пакет для автономного отката, а при неудаче восстанавливает обычный dnsmasq. Новая установка через opkg может потребовать предварительной ручной замены; команды и откат приведены в [примере на персидском](README.md#-۲-نصب). Встроенное обновление выполняет подготовку автоматически.
 
 **Зависимости и ошибки репозиториев.** Проверка Router requirements только показывает состояние; установка пакетов и замена DNS выполняются действием установки. L2TP, PPTP, SSTP, IKEv2 и OpenVPN могут требовать отдельные пакеты или модули ядра. В APK недоступность одного репозитория не блокирует доступные пакеты из исправных индексов, если нет устаревших индексов, ошибок подписи или сертификата. Проверки зависимостей и совместимости сохраняются. Это также относится к OpenVPN, HAProxy, xz и подготовке DNS при обновлении.
 
@@ -485,7 +493,7 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 
 **Traffic history:** `stats_flush_minutes=5` — период записи во flash; незаписанное теряется при отключении питания. Forget all recorded traffic обнуляет историю. **Set router clock** устанавливает иранское время; неверные часы мешают TLS.
 
-**LED color:** по умолчанию выключено, нужны три согласованных независимо регулируемых RGB-канала. Проверка URL каждые 15 секунд: <200 ms зелёный, 200–299 жёлтый, 300–499 оранжевый, ≥500 красный; сбой/отключение гасит индикатор. Три границы редактируются, постоянный свет/мигание зависит от оборудования. Отключение возвращает настройки OpenWrt.
+**LED color** находится на странице «Внешний вид». Для совместимого RGB-индикатора можно добавить правила с диапазоном задержки URL-теста, цветом и режимом постоянного света или мигания. Частота мигания настраивается. Границы входят в диапазон, правила не могут пересекаться. Если подходящего правила нет или тест не удался, индикатор горит красным. Отключение функции возвращает настройки OpenWrt.
 
 ### ⬆️ 4.5 App Update — обновления
 
@@ -511,7 +519,7 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 
 | Настройка / ключ | Значение и назначение |
 |---|---|
-| GeoIP / Geosite URL | `geoip_url`, `geosite_url`; Chocolate4U (IR), также lite, Loyalsoldier, MetaCubeX, runetfreedom. |
+| GeoIP / Geosite URL | `geoip_url`, `geosite_url`; FDeghy (IR), также lite, Loyalsoldier, MetaCubeX, runetfreedom. |
 | Location / `geo_dir` | `/etc/zirgozar/geo`; полные файлы около 17 MB и 8 MB, можно USB/lite. |
 | Auto Update / `geo_update_week_mode` | Disable; день/неделя/Loop. После загрузки работающий туннель перезапускается. |
 | Time / Interval | `geo_update_time_mode=0:00`, `geo_update_interval_mode=2` часа. |
@@ -527,7 +535,7 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 | Block advertising / `block_ads` | Выключено, список `category-ads-all`. |
 | Block BitTorrent / `block_torrent` | Выключено. |
 | Refuse QUIC / `block_quic` | Выключено; помогает перейти на TCP при проблемном UDP. |
-| Rebind exceptions / `rebind_domain` | Иранские банки/службы и другие разрешённые имена с частными адресами, включая поддомены. |
+| Rebind exceptions / `rebind_domain` | Выпадающий список встроенных и пользовательских доменов. Удалять можно пользовательские записи. Исключения распространяются на поддомены. |
 | Direct IP List / `direct_ip` | Прямые адреса в обход ядра. |
 | Direct domains / `direct_domain` | Имя с поддоменами, также `full:`, `regexp:`, `keyword:`. |
 
@@ -580,7 +588,6 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 | `test_timeout` | 6 секунд на полный запрос. |
 | `fresh_seconds` | Повторно использовать измерение моложе 3600 секунд. |
 | `https_probe` | Небольшой файл GitHub для проверки HTTPS. |
-| `rebind_seeded` | `1`: исходные исключения добавлены один раз и не восстанавливаются поверх изменений. |
 | `subs_scheduled` | `1`: подписки переведены на независимые расписания. |
 
 Ручные узлы и подписки имеют стабильные ID `n…` / `s…`, поэтому перестановка/удаление не меняет другие ссылки. Для обновления с 1.0.x: вместо `stats_flush_seconds` используйте `stats_flush_minutes`, `ir_dns` заменён Direct DNS, `autostart` — главным переключателем. Стандартная подписка сохраняет 15-минутное обновление, остальные — своё расписание.
@@ -648,11 +655,9 @@ GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [L
 
 ## 🙏 10. Благодарности
 
-Благодарим авторов и разработчиков всех ядер, которые поддерживает Zirgozar.
-
 Благодарим **Tuhin Garai (nightcodex7)** за разработку и публикацию [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Раздел управления пользователями Zirgozar основан на этом проекте с лицензией Apache-2.0.
 
-Стандартный бесплатный публичный список **TOP 100** поддерживается [@Raydikalx](https://t.me/raydikalx). Иранские данные — [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
+Спасибо [patterniha](https://github.com/patterniha) за [Xray-core](https://github.com/patterniha/Xray-core) и [PattN](https://github.com/patterniha/PattN), благодаря которым поддерживаются ядро и параметры ссылок. Подписка по умолчанию использует [Patterniha-F](https://github.com/patterniha/Free-Configs). Спасибо [@Raydikalx](https://t.me/raydikalx) за поддержку публичного списка **TOP 100**, который включался в предыдущие версии. Иранские данные — [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), форк проекта [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
 
 ## 💚 11. Поддержать проект
 
@@ -664,5 +669,3 @@ GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [L
 
 > [!WARNING]
 > Адрес предназначен только для USDT в сети BEP20 (BSC). Другая валюта или USDT в другой сети будут потеряны.
-
-[Канал в Telegram](https://t.me/routekernel1) · [Канал на YouTube](https://www.youtube.com/@routekernel)

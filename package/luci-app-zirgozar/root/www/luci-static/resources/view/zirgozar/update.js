@@ -58,52 +58,44 @@ function verChip(text, tone) {
 	return c;
 }
 
-function verState(node) {
-	return E('span', { 'style': 'display:inline-flex;align-items:center;min-width:118px' }, node || '');
-}
-
 /* What a button said, kept by row. The rows are drawn afresh every few
    seconds, and a message put beside a button would go with it - so it is
    kept here and drawn again under its row each time. */
 var notes = {};
 
-/* How far the running download has got, for the row it belongs to. */
-var progressKey = '', progressPct = -1, progressJob = '';
-var progressPhase = '', phaseJob = '';
-
-function downloadText(name) {
-	var key = 'Downloading %s:', text = _(key);
-	if (i18n.get() === 'fa' && text === key) text = 'در حال دانلود %s:';
-	name = String(name).trim().replace(/^(?:Installing|Updating)\s+/i, '').replace(/^xray$/i, 'Xray');
-	return text.format(name === 'Zirgozar' && i18n.get() === 'fa' ? 'زیرگذر' : ltr(name));
-}
-
-function appProgressText(phase) {
-	if (phase == 'downloading') return downloadText('Zirgozar');
-	if (phase == 'installing') return jobName('Updating Zirgozar');
-	if (phase == 'restarting') return _('Restarting services…');
-	if (phase == 'finalizing') return _('Finishing update…');
-	return _('Updating Zirgozar');
+function updateFailure(kind, content, state) {
+	var details = E('details', { 'class': 'zgz-update-details', 'toggle': function(ev) {
+		state.open = ev.currentTarget.open;
+	} }, [ E('summary', {}, _('More')), E('div', {}, content) ]);
+	if (state.open) details.open = true;
+	return E('div', { 'class': 'pwp-note zgz-update-failure ' + kind, 'dir': i18n.dir() }, [
+		E('span', {}, _('Update was not completed.')),
+		' ', details
+	]);
 }
 
 function noteFor(key) {
 	var n = key && notes[key];
-	var active = key && key == progressKey && progressJob;
-	if (active && (!n || n.kind == 'info'))
-		n = { text: key == 'app' ? appProgressText(progressPhase) :
-			(progressPhase == 'installing' ? jobName(progressJob) : downloadText(progressJob.replace(/^Installing /, ''))), kind: 'info' };
-	var going = key && key == progressKey && progressPct >= 0;
-	/* A download keeps its note while it runs, however long it takes. */
-	if (n && going && n.until) n.until = Date.now() + 15000;
 	if (!n || (n.until && Date.now() > n.until)) return '';
-	return E('div', { 'class': 'pwp-note ' + n.kind, 'style': 'margin:0;display:flex;gap:6px;align-items:center', 'dir': i18n.dir() },
-		going && n.kind == 'info' ? [ E('span', {}, n.text), E('bdi', { 'dir': 'ltr' }, progressPct + '%') ] : n.text);
+	var content = n.text;
+	if (n.logLink)
+		content = [ E('span', {}, n.text), E('a', {
+			'href': L.url('admin', 'services', 'zirgozar', 'log'),
+			'style': 'text-decoration:underline'
+		}, _('View log')) ];
+	if (key !== 'deps' && (n.kind === 'error' || n.kind === 'warn'))
+		return updateFailure(n.kind, content, n);
+	return E('div', { 'class': 'pwp-note ' + n.kind, 'style': 'margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center', 'dir': i18n.dir() },
+		content);
 }
 
-function say(key, text, kind) {
+function say(key, text, kind, logLink) {
 	kind = kind || 'info';
-	notes[key] = { text: text, kind: kind,
-	               until: (kind == 'warn' || kind == 'error') ? 0 : Date.now() + 15000 };
+	if (text)
+		notes[key] = { text: text, kind: kind, logLink: logLink,
+		               until: (kind == 'warn' || kind == 'error') ? 0 : Date.now() + 15000 };
+	else
+		delete notes[key];
 	var box = document.querySelector('[data-note="' + key + '"]');
 	if (box) {
 		while (box.firstChild) box.removeChild(box.firstChild);
@@ -114,7 +106,7 @@ function say(key, text, kind) {
 
 function row(label, value, action, key) {
 	return E('div', {
-		'class': key && key.indexOf('core:') === 0 ? 'pwp-core-update-row' : '',
+		'class': key && (key === 'app' || key.indexOf('core:') === 0) ? 'pwp-core-update-row' : '',
 		'style': 'display:flex;gap:12px;align-items:center;padding:10px 0;flex-wrap:wrap;' +
 		         'border-bottom:1px solid var(--line)'
 	}, [
@@ -139,16 +131,19 @@ function restarting(e) {
    router's own word for it is its job; until that is first seen, the press
    itself stands for it. */
 var actAsked = 0, actKey = '';
+var reinstallKey = '', reinstallUntil = 0;
 /* Versions chosen in the lists, kept across redraws. */
 var xrayPicked = '';
 var lxPicked = '';
 
 function working(d) {
-	return !!(d && d.job && d.job.indexOf(CHECK_JOB) !== 0) || (actAsked && Date.now() - actAsked < 8000);
+	return !!(d && d.job) || checking(d) || (actAsked && Date.now() - actAsked < 8000);
 }
 
 /* The row a running job belongs to. */
 function jobKey(j) {
+	if (j == 'Installing all cores') return 'cores-install-all';
+	if (j == 'Updating all cores') return 'cores-update-all';
 	var m = /^Installing (.+)$/.exec(j || '');
 	if (m) return m[1] == 'dependencies' ? 'deps' : 'core:' + m[1];
 	if (j == 'Updating Zirgozar') return 'app';
@@ -156,11 +151,12 @@ function jobKey(j) {
 }
 
 function holdButtons(key) {
-	document.querySelectorAll('button.zgz-act').forEach(function(b) {
+	document.querySelectorAll('button.zgz-act, button.zgz-check').forEach(function(b) {
 		b.disabled = true;
 		b.zgzBusy = true;
 		if (b.dataset.key == key && b.dataset.icon != 'trash') b.classList.add('mk-running');
 	});
+	document.querySelectorAll('.pwp-vsel').forEach(function(sel) { sel.disabled = true; });
 }
 
 /* A button that starts something; drawn off while anything is running. */
@@ -177,21 +173,42 @@ function actBtn(text, tone, key, fn, ico, d) {
 	return b;
 }
 
+function downloadProgress(d) {
+	if (!d.job) return -1;
+	if (d.job === 'Updating Zirgozar' && /^(installing|restarting|finalizing)$/.test(d.self_phase)) return 100;
+	return typeof d.progress === 'number' && d.progress >= 0 ? Math.min(d.progress, 100) : -1;
+}
+
+function installBtn(text, tone, key, fn, d, pct, ico) {
+	var b = actBtn(text, tone + ' mk-small', key, fn, ico || 'download', d);
+	if (!d.job && key === reinstallKey && Date.now() < reinstallUntil) {
+		pct = 100;
+		b.disabled = true;
+	} else if (jobKey(d.job) !== key || pct < 0) return b;
+	var label = pct + (i18n.get() === 'fa' ? '٪' : '%');
+	b.classList.add('zgz-install-progress');
+	b.style.setProperty('--zgz-install-progress', pct + '%');
+	b.lastElementChild.style.direction = 'ltr';
+	b.lastElementChild.textContent = label;
+	b.setAttribute('aria-label', text + ' ' + label);
+	return b;
+}
+
 function act(key, name, arg, note) {
 	actAsked = Date.now();
-	actKey = key;
-	phaseJob = ''; progressPhase = '';
+	actKey = name === 'core_remove' ? '' : key;
+	reinstallKey = name === 'core_install' && /@reinstall$/.test(arg) ? key : '';
+	reinstallUntil = 0;
 	if (key == 'deps') lastDeps = '';
-	holdButtons(key);
+	say(key, '');
+	holdButtons(actKey);
 	return callAction(name, arg || '').then(function(r) {
 		if (r && r.error) { actAsked = 0; say(key, _(r.error), 'error'); }
 		else if (note) say(key, note, 'info');
 		/* A removal is done by the time the answer comes. */
 		if (name == 'core_remove') actAsked = 0;
 	}).catch(function(e) {
-		if (restarting(e))
-			say(key, name == 'app_update' ? note : _('The router’s services are restarting. Try again in a few seconds.'), 'info');
-		else {
+		if (name != 'app_update' || !restarting(e)) {
 			actAsked = 0;
 			say(key, String(e && e.message || e), 'error');
 		}
@@ -204,6 +221,7 @@ function act(key, name, arg, note) {
    and the job may not have begun yet when the next drawing comes. */
 var CHECK_JOB = 'Checking for new versions';
 var checkAsked = 0, checkKey = '';
+var checkedCores = {};
 var refreshNow = function() {};
 var quickRefresh = 0;
 
@@ -220,13 +238,14 @@ function checkUpdate(key) {
 	return function() {
 		checkAsked = Date.now();
 		checkKey = key;
+		holdButtons(key);
 		lastCore = '';
 		say(key, '', 'info');
 		return callAction('cores_latest', key === 'app' ? 'zirgozar' : key.replace(/^core:/, '')).then(function(r) {
 			if (r && r.error) {
 				checkAsked = 0;
 				say(key, _(r.error), 'error');
-			}
+			} else if (key !== 'app') checkedCores[key] = true;
 		}).catch(function(e) {
 			checkAsked = 0;
 			say(key, String(e && e.message || e), 'error');
@@ -234,13 +253,43 @@ function checkUpdate(key) {
 	};
 }
 
-function checkBtn(tone, key, busy, label) {
+function checkBtn(tone, key, busy, label, d) {
 	var b = pui.btn(label || _('Check'), tone + ' mk-small', checkUpdate(key), 'refresh');
+	b.classList.add('zgz-check');
+	b.dataset.key = key;
 	if (busy) {
 		b.classList.add('mk-running');
-		b.disabled = true;
 	}
+	b.disabled = !!(busy || working(d));
 	return b;
+}
+
+var batchFailure = {};
+
+function batchCoreStatus(d) {
+	if (d.job == 'Installing all cores' || d.job == 'Updating all cores') {
+		batchFailure = {};
+		return '';
+	}
+
+	var results = d.core_batch_result || [], failures = [], summary;
+	results.forEach(function(line) {
+		var done = /^(install|update) (\d+) (\d+)$/.exec(line);
+		var room = /^(\S+) room (\d+) (\d+)$/.exec(line);
+		var error = /^(\S+) (?:check-error|error) (.+)$/.exec(line);
+		if (done) summary = done;
+		if (room) failures.push(E('li', {}, ltr(room[1]) + ' – ' + noRoom(room[2], room[3])));
+		if (error) failures.push(E('li', {}, ltr(error[1]) + ' – ' + _(error[2])));
+	});
+	if (!results.length || (summary && summary[3] == '0' && !failures.length)) return '';
+	var text = !summary ? _('The core operation was interrupted.') :
+		_(summary[1] == 'install' ? 'Cores installed: %s. Errors: %s.' : 'Cores updated: %s. Errors: %s.').format(summary[2], summary[3]);
+	var result = results.join('\n');
+	if (batchFailure.result !== result) batchFailure = { result: result };
+	return updateFailure('warn', [
+		E('div', {}, text),
+		failures.length ? E('ul', {}, failures) : ''
+	], batchFailure);
 }
 
 /* The version the page was opened with, and the last update result seen. */
@@ -258,15 +307,6 @@ function noRoom(need, free) {
 	return need > 0
 		? _('Not enough free space on the router: %s needed, %s free. Nothing was installed.').format(pui.bytes(need), pui.bytes(free))
 		: _('Not enough free space on the router: %s free. Nothing was installed.').format(pui.bytes(free));
-}
-
-/* What the router says it is busy with, in the page's language. */
-function jobName(j) {
-	if (j === 'Updating Zirgozar')
-		return _('Installing %s').format(i18n.get() === 'fa' ? 'زیرگذر' : 'Zirgozar');
-	var m = /^Installing (.+)$/.exec(j);
-	if (m && m[1] != 'dependencies') return _('Installing %s').format(m[1]);
-	return _(j);
 }
 
 function yes() { return chip(_('yes'), 'ok'); }
@@ -405,6 +445,66 @@ function latestXrayVersions(versions) {
 	return selected;
 }
 
+function releaseTag(version) {
+	return 'v' + String(version || '').replace(/^v/i, '');
+}
+
+function coreInstallLabel(c, picked) {
+	if (!c.installed) return _('Install');
+	if (!picked) return c.update && c.latest ? _('Update') : _('Reinstall');
+	if (releaseTag(picked) === releaseTag(c.version)) return _('Reinstall');
+	return c.update && releaseTag(picked) === releaseTag(c.latest) ? _('Update') : _('Install');
+}
+
+function coreInstallTarget(c, cores, picked) {
+	if (picked) return c.name + '@' + releaseTag(picked);
+	if ((c.name === 'openvpn' || c.name === 'haproxy') && c.installed && !(c.update && c.latest))
+		return c.name + '@reinstall';
+	if ((c.name === 'xray' || (c.name === 'sing-box-lx' && !cores.singbox_lx_softfloat)) &&
+	    c.installed && c.version && !(c.update && c.latest))
+		return c.name + '@' + releaseTag(c.version);
+	return c.name;
+}
+
+function coreVersion(c, showLatest) {
+	if (c.unknown) return verChip('…');
+	if (c.installed) {
+		var available = c.update && c.latest;
+		var version = available ? c.latest : c.version;
+		return verChip('【 ' + (version ? ltr(version) : _('installed')) + ' 】', available ? 'info' : 'ok');
+	}
+	if (!c.arch_ok) return verChip(_('no build for this router'));
+	return verChip(showLatest && c.latest ? ltr(c.latest) : _('not installed'));
+}
+
+function addCoreInstaller(actions, c, cores, key, d, pct) {
+	var lx = c.name === 'sing-box-lx';
+	var versions = lx ? latestLxVersions(cores.singbox_lx_versions || []) :
+		c.name === 'xray' ? latestXrayVersions(cores.xray_versions || []) : [];
+	var picked = lx ? lxPicked : c.name === 'xray' ? xrayPicked : '';
+	if (!versions.some(function(v) { return v.tag === picked; })) picked = '';
+	var install = installBtn(coreInstallLabel(c, picked), 'primary', key, function() {
+		return act(key, 'core_install', coreInstallTarget(c, cores, picked));
+	}, d, pct);
+	actions.push(install);
+	if (!versions.length) return;
+
+	var options = [ E('option', { 'value': '', 'dir': i18n.dir() }, _('Automatic')) ];
+	versions.forEach(function(v) {
+		var version = releaseTag(v.tag).slice(1);
+		options.push(E('option', { 'value': v.tag, 'dir': 'ltr' }, v.pre ? _('%s (pre-release)').format(version) : version));
+	});
+	var select = E('select', { 'class': 'pwp-vsel', 'dir': 'ltr', 'aria-label': _('Version'), 'change': function(ev) {
+		picked = ev.target.value;
+		if (lx) lxPicked = picked;
+		else xrayPicked = picked;
+		install.lastElementChild.textContent = coreInstallLabel(c, picked);
+	} }, options);
+	select.value = picked;
+	select.disabled = !!working(d);
+	actions.push(select);
+}
+
 function render(d, early) {
 	d = d || {};
 	var cores = d.cores || {};
@@ -416,20 +516,13 @@ function render(d, early) {
 	   version from the one this page was opened with - reloads the page, whose
 	   own files have just been replaced. */
 	var app0 = early ? {} : ((d.cores || {}).app || {});
-	if (!early && !d.job && progressKey == 'app' && notes.app && notes.app.kind == 'info')
-		delete notes.app;
 	if (app0.version && !firstVersion) firstVersion = app0.version;
 	var res = early ? lastSelf : String(d.self || '');
 	if (res.indexOf('error ') == 0 && res != lastSelf) {
 		var room = /^error room (\d+) (\d+)$/.exec(res);
-		say('app', room ? noRoom(room[1], room[2]) : _(res.slice(6)), 'error');
+		say('app', room ? noRoom(room[1], room[2]) : _(res.slice(6)), 'error', true);
 	}
-	/* The release on GitHub is the one installed: the update stopped there. */
-	if (res.trim() == 'same' && res != lastSelf)
-		say('app', _('This is already the latest version. Nothing was downloaded.'), 'info');
 	lastSelf = res;
-	if (!early && !d.job && progressKey == 'app' && /^ok\s+/.test(res) && res.slice(3).trim() == app0.version)
-		say('app', _('Updated to %s.').format(app0.version), 'ok');
 
 	var cres = early ? lastCore : String(d.core_result || '');
 	if (!cres && lastCore) {
@@ -443,10 +536,15 @@ function render(d, early) {
 		if (lack) say('core:' + lack[1], noRoom(lack[2], lack[3]), 'error');
 		else if (fail) say('core:' + fail[1], _(fail[2]), 'error');
 		else if (checkFail) say('core:' + checkFail[1], _('Update check failed. The installed core was not changed.') + ' ' + _(checkFail[2]), 'error');
+		var reinstalled = /^(\S+) ok reinstall \d+$/.exec(cres);
+		if (reinstalled && reinstallKey === 'core:' + reinstalled[1]) {
+			actAsked = 0;
+			reinstallUntil = Date.now() + 1200;
+		}
 	}
 	lastCore = cres;
 	if (!d.job && app0.version && firstVersion && app0.version != firstVersion) {
-		say('app', _('Updated to %s.').format(app0.version), 'info');
+		firstVersion = app0.version;
 		window.setTimeout(function() { location.reload(); }, 1500);
 	}
 
@@ -462,31 +560,14 @@ function render(d, early) {
 	if (db && !db.querySelector('[data-note="deps"]') && noteFor('deps'))
 		db.appendChild(E('div', { 'data-note': 'deps' }, noteFor('deps')));
 
-	/* While a check runs, what was known before it is not shown as an
-	   answer, and the page asks again sooner than its usual ten seconds. */
 	var busy = checking(d);
-	if (!early) {
-		progressKey = jobKey(d.job);
-		progressJob = d.job || '';
-		progressPct = (d.job && d.progress >= 0) ? +d.progress : -1;
-		if (phaseJob != progressJob) {
-			phaseJob = progressJob;
-			progressPhase = '';
-		}
-		if (progressPct >= 0) progressPhase = 'downloading';
-		else if (progressPct < 0 && progressPhase == 'downloading') progressPhase = 'installing';
-		if (progressPhase == 'installing') progressPct = -1;
-		if (progressKey == 'app') {
-			var phase = String(d.self_phase || '');
-			if (/^(downloading|installing|restarting|finalizing)$/.test(phase))
-				progressPhase = phase;
-			if (progressPhase != 'downloading') progressPct = -1;
-		}
-	}
+	var pct = early ? -1 : downloadProgress(d);
 	/* The job is the router's word now; the press no longer stands for it. */
 	if (!early && d.job && d.job.indexOf(CHECK_JOB) !== 0) actAsked = 0;
-	if (!early && (busy || (d.deps || {}).pending || working(d)) && !quickRefresh)
-		quickRefresh = window.setTimeout(function() { quickRefresh = 0; refreshNow(); }, 2000);
+	var finished = reinstallUntil > Date.now();
+	if (!early && (busy || finished || (d.deps || {}).pending || working(d)) && !quickRefresh)
+		quickRefresh = window.setTimeout(function() { quickRefresh = 0; refreshNow(); },
+			finished ? reinstallUntil - Date.now() : jobKey(d.job) ? 750 : 2000);
 	if (!busy) checkAsked = 0;
 
 	/* ------------------------------------------------------ this program */
@@ -495,21 +576,16 @@ function render(d, early) {
 		var appBusy = checking(d, 'app');
 		var app = cores.app || {};
 		while (abox.firstChild) abox.removeChild(abox.firstChild);
-		/* Shown as the cores below are: the installed version in brackets,
-		   and a newer one, when there is one, after an arrow. */
-		var value = [ app.unknown ? verChip('…') : verChip('【 ' + (appVersion(app.version) || '?') + ' 】', 'ok') ];
-		if (!appBusy && app.update && app.latest)
-			value.push(verState(chip((i18n.dir() === 'rtl' ? '← ' : '→ ') + appVersion(app.latest), 'info')));
-		else if (!appBusy && app.latest)
-			value.push(verState(E('span', { 'style': 'color:var(--muted)' }, _('Up to date'))));
+		var appUpdate = !!(app.update && app.latest);
+		var version = appVersion(appUpdate ? app.latest : app.version);
+		var value = [ app.unknown ? verChip('…') : verChip('【 ' + (version || '?') + ' 】', appUpdate ? 'info' : 'ok') ];
+		var update = installBtn(_('Update'), 'primary', 'app', function() {
+			return act('app', 'app_update');
+		}, d, pct);
+		if (!appUpdate) update.disabled = true;
 		abox.appendChild(row('Zirgozar', value, [
-			checkBtn('primary', 'app', appBusy),
-			!appBusy && app.update && app.latest
-				? actBtn(_('Update to %s').format(appVersion(app.latest)), 'success mk-small', 'app', function() {
-					return act('app', 'app_update', '',
-						_('Downloading and installing the new version. This takes a minute or two; the page reloads by itself when it is done.'));
-				}, 'download', d)
-				: ''
+			checkBtn('soft-blue', 'app', appBusy, null, d),
+			update
 		], 'app'));
 	}
 
@@ -521,92 +597,59 @@ function render(d, early) {
 		document.activeElement.classList.contains('pwp-vsel') && !working(d);
 	if (cbox && !picking) {
 		while (cbox.firstChild) cbox.removeChild(cbox.firstChild);
-		cbox.appendChild(E('div', { 'style': 'display:flex;justify-content:flex-end;margin-bottom:8px' }, [
-			checkBtn('soft-blue', 'all-cores', checking(d, 'all-cores'), _('Check all'))
+		cbox.appendChild(E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-bottom:8px' }, [
+			checkBtn('soft-blue', 'all-cores', checking(d, 'all-cores'), _('Check all'), d),
+			installBtn(_('Install all'), 'primary', 'cores-install-all', function() {
+				return act('cores-install-all', 'cores_install_all');
+			}, d, pct),
+			installBtn(_('Update all'), 'soft-blue', 'cores-update-all', function() {
+				return act('cores-update-all', 'cores_update_all');
+			}, d, pct, 'refresh')
 		]));
+		cbox.appendChild(E('div', { 'data-note': 'cores-install-all' }, noteFor('cores-install-all')));
+		cbox.appendChild(E('div', { 'data-note': 'cores-update-all' }, noteFor('cores-update-all')));
+		cbox.appendChild(E('div', { 'data-note': 'all-cores' }, noteFor('all-cores')));
+		var batchStatus = batchCoreStatus(d);
+		if (batchStatus) cbox.appendChild(batchStatus);
 		(cores.cores || []).forEach(function(c) {
-			var coreBusy = checking(d, 'core:' + c.name);
+			var key = 'core:' + c.name;
+			var coreBusy = checking(d, key);
 			var checkFailed = cres.indexOf(c.name + ' check-error ') === 0;
-			var value = [];
-			if (c.unknown) {
-				value.push(verChip('…'));
-				value.push(verState());
-				value.push(E('code', { 'title': c.path, 'style': 'font-size:11.5px;color:var(--muted)' }, c.path));
-			} else if (c.installed) {
-				value.push(verChip('【 ' + (c.version ? ltr(c.version) : _('installed')) + ' 】', 'ok'));
-				/* What the project has published, when it is not what is
-				   installed. Two different strings, not "newer" - version
-				   numbers written by three different projects are a way to be
-				   confidently wrong about which way round they go. */
-				if (!coreBusy && c.update && c.latest)
-					value.push(verState(chip((i18n.dir() === 'rtl' ? '← ' : '→ ') + ltr(c.latest), 'info')));
-				else if (!coreBusy && c.latest && !checkFailed)
-					value.push(verState(E('span', { 'style': 'color:var(--muted)' }, _('Up to date'))));
-				else
-					value.push(verState());
-				value.push(E('code', { 'style': 'font-size:11.5px;color:var(--muted)' }, c.path));
-				if (!c.ours)
-					value.push(E('span', { 'style': 'font-size:12px;color:var(--muted)' },
-						_('(installed by another package — left alone)')));
-			} else if (!c.arch_ok) {
-				value.push(verChip(_('no build for this router')));
-			} else {
-				value.push(verChip(_('not installed')));
-				if (c.latest)
-					value.push(verState(E('span', { 'style': 'color:var(--muted)' }, _('latest is %s').format(ltr(c.latest)))));
-			}
+			var value = [ coreVersion(c, !coreBusy && !checkFailed && (checkedCores[key] || checkedCores['all-cores'])) ];
+			if (c.installed && !c.ours)
+				value.push(E('span', { 'style': 'font-size:12px;color:var(--muted)' },
+					_('(installed by another package — left alone)')));
 
 			var actions = [];
 			if (c.arch_ok) {
-				actions.push(checkBtn('soft-blue', 'core:' + c.name, coreBusy));
-				if (!c.unknown) actions.push(actBtn(c.installed
-					? (c.update && c.latest ? _('Update to %s').format(c.latest) : _('Reinstall'))
-					: _('Install'), 'primary mk-small', 'core:' + c.name, function() {
-					var target = c.name;
-					if ((c.name == 'xray' || c.name == 'sing-box-lx') && c.installed && !(c.update && c.latest))
-						target = c.name + '@v' + String(c.version).replace(/^v/, '');
-					return act('core:' + c.name, 'core_install', target, downloadText(c.name));
-				}, 'download', d));
+				actions.push(checkBtn('soft-blue', key, coreBusy, null, d));
+				if (!c.unknown) addCoreInstaller(actions, c, cores, key, d, pct);
 			}
-			/* Explicit version choices include upstream prereleases. */
-			var versions = c.name == 'sing-box-lx' ? latestLxVersions(cores.singbox_lx_versions || []) : c.name == 'xray' ? latestXrayVersions(cores.xray_versions || []) : [];
-			if (c.arch_ok && versions.length) {
-				var picked = c.name == 'sing-box-lx' ? lxPicked : xrayPicked;
-				if (!picked && c.name == 'sing-box-lx') {
-					var installed = versions.filter(function(v) { return c.installed && v.tag.replace(/^v/, '') == String(c.version).replace(/^v/, ''); })[0];
-					var stable = versions.filter(function(v) { return !v.pre; })[0];
-					if (installed || stable) picked = (installed || stable).tag;
-				}
-				/* The row is drawn afresh every few seconds; the version picked
-				   here stays picked through that. */
-				var sel = E('select', { 'class': 'pwp-vsel', 'change': function(ev) { if (c.name == 'sing-box-lx') lxPicked = ev.target.value; else xrayPicked = ev.target.value; } },
-					versions.map(function(v) {
-						var t = v.tag.replace(/^v/, '');
-						return E('option', { 'value': v.tag }, v.pre ? _('%s (pre-release)').format(t) : t);
-					}));
-				if (picked && versions.some(function(v) { return v.tag == picked; }))
-					sel.value = picked;
-				actions.push(sel);
-				actions.push(actBtn(_('Install this version'), 'soft-blue mk-small', 'core:' + c.name, function() {
-					return act('core:' + c.name, 'core_install', c.name + '@' + sel.value,
-						downloadText(c.name));
-				}, 'download', d));
-			}
-			if (c.installed && c.ours && c.name != 'xray')
-				actions.push(actBtn(_('Remove'), 'danger mk-small', 'core:' + c.name, function() {
+			if (c.installed && c.ours && c.name != 'xray') {
+				var remove = actBtn('', 'danger mk-small', key, function() {
 					return act('core:' + c.name, 'core_remove', c.name, _('%s removed.').format(c.name));
-				}, 'trash', d));
+				}, 'trash', d);
+				remove.setAttribute('aria-label', _('Remove'));
+				remove.title = _('Remove');
+				remove.lastElementChild.remove();
+				actions.push(remove);
+			}
 
 			cbox.appendChild(row({ xray: 'Xray', geoview: 'Geoview', 'sing-box-lx': 'sing-box-lx', 'warp-plus': 'warp-plus', vwarp: 'Vwarp', aether: 'Aether', mihomo: 'Mihomo', sslocal: 'ss-rust', haproxy: 'HAProxy', 'xray-patterniha': _('Xray (patterniha)'), openvpn: 'OpenVPN' }[c.name] || c.name, value, actions, 'core:' + c.name));
 		});
 		var freeRow = row(_('Free space'),
-			[ E('span', {}, cores.unknown ? '…' : bytes(cores.free)), verState(), E('code', { 'title': cores.dir || '', 'style': 'font-size:11.5px;color:var(--muted)' }, cores.dir || '') ]);
+			[ E('span', { 'class': 'pwp-free-space-value' }, cores.unknown ? '…' : bytes(cores.free)) ]);
 		freeRow.classList.add('pwp-core-update-row');
 		cbox.appendChild(freeRow);
+		var used = typeof cores.used_bytes === 'number' ? (cores.used_bytes / 1048576).toFixed(1) + ' ' + _('MB') : '…';
+		var usedRow = row(_('Storage used by Zirgozar'), used);
+		usedRow.classList.add('pwp-core-update-row');
+		cbox.appendChild(usedRow);
 	}
 }
 
 return view.extend({
+	__init__: function() { return pui.mount(this); },
 	/* The settings only. What the router has installed is asked for once the
 	   page is up and filled in when it answers: waiting for it here held the
 	   whole page back - blank, and in English - for as long as the router
@@ -625,7 +668,7 @@ return view.extend({
 		   insist on a particular Xray. The routing data is on Rule Manage, as
 		   it is elsewhere. */
 		m = new form.Map('zirgozar');
-		s = m.section(form.NamedSection, 'config', 'zirgozar', _('App Path'));
+		s = m.section(form.NamedSection, 'config', 'zirgozar');
 		s.anonymous = true;
 
 		o = s.option(form.Value, 'core_dir', _('Core download folder'),
@@ -678,6 +721,7 @@ return view.extend({
 
 
 		return m.render().then(function(mapEl) {
+			var paths = E('div', { 'id': 'zgz-core-path-fields' }, mapEl);
 			var content = [
 				pui.card(_('App Update'), 'download', '#1e88e5', E('div', { 'id': 'pwp-app' })),
 				pui.card(_('Cores'), 'cpu', '#8b5cf6', E('div', {}, [
@@ -692,7 +736,10 @@ return view.extend({
 					E('div', { 'id': 'pwp-cores' })
 				])),
 				pui.card(_('Router requirements'), 'shield', '#f59e0b', E('div', { 'id': 'zgz-deps' })),
-				mapEl
+				pui.card(_('App Path'), null, '#3b82f6', E('div', {}, [
+					pui.detailsToggle(paths),
+					paths
+				]))
 			];
 			/* Asked at once, and then every ten seconds while the page is open -
 			   often enough to see a download finish. */

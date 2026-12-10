@@ -5,7 +5,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.8.12
+PKG_VERSION:=5.9.19
 PKG_RELEASE:=2
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
@@ -16,14 +16,14 @@ include $(INCLUDE_DIR)/package.mk
 # Kept in step with build/packages.inc.sh, which is what the release builds
 # use. A helper that reaches one of them and not the other is a helper that
 # is missing on exactly half of the installations.
-ZGZ_SCRIPTS:=zgz-nodes zgz-probe zgz-connect zgz-refresh zgz-parse zgz-mkconfig zgz-rules zgz-dns zgz-dns-local zgz-stats zgz-led zgz-test zgz-geo zgz-cores zgz-delta zgz-delta-plan zgz-deps zgz-bridge zgz-openvpn zgz-router zgz-sbconfig zgz-sbstats zgz-server zgz-warp zgz-aether zgz-aether-scan zgz-aether-scan-result zgz-l2tp zgz-l2tpconfig zgz-pppvpn zgz-ikev2 zgz-ikev2config zgz-finalmask-check zgz-doh-bootstrap zgz-lb zgz-balancing
+ZGZ_SCRIPTS:=zgz-nodes zgz-probe zgz-connect zgz-refresh zgz-parse zgz-mkconfig zgz-rules zgz-dns zgz-dns-local zgz-stats zgz-led zgz-test zgz-geo zgz-cores zgz-delta zgz-delta-plan zgz-deps zgz-bridge zgz-xray-profile zgz-openvpn zgz-router zgz-sbconfig zgz-sbstats zgz-server zgz-warp zgz-aether zgz-aether-scan zgz-aether-scan-result zgz-l2tp zgz-l2tpconfig zgz-pppvpn zgz-ikev2 zgz-ikev2config zgz-finalmask-check zgz-doh-bootstrap zgz-lb zgz-balancing zgz-acl-tunnel zgz-rpc zgz-clients-firewall
 
 define Package/zirgozar
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Transparent proxy client built on Xray
   URL:=https://github.com/dreamboxone/zirgozar
-  DEPENDS:=+dnsmasq-full +jshn +libubox +curl +ca-bundle +nftables +kmod-nft-tproxy +kmod-nft-socket +ip-full +unzip +ucode +ucode-mod-fs +luci-base
+  DEPENDS:=+dnsmasq-full +jshn +libubox +curl +ca-bundle +nftables +kmod-nft-tproxy +kmod-nft-socket +ip-full +unzip +ucode +ucode-mod-fs +luci-base +rpcd-mod-iwinfo +conntrack
 endef
 
 define Package/zirgozar/description
@@ -38,6 +38,7 @@ endef
 define Package/zirgozar/conffiles
 /etc/config/zirgozar
 /etc/config/zirgozar_server
+/etc/config/zirgozar_clients
 endef
 
 define Build/Compile
@@ -45,17 +46,24 @@ endef
 
 define Package/zirgozar/install
 	$(INSTALL_DIR) $(1)/usr/libexec/zirgozar
-	$(INSTALL_BIN) ./files/../../../prebuilt/$(ARCH_PACKAGES)/xray $(1)/usr/libexec/zirgozar/xray
-	$(INSTALL_BIN) ./files/../../../prebuilt/$(ARCH_PACKAGES)/sing-box $(1)/usr/libexec/zirgozar/sing-box
+	$(INSTALL_BIN) ./files/../../../prebuilt/$(ARCH_PACKAGES)/zgz-amnezia $(1)/usr/libexec/zirgozar/zgz-amnezia
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_DATA) ./files/zirgozar.config $(1)/etc/config/zirgozar
+	$(INSTALL_DATA) ./files/zirgozar_clients.config $(1)/etc/config/zirgozar_clients
 	$(INSTALL_DATA) ./files/zirgozar_server.config $(1)/etc/config/zirgozar_server
 	$(INSTALL_DIR) $(1)/usr/share/zirgozar
 	$(INSTALL_DATA) ./files/zirgozar.config $(1)/usr/share/zirgozar/zirgozar.config
+	$(INSTALL_DATA) ./files/rebind-domains $(1)/usr/share/zirgozar/rebind-domains
+	if [ -s ./files/psiphon-server-entries ]; then \
+		$(INSTALL_DATA) ./files/psiphon-server-entries $(1)/usr/share/zirgozar/psiphon-server-entries; \
+	fi
+	$(INSTALL_DIR) $(1)/usr/share/zirgozar/ikev2-intermediates
+	$(INSTALL_DATA) ./files/ikev2-intermediates/*.pem $(1)/usr/share/zirgozar/ikev2-intermediates/
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/zirgozar.init $(1)/etc/init.d/zirgozar
+	$(INSTALL_BIN) ./files/zirgozar-clients.init $(1)/etc/init.d/zirgozar-clients
 	$(INSTALL_BIN) ./files/zirgozar-led.init $(1)/etc/init.d/zirgozar-led
 	$(INSTALL_BIN) ./files/zirgozar-dns.init $(1)/etc/init.d/zirgozar-dns
 	$(INSTALL_BIN) ./files/zirgozar-server.init $(1)/etc/init.d/zirgozar-server
@@ -69,11 +77,17 @@ define Package/zirgozar/install
 
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files/luci.zirgozar $(1)/usr/libexec/rpcd/luci.zirgozar
+	$(INSTALL_BIN) ./files/luci.zirgozar_clients $(1)/usr/libexec/rpcd/luci.zirgozar_clients
+	$(INSTALL_DIR) $(1)/usr/share/zirgozar/client-manager
+	$(INSTALL_DATA) ./files/client-manager/LICENSE ./files/client-manager/NOTICE $(1)/usr/share/zirgozar/client-manager/
 
 	$(INSTALL_DIR) $(1)/etc/zirgozar/geo
 	echo "$(PKG_VERSION)-r$(PKG_RELEASE)" > $(1)/etc/zirgozar/version
 
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/zirgozar
+	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/zirgozar/users
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/users/*.js \
+		$(1)/www/luci-static/resources/view/zirgozar/users/
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/subscribe.js \
 		$(1)/www/luci-static/resources/view/zirgozar/subscribe.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/geoview.js \
@@ -96,10 +110,14 @@ define Package/zirgozar/install
 		$(1)/www/luci-static/resources/view/zirgozar/update.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js \
 		$(1)/www/luci-static/resources/view/zirgozar/other.js
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/appearance.js \
+		$(1)/www/luci-static/resources/view/zirgozar/appearance.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/server.js \
 		$(1)/www/luci-static/resources/view/zirgozar/server.js
 
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/zirgozar
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/clients.js \
+		$(1)/www/luci-static/resources/zirgozar/clients.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/i18n.js \
 		$(1)/www/luci-static/resources/zirgozar/i18n.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/lang_zh.js \
@@ -112,19 +130,23 @@ define Package/zirgozar/install
 		$(1)/www/luci-static/resources/zirgozar/ui.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js \
 		$(1)/www/luci-static/resources/zirgozar/status.js
-	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/checksites.js \
-		$(1)/www/luci-static/resources/zirgozar/checksites.js
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/connectionchecks.js \
+		$(1)/www/luci-static/resources/zirgozar/connectionchecks.js
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/zirgozar/site-icons
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/site-icons/* \
 		$(1)/www/luci-static/resources/zirgozar/site-icons/
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/qr.js \
 		$(1)/www/luci-static/resources/zirgozar/qr.js
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/navigation.js \
+		$(1)/www/luci-static/resources/zirgozar/navigation.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js \
 		$(1)/www/luci-static/resources/zirgozar/nodelink.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/toml.js \
 		$(1)/www/luci-static/resources/zirgozar/toml.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/presets.js \
 		$(1)/www/luci-static/resources/zirgozar/presets.js
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/transport.js \
+		$(1)/www/luci-static/resources/zirgozar/transport.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/aetherscan.js \
 		$(1)/www/luci-static/resources/zirgozar/aetherscan.js
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/theme.css \
@@ -136,6 +158,10 @@ define Package/zirgozar/install
 		$(1)/www/luci-static/resources/zirgozar/fonts/Vazirmatn.woff2
 	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/fonts/OFL.txt \
 		$(1)/www/luci-static/resources/zirgozar/fonts/OFL.txt
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/fonts/TwemojiCountryFlags.woff2 \
+		$(1)/www/luci-static/resources/zirgozar/fonts/TwemojiCountryFlags.woff2
+	$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/fonts/TwemojiCountryFlags-LICENSE.md \
+		$(1)/www/luci-static/resources/zirgozar/fonts/TwemojiCountryFlags-LICENSE.md
 	$(if $(wildcard ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/logo.png),\
 		$(INSTALL_DATA) ./../luci-app-zirgozar/root/www/luci-static/resources/zirgozar/logo.png \
 			$(1)/www/luci-static/resources/zirgozar/logo.png)
@@ -152,29 +178,30 @@ endef
 define Package/zirgozar/preinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
-# An Xray the reader chose on App Update - a version picked from the list, or
-# any install they asked for - is theirs, and a new release of this program
-# does not replace it with the one it ships. It is moved aside here, out of
-# the package manager's way, and put back once the new files are in.
+# Preserve saved settings even when they match the previous package defaults.
+set --
+for config in zirgozar zirgozar_server zirgozar_clients; do
+	[ ! -f "/etc/config/$config" ] || set -- "$@" "$config"
+done
+if [ "$#" -gt 0 ]; then
+	(
+		umask 077
+		mkdir -p /etc/zirgozar || exit 1
+		archive="$(mktemp /etc/zirgozar/.config-before-upgrade.XXXXXX)" || exit 1
+		if ! tar -cf "$archive" -C /etc/config "$@" ||
+		   ! mv -f "$archive" /etc/zirgozar/.config-before-upgrade.tar; then
+			rm -f "$archive"
+			exit 1
+		fi
+	) || exit 1
+fi
+# Preserve cores from older packages and from manual installs across upgrades.
 D=/usr/libexec/zirgozar
-if [ -x "$$D/xray" ]; then
-	have="$$("$$D/xray" version 2>/dev/null | awk 'NR == 1 { print $$2 }')"
-	shipped="$$(cat /etc/zirgozar/xray-version 2>/dev/null)"
-	if [ -f /etc/zirgozar/xray-chosen ] || { [ -n "$$have" ] && [ -n "$$shipped" ] && [ "$$have" != "$${shipped#v}" ]; }; then
-		mv -f "$$D/xray" "$$D/xray.keep"
-		[ -f /etc/zirgozar/xray-chosen ] || echo "$$have" > /etc/zirgozar/xray-chosen
+for core in xray sing-box; do
+	if [ -x "$$D/$$core" ]; then
+		mv -f "$$D/$$core" "$$D/$$core.keep" || exit 1
 	fi
-fi
-# sing-box the same way. One that came before this program shipped its own
-# was the reader's, installed on App Update, and is kept too.
-if [ -x "$$D/sing-box" ]; then
-	have="$$("$$D/sing-box" version 2>/dev/null | awk 'NR == 1 { print $$3 }')"
-	shipped="$$(cat /etc/zirgozar/sing-box-version 2>/dev/null)"
-	if [ -f /etc/zirgozar/sing-box-chosen ] || [ -z "$$shipped" ] || { [ -n "$$have" ] && [ "$$have" != "$${shipped#v}" ]; }; then
-		mv -f "$$D/sing-box" "$$D/sing-box.keep"
-		[ -f /etc/zirgozar/sing-box-chosen ] || echo "$$have" > /etc/zirgozar/sing-box-chosen
-	fi
-fi
+done
 exit 0
 endef
 
@@ -182,6 +209,18 @@ define Package/zirgozar/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 mkdir -p /etc/zirgozar /etc/zirgozar/geo /var/run/zirgozar
+upgrade_configs=/etc/zirgozar/.config-before-upgrade.tar
+existing_config=0
+if [ -f "$upgrade_configs" ]; then
+	config_stage="$(mktemp -d /etc/config/.zirgozar-upgrade.XXXXXX)" || exit 1
+	tar -xf "$upgrade_configs" -C "$config_stage" || exit 1
+	for config in zirgozar zirgozar_server zirgozar_clients; do
+		[ -f "$config_stage/$config" ] || continue
+		mv -f "$config_stage/$config" "/etc/config/$config" || exit 1
+		[ "$config" != zirgozar ] || existing_config=1
+	done
+	rmdir "$config_stage" && rm -f "$upgrade_configs" || exit 1
+fi
 # A message left by the version being replaced. /var/run survives an
 # upgrade, so a notice written by older code - "hysteria installed." -
 # went on sitting on the front page after the release that stopped
@@ -204,7 +243,7 @@ done
 # boot sequence, so the two never hold the network at the same time. The old
 # package itself is left for the reader to remove - a package cannot remove
 # another while the package manager is busy installing it.
-if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
+if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus ]; then
 	/etc/init.d/passwall-plus stop >/dev/null 2>&1 || true
 	/etc/init.d/passwall-plus disable >/dev/null 2>&1 || true
 	sed -e 's/^config passwall-plus /config zirgozar /' 	    -e 's#/etc/passwall-plus#/etc/zirgozar#g' 	    -e 's#/usr/libexec/passwall-plus#/usr/libexec/zirgozar#g' 	    /etc/config/passwall-plus > /etc/config/zirgozar
@@ -215,7 +254,7 @@ if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus 
 		[ -e "$$f" ] || continue
 		n="$${f##*/}"
 		case "$$n" in version|xray-version|version.apk-new|version-opkg) continue ;; esac
-		rm -rf "/etc/zirgozar/$$n"
+		[ ! -e "/etc/zirgozar/$$n" ] || continue
 		mv "$$f" /etc/zirgozar/
 	done
 	# Cores this program downloaded, rather than the one its package ships.
@@ -227,47 +266,20 @@ if [ -f /etc/config/passwall-plus ] && [ ! -f /etc/zirgozar/.from-passwall-plus 
 	done
 	touch /etc/zirgozar/.from-passwall-plus
 fi
-# The rebind exceptions that ship on the Traffic Rules page. A configuration
-# kept from an older version has no such list; it gets one once, and a list
-# the reader has since trimmed is never filled back in.
-if [ -z "$$(uci -q get zirgozar.config.rebind_seeded)" ]; then
-	for d in banksepah.ir cbi.ir ebanksepah.ir esata.ir gov.ir medu.ir qmb.ir tamin.ir meedc.net ntp.faraborddi.com; do
-		uci -q add_list zirgozar.config.rebind_domain="$$d"
-	done
-	uci -q set zirgozar.config.rebind_seeded='1'
-	uci -q commit zirgozar
-fi
+/usr/libexec/zgz-router migrate-xray-path >/dev/null 2>&1 || true
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
-if [ -n "$$(uci -q get zirgozar.config.ir_dns)" ] && [ -z "$$(uci -q get zirgozar.config.direct_dns)" ]; then
-	uci -q set zirgozar.config.direct_dns_protocol='udp'
-	uci -q set zirgozar.config.direct_dns="$$(uci -q get zirgozar.config.ir_dns)"
-fi
-uci -q delete zirgozar.config.ir_dns
-uci -q delete zirgozar.config.autostart
-uci -q commit zirgozar
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
 echo '*/15 * * * * /usr/libexec/zgz-refresh >/dev/null 2>&1' >> /etc/crontabs/root
 echo '*/5 * * * * /usr/libexec/zgz-stats sample >/dev/null 2>&1' >> /etc/crontabs/root
 bounded 15 /usr/libexec/zgz-router schedule sync >/dev/null 2>&1 || true
 /etc/init.d/cron reload >/dev/null 2>&1
-# rpcd has to be told there is a new object, and telling it once is not
-# reliable. On a fresh install this reload has been seen to return success
-# and leave the object unregistered - and an unregistered object is a web
-# interface on which every single button does nothing whatever, while every
-# script behind it works perfectly from the shell. It is the worst kind of
-# failure this package can have, because nothing anywhere says a word.
-# So ask afterwards, and restart if the answer is no.
-/etc/init.d/rpcd reload >/dev/null 2>&1
-for rpc_wait in 1 2 3 4 5; do
-	ubus list 2>/dev/null | grep -q '^luci.zirgozar$$' && break
-	sleep 1
-done
-if ! ubus list 2>/dev/null | grep -q '^luci.zirgozar$$'; then
-	/etc/init.d/rpcd restart >/dev/null 2>&1
-fi
+# Verify a real RPC reply and the installed schema; never use SIGHUP reload.
+/usr/libexec/zgz-rpc ensure >/dev/null 2>&1 || true
 # Always in the boot sequence; the main switch decides whether it runs.
 /etc/init.d/zirgozar enable >/dev/null 2>&1
+/etc/init.d/zirgozar-clients enable >/dev/null 2>&1
+/etc/init.d/zirgozar-clients start >/dev/null 2>&1
 /etc/init.d/zirgozar-led enable >/dev/null 2>&1
 /etc/init.d/zirgozar-led restart >/dev/null 2>&1
 /etc/init.d/zirgozar-server enable >/dev/null 2>&1
@@ -290,6 +302,8 @@ define Package/zirgozar/prerm
 # open it again.
 /usr/libexec/zgz-rules ks down >/dev/null 2>&1
 /etc/init.d/zirgozar-killswitch disable >/dev/null 2>&1
+/etc/init.d/zirgozar-clients stop >/dev/null 2>&1
+/etc/init.d/zirgozar-clients disable >/dev/null 2>&1
 /etc/init.d/zirgozar-led stop >/dev/null 2>&1
 /etc/init.d/zirgozar-led disable >/dev/null 2>&1
 /etc/init.d/zirgozar-server stop >/dev/null 2>&1

@@ -99,6 +99,12 @@ rig_set a1.aether_exit_dial_mode custom-core-mode
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/dial-mode.json"
 node -e 'const c=require(process.argv[1]); if(c.outbounds.find(x=>x.tag==="aether-entry")?.streamSettings.sockopt.dialMode!=="custom-core-mode") process.exit(1)' "$WORK/dial-mode.json" && ok 'custom dialMode reaches the Aether entry socket' || bad 'dialMode was lost'
 rig_set a1.aether_exit_dial_mode ''
+rig_set a1.link 'aether://?protocol=masque&transport=h2&tut=3000#tcp-timeout'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" run
+if grep -qx -- '--upstream' "$ZGZ_RUN/aether-argv"; then ok 'Aether uses Xray when its direct entry has a TCP user timeout'; else bad 'Aether bypassed the TCP timeout'; fi
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/tcp-timeout.json"
+node -e 'const c=require(process.argv[1]); if(c.outbounds.find(x=>x.tag==="aether-entry")?.streamSettings.sockopt.tcpUserTimeout!==3000) process.exit(1)' "$WORK/tcp-timeout.json" && ok 'TCP timeout reaches the Aether entry socket' || bad 'TCP timeout was lost'
 rig_set a1.aether_exit_node n1
 for KIND in tor psiphon; do
  rig_set a1.link "aether://?protocol=masque&transport=h2&$KIND=only#exit"
@@ -106,6 +112,20 @@ for KIND in tor psiphon; do
  "$ZGZ_LIB/zgz-aether" run
  if grep -qx -- "--$KIND-only" "$ZGZ_RUN/aether-argv" && grep -qx 'socks5://127.0.0.1:10809' "$ZGZ_RUN/aether-argv"; then ok "selected-config carries $KIND"; else bad "$KIND lost the selected-config upstream"; fi
 done
+for PAIR in chain:reverse reverse:chain; do
+ rig_set a1.link "aether://?protocol=masque&transport=h2&tor=${PAIR%:*}&psiphon=${PAIR#*:}#nested"
+ "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+ if "$ZGZ_LIB/zgz-aether" run &&
+  grep -qx '127.0.0.1:10808' "$ZGZ_RUN/aether-argv" &&
+  grep -qx '127.0.0.1:10810' "$ZGZ_RUN/aether-argv" &&
+  grep -qx '127.0.0.1:0' "$ZGZ_RUN/aether-argv"; then
+  ok "nested $PAIR uses separate ports for WARP and both carriers"
+ else
+  bad "nested $PAIR has a missing or overlapping listener"
+ fi
+done
+printf '%s\n' '[*] psiphon can leave from: FR' '[*] psiphon can leave from: US DE US invalid' > "$ZGZ_RUN/aether-url-a1.log"
+check "$("$ZGZ_LIB/zgz-aether" regions a1)" "$(printf 'US\nDE')" 'Psiphon region suggestions use the last report without duplicates'
 rig_set a1.aether_exit_node a1
 _rc=0
 timeout -k 1 3 "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1 || _rc=$?
@@ -140,10 +160,43 @@ for PROTOCOL in gool mim; do
 done
 rm -f "$ZGZ_RUN/aether-help"
 rig_set a1.aether_exit_node _direct
+for PROTOCOL in masque mim wg-over-masque wg gool; do
+	rig_set a1.link "aether://?protocol=$PROTOCOL&transport=h2#default-sni"
+	if "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1 && "$ZGZ_LIB/zgz-aether" run; then
+		SNI="$(awk '$0 == "--masque-sni" { getline; print; exit }' "$ZGZ_RUN/aether-argv")"
+		case "$PROTOCOL" in
+			masque|mim|wg-over-masque) check "$SNI" chatgpt.com "$PROTOCOL uses the default MASQUE SNI" ;;
+			*) check "$SNI" '' "$PROTOCOL does not receive a MASQUE SNI by default" ;;
+		esac
+	else
+		bad "$PROTOCOL could not be started for the SNI check"
+	fi
+done
 rig_set a1.link 'aether://?protocol=masque&transport=h2&fragment=0&psiphon=chain&psiphon_bundled=0#test'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 if "$ZGZ_LIB/zgz-aether" run; then ok 'core without negative switches runs with fragmentation and bundled list off'; else bad 'unsupported switches prevent execution'; fi
 check "$(cat "$ZGZ_RUN/aether-fragment")" 0 'fragmentation is explicitly disabled through the supported environment'
+rig_set remote_dns 1.1.1.1
+rig_set remote_dns_protocol udp
+rig_set remote_dns_client_ip 203.0.113.24
+for DNS_ROUTE in remote direct; do
+ rig_set remote_dns_detour "$DNS_ROUTE"
+ "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/psiphon-$DNS_ROUTE.json"
+ EXPECTED=1.1.1.1; [ "$DNS_ROUTE" != remote ] || EXPECTED=tcp://1.1.1.1:53
+ if node -e 'const cfg=require(process.argv[1]); const s=tag=>cfg.dns.servers.find(s=>s.tag===tag); const boot=s("dns-aether-bootstrap"); if(s("dns-remote").address!==process.argv[2] || boot.address!=="https://1.1.1.1/dns-query" || boot.clientIp || !boot.unexpectedIPs?.length) process.exit(1)' "$WORK/psiphon-$DNS_ROUTE.json" "$EXPECTED"; then
+  ok "Psiphon keeps $DNS_ROUTE DNS policy with encrypted bootstrap"
+ else
+  bad "wrong DNS transport with Psiphon and $DNS_ROUTE"
+ fi
+done
+rig_set remote_dns_detour remote
+rig_set remote_dns_protocol doh
+rig_set remote_dns_doh 'https://8.8.8.8/dns-query'
+"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/custom-bootstrap.json"
+node -e 'const cfg=require(process.argv[1]); const boot=cfg.dns.servers.find(s=>s.tag==="dns-aether-bootstrap"); if(boot.address!=="https://8.8.8.8/dns-query" || boot.clientIp) process.exit(1)' "$WORK/custom-bootstrap.json" &&
+ ok 'bootstrap honors a configured encrypted resolver without forwarding ECS' || bad 'configured encrypted bootstrap was not preserved'
+rig_set remote_dns_client_ip ''
+rig_set remote_dns_protocol tcp
 rig_set a1.link 'aether://?protocol=masque&transport=h2&psiphon_servers=%2Ftmp%2Funsafe#test'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 if "$ZGZ_LIB/zgz-aether" check 2>/dev/null; then bad 'external server list path accepted'; else ok 'server list is restricted to persistent application storage'; fi
@@ -175,4 +228,11 @@ chmod +x "$ZGZ_LIB/zgz-aether"
 "$ZGZ_LIB/zgz-test" url a1
 check "$(cat "$ZGZ_RUN/tests/a1.url")" 321 'URL Test measures the Aether helper while retaining the running marker'
 grep -q '"type":"aether"' "$ZGZ_RUN/aether-url-payload" && ok 'URL Test receives the selected Aether configuration' || bad 'URL Test lost the Aether configuration'
+printf '%s\n' request > "$ZGZ_RUN/tests/a1.url.stage"
+printf '%s\n' invalid > "$ZGZ_RUN/tests/other.url.stage"
+if "$ZGZ_LIB/zgz-test" json | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); if (d.tests["a1.url"] !== 321 || "a1.url.stage" in d.tests || d.aetherStages["a1.url"] !== "request" || "other.url" in d.aetherStages) process.exit(1)'; then
+ ok 'the Aether stage reaches the UI separately from the numeric result'
+else
+ bad 'the URL Test stage corrupted or disappeared from the result payload'
+fi
 rig_report

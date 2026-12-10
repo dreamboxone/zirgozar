@@ -93,3 +93,32 @@ assert.equal(edited.config.streamSettings.tlsSettings.serverName, 'new.example.c
 assert.deepEqual(edited.config.custom, config.custom, 'full form preserves unknown settings and numeric arrays');
 assert.ok(fields.every(f => !String(f.input.value || '').includes('"settings"')), 'config is rendered as fields, not a JSON text area');
 console.log('Nodes: full form edits credentials, endpoint and TLS while preserving other settings');
+
+const manualActions = source.slice(source.indexOf('s.renderRowActions ='), source.indexOf('\n\t\tvar self = this;'));
+const editAction = { title: 'Edit', attrs: {}, setAttribute(k,v) { this.attrs[k] = v; }, replaceChildren(icon) { this.icon = icon; } };
+const deleteAction = { ...editAction, title: 'Delete', attrs: {}, disabled: true };
+const dragHandle = {};
+const actionBox = {
+	children: [dragHandle, editAction, deleteAction],
+	querySelector: selector => ({ '.cbi-button-edit': editAction, '.cbi-button-remove': deleteAction, '.drag-handle': dragHandle })[selector],
+	insertBefore(button) { this.children.unshift(button); },
+	appendChild(button) { this.children.splice(this.children.indexOf(button), 1); this.children.push(button); }
+};
+const mockSection = {};
+const manualCalls = [];
+new Function('s','form','pui','ui','E','_','nodeAct','uci',manualActions)(
+	mockSection, { GridSection: { prototype: { renderRowActions: () => ({ querySelector: () => actionBox }) } } },
+	{ icon: name => ({icon: name}) }, { createHandlerFn: (_, fn) => fn },
+	(tag, attrs, children) => ({ attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'another-node' }
+);
+mockSection.renderRowActions('manual-a');
+const manualCopy = actionBox.children.find(child => child.attrs?.['aria-label'] === 'Copy');
+assert.deepEqual(manualCopy.children, {icon: 'copy'});
+manualCopy.attrs.click({ currentTarget: manualCopy });
+assert.deepEqual(manualCalls, [[manualCopy, 'copy_node', 'manual-a', true]]);
+assert.deepEqual([editAction.icon, deleteAction.icon], [{icon: 'pencil'}, {icon: 'trash'}]);
+assert.equal(editAction.attrs['aria-label'], 'Edit');
+assert.equal(deleteAction.attrs['aria-label'], 'Delete');
+assert.equal(deleteAction.disabled, true);
+assert.equal(actionBox.children.at(-1), dragHandle);
+console.log('Manual config rows: icon-only edit, copy and delete preserve accessible names and existing actions');
