@@ -28,22 +28,22 @@
 
 <table dir="ltr">
   <tr>
-    <td dir="ltr">Sing-Box-LX</td>
-    <td dir="ltr">Sing-Box</td>
-    <td dir="ltr">Xray (Patterniha)</td>
+    <td dir="ltr"><a href="https://github.com/Leadaxe/sing-box-lx">Sing-Box-LX</a></td>
+    <td dir="ltr"><a href="https://github.com/SagerNet/sing-box">Sing-Box</a></td>
+    <td dir="ltr"><a href="https://github.com/patterniha/Xray-core">Xray (Patterniha)</a></td>
     <td dir="ltr"><a href="https://github.com/XTLS/Xray-core">Xray</a></td>
   </tr>
   <tr>
-    <td dir="ltr">Warp+</td>
-    <td dir="ltr">VWARP</td>
-    <td dir="ltr">OpenVPN</td>
-    <td dir="ltr">Aether</td>
+    <td dir="ltr"><a href="https://github.com/bepass-org/warp-plus">Warp+</a></td>
+    <td dir="ltr"><a href="https://github.com/voidr3aper-anon/Vwarp">VWARP</a></td>
+    <td dir="ltr"><a href="https://github.com/OpenVPN/openvpn">OpenVPN</a></td>
+    <td dir="ltr"><a href="https://github.com/CluvexStudio/Aether">Aether</a></td>
   </tr>
   <tr>
     <td dir="ltr">&nbsp;</td>
-    <td dir="ltr">HAProxy</td>
-    <td dir="ltr">ss-rust</td>
-    <td dir="ltr">Mihomo</td>
+    <td dir="ltr"><a href="https://github.com/haproxy/haproxy">HAProxy</a></td>
+    <td dir="ltr"><a href="https://github.com/shadowsocks/shadowsocks-rust">ss-rust</a></td>
+    <td dir="ltr"><a href="https://github.com/MetaCubeX/mihomo">Mihomo</a></td>
   </tr>
 </table>
 
