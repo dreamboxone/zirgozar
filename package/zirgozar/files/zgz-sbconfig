@@ -214,10 +214,10 @@ function bridge_node(b, tag, mark) {
 	}
 	if (b.type == 'amneziawg')
 		return awg_endpoint(b, tag, mark);
-	// A pinned certificate is sing-box 1.15's.
-	if (b.pin && args.certpin != '1') {
-		warn(`the pinned certificate of this ${b.type} node needs sing-box 1.15 or newer - it is connected without the pin`);
-	}
+	if ((b.pin || length(arr(b.tls_options?.certificate_sha256))) && args.certpin != '1')
+		die('error: This node requires sing-box with certificate pinning support.\n');
+	if (b.pin && !match(b.pin, /^[0-9a-f]{64}$/))
+		die('error: The certificate fingerprint must be 64 hexadecimal digits.\n');
 	let sni = b.sni ? b.sni : b.server;
 	let r = { type: b.type, tag, routing_mark: mark };
 	// A subscription's own way out.
@@ -241,8 +241,8 @@ function bridge_node(b, tag, mark) {
 		break;
 	}
 	let pin = (t) => {
-		if (b.pin && args.certpin == '1')
-			t.certificate_sha256 = [ b.pin ];
+		if (b.pin)
+			t.certificate_sha256 = [ b64enc(hexdec(b.pin)) ];
 		return t;
 	};
 	switch (b.type) {
@@ -408,6 +408,11 @@ function bridge_node(b, tag, mark) {
 	default:
 		return null;
 	}
+	if (r.tls) {
+		r.tls = native_defaults(r.tls, b.tls_options);
+		if (!r.tls.min_version)
+			r.tls.min_version = '1.2';
+	}
 	return r;
 }
 
@@ -507,6 +512,12 @@ function tls_of(ss) {
 		return null;
 	let st = (sec == 'reality' ? ss.realitySettings : ss.tlsSettings) ?? {};
 	let t = { enabled: true };
+	if (sec == 'tls') {
+		if (st.minVersion)
+			t.min_version = st.minVersion;
+		if (st.maxVersion)
+			t.max_version = st.maxVersion;
+	}
 	if (st.serverName)
 		t.server_name = st.serverName;
 	if (st.alpn)
@@ -521,8 +532,6 @@ function tls_of(ss) {
 		t.reality = { enabled: true, public_key: st.publicKey ?? '' };
 		if (st.shortId)
 			t.reality.short_id = st.shortId;
-		if (st.mldsa65Verify)
-			warn('the post-quantum check of the REALITY server (pqv) has no sing-box equivalent - the node connects unverified');
 	} else if (fp) {
 		t.utls = { enabled: true, fingerprint: fp };
 	}
@@ -542,10 +551,6 @@ function tls_of(ss) {
 	for (let c in arr(st.certificates))
 		if (c.usage == 'verify' && c.certificate)
 			t.certificate = [ join('\n', arr(c.certificate)) ];
-	if (st.pinnedPeerCertSha256)
-		warn('the certificate pin has no sing-box equivalent and is left off');
-	if (st.verifyPeerCertByName)
-		warn('the certificate name to verify has no sing-box equivalent and is left off');
 	for (let m in arr(ss.finalmask?.tcp)) {
 		if (m.type == 'fragment') {
 			t.fragment = true;
@@ -655,6 +660,10 @@ function native_bridge(o) {
 function conv_outbound(o) {
 	if (o.streamSettings?.tlsSettings?.echSockopt?.dialerProxy == 'tls-repack-dns')
 		return fail_out(o.tag, 'ECH TLS repacking requires Xray; sing-box cannot preserve echSockopt/fromMitM');
+	if (o.streamSettings?.tlsSettings?.pinnedPeerCertSha256 || o.streamSettings?.tlsSettings?.verifyPeerCertByName)
+		return fail_out(o.tag, 'Explicit Xray certificate verification requires Xray');
+	if (o.streamSettings?.realitySettings?.mldsa65Verify)
+		return fail_out(o.tag, 'REALITY post-quantum authentication requires Xray');
 	let tag = o.tag;
 	if (o.protocol == 'tailcat' || (o.protocol == 'http' && (o.sbNative?.version > 1 || o.sbNative?.disable_version_fallback))) {
 		if (args.sbofficial != '1')
@@ -808,8 +817,11 @@ function conv_outbound(o) {
 		if (tr && (proto == 'socks' || proto == 'http' || proto == 'shadowsocks'))
 			return fail_out(tag, `a ${proto} node over ${tr.type} has no sing-box equivalent`);
 		let tls = tls_of(ss);
-		if (tls)
+		if (tls) {
 			r.tls = native_defaults(tls, o.sbNative?.tls);
+			if (ss.security == 'tls' && !r.tls.min_version)
+				r.tls.min_version = '1.2';
+		}
 		if (tr)
 			r.transport = native_defaults(tr, o.sbNative?.transport);
 		// The node's own sing-box multiplex, set on its page.

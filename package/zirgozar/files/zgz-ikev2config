@@ -158,17 +158,17 @@ let local = psk == ''
 	? { auth: 'eap', id: node.username, eap_id: node.username }
 	: { auth: 'psk' };
 if (psk != '' && node.local_id) local.id = node.local_id;
-let remote = { auth: psk == '' ? 'pubkey' : 'psk', id: remote_id };
+// Apply strongSwan's key-strength constraints to RSA and ECDSA certificates.
+let remote = { auth: psk == '' ? 'pubkey-rsa-2048-ecdsa-256' : 'psk', id: remote_id };
 if (length(cacerts)) remote.cacerts = cacerts;
 
 let connection = {};
 connection[name] = {
 	version: '2', local_addrs: [ src ], remote_addrs: [ ip ], remote_port: '' + int(node.port),
-	// Modern first, then what older servers - Windows, MikroTik, phones'
-	// own - still offer.
+	// Prefer AEAD while keeping interoperable proposals with MODP 2048 or ECP.
 	proposals: [
 		'aes256gcm16-aes128gcm16-prfsha384-prfsha256-curve25519-ecp384-ecp256-modp2048',
-		'aes256-aes128-sha384-sha256-sha1-ecp384-ecp256-modp2048-modp1536-modp1024'
+		'aes256-aes128-sha384-sha256-sha1-ecp384-ecp256-modp2048'
 	],
 	vips: [ '0.0.0.0' ], fragmentation: 'yes', mobike: 'no', encap: 'no',
 	dpd_delay: '20s', reauth_time: '0', keyingtries: '1', unique: 'never',
