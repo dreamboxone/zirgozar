@@ -48,8 +48,11 @@ legacy_allowed() {
 	local reason digest
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 0
-	digest="$(legacy_digest "$reason" "$1")"
-	[ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }
+	digest="$(legacy_digest "$reason" "$1")" || return 1
+	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
+		return 0
+	fi
+	return 1
 }
 legacy_require() {
 	legacy_allowed "$1" && return 0
