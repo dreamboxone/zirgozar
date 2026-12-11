@@ -880,6 +880,36 @@ method_action() {
 	json_get_var arg arg
 
 	case "$name" in
+
+		legacy_status|legacy_approve)
+			local kind ref digest remember row payload reason
+			kind="${arg%%|*}"; ref="${arg#*|}"
+			if [ "$name" = legacy_approve ]; then
+				digest="${ref#*|}"; ref="${ref%%|*}"; remember="${digest#*|}"; digest="${digest%%|*}"
+				case "$remember" in 0|1) ;; *) fail "Invalid approval."; return ;; esac
+			fi
+			case "$ref" in ''|*[!A-Za-z0-9_]*) fail "unknown node"; return ;; esac
+			case "$kind" in
+				tag) row="$("$NODES" record "$ref" 2>/dev/null)" ;;
+				section) row="$(node_records "$ref" 1 2>/dev/null | head -1)" ;;
+				*) fail "unknown node"; return ;;
+			esac
+			[ -n "$row" ] || { fail "unknown node"; return; }
+			payload="$(printf '%s' "$row" | cut -f6-)"
+			reason="$(legacy_reason "$payload")" || { fail "Could not check the configuration."; return; }
+			if [ "$name" = legacy_approve ]; then
+				legacy_approve "$payload" "$digest" "$remember" || { fail "The configuration changed. Review it again."; return; }
+			fi
+			json_init; json_add_boolean "ok" 1
+			json_add_string "reason" "$reason"
+			json_add_string "digest" "$(legacy_digest "$reason" "$payload")"
+			if legacy_allowed "$payload"; then json_add_boolean "allowed" 1; else json_add_boolean "allowed" 0; fi
+			json_dump; return
+			;;
+		legacy_revoke)
+			rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN" || { fail "Could not save settings."; return; }
+			if [ "$(cfg_bool enabled 0)" = 1 ]; then detach /etc/init.d/zirgozar restart; fi
+			;;
 		led_outage)
 			case "$arg" in 0|1) ;; *) fail 'Could not save settings.'; return ;; esac
 			save_immediate_check_option "led_outage_enabled=$arg" || { fail 'Could not save settings.'; return; }
@@ -978,6 +1008,8 @@ method_action() {
 			# added by hand does. Picked only as the measured choice, it was
 			# set aside at once whenever Basic Settings named a node of its
 			# own - which is when Use is pressed most.
+			_legacy_row="$("$NODES" record "$arg" 2>/dev/null)"
+			[ -n "$_legacy_row" ] && legacy_row_allowed "$_legacy_row" || { fail "Security consent required. Open Configs and approve this exact legacy configuration."; return; }
 			_ref="$("$NODES" origin "$arg" 2>/dev/null | head -1)"
 			if [ -n "$_ref" ] && node_selection_in_effect "$_ref"; then
 				json_init; json_add_boolean "ok" 1; json_dump; return
@@ -1186,6 +1218,8 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 				use_node)
 					# The Use: the node in Basic Settings, applied.
 					[ "$(uci -q get "zirgozar.$_ids")" = "node" ] || { fail "unknown node"; return; }
+					_legacy_row="$(node_records "$_ids" 1 2>/dev/null | head -1)"
+					[ -n "$_legacy_row" ] && legacy_row_allowed "$_legacy_row" || { fail "Security consent required. Open Configs and approve this exact legacy configuration."; return; }
 					if node_selection_in_effect "$_ids"; then
 						json_init; json_add_boolean "ok" 1; json_dump; return
 					fi

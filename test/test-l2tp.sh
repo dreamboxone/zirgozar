@@ -22,6 +22,8 @@ check "$(printf '%s
 for link in 'l2tp://a:b@host?ipsec=1' 'l2tp://a:b@host?mtu=10' 'l2tp://a:b@host?mtu=x' 'l2tp://a:%0Ap@host' 'l2tp://a:b@host?ipsec=invalid'; do
 	if [ -z "$(printf '%s\n' "$link" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse")" ]; then ok 'invalid account rejected'; else bad "invalid account accepted: $link"; fi
 done
+legacy_payload="$(cut -f6- "$WORK/plain.tsv")"
+legacy_approve "$legacy_payload" "$(legacy_digest "$(legacy_reason "$legacy_payload")" "$legacy_payload")" 1 || exit 1
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 check "$(bridge_type)" l2tp 'L2TP helper is selected'
 if grep -q '"interface":"zgzl2tp"' "$ZGZ_BEST" && grep -q '"mark":255' "$ZGZ_BEST"; then ok 'outbound binds the tunnel and bypass mark'; else bad 'outbound may escape tunnel'; fi

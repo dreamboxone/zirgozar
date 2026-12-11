@@ -109,6 +109,7 @@ jobs:
       - name: Test security hardening
         run: |
           python3 test/test-crypto-hardening.py
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
           node test/test-wifi-mac-validation.js
 
       - name: Fuzz subscription parser

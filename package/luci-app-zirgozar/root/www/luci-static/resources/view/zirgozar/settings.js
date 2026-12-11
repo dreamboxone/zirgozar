@@ -17,6 +17,7 @@
 'use strict';
 'require view';
 'require form';
+'require ui';
 'require validation';
 'require uci';
 'require zirgozar.i18n as i18n';
@@ -509,6 +510,18 @@ return view.extend({
 		if (status.bindMainSwitch) status.bindMainSwitch(o, 'config');
 		o.onchange = function(ev, section_id, value) {
 			if (status.mainSwitchChanged) status.mainSwitchChanged(value);
+		};
+
+		o = s.taboption('main', form.Button, '_legacy_revoke', _('Clear legacy security approvals'),
+			_('Revokes all remembered and temporary approvals. An enabled tunnel is restarted; unapproved legacy configurations cannot connect.'));
+		o.inputtitle = _('Clear approvals');
+		o.inputstyle = 'remove';
+		o.onclick = function() {
+			if (!window.confirm(_('Clear all legacy security approvals and restart the enabled tunnel?'))) return;
+			return callAction('legacy_revoke', '').then(function(r) {
+				if (r && r.error) throw new Error(_(r.error));
+				ui.addNotification(null, E('p', {}, _('Legacy security approvals cleared.')), 'info');
+			}).catch(function(err) { ui.addNotification(null, E('p', {}, err.message), 'error'); });
 		};
 
 		routingCoreOption(s, data[3]);
