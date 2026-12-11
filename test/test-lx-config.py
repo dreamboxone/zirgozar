@@ -221,7 +221,7 @@ awg_extra = {'header_protection_key':'1234567890', 'content_padding_addition':'4
 ini_names = ['HeaderProtectionKey','ContentPaddingAddition','RekeyAfterTime','RekeyTimeout',
              'RejectAfterTime','KeepaliveTimeout','MaxHandshakeAttempts']
 ini = '[Interface]\nPrivateKey = test-private\nAddress = 10.0.0.2/32\n'
-ini += ''.join(name+' = '+str(value)+'\n' for name,value in zip(ini_names,awg_extra.values()))
+ini += ''.join(name+' = '+str(value)+'\n' for name,value in zip(ini_names,awg_extra.values(),strict=True))
 ini += '[Peer]\nPublicKey = test-public\nEndpoint = example.com:13231\n'
 parsed = subprocess.run(['awk','-f',str(files/'zgz-parse')],input=ini,text=True,capture_output=True,check=True).stdout
 payload = json.loads(parsed.strip().split('\t')[5])

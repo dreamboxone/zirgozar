@@ -28,7 +28,7 @@ for network in ('tcp', 'udp'):
             upstream.listen()
         peers, failures = [], []
 
-        def echo():
+        def echo(network, upstream, peers, failures):
             try:
                 if network == 'tcp':
                     conn, peer = upstream.accept()
@@ -46,7 +46,7 @@ for network in ('tcp', 'udp'):
             except Exception as error:
                 failures.append(error)
 
-        thread = threading.Thread(target=echo, daemon=True)
+        thread = threading.Thread(target=echo, args=(network, upstream, peers, failures), daemon=True)
         thread.start()
         with socket.socket(socket.AF_INET, kind) as reservation:
             reservation.bind(('127.0.0.1', 0))
