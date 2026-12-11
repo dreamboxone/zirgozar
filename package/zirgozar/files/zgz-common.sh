@@ -2226,6 +2226,7 @@ chain_outbound() {
 	[ -n "$_co" ] || return 1
 	_co="$(printf '%s\n' "$_co" | warp_natives)"
 	[ -n "$_co" ] || return 1
+	legacy_row_allowed "$_co" || return 1
 	case "$(printf '%s' "$_co" | cut -f3)" in
 		# A pre-proxy Xray cannot speak cannot be dialled through by Xray.
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether|balancing|shunt|xray-profile) return 1 ;;

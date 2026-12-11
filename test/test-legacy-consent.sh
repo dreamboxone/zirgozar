@@ -52,4 +52,11 @@ else
  bad 'direct IKEv2 startup did not reject missing consent'
 fi
 check "$(printf '%s\n' "$payload" | "$ZGZ_LIB/zgz-ikev2" test url 2>/dev/null)" -2 'direct IKEv2 test rejects missing consent'
+for payload in '{"protocol":"shadowsocks","settings":{"method":"rc4-md5"}}' \
+ '{"protocol":"shadowsocks","settings":{"servers":[{"method":"aes-128-gcm"},{"method":"none"}]}}' \
+ '{"type":"ssplugin","method":"des-cfb"}' '{"type":"ssrust","method":"plain"}'; do
+ if legacy_allowed "$payload"; then bad 'weak Shadowsocks mode allowed'; else ok 'weak Shadowsocks mode requires approval'; fi
+done
+legacy_allowed '{"protocol":"shadowsocks","settings":{"method":"aes-128-gcm"}}' &&
+ ok 'Shadowsocks AEAD remains available' || bad 'Shadowsocks AEAD was blocked'
 rig_report

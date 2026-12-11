@@ -3746,8 +3746,24 @@ BEGIN {
 
 
 # Identify transports and authentication methods that require explicit approval.
-function legacy_reason(doc,   p) {
+function weak_shadowsocks_method(method) {
+	return tolower(method) ~ /^(rc4(-md5)?|des(-cfb)?|table|none|plain)$/
+}
+
+function legacy_reason(doc,   p, settings, servers, i, count) {
 	p = tolower(jstr(doc,"type"))
+	if ((p == "ssrust" || p == "ssplugin" || p == "shadowsocks") &&
+	    weak_shadowsocks_method(jstr(doc, "method")))
+		return "Shadowsocks requests a broken cipher or unencrypted mode."
+	if (jstr(doc, "protocol") == "shadowsocks") {
+		settings = jraw(doc, "settings")
+		if (weak_shadowsocks_method(jstr(settings, "method")))
+			return "Shadowsocks requests a broken cipher or unencrypted mode."
+		count = jsplit(jraw(settings, "servers"), servers)
+		for (i = 1; i <= count; i++)
+			if (weak_shadowsocks_method(jstr(servers[i], "method")))
+				return "Shadowsocks requests a broken cipher or unencrypted mode."
+	}
 	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
 	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
 	if (p == "ssr") return "ShadowsocksR can use legacy ciphers and authentication."
