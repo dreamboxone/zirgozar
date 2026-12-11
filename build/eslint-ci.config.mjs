@@ -6,7 +6,7 @@ const node = readonly('require module exports __dirname __filename process Buffe
 export default [
 	{
 		files: ['**/*.js', '**/*.cjs'],
-		languageOptions: { ecmaVersion: 'latest', sourceType: 'script', parserOptions: { globalReturn: true }, globals: { ...node } },
+		languageOptions: { ecmaVersion: 'latest', sourceType: 'script', globals: { ...node } },
 		rules: {
 			'no-undef': 'warn',
 			'no-unused-vars': ['warn', { args: 'all', caughtErrors: 'all' }],
@@ -27,6 +27,8 @@ export default [
 	{
 		files: ['package/luci-app-zirgozar/**/*.js'],
 		languageOptions: {
+			// LuCI evaluates the source as a function body, not an ES module.
+			parserOptions: { ecmaFeatures: { globalReturn: true } },
 			globals: {
 				...Object.fromEntries(Object.keys(node).map(name => [name, 'off'])),
 				...browser, ...luci,
@@ -35,6 +37,6 @@ export default [
 	},
 	{
 		files: ['test/**/*.js', 'test/**/*.cjs'],
-		languageOptions: { globals: { ...browser, ...luci, ...node } },
+		languageOptions: { sourceType: 'commonjs', globals: { ...browser, ...luci, ...node } },
 	},
 ];

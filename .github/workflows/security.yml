@@ -138,7 +138,7 @@ jobs:
           test "$(uname -m)" = x86_64
           printf '%s\n' 'ruff==0.15.7 --hash=sha256:dce0896488562f09a27b9c91b1f58a097457143931f3c4d519690dea54e624c5' > "$work/requirements.txt"
           "$work/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r "$work/requirements.txt"
-          python3 test/test-language-warnings.py
+          python3 test/test-language-warnings.py "$work/node_modules/.bin/eslint" "$work/venv/bin/ruff"
           python3 build/check-language-warnings.py "$WARNING_BASE" "$report" "$work/node_modules/.bin/eslint" "$work/venv/bin/ruff"
       - name: Upload language warning inventory
         if: ${{ !cancelled() }}

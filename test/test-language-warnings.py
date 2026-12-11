@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Verify the comparison policy without installing or running the linters."""
+"""Verify the comparison policy and exercise the real linters when supplied."""
 import importlib.util
 from pathlib import Path
+import sys
+import tempfile
 
 path = Path(__file__).resolve().parents[1] / "build/check-language-warnings.py"
 spec = importlib.util.spec_from_file_location("language_warnings", path)
@@ -23,3 +25,38 @@ assert policy.classify([changed], [old]) == ([changed], [])
 fatal = finding(fatal=True)
 assert policy.classify([fatal], [fatal]) == ([fatal], [])
 print("Language warning policy: movement, duplication, edits and fatal diagnostics passed")
+
+# Run the real tools in CI. In particular, LuCI's function-body syntax
+# must be accepted without hiding genuine syntax or undefined-name errors.
+if len(sys.argv) > 1:
+    assert len(sys.argv) == 3
+    with tempfile.TemporaryDirectory(prefix="zgz-lint-fixtures-") as directory:
+        root = Path(directory)
+        fixtures = {
+            "package/luci-app-zirgozar/valid.js": "'use strict';\nreturn view.extend({});\n",
+            "package/luci-app-zirgozar/undefined.js": "return unknownFixtureName;\n",
+            "package/luci-app-zirgozar/node-only.js": "return require('fs');\n",
+            "package/luci-app-zirgozar/invalid.js": "const = ;\n",
+            "test/valid.js": "if (process.argv.length) return;\n",
+            "test/valid.cjs": "module.exports = 1;\n",
+            "ordinary.js": "return 1;\n",
+            "valid.py": "value = 1\nprint(value)\n",
+            "undefined.py": "print(unknown_fixture_name)\n",
+            "invalid.py": "def broken(:\n",
+        }
+        for name, source in fixtures.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+        findings = policy.analyze(root, list(fixtures), sys.argv[1], sys.argv[2])
+        by_path = {}
+        for item in findings:
+            by_path.setdefault(item["path"], []).append(item)
+        for name in ("package/luci-app-zirgozar/valid.js", "test/valid.js", "test/valid.cjs", "valid.py"):
+            assert name not in by_path, (name, by_path.get(name))
+        for name in ("package/luci-app-zirgozar/undefined.js", "package/luci-app-zirgozar/node-only.js"):
+            assert any(item["code"] == "no-undef" for item in by_path[name]), by_path[name]
+        for name in ("package/luci-app-zirgozar/invalid.js", "ordinary.js", "invalid.py"):
+            assert any(item["fatal"] for item in by_path[name]), by_path[name]
+        assert any(item["code"] == "F821" for item in by_path["undefined.py"])
+    print("Real lint fixtures: LuCI and CommonJS returns accepted; genuine syntax and undefined-name errors detected")
