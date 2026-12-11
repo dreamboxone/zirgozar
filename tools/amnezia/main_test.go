@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha512"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
@@ -254,5 +255,47 @@ func TestProviderExpiryFormat(t *testing.T) {
 	}
 	if usable(account{Profile: "test", Expires: "invalid"}, time.Now()) {
 		t.Fatal("invalid expiry must fail closed")
+	}
+}
+
+func TestHTTPForwardSecrecyPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		version  uint16
+		suite    uint16
+		accepted bool
+	}{
+		{"tls12-ecdhe-aead", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, true},
+		{"tls12-static-rsa", tls.VersionTLS12, tls.TLS_RSA_WITH_AES_128_GCM_SHA256, false},
+		{"tls12-cbc", tls.VersionTLS12, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256, false},
+		{"tls11", tls.VersionTLS11, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, false},
+		{"tls13", tls.VersionTLS13, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			server.TLS = &tls.Config{MinVersion: tc.version, MaxVersion: tc.version}
+			if tc.suite != 0 {
+				server.TLS.CipherSuites = []uint16{tc.suite}
+			}
+			server.StartTLS()
+			defer server.Close()
+			client, err := newHTTP("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.CloseIdleConnections()
+			// Trust the fixture certificate without disabling verification.
+			client.Transport.(*http.Transport).TLSClientConfig.RootCAs =
+				server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+			resp, err := client.Get(server.URL)
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+			if (err == nil) != tc.accepted {
+				t.Fatalf("accepted=%v, expected=%v: %v", err == nil, tc.accepted, err)
+			}
+		})
 	}
 }
