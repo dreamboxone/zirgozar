@@ -109,8 +109,11 @@ jobs:
       - name: Test security hardening
         run: |
           python3 test/test-crypto-hardening.py
-          python3 test/test-server-wireguard.py
-          RIG_HAPROXY_LIVE=1 python3 test/test-haproxy-console.py
+          # Fetch the exact source of the last published release for the
+          # migration/rollback rehearsal. No old binaries or listeners run.
+          git fetch --no-tags --depth=1 origin 084878ae6d360bdb11bb40bbb4f19bbe55157571
+          RIG_RELEASE_MIGRATION=1 python3 test/test-server-wireguard.py
+          RIG_RELEASE_MIGRATION=1 RIG_HAPROXY_LIVE=1 python3 test/test-haproxy-console.py
           RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
           node test/test-wifi-mac-validation.js
 

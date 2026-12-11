@@ -150,6 +150,25 @@ sys.exit(1)
     subprocess.run(["sh", str(SCRIPT), "retire-console-password", work], env=env, check=True)
     assert old not in saved.read_text()
     assert "option lbweight '5'" in saved.read_text()
+    if os.environ.get("RIG_RELEASE_MIGRATION") == "1":
+        old_lib = root / "old-release"
+        old_lib.mkdir()
+        for name in ("zgz-common.sh", "zgz-lb"):
+            (old_lib / name).write_bytes(subprocess.check_output([
+                "git", "show", "084878ae6d360bdb11bb40bbb4f19bbe55157571:package/zirgozar/files/" + name
+            ], cwd=ROOT))
+        old_env = env | {"ZGZ_LIB": str(old_lib)}
+        fixture.write_text(json.dumps(config | {prefix + "console_password": old}))
+        snapshot = fixture.read_bytes()
+        command = ["sh", str(old_lib / "zgz-lb"), "config"]
+        before = subprocess.check_output(command, env=old_env, text=True)
+        assert f"stats auth admin:{old}" in before
+        after = render(console_password_hash=example, console_password=old)
+        assert "stats auth" not in after and old not in after
+        assert f"bind :::{group_port} v4v6" in after
+        fixture.write_bytes(snapshot)
+        assert subprocess.check_output(command, env=old_env, text=True) == before
+        print("Previous release HAProxy source: verifier-only transition and rollback fixture passed")
     print("HAProxy verifier-only config, loopback listener, balancing preservation and migration passed")
 
     haproxy, htpasswd = shutil.which("haproxy"), shutil.which("htpasswd")
