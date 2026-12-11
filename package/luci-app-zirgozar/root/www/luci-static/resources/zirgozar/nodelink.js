@@ -192,8 +192,8 @@ async function readProfileFile(buffer, name) {
  try { config = JSON.parse(text); } catch (error) { throw new Error(_('Invalid BPF profile.')); }
  if (!config || Array.isArray(config) || (!Array.isArray(config.outbounds) && !Array.isArray(config.endpoints)))
   throw new Error(_('Invalid BPF profile.'));
- var repaired = normalizeSingboxProfile(config);
- return {text:repaired ? JSON.stringify(config,null,2) : text, bpf:true, repaired:repaired};
+ var bpfRepaired = normalizeSingboxProfile(config);
+ return {text:bpfRepaired ? JSON.stringify(config,null,2) : text, bpf:true, repaired:bpfRepaired};
 }
 
 function validateProfileInput(value) {

@@ -23,7 +23,7 @@ const i18n = new Function('baseclass', 'zh', 'ru', 'window', 'E', source)(
 );
 const dictionaries = new Function('zh', 'ru', source.slice(0, source.indexOf('return baseclass.extend(')) + 'return Object.assign({}, FA, LUCI_FA);')(zh, ru);
 for (const [language, catalog] of Object.entries({ zh: zh.strings, ru: ru.strings })) {
-	for (const [key, value] of Object.entries(dictionaries)) {
+	for (const key of Object.keys(dictionaries)) {
 		assert.ok(Object.hasOwn(catalog, key), language + ' missing ' + key);
 		assert.ok(catalog[key].trim(), language + ' empty ' + key);
 	}

@@ -18,7 +18,9 @@ const open = new Function('E', '_', 'ui', 'pui', 'callAction', 'location', 'wind
  async (name,arg) => {calls.push({name,arg});return reply;}, {reload() {}}, {setTimeout() {}}
 );
 (async () => {
- open();const input=elements.find(n=>n.tag==='textarea');input.value='amnezia://free?country=ir';
+ open();const input=elements.find(n=>n.tag==='textarea');
+ assert.ok(Array.isArray(modal) && modal.includes(input), 'the share-link field belongs to the displayed modal');
+ input.value='amnezia://free?country=ir';
  const submit=elements.find(n=>n.tag==='button' && n.attrs.class.includes('positive'));
  reply={added:0,import_error:'Enter the Amnezia verification code shown below.',amnezia_captcha:JSON.stringify({image:'aW1hZ2U='})};
  await submit.attrs.click({currentTarget:submit});
@@ -28,7 +30,9 @@ const open = new Function('E', '_', 'ui', 'pui', 'callAction', 'location', 'wind
  captcha.value=' ab12 ';reply={added:1,skipped:0,needs:'',packages:''};
  await submit.attrs.click({currentTarget:submit});
  assert.equal(calls[1].name,'amnezia_captcha');assert.deepEqual(JSON.parse(calls[1].arg),{link:input.value,solution:'ab12'});
- open();const box=elements.filter(n=>n.tag==='textarea').at(-1);box.value='amnezia://free?country=ir';
+ open();const box=elements.filter(n=>n.tag==='textarea').at(-1);
+ assert.ok(Array.isArray(modal) && modal.includes(box) && box !== input, 'reopening displays a fresh import field');
+ box.value='amnezia://free?country=ir';
  const button=elements.filter(n=>n.tag==='button' && n.attrs.class.includes('positive')).at(-1);
  reply={added:0,import_error:'rejected',amnezia_captcha:JSON.stringify({image:'https://invalid.example/track'})};
  const before=elements.filter(n=>n.tag==='img').length;await button.attrs.click({currentTarget:button});
