@@ -512,6 +512,16 @@ return view.extend({
 			if (status.mainSwitchChanged) status.mainSwitchChanged(value);
 		};
 
+		o = s.taboption('main', form.Flag, 'crypto_strict', _('Strict cryptographic compatibility policy'),
+			_('Reject configurations covered by the legacy security policy even when previously approved.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.taboption('main', form.Flag, 'amnezia_gateway_consent', _('Allow Amnezia online provisioning'),
+			_('The provider uses a proprietary RSA/AES envelope without established independent cryptographic review. Enable only if you accept this compatibility risk. Existing usable local profiles do not require this option.'));
+		o.default = '0';
+		o.rmempty = false;
+
 		o = s.taboption('main', form.Button, '_legacy_revoke', _('Clear legacy security approvals'),
 			_('Revokes all remembered and temporary approvals. An enabled tunnel is restarted; unapproved legacy configurations cannot connect.'));
 		o.inputtitle = _('Clear approvals');

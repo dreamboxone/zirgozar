@@ -143,7 +143,7 @@ if [ -f "\$upgrade_configs" ]; then
 		mv -f "\$config_stage/\$config" "/etc/config/\$config" || exit 1
 		[ "\$config" != zirgozar ] || existing_config=1
 	done
-	rmdir "\$config_stage" && rm -f "\$upgrade_configs" || exit 1
+	rmdir "\$config_stage" || exit 1
 fi
 # The version file is not a setting, but it lives in /etc, and a package
 # manager keeps a changed file there and puts the new one beside it.
@@ -194,8 +194,9 @@ if [ -f /usr/libexec/zirgozar/sing-box.keep ]; then
 	mv -f /usr/libexec/zirgozar/sing-box.keep /usr/libexec/zirgozar/sing-box
 fi
 postinst_step 15 /usr/libexec/zgz-router migrate-xray-path
-postinst_step 15 /usr/libexec/zgz-server remove-legacy
+bounded 15 /usr/libexec/zgz-server remove-legacy || { echo 'zirgozar: server migration failed; protected upgrade snapshot retained' >&2; exit 1; }
 /usr/libexec/zgz-lb retire-console-password || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
+rm -f "\$upgrade_configs" || exit 1
 postinst_step 15 /usr/libexec/zgz-router rebind
 # one set of crontab entries, however often this package is reinstalled
 touch /etc/crontabs/root

@@ -223,7 +223,7 @@ if [ -f "$upgrade_configs" ]; then
 		mv -f "$config_stage/$config" "/etc/config/$config" || exit 1
 		[ "$config" != zirgozar ] || existing_config=1
 	done
-	rmdir "$config_stage" && rm -f "$upgrade_configs" || exit 1
+	rmdir "$config_stage" || exit 1
 fi
 # A message left by the version being replaced. /var/run survives an
 # upgrade, so a notice written by older code - "hysteria installed." -
@@ -271,8 +271,9 @@ if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc
 	touch /etc/zirgozar/.from-passwall-plus
 fi
 /usr/libexec/zgz-router migrate-xray-path >/dev/null 2>&1 || true
-/usr/libexec/zgz-server remove-legacy >/dev/null 2>&1 || true
+/usr/libexec/zgz-server remove-legacy >/dev/null 2>&1 || { echo 'zirgozar: server migration failed; protected upgrade snapshot retained' >&2; exit 1; }
 /usr/libexec/zgz-lb retire-console-password >/dev/null 2>&1 || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
+rm -f "$upgrade_configs" || exit 1
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root
