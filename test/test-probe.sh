@@ -133,7 +133,10 @@ fi
 
 echo "== a candidate no core can use is dropped, not fatal"
 {
-	printf 'bad\tnonsense\tvless\twww.gstatic.com\t80\t{"protocol":"vless","settings":{"vnext":[{"address":"x","port":1,"users":[{"id":"not-a-uuid","encryption":"none"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"publicKey":"nope"}}}\n'
+	# An unsupported protocol reaches the core; a short REALITY key is
+	# instead held for consent and must not enter the boot reject list.
+	printf 'bad\tnonsense\tvless\twww.gstatic.com\t80\t{"protocol":"not-a-protocol"}\n'
+	printf 'approval\tnonsense\tvless\twww.gstatic.com\t80\t{"protocol":"vless","settings":{"vnext":[{"address":"x","port":1,"users":[{"id":"not-a-uuid","encryption":"none"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"publicKey":"nope"}}}\n'
 	printf 'f0\tdirect 0\tvless\twww.gstatic.com\t80\t{"protocol":"freedom"}\n'
 	printf 'f1\tdirect 1\tvless\twww.gstatic.com\t80\t{"protocol":"freedom"}\n'
 } > "$RIG/run/candidates.tsv"
@@ -148,6 +151,13 @@ if grep -qx bad "$RIG/run/rejected" 2>/dev/null; then
 	ok "the unusable candidate was written down and will not be offered again"
 else
 	bad "the unusable candidate was written down"
+fi
+
+if grep -qx approval "$RIG/run/rejected" 2>/dev/null ||
+   grep -q '	approval	' "$RIG/run/ranked.tsv" 2>/dev/null; then
+	bad "a consent-blocked candidate must not be rejected by the core or ranked"
+else
+	ok "a consent-blocked candidate remains available for approval"
 fi
 
 # With sing-box chosen as the engine the measuring is sing-box's too: a node

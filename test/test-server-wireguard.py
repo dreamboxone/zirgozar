@@ -177,6 +177,70 @@ elif action == "set":
                         "zirgozar_server.global.schema": "wireguard"}
     assert run(config, "remove-legacy").returncode == 0
     assert json.loads(data.read_text()) == {f"zirgozar_server.{k}": v for k, v in config.items()}
+    # Rehearse a compatible listener from the former server schema.
+    old_wireguard = {
+        "global": "global", "global.enable": "1",
+        "old": "user", "old.enable": "1", "old.protocol": "wireguard",
+        "old.port": "51939", "old.wg_address": "10.7.0.1/24",
+        "old.wg_private_key": server["PrivateKey"], "old.wg_public_key": server["PublicKey"],
+        "old.wg_client_public_key": client["PublicKey"],
+        "old.wg_client_private_key": key(10), "old.link_address": "vpn.example.test",
+    }
+    assert run(old_wireguard, "remove-legacy").returncode == 0
+    migrated = json.loads(data.read_text())
+    migrated = {k.removeprefix("zirgozar_server."): v for k, v in migrated.items()}
+    assert migrated["global.enable"] == "1"
+    assert migrated["global.endpoint"] == "vpn.example.test"
+    assert not any(k.startswith("old.") or k == "old" for k in migrated)
+    assert key(10) not in migrated.values()
+    new_config = run(migrated, "config")
+    assert new_config.returncode == 0, new_config.stderr
+    assert json.loads(new_config.stdout)["endpoints"] == wireguard["endpoints"]
+    assert run(migrated, "remove-legacy").returncode == 0
+    assert json.loads(data.read_text()) == {f"zirgozar_server.{k}": v for k, v in migrated.items()}
+    for incompatible in ({"old.outbound": "_tunnel"}, {"old.bind_local": "1"},
+                         {"other": "user", "other.protocol": "http", "other.password": "fixture"}):
+        assert run(old_wireguard | incompatible, "remove-legacy").returncode == 0
+        assert json.loads(data.read_text())["zirgozar_server.global.enable"] == "0"
+    assert run(config | legacy, "remove-legacy").returncode == 0
+    assert json.loads(data.read_text()) == {f"zirgozar_server.{k}": v for k, v in config.items()}
+    if os.environ.get("RIG_RELEASE_MIGRATION") == "1":
+        # Use the actual previous release source, not a reconstruction of its
+        # configuration generator. All values and state are isolated fixtures.
+        old_lib = directory / "old-release"
+        old_lib.mkdir()
+        for name in ("zgz-common.sh", "zgz-server"):
+            (old_lib / name).write_bytes(subprocess.check_output([
+                "git", "show", "084878ae6d360bdb11bb40bbb4f19bbe55157571:package/zirgozar/files/" + name
+            ], cwd=ROOT))
+        old_env = env | {"ZGZ_LIB": str(old_lib)}
+        for prior, engine in (
+            (old_wireguard, "singbox"),
+            ({"global": "global", "global.enable": "1", "global.loglevel": "warning",
+              "old": "user", "old.enable": "1", "old.protocol": "http",
+              "old.port": "51939", "old.auth": "1", "old.username": "fixture",
+              "old.password": "obsolete-password"}, "xray"),
+        ):
+            data.write_text(json.dumps({f"zirgozar_server.{k}": v for k, v in prior.items()}))
+            snapshot = data.read_bytes()
+            command = ["sh", str(old_lib / "zgz-server"), "config", engine]
+            before = json.loads(subprocess.check_output(command, env=old_env))
+            assert run(prior, "remove-legacy").returncode == 0
+            current = json.loads(data.read_text())
+            assert not any(k.startswith("zirgozar_server.old.") for k in current)
+            if engine == "singbox":
+                output = subprocess.check_output(["sh", str(SCRIPT), "config"], env=env)
+                previous_endpoint, = before["endpoints"]
+                new_endpoint, = json.loads(output)["endpoints"]
+                for field in ("address", "listen_port", "private_key", "peers"):
+                    assert previous_endpoint[field] == new_endpoint[field], field
+            else:
+                assert current["zirgozar_server.global.enable"] == "0"
+                assert not subprocess.run(["sh", str(SCRIPT), "config"], env=env,
+                                          capture_output=True, check=False).stdout
+            data.write_bytes(snapshot)
+            assert json.loads(subprocess.check_output(command, env=old_env)) == before
+        print("Previous release source: WireGuard conversion and password-server rollback fixtures passed")
     for changes in ({"client.address": "10.7.1.2"}, {"client.address": "10.7.0.1"},
                     {"client.address": "10.7.0.255"}, {"client.public_key": key(0)},
                     {"client.public_key": server["PublicKey"]}, {"global.port": "65536"},

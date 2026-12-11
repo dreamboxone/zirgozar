@@ -162,6 +162,14 @@ if command -v ucode >/dev/null 2>&1; then
  check "$(node_records custom | cut -f3)" xray-profile 'complete JSON is stored as a single Xray profile'
  if node_records custom 1 1 >/dev/null; then bad 'complete Xray profile accepted as a composite member'; else ok 'complete Xray profile is a standalone selection'; fi
  if "$ZGZ_LIB/zgz-probe" use custom >/dev/null 2>&1; then
+  bad 'complete Xray profile selected without approval'
+ else
+  ok 'complete Xray profile requires approval'
+ fi
+ custom_payload="$(node_records custom | cut -f6-)"
+ custom_digest="$(legacy_digest "$(legacy_reason "$custom_payload")" "$custom_payload")"
+ legacy_approve "$custom_payload" "$custom_digest" 0 || bad 'could not approve the custom profile'
+ if "$ZGZ_LIB/zgz-probe" use custom >/dev/null 2>&1; then
   check "$(bridge_type)" xray-profile 'selected Xray profile uses the dedicated bridge'
   if ucode "$ZGZ_LIB/zgz-xray-profile" prepare 10808 255 < "$ZGZ_ETC/bridge.json" > "$WORK/custom.json"; then
    python3 - "$WORK/custom.json" <<'PY'

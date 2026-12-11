@@ -57,6 +57,7 @@ valid_address() {
 config_singbox() {
 	local address port private public peer peer_ip peer_key peers seen_ips seen_keys lvl rules
 	[ "$(s_get global enable)" = "1" ] || return 1
+	[ "$(s_get global schema)" = wireguard ] || return 1
 	port="$(server_port)" || return 1
 	address="$(s_get global address)"
 	address="${address:-10.7.0.1/24}"
@@ -164,17 +165,76 @@ config_is_current() {
 	END { if (!schema) exit 1 }'
 }
 
-remove_legacy_settings() {
-	local section
-	[ "$(s_get global schema)" != wireguard ] || return 0
+# Preserve only a single compatible direct WireGuard listener. An old
+# password listener, multiple listeners, or a routing change needs a planned
+# cutover. Never copy the legacy client private key into the new server.
+migrate_single_wireguard() (
+	section="$1"
+	[ "$(s_get "$section" protocol)" = wireguard ] || return 1
+	case "$(s_get "$section" outbound)" in ''|_direct) : ;; *) return 1 ;; esac
+	[ "$(s_get "$section" bind_local)" != 1 ] || return 1
+	# Avoid replacing any existing section that uses the migration name.
+	if uci -q get "$CONF.migrated_peer" >/dev/null; then return 1; fi
+	address="$(s_get "$section" wg_address)"
+	address="${address:-10.7.0.1/24}"
+	peer_ip="$(printf '%s' "${address%/*}" | awk -F. 'NF==4 {print $1 "." $2 "." $3 "." ($4+1)}')"
+	[ -n "$peer_ip" ] && valid_address "$address" "$peer_ip" || return 1
+	port="$(s_get "$section" port)"
+	case "$port" in ''|0*|*[!0-9]*) return 1 ;; esac
+	[ "$port" -le 65535 ] 2>/dev/null || return 1
+	private="$(s_get "$section" wg_private_key)"
+	public="$(s_get "$section" wg_public_key)"
+	peer_key="$(s_get "$section" wg_client_public_key)"
+	valid_key "$private" && valid_key "$public" && valid_key "$peer_key" || return 1
+	[ "$public" != "$peer_key" ] || return 1
+	enabled=0; lan=0
+	if [ "$(s_get global enable)" = 1 ] && [ "$(s_get "$section" enable)" != 0 ]; then enabled=1; fi
+	if [ "$(s_get "$section" accept_lan)" = 1 ]; then lan=1; fi
+	endpoint="$(s_get "$section" link_address)"
+	# A UCI write failure is not an incompatible configuration; abort rather
+	# than following the incompatible-listener fallback after a partial write.
+	uci -q set "$CONF.global.enable=0" &&
+		uci -q set "$CONF.global.port=$port" &&
+		uci -q set "$CONF.global.address=$address" &&
+		uci -q set "$CONF.global.private_key=$private" &&
+		uci -q set "$CONF.global.public_key=$public" &&
+		uci -q set "$CONF.global.accept_lan=$lan" &&
+		uci -q set "$CONF.global.endpoint=$endpoint" &&
+		uci -q set "$CONF.migrated_peer=peer" &&
+		uci -q set "$CONF.migrated_peer.address=$peer_ip" &&
+		uci -q set "$CONF.migrated_peer.public_key=$peer_key" &&
+		uci -q delete "$CONF.$section" &&
+		uci -q set "$CONF.global.schema=wireguard" &&
+		uci -q set "$CONF.global.enable=$enabled" &&
+		uci -q commit "$CONF" || return 2
+	return 0
+)
+
+remove_legacy_settings() (
 	[ "$(uci -q get "$CONF.global")" = global ] || return 0
-	for section in $(uci -q show "$CONF" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p"); do
+	schema="$(s_get global schema)"
+	contents="$(uci -q show "$CONF")" || return 1
+	sections="$(printf '%s\n' "$contents" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p")"
+	if [ "$schema" = wireguard ] && [ -z "$sections" ]; then return 0; fi
+	if [ "$schema" != wireguard ]; then
+		case "$sections" in
+			''|*[!A-Za-z0-9_]*) : ;;
+			*)
+				rc=0
+				migrate_single_wireguard "$sections" || rc=$?
+				case "$rc" in 0) return 0 ;; 1) : ;; *) return 1 ;; esac
+				;;
+		esac
+	fi
+	for section in $sections; do
 		uci -q delete "$CONF.$section" || return 1
 	done
-	uci -q set "$CONF.global.enable=0" &&
-		uci -q set "$CONF.global.schema=wireguard" &&
-		uci -q commit "$CONF"
-}
+	if [ "$schema" != wireguard ]; then
+		uci -q set "$CONF.global.enable=0" &&
+			uci -q set "$CONF.global.schema=wireguard" || return 1
+	fi
+	uci -q commit "$CONF"
+)
 
 case "$1" in
 	config) config_singbox ;;

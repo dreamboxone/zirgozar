@@ -67,7 +67,33 @@ echo "== upgrading preserves saved DNS, server and client settings"
 			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
 		done
 		[ "$(stat -c %a "$root/etc/config/zirgozar_server")" = 600 ] || exit 1
-		[ ! -e "$root/etc/zirgozar/.config-before-upgrade.tar" ] || exit 1
+		# The protected snapshot must survive either migration's failure.
+		archive="$root/etc/zirgozar/.config-before-upgrade.tar"
+		[ -f "$archive" ] && [ "$(stat -c %a "$archive")" = 600 ] || exit 1
+		mkdir -p "$root/libexec" || exit 1
+		printf '%s\n' '#!/bin/sh' 'exit "${MIGRATE_SERVER_FAIL:-0}"' > "$root/libexec/zgz-server"
+		printf '%s\n' '#!/bin/sh' 'exit "${MIGRATE_CONSOLE_FAIL:-0}"' > "$root/libexec/zgz-lb"
+		chmod +x "$root/libexec/zgz-server" "$root/libexec/zgz-lb"
+		{
+			printf 'upgrade_configs="%s"\n' "$archive"
+			printf '%s\n' 'bounded() { shift; "$@"; }'
+			sed -n '/\/usr\/libexec\/zgz-server remove-legacy/,/^rm -f .*upgrade_configs/p' "$source" |
+				sed -e "$unescape" -e "s|/usr/libexec/|$root/libexec/|g"
+		} > "$root/finish.sh"
+		grep -q 'retire-console-password' "$root/finish.sh" || exit 1
+		if MIGRATE_SERVER_FAIL=1 sh "$root/finish.sh" >/dev/null 2>&1; then exit 1; fi
+		[ -f "$archive" ] || exit 1
+		if MIGRATE_CONSOLE_FAIL=1 sh "$root/finish.sh" >/dev/null 2>&1; then exit 1; fi
+		[ -f "$archive" ] || exit 1
+		# Restore from the saved snapshot in the isolated fixture, not the
+		# real router, and verify all three files again.
+		printf 'interrupted migration\n' > "$root/etc/config/zirgozar_server"
+		sh "$root/restore.sh" || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
+		done
+		sh "$root/finish.sh" || exit 1
+		[ ! -e "$archive" ] || exit 1
 	done
 ) && ok "both package hooks preserve installed configuration files" ||
 	bad "a package hook overwrites installed configuration files"

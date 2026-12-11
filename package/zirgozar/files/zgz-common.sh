@@ -39,24 +39,29 @@ ZGZ_LEGACY_RUN="${ZGZ_LEGACY_RUN:-$ZGZ_RUN/legacy-consent}"
 export ZGZ_LEGACY_ETC ZGZ_LEGACY_RUN
 
 legacy_reason() {
-	printf '%s\n' "$1" | LC_ALL=C awk -v LEGACY_CHECK=1 -f "$ZGZ_LIB/zgz-parse"
+	printf '%s\n' "$1" | LC_ALL=C awk -v LEGACY_CHECK=1 -v STRICT_CRYPTO="${2:-0}" -f "$ZGZ_LIB/zgz-parse"
 }
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
-legacy_allowed() {
-	local reason digest
-	reason="$(legacy_reason "$1")" || return 1
+legacy_allowed() (
+	strict="$(cfg_bool crypto_strict 0)"
+	reason="$(legacy_reason "$1" "$strict")" || return 1
 	[ -n "$reason" ] || return 0
+	[ "$strict" != 1 ] || return 1
 	digest="$(legacy_digest "$reason" "$1")" || return 1
 	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
 		return 0
 	fi
 	return 1
-}
+)
 legacy_require() {
 	legacy_allowed "$1" && return 0
-	say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	if [ "$(cfg_bool crypto_strict 0)" = 1 ]; then
+		say_message 'Strict cryptographic policy permits only reviewed native WireGuard configurations.'
+	else
+		say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	fi
 	return 2
 }
 legacy_approve() (
@@ -2226,6 +2231,7 @@ chain_outbound() {
 	[ -n "$_co" ] || return 1
 	_co="$(printf '%s\n' "$_co" | warp_natives)"
 	[ -n "$_co" ] || return 1
+	legacy_row_allowed "$_co" || return 1
 	case "$(printf '%s' "$_co" | cut -f3)" in
 		# A pre-proxy Xray cannot speak cannot be dialled through by Xray.
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether|balancing|shunt|xray-profile) return 1 ;;
@@ -2325,6 +2331,11 @@ amnezia_resolve() {
 	fi
 	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
 	proxy="$(cfg amnezia_proxy '')"
+	# Cached or native configurations need no provider provisioning request.
+	# Opt-in is passed to the executable only when strict mode is disabled.
+	if [ "$(cfg_bool crypto_strict 0)" != 1 ] && [ "$(cfg_bool amnezia_gateway_consent 0)" = 1 ]; then
+		set -- -allow-provider-envelope "$@"
+	fi
 	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
 }
 

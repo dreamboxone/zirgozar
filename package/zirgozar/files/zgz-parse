@@ -3082,7 +3082,12 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 }
 
 END {
-	if (LEGACY_CHECK) { reason = legacy_reason(legacy_doc); if (reason != "") print reason; exit 0 }
+	if (LEGACY_CHECK) {
+		reason = legacy_reason(legacy_doc)
+		if (reason == "" && STRICT_CRYPTO) reason = strict_crypto_reason(legacy_doc)
+		if (reason != "") print reason
+		exit 0
+	}
 	if (XCONFIG) exit(xray_config(xdoc, XCONFIG == "modern"))
 	else if (STORED_OUTBOUND) exit(stored_outbound(xdoc))
 	else if (WARPCONF) warp_conf(wdoc)
@@ -3746,10 +3751,201 @@ BEGIN {
 
 
 # Identify transports and authentication methods that require explicit approval.
-function legacy_reason(doc,   p) {
+function weak_shadowsocks_method(method) {
+	method = tolower(method)
+	# Default to reviewed authenticated-encryption modes; preserve legacy
+	# stream ciphers and unknown method names only through explicit consent.
+	return method != "" && method !~ /^(aes-(128|192|256)-gcm|chacha20(-ietf)?-poly1305|xchacha20-ietf-poly1305|2022-blake3-(aes-(128|256)-gcm|chacha20-poly1305))$/
+}
+
+# Check the encoded size without decoding to an awk string: embedded NUL
+# bytes must count as bytes. The engine still validates the key itself.
+function encoded_key_bytes(key,   raw, padding, n) {
+	raw = key
+	sub(/=+$/, "", raw)
+	padding = length(key) - length(raw)
+	n = length(raw)
+	if (raw !~ /^[A-Za-z0-9+\/_-]+$/ || (raw ~ /[+\/]/ && raw ~ /[_-]/) ||
+	    padding > 2 || n % 4 == 1 || (padding && (n + padding) % 4 != 0))
+		return -1
+	return int(n * 6 / 8)
+}
+
+function wireguard_key_size(key) {
+	if (length(key) == 64 && key ~ /^[0-9a-fA-F]+$/) return 32
+	return encoded_key_bytes(key)
+}
+
+function shadowsocks_key_reason(settings,   method, pass, expected, keys, n, i) {
+	method = tolower(jstr(settings,"method"))
+	if (weak_shadowsocks_method(method)) return "Shadowsocks requests a broken cipher, unauthenticated mode or unreviewed method."
+	if (method !~ /^2022-blake3-/) return ""
+	expected = method == "2022-blake3-aes-128-gcm" ? 16 : 32
+	pass = jstr(settings,"password")
+	n = split(pass, keys, ":")
+	if (!n) return "Shadowsocks 2022 requires correctly sized pre-shared keys."
+	for (i = 1; i <= n; i++)
+		if (encoded_key_bytes(keys[i]) != expected)
+			return "Shadowsocks 2022 requires correctly sized pre-shared keys."
+	return ""
+}
+
+function wireguard_key_reason(doc,   settings, peers, n, i, psk) {
+	if (jstr(doc,"type") == "amneziawg") {
+		if (wireguard_key_size(jstr(doc,"private_key")) != 32 || wireguard_key_size(jstr(doc,"public_key")) != 32)
+			return "WireGuard requires 32-byte private and public keys."
+		psk = jstr(doc,"pre_shared_key")
+		if (psk != "" && wireguard_key_size(psk) != 32) return "WireGuard requires a 32-byte pre-shared key."
+	}
+	if (jstr(doc,"protocol") == "wireguard") {
+		settings = jraw(doc,"settings")
+		if (wireguard_key_size(jstr(settings,"secretKey")) != 32)
+			return "WireGuard requires 32-byte private and public keys."
+		n = jsplit(jraw(settings,"peers"), peers)
+		if (!n) return "WireGuard requires at least one peer."
+		for (i = 1; i <= n; i++) {
+			if (wireguard_key_size(jstr(peers[i],"publicKey")) != 32)
+				return "WireGuard requires 32-byte private and public keys."
+			psk = jstr(peers[i],"preSharedKey")
+			if (psk != "" && wireguard_key_size(psk) != 32) return "WireGuard requires a 32-byte pre-shared key."
+		}
+	}
+	return ""
+}
+
+function reviewed_tls_suite(suite) {
+	suite = tolower(suite)
+	return suite ~ /^tls_(aes_(128_gcm_sha256|256_gcm_sha384)|chacha20_poly1305_sha256)$/ ||
+	       suite ~ /^tls_ecdhe_(ecdsa|rsa)_with_(aes_(128_gcm_sha256|256_gcm_sha384)|chacha20_poly1305_sha256)$/
+}
+
+function reviewed_tls_curve(curve) {
+	return tolower(curve) ~ /^(x25519|p-256|p-384|p-521|secp256r1|secp384r1|secp521r1|x25519mlkem768)$/
+}
+
+function tls_list_reviewed(raw, curves,   values,n,i) {
+	if (raw == "") return 1
+	if (substr(raw,1,1) == "[") n = jsplit(raw,values)
+	else n = split(junq(raw),values,/[:, ]+/)
+	for (i = 1; i <= n; i++) {
+		if (curves ? !reviewed_tls_curve(junq(values[i])) : !reviewed_tls_suite(junq(values[i]))) return 0
+	}
+	return 1
+}
+
+# Review explicit TLS overrides before either engine receives the record.
+# This is a configuration check, not a certificate-chain or negotiated-key audit.
+function legacy_tls_reason(tls,   v) {
+	v = tolower(jstr(tls, "minVersion"))
+	if (v == "") v = tolower(jstr(tls, "min_version"))
+	if (v != "" && v !~ /^1\.[23]$/) return "TLS permits an obsolete or unreviewed minimum version."
+	v = tolower(jstr(tls, "maxVersion"))
+	if (v == "") v = tolower(jstr(tls, "max_version"))
+	if (v != "" && v !~ /^1\.[23]$/) return "TLS requests an obsolete or unreviewed maximum version."
+	if (jstr(tls,"allowInsecure") ~ /^(true|1)$/ || jstr(tls,"insecure") ~ /^(true|1)$/)
+		return "TLS certificate verification is disabled."
+	if (!tls_list_reviewed(jraw(tls,"cipherSuites"),0) || !tls_list_reviewed(jraw(tls,"cipher_suites"),0))
+		return "TLS requests a legacy or unreviewed cipher suite."
+	if (!tls_list_reviewed(jraw(tls,"curvePreferences"),1) || !tls_list_reviewed(jraw(tls,"curve_preferences"),1))
+		return "TLS requests an obsolete or unreviewed key exchange group."
+	return ""
+}
+
+# Restrict the strict tunnel policy to known native WireGuard records.
+# Unknown or duplicate member names cannot override a reviewed field later
+# in the engine's JSON decoder. Only the fields emitted for WireGuard by
+# the parser are in scope; custom transports and helpers are not.
+function strict_fields(s, allowed,   i,e,k,seen,delim) {
+	s = jtrim(s)
+	if (substr(s,1,1) != "{" || substr(s,length(s),1) != "}") return 0
+	i = jws(s,2)
+	if (substr(s,i,1) == "}") return i == length(s)
+	while (i < length(s)) {
+		if (substr(s,i,1) != "\"") return 0
+		e = jend(s,i)
+		k = substr(s,i+1,e-i-2)
+		if (k !~ /^[A-Za-z][A-Za-z0-9]*$/ || index(" " allowed " "," " k " ") == 0 || seen[k]++) return 0
+		i = jws(s,e)
+		if (substr(s,i,1) != ":") return 0
+		i = jws(s,i+1)
+		e = jend(s,i)
+		if (e <= i) return 0
+		i = jws(s,e)
+		delim = substr(s,i,1)
+		if (delim == "}") return i == length(s)
+		if (delim != ",") return 0
+		i = jws(s,i+1)
+	}
+	return 0
+}
+
+function strict_wg_key(raw) {
+	if (raw !~ /^"[A-Za-z0-9+\/_=-]+"$/) return 0
+	return wireguard_key_size(junq(raw)) == 32
+}
+
+function strict_crypto_reason(doc,   settings,peers,n,i,psk,system_mode) {
+	if (jraw(doc,"protocol") != "\"wireguard\"" ||
+	    !strict_fields(doc,"protocol settings tag sbSystem"))
+		return "Strict cryptographic policy permits only reviewed native WireGuard configurations."
+	system_mode = jraw(doc,"sbSystem")
+	if (system_mode != "" && system_mode !~ /^(true|false)$/)
+		return "Strict cryptographic policy rejects unreviewed WireGuard options."
+	settings = jraw(doc,"settings")
+	if (!strict_fields(settings,"secretKey address peers mtu reserved noKernelTun") ||
+	    !strict_wg_key(jraw(settings,"secretKey")))
+		return "Strict cryptographic policy rejects unreviewed WireGuard options or invalid key material."
+	n = jsplit(jraw(settings,"peers"),peers)
+	if (!n) return "WireGuard requires at least one peer."
+	for (i = 1; i <= n; i++) {
+		if (!strict_fields(peers[i],"publicKey preSharedKey endpoint keepAlive") ||
+		    !strict_wg_key(jraw(peers[i],"publicKey")))
+			return "Strict cryptographic policy rejects unreviewed WireGuard peer options or invalid key material."
+		psk = jraw(peers[i],"preSharedKey")
+		if (psk != "" && !strict_wg_key(psk))
+			return "WireGuard requires a 32-byte pre-shared key."
+	}
+	return ""
+}
+
+function legacy_reason(doc,   p, settings, servers, i, count, reason, tls, reality, key) {
 	p = tolower(jstr(doc,"type"))
+	reason = wireguard_key_reason(doc)
+	if (reason != "") return reason
+	reality = jraw(jraw(doc,"streamSettings"),"realitySettings")
+	key = jstr(reality,"publicKey")
+	if (key == "") key = jstr(reality,"password")
+	if (key != "" && encoded_key_bytes(key) != 32)
+		return "REALITY requires a 32-byte X25519 public key."
+	if (jstr(doc,"insecure") ~ /^(true|1)$/) return "TLS certificate verification is disabled."
+	tls = jraw(jraw(doc,"streamSettings"),"tlsSettings")
+	reason = legacy_tls_reason(tls)
+	if (reason != "") return reason
+	reason = legacy_tls_reason(jraw(doc,"tls_options"))
+	if (reason != "") return reason
+	reason = legacy_tls_reason(jraw(doc,"tls"))
+	if (reason != "") return reason
+	# Custom ECH helpers can introduce independent outbounds; their complete
+	# configuration is not covered by the generated-node TLS policy.
+	if (jstr(tls,"echOutbound") != "") return "A custom ECH outbound supplies its own cryptographic settings."
+	if (p == "ssrust" || p == "ssplugin" || p == "shadowsocks") {
+		reason = shadowsocks_key_reason(doc)
+		if (reason != "") return reason
+	}
+	if (jstr(doc, "protocol") == "shadowsocks") {
+		settings = jraw(doc, "settings")
+		reason = shadowsocks_key_reason(settings)
+		if (reason != "") return reason
+		count = jsplit(jraw(settings, "servers"), servers)
+		for (i = 1; i <= count; i++) {
+			reason = shadowsocks_key_reason(servers[i])
+			if (reason != "") return reason
+		}
+	}
+	if (jraw(doc,"native") != "") return "An opaque native profile supplies its own cryptographic settings."
 	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
 	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
+	if (p == "xray-profile") return "This full Xray profile supplies its own cryptographic settings."
 	if (p == "ssr") return "ShadowsocksR can use legacy ciphers and authentication."
 	if (p == "ikev2" && jstr(doc, "psk") == "" && jstr(doc, "username") != "")
 		return "IKEv2 password authentication can use EAP-MSCHAPv2 and MD4."

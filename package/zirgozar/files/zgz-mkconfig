@@ -72,6 +72,10 @@ if [ "$(cfg_bool dns_skip_hosts_when_fake 0)" = 1 ]; then
 fi
 
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
+if [ "$(cfg_bool crypto_strict 0)" = 1 ] && [ -s "$ZGZ_ETC/bridge.json" ]; then
+	config_error "Strict cryptographic policy does not permit helper tunnels."
+fi
+legacy_require "$(cat "$BEST")" || config_error "Selected outbound rejected by the security policy."
 best_payload="$(LC_ALL=C awk -v STORED_OUTBOUND=1 -f "$ZGZ_LIB/zgz-parse" "$BEST")" ||
 	config_error "The selected node does not contain a readable outbound."
 
@@ -409,12 +413,15 @@ acl_record() {
 	esac
 }
 
-acl_outbound() {
+acl_outbound() (
 	warp_in_use "$1" && return 1
-	{ if [ "$#" -gt 1 ]; then printf '%s\n' "$2"; else acl_record "$1"; fi; } | warp_natives |
+	if [ "$#" -gt 1 ]; then row="$2"; else row="$(acl_record "$1")"; fi
+	[ -n "$row" ] || return 1
+	legacy_row_allowed "$row" || return 1
+	printf '%s\n' "$row" | warp_natives |
 		awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 		decorate | cut -f6-
-}
+)
 
 acl_one() {
 	local enabled iface sources mode node macs ips sets port out row
@@ -777,19 +784,19 @@ add_shunt() {
 # its own keeps it: one layer of pre-proxy. The pre-proxy's
 # own outbound is made with the others that dial through something, from the
 # dialer tag.
-shunt_outbound() {
+shunt_outbound() (
 	if [ -n "$2" ] && [ "$2" != "$1" ] && uci -q get "zirgozar.$2.link" >/dev/null 2>&1; then
 		warp_in_use "$1" && return 1
-		case "$1" in
-			sub:*) "$ZGZ_LIB/zgz-nodes" resolve "$1" 2>/dev/null | head -1 ;;
-			*) node_records "$1" 1 2>/dev/null | head -1 ;;
-		esac | warp_natives |
+		row="$(acl_record "$1")"
+		[ -n "$row" ] || return 1
+		legacy_row_allowed "$row" || return 1
+		printf '%s\n' "$row" | warp_natives |
 			awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 			decorate "chain-$2" | cut -f6-
 		return 0
 	fi
 	acl_outbound "$1"
-}
+)
 
 # Where a choice goes, as an outbound tag in SHUNT_TAG. A node - added by hand,
 # or a subscription's, found again in its list - is built as its own outbound
@@ -1075,6 +1082,7 @@ if [ "${ZGZ_BALANCING_CHILD:-0}" != 1 ]; then
 fi
 balancing_payload() {
 	local row="$2" payload
+	legacy_row_allowed "$row" || return 1
 	case "${3:-}" in
 		''|sub:*) : ;;
 		*) validate_balancing_chain "$3" "$(printf '%s' "$row" | cut -f3)" ;;

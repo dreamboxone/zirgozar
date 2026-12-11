@@ -259,10 +259,11 @@ var storages = []string{
 }
 
 type gateway struct {
-	client   *http.Client
-	key      []byte
-	endpoint string
-	stores   []string
+	client                *http.Client
+	key                   []byte
+	endpoint              string
+	stores                []string
+	allowProviderEnvelope bool
 }
 
 func (g gateway) post(ctx context.Context, path string, payload object, service, country string) (object, error) {
@@ -476,6 +477,9 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	if offline {
 		return "", errors.New("Amnezia configuration must be refreshed online.")
 	}
+	if !g.allowProviderEnvelope {
+		return "", errors.New("Amnezia online provisioning requires explicit provider-envelope approval in Basic Settings.")
+	}
 	if a.PrivateKey == "" {
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
 		if err != nil {
@@ -583,6 +587,7 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 func main() {
 	cache := flag.String("cache", "/etc/zirgozar/amnezia", "account directory")
 	offline := flag.Bool("offline", false, "use an existing configuration only")
+	allowProviderEnvelope := flag.Bool("allow-provider-envelope", false, "explicitly permit the provider-specific RSA/AES provisioning envelope")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 28*time.Second)
 	defer cancel()
@@ -591,7 +596,7 @@ func main() {
 		var client *http.Client
 		client, e = newHTTP(os.Getenv("ZGZ_AMNEZIA_PROXY"))
 		if e == nil {
-			g := gateway{client: client, key: gatewayKey, endpoint: "https://gw.amnezia.org/", stores: storages}
+			g := gateway{client: client, key: gatewayKey, endpoint: "https://gw.amnezia.org/", stores: storages, allowProviderEnvelope: *allowProviderEnvelope}
 			var s string
 			s, e = resolve(ctx, strings.TrimSpace(string(b)), *cache, *offline, g)
 			if e == nil {

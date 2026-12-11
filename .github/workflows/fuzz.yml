@@ -1,9 +1,6 @@
 name: Parser fuzzing
 on:
-  push:
-    branches: [master, 'security/**']
-  pull_request:
-    branches: [master]
+  workflow_call:
   schedule:
     - cron: '25 2 * * 2'
   workflow_dispatch:
