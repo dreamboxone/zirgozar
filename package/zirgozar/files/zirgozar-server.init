@@ -77,8 +77,16 @@ stop_service() {
 }
 
 reload_service() {
-	stop
-	start
+        local state
+        state="$(ubus call service list '{"name":"zirgozar-server"}')" || return 1
+
+        if printf '%s\n' "$state" | grep -q '"zirgozar-server"[[:space:]]*:'; then
+                stop || return 1
+        else
+                stop_service || return 1
+        fi
+
+        start
 }
 
 service_triggers() {

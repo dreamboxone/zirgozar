@@ -36,8 +36,34 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > "$RIG/bin/curl"
 chmod +x "$REGRESSION_TRACE/core" "$REGRESSION_TRACE/helper" "$RIG/bin/curl"
 export ZGZ_TEST_FAIL=core
-printf 'test\ttest\tikev2\t192.0.2.1\t500\t{"type":"ikev2"}\n' | "$ZGZ_LIB/zgz-balancing" prepare 997 >/dev/null
+printf 'test\ttest\tikev2\t192.0.2.1\t500\t{"type":"ikev2","psk":"fixture-only-test-key"}\n' | "$ZGZ_LIB/zgz-balancing" prepare 997 >/dev/null || {
+    bad 'worker preparation failed'
+    rig_report
+    exit 1
+}
+
+if [ ! -s "$ZGZ_RUN/balancing.instances" ]; then
+    bad 'worker manifest missing'
+    rig_report
+    exit 1
+fi
+
 work="$(tail -1 "$ZGZ_RUN/balancing.instances")"
+
+case "$work" in
+    "$ZGZ_RUN"/*) ;;
+    *)
+        bad 'invalid worker directory'
+        rig_report
+        exit 1
+        ;;
+esac
+
+if [ ! -d "$work" ]; then
+    bad 'worker directory missing'
+    rig_report
+    exit 1
+fi
 if "$ZGZ_LIB/zgz-balancing" run "$work"; then bad 'dead core accepted'; else ok 'core failure exits the worker'; fi
 check "$(cat "$work/status")" failed 'dead core marks the member failed'
 check "$(cat "$work/retries")" 1 'first failure persists its retry count'

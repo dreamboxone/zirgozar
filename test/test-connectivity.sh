@@ -56,7 +56,7 @@ exit_identity() { echo current-connection; }
 printf 'identity=current-connection\ncc=DE\nip=192.0.2.10\n' > "$ZGZ_RUN/exit"
 printf 'new 1 1\n' > "$ZGZ_RUN/connectivity"
 mkdir -p "$ZGZ_RUN/connectivity.lock"
-detach() { printf '%s\n' "$*" > "$ZGZ_RUN/detach.calls"; }
+detach() { printf '%s\n' "$*" >> "$ZGZ_RUN/detach.calls"; }
 answer="$(method_state)"
 case "$answer" in *'"connectivity":"checking"'*) ok 'expired success is checking rather than a fresh connection' ;; *) bad 'missing checking state' ;; esac
 case "$answer" in *'"exit_cc":"DE"'*) ok 'same-connection country remains visible while checking' ;; *) bad 'country vanished while checking' ;; esac
