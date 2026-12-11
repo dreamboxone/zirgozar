@@ -279,6 +279,7 @@ extra'; do
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
 grep -q '^user=zirgozar-dns$' "$RIG/run/split.conf" && ok 'split resolver uses its own account' || bad 'split resolver shares a UID'
 splitfile=$(sed -n 's/^conf-file=//p' "$RIG/run/split.conf")
+check "$splitfile" "$RIG/run/ir-dns.$(sha256sum "$splitfile" | cut -d' ' -f1).conf" 'split DNS rule file uses its SHA-256 digest'
 grep -q '/aparat.com/example.ir/ir/192.0.2.53#53' "$splitfile" && ok 'only Iranian zones have the direct upstream' || bad 'Iranian upstream missing'
 check "$(grep '^server=127' "$RIG/run/split.conf")" 'server=127.0.0.1#1053' 'foreign upstream remains core-only'
 if grep -q 'cloudflare.com' "$splitfile"; then bad 'foreign zone entered direct list'; else ok 'foreign names have no direct fallback'; fi
