@@ -9,6 +9,8 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -38,6 +40,7 @@ import (
 var gatewayKey []byte
 
 const maxDocument = 2 << 20
+const minRSAKeyBits = 2048
 const legacyError = "This Amnezia API key is obsolete. Create a new connection in AmneziaVPN, or use amnezia://free?country=ir."
 
 type object = map[string]any
@@ -158,6 +161,37 @@ func cbc(data, key, iv []byte, decrypt bool) ([]byte, error) {
 	return out[:len(out)-n], nil
 }
 
+func acceptableCertificateKey(key any) bool {
+	switch key := key.(type) {
+	case *rsa.PublicKey:
+		return key.N.BitLen() >= minRSAKeyBits
+	case *ecdsa.PublicKey:
+		return key.Params().BitSize >= 224
+	case ed25519.PublicKey:
+		return len(key) == ed25519.PublicKeySize
+	default:
+		return false
+	}
+}
+
+func verifyTLSKeySizes(state tls.ConnectionState) error {
+	// Go has already checked trust and the hostname. Accept any verified path
+	// whose leaf, intermediates, and trust anchor all meet the key-size floor.
+	for _, chain := range state.VerifiedChains {
+		acceptable := len(chain) > 0
+		for _, cert := range chain {
+			if !acceptableCertificateKey(cert.PublicKey) {
+				acceptable = false
+				break
+			}
+		}
+		if acceptable {
+			return nil
+		}
+	}
+	return errors.New("Amnezia TLS certificate chain does not meet minimum key sizes.")
+}
+
 func newHTTP(proxy string) (*http.Client, error) {
 	dial := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) { _ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_MARK, 255) })
@@ -168,9 +202,10 @@ func newHTTP(proxy string) (*http.Client, error) {
 		return d.DialContext(ctx, n, a)
 	}}
 	t := &http.Transport{
-		DialContext:           dial.DialContext,
+		DialContext: dial.DialContext,
 		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion:       tls.VersionTLS12,
+			VerifyConnection: verifyTLSKeySizes,
 			// TLS 1.2 must negotiate ephemeral ECDHE with AEAD; TLS 1.3
 			// cipher suites are selected by Go and are not configured here.
 			CipherSuites: []uint16{
@@ -243,7 +278,7 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 	if !ok {
 		return nil, errors.New("Invalid Amnezia gateway public key.")
 	}
-	if pub.N.BitLen() < 2048 {
+	if pub.N.BitLen() < minRSAKeyBits {
 		return nil, errors.New("Amnezia gateway RSA key must be at least 2048 bits.")
 	}
 	key := make([]byte, 32)

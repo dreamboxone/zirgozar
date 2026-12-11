@@ -15,6 +15,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -255,6 +257,83 @@ func TestProviderExpiryFormat(t *testing.T) {
 	}
 	if usable(account{Profile: "test", Expires: "invalid"}, time.Now()) {
 		t.Fatal("invalid expiry must fail closed")
+	}
+}
+
+func TestHTTPMinimumCertificateKeySizes(t *testing.T) {
+	strong, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weak, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		caKey     *rsa.PrivateKey
+		serverKey *rsa.PrivateKey
+		accepted  bool
+	}{
+		{"strong-chain", strong, strong, true},
+		{"weak-leaf", strong, weak, false},
+		{"weak-root", weak, strong, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			ca := &x509.Certificate{
+				SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+				IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+			}
+			der, err := x509.CreateCertificate(rand.Reader, ca, ca, &tc.caKey.PublicKey, tc.caKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := x509.ParseCertificate(der)
+			if err != nil {
+				t.Fatal(err)
+			}
+			leaf := &x509.Certificate{
+				SerialNumber: big.NewInt(2), NotBefore: ca.NotBefore, NotAfter: ca.NotAfter,
+				IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
+				KeyUsage:    x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			}
+			der, err = x509.CreateCertificate(rand.Reader, leaf, root, &tc.serverKey.PublicKey, tc.caKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if !tc.accepted {
+					t.Error("request reached a server with a weak certificate chain")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: tc.serverKey}}}
+			server.StartTLS()
+			defer server.Close()
+
+			client, err := newHTTP("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.CloseIdleConnections()
+			roots := x509.NewCertPool()
+			roots.AddCert(root)
+			client.Transport.(*http.Transport).TLSClientConfig.RootCAs = roots
+			resp, err := client.Get(server.URL)
+			if resp != nil {
+				resp.Body.Close()
+			}
+			if tc.accepted {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "minimum key sizes") {
+				t.Fatalf("expected rejection by the certificate key-size policy, got %v", err)
+			}
+		})
 	}
 }
 
