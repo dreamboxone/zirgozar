@@ -90,7 +90,7 @@
   "enhancement_responses_status": "Met",
   "enhancement_responses_justification": "Both identified enhancement requests in the 2–12 month assessment window were addressed: traffic report switch (#1) and IKEv2 support (#12). https://github.com/dreamboxone/zirgozar/issues/1 ; https://github.com/dreamboxone/zirgozar/issues/12",
   "test_most_status": "Unmet",
-  "test_most_justification": "Automated tests cover configuration parsing, DNS, firewall, routing, package migration, and more, but project-wide branch/input/functionality coverage has not been measured. https://github.com/dreamboxone/zirgozar/tree/master/test",
+  "test_most_justification": "Automated tests cover parsing, DNS, firewall, routing, transport security, server authentication, UI and package migration. A dedicated CI workflow now measures Go statement coverage, AWK parser function-entry coverage and observed full-source LuCI function records; other languages and hardware paths are not numerically measured. Review actual reports and remaining gaps before claiming most functionality and branches are covered. https://github.com/dreamboxone/zirgozar/blob/master/docs/testing-coverage.md",
   "warnings_strict_status": "Unmet",
   "warnings_strict_justification": "ShellCheck gates errors, but warning-level findings are not yet systematically enforced across all application languages. https://github.com/dreamboxone/zirgozar/blob/master/.github/workflows/security.yml",
   "dynamic_analysis_status": "Met",

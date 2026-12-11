@@ -1,0 +1,53 @@
+name: Test coverage
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Install coverage test tools
+        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static
+      - name: Measure Go statement coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zirgozar-coverage"
+          cd tools/amnezia
+          go test -race -covermode=atomic -coverprofile="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" ./...
+          go tool cover -func="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" | tee "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt"
+          go tool cover -html="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" -o "$RUNNER_TEMP/zirgozar-coverage/amnezia.html"
+          printf '## Amnezia Go statement coverage\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt" >> "$GITHUB_STEP_SUMMARY"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure AWK parser function coverage
+        run: python3 test/coverage-parser.py "$RUNNER_TEMP/zirgozar-coverage"
+      - name: Measure observed LuCI JavaScript functions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zirgozar-v8"
+          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js; do
+            NODE_V8_COVERAGE="$RUNNER_TEMP/zirgozar-v8" node --require ./test/coverage-luci.cjs "$test"
+          done
+          python3 test/coverage-luci.py "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-coverage"
+      - name: Upload coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-test-coverage
+          path: ${{ runner.temp }}/zirgozar-coverage/
+          if-no-files-found: error
+          retention-days: 30
