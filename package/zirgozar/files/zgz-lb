@@ -41,7 +41,7 @@ console_hash_valid() {
 # the parser from the real zirgozar package's pending changes.
 retire_console_password() (
 	umask 077
-	local dir="${1:-/etc/config}" tmp pkg key
+	local dir="${1:-/etc/config}" tmp pkg key hash changed=0
 	[ -f "$dir/zirgozar" ] || return 0
 	tmp="$(mktemp -d "$dir/.zgzconsole.XXXXXX")" || return 1
 	trap 'rm -rf "$tmp"' EXIT
@@ -50,8 +50,17 @@ retire_console_password() (
 	cp -p "$dir/zirgozar" "$tmp/$pkg" || return 1
 	mkdir "$tmp/delta" || return 1
 	uci -q -c "$tmp" -t "$tmp/delta" show "$pkg" >/dev/null || return 1
-	uci -q -c "$tmp" -t "$tmp/delta" get "$key" >/dev/null || return 0
-	uci -q -c "$tmp" -t "$tmp/delta" delete "$key" || return 1
+	if uci -q -c "$tmp" -t "$tmp/delta" get "$key" >/dev/null; then
+		uci -q -c "$tmp" -t "$tmp/delta" delete "$key" || return 1
+		changed=1
+	fi
+	# Imported settings must not retain an invalid value as a verifier.
+	key="$pkg.config.console_password_hash"
+	if hash="$(uci -q -c "$tmp" -t "$tmp/delta" get "$key")" && [ -n "$hash" ] && ! console_hash_valid "$hash"; then
+		uci -q -c "$tmp" -t "$tmp/delta" delete "$key" || return 1
+		changed=1
+	fi
+	[ "$changed" = 1 ] || return 0
 	uci -q -c "$tmp" -t "$tmp/delta" commit "$pkg" || return 1
 	# Keep the rest of the user's config, including the balancing groups.
 	chmod 0600 "$tmp/$pkg" && mv -f "$tmp/$pkg" "$dir/zirgozar"
