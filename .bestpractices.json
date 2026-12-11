@@ -86,7 +86,7 @@
   "dynamic_analysis_unsafe_status": "N/A",
   "dynamic_analysis_unsafe_justification": "The project's own application source is primarily POSIX shell, AWK, JavaScript, Python and Go; no project-authored C/C++ source was found in the repository tree. This does not certify third-party native binaries. https://github.com/dreamboxone/zirgozar/tree/master",
   "crypto_password_storage_status": "Unmet",
-  "crypto_password_storage_justification": "The WireGuard server authenticates peers by public keys, but the optional HAProxy balancing console still stores a recoverable inbound password in UCI and renders stats auth. The criterion remains unmet until this separate inbound path is removed or uses a suitable salted iterated verifier. https://github.com/dreamboxone/zirgozar/blob/master/package/zirgozar/files/zgz-lb",
+  "crypto_password_storage_justification": "The WireGuard server uses public-key peer authentication. The revised optional HAProxy statistics console accepts only a locally generated salted bcrypt verifier (cost 12–14), uses HAProxy userlist verification and binds to loopback; legacy plaintext options are removed from upgrades and backups. Pending CI, release verification and review of other inbound paths, this criterion remains Unmet. https://github.com/dreamboxone/zirgozar/blob/master/docs/security/cryptography.md#server-credentials",
   "enhancement_responses_status": "Met",
   "enhancement_responses_justification": "Both identified enhancement requests in the 2–12 month assessment window were addressed: traffic report switch (#1) and IKEv2 support (#12). https://github.com/dreamboxone/zirgozar/issues/1 ; https://github.com/dreamboxone/zirgozar/issues/12",
   "test_most_status": "Unmet",

@@ -751,8 +751,7 @@ switch is on.
 Install HAProxy from Cores, then enable Load Balancing in Other Settings.
 Configure the servers, local listener port, balancing method and health-check
 interval. Point a config at `127.0.0.1` and the group's listener port. Servers
-that stop answering are excluded. The optional status console has its own
-port, username and password settings.
+that stop answering are excluded. The optional read-only status console binds only to `127.0.0.1` and requires a username and a bcrypt verifier. On your computer run `htpasswd -nB -C 12 USER` with a fresh, unique password of at most 72 bytes. Paste only the hash after the colon. For example, with console port 9000, use `ssh -N -L 9000:127.0.0.1:9000 root@ROUTER` and browse to `http://127.0.0.1:9000/`. Old plaintext console passwords are retired; the console stays disabled until a valid hash is configured. Balancing groups remain unchanged.
 
 **Traffic history**
 

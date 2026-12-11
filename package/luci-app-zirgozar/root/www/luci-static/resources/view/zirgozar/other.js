@@ -372,13 +372,20 @@ return view.extend({
 		o.placeholder = '60';
 		o.depends('balancing_enable', '1');
 
-		o = s.option(form.Value, 'console_port', _('Console Port'), _('A page showing each server as up or down. Empty for none.'));
+		o = s.option(form.Value, 'console_port', _('Console Port'), _('Read-only status page on 127.0.0.1. Use SSH local port forwarding. Empty disables the console.'));
 		o.datatype = 'port';
 		o.depends('balancing_enable', '1');
 		o = s.option(form.Value, 'console_user', _('Console Username'));
+		o.validate = function(_section, value) {
+			return !value || /^[A-Za-z0-9_.-]{1,64}$/.test(value) || _('Use 1-64 letters, digits, dots, underscores or hyphens.');
+		};
 		o.depends('balancing_enable', '1');
-		o = s.option(form.Value, 'console_password', _('Console Password'));
+		o = s.option(form.Value, 'console_password_hash', _('Console password hash (bcrypt)'),
+			_('Generate a bcrypt hash locally with htpasswd -nB -C 12 USER. Paste only the hash after the colon, not the password. Old passwords are not reused.'));
 		o.password = true;
+		o.validate = function(_section, value) {
+			return !value || (value.length === 60 && /^\$2[aby]\$1[234]\$[./A-Za-z0-9]{53}$/.test(value)) || _('Enter a bcrypt hash with cost 12, 13 or 14.');
+		};
 		o.depends('balancing_enable', '1');
 
 		s = m.section(form.GridSection, 'haproxy_config', _('Load balancing servers'));

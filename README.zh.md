@@ -489,7 +489,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 噪声表 `config xray_noise_packets`：`enabled` 启用；`type` 为 rand/str/hex/base64/array；`packet` 为内容或随机长度/范围；`delay` 为之后的毫秒间隔/范围。
 
-**Load Balancing：** 从 Cores 安装 HAProxy，在本页启用并填写服务器、本地监听端口、均衡方法和健康间隔。配置指向 `127.0.0.1:组端口`；故障服务器被排除，状态控制台另设端口和账户密码。
+**Load Balancing：** 从 Cores 安装 HAProxy，在本页启用并填写服务器、本地监听端口、均衡方法和健康间隔。配置指向 `127.0.0.1:组端口`；故障服务器被排除，只读状态控制台仅监听 `127.0.0.1`，需用户名和 bcrypt 哈希。在电脑上运行 `htpasswd -nB -C 12 USER`，使用新的独立密码（最多 72 字节），仅粘贴冒号后的哈希。例如端口 9000 可使用 `ssh -N -L 9000:127.0.0.1:9000 root@ROUTER`，然后打开 `http://127.0.0.1:9000/`。旧明文密码被移除，负载均衡组保持不变。
 
 **Traffic history：** `stats_flush_minutes=5` 控制写闪存频率；尚未写入的数据断电会丢失。Forget all recorded traffic 清空历史并重新计数。**Set router clock** 设置伊朗时间，错误时间会影响 TLS。
 
