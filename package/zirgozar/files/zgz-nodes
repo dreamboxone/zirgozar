@@ -862,7 +862,7 @@ clear_list_message() {
 	esac
 }
 
-cmd_build() { nodes_locked build_candidates "$@"; }
+cmd_build() { nodes_locked build_candidates; }
 
 build_candidates() {
 	# both / own / subs. Which servers are allowed into the running, before

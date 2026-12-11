@@ -1080,27 +1080,30 @@ xray_releases() {
 	return 0
 }
 
-cmd_latest() {
-	local _only="${2:-}"
-	local _fresh="${3:-}"
-	local _package_index_failed=0
-	local _cores_only=0
+cmd_latest() (
+	# Only the cache files and status files are outputs of this command.
+	# A subshell keeps scratch variables private without masking exit status.
+	_only="${2:-}"
+	_fresh="${3:-}"
+	_package_index_failed=0
+	_cores_only=0
 	if [ "$_only" = all-cores ]; then _cores_only=1; _only=''; fi
 	# Explicit checks of repository-managed cores need a fresh package index.
 	# Background polling must never run the package manager's network update.
 	if [ "${1:-}" = force ]; then
 		case "$_only" in
 			openvpn|haproxy|'')
-				local _manager="$(ovpn_pkg_manager)" _check_log="$ZGZ_RUN/package-check.log"
+				_manager="$(ovpn_pkg_manager)" || return 1
+				_check_log="$ZGZ_RUN/package-check.log"
 				if [ "$_manager" != none ]; then
-					local _old_result="$(cat "$CORE_RESULT" 2>/dev/null)" _old_reason
+					_old_result="$(cat "$CORE_RESULT" 2>/dev/null)" || _old_result=''
 					case "$_old_result" in
 						openvpn\ error\ *|haproxy\ error\ *)
 							_old_reason="${_old_result#* error }"
 							[ "$(cat "$ZGZ_MESSAGE" 2>/dev/null)" != "$_old_reason" ] || clear_message
 							;;
 					esac
-					local _check_error="$ZGZ_RUN/package-check.error" _check_detail
+					_check_error="$ZGZ_RUN/package-check.error"
 					if ! _check_detail="$(
 						pkg_lock 2>&1 || exit 1
 						trap pkg_unlock EXIT
@@ -1208,7 +1211,7 @@ cmd_latest() {
 		rm -f "$_tmp"
 	fi
 	[ "$_package_index_failed" = 0 ]
-}
+)
 
 # This program's newest release alone, when the last asking is an hour old.
 # When the next asking is due is written down before asking, so the page's

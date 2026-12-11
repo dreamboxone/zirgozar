@@ -67,3 +67,21 @@ A separate OpenWrt-specific scan uses upstream ShellCheck v0.11.0, downloaded fr
 Examples of cross-file or fixture variables that require context before deleting them: `ZGZ_CANDIDATES` in the shared helper is consumed by node-management scripts; package metadata variables in `build/packages.inc.sh` are consumed by package-building callers; test harnesses deliberately populate variables before loading real script fragments. These examples do not constitute a complete review of all 58 SC2034 findings. Review the additional target report before classifying remaining findings. SC2155 diagnostics in core updating and the test harness diagnostics remain under review. The BusyBox syntax checks do not replace execution on actual OpenWrt devices, and do not establish full JavaScript, Python, AWK or ucode warning coverage.
 
 در کنار گزارش قبلی POSIX، گزارش جداگانه مخصوص BusyBox و بررسی نحو با خود ash اضافه شده است. اسکریپت‌های init نیز در گزارش جدید بررسی می‌شوند. تفاوت تعداد هشدارهای دو گزارش به معنای رفع واقعی همه آن موارد نیست. هیچ کد هشدار به صورت کلی غیرفعال نشده است.
+
+### Review of the first BusyBox inventory
+
+[PR #43 CI](https://github.com/dreamboxone/zirgozar/actions/runs/48771510842) checked 42 shipped scripts in the BusyBox profile and reported 26 retained warnings, with zero new findings. The separate portability profile still reported 252 findings across 100 scripts. These are different scopes and tool versions.
+
+The 26 BusyBox findings were reviewed against the shipped sources and their consumers:
+
+| Diagnostic | Count | Review |
+| --- | ---: | --- |
+| SC2034 in `zgz-common.sh` | 6 | `ZGZ_CANDIDATES`, `ZGZ_RANKED`, `ZGZ_NODE_CACHE` are consumed by `zgz-nodes`; `ZGZ_PROGRESS` is written by `zgz-probe`; `ZGZ_POISON_V4` and `ZGZ_WARP_V4` are consumed by `zgz-rules`. They are intentionally retained. |
+| SC2034 in `luci.zirgozar` | 1 | `method_nodeconfig` locally clears `ZGZ_OUT_MARK`; the sourced `decorate` helper reads this dynamically scoped value to avoid including the router's mark in a standalone exported configuration. |
+| SC2034 in `zgz-cores` | 1 | `ZGZ_ROOM_QUIET` is read by the shared download-space check so a per-core error does not overwrite the home-page status. |
+| SC2034 in six init scripts | 14 | `START`, `STOP` and `USE_PROCD` are consumed by OpenWrt's [rc.common framework](https://github.com/openwrt/openwrt/blob/master/package/base-files/files/etc/rc.common), not by the standalone init files. |
+| SC1090 in `zgz-mkconfig` | 1 | The production path is `/lib/functions.sh`; trusted local tests substitute a fixture via `ZGZ_FUNCTIONS`. The external source is not part of this repository, and the substitution remains necessary for regression tests. No warning suppression is added. |
+| SC2120 in `zgz-nodes` | 1 | All `cmd_build` calls take no arguments; remove the unused forwarding of positional parameters. |
+| SC2155 in `zgz-cores` | 2 | Separate package-manager discovery and reading the optional previous result from declarations. Use a subshell for the version-check function, which communicates through files and its exit status, to isolate scratch variables. A missing old result remains a normal condition; unexpected discovery failure returns failure before refresh. |
+
+The 23 cross-file/framework or dynamic-source findings are left visible in the report. The three remaining findings are addressed by this change; the exact resulting counts and regression behavior must be confirmed by CI. This review is not an independent security audit or a claim that the whole codebase is free of warnings. No diagnostic rule, source suppression or comparison baseline is changed. The portability inventory and the warning policy for other languages still need separate review.
