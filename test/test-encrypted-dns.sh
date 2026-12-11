@@ -43,7 +43,7 @@ PY
   rig_set remote_dns 1.1.1.2
   rig_set remote_dns_detour direct
   if make_config; then
-   RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_XRAY" "$RIG/work/tunnel-dot.json" xray "$RIG/work/config.json" &&
+   ( export RIG; python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_XRAY" "$RIG/work/tunnel-dot.json" xray "$RIG/work/config.json" ) &&
     ok 'live DNS poisoning and TLS checks' || bad 'live DNS poisoning or TLS checks failed'
   else bad 'explicit direct UDP DNS config generation failed'; fi
   rig_set remote_dns_protocol tls
@@ -173,7 +173,7 @@ PYCODE
   fi
  done
  if [ -n "$RIG_SINGBOX" ]; then
-  RIG="$RIG" python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_SINGBOX" "$RIG/work/native-tls.json" singbox
+  ( export RIG; python3 "$RIG_SRC/test/test-encrypted-dns-live.py" "$RIG_SINGBOX" "$RIG/work/native-tls.json" singbox )
   case "$?" in 0) ok 'native TLS DNS checks' ;; 77) echo '  skip - native TLS sockets unavailable in this runtime' ;; *) bad 'native TLS DNS checks failed' ;; esac
  fi
 else echo '  skip - native DNS translation needs ucode'; fi

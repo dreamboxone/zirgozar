@@ -415,7 +415,7 @@ run_batch() {
 	fi
 	_eng="${_xray%% *}"; _xray="${_xray#* }"
 
-	"$_xray" $(core_run_args "$_eng" "$TEST_CFG") >/dev/null 2>&1 &
+	"$_xray" run "$(core_config_flag "$_eng")" "$TEST_CFG" >/dev/null 2>&1 &
 	_xpid=$!
 	# Stopped means stopped: without the exit, every server of the batch was
 	# then tried against the tester just killed.
@@ -531,7 +531,7 @@ cmd_select() {
 	rm -f "$ZGZ_RUN/batch.tags" "$ZGZ_RUN/batch.tsv" "$ZGZ_RUN/order.txt"
 
 	if [ ! -s "$RESULTS" ]; then
-		progress done "$_total" "$_total" "$_alive" "$_tested" 0
+		progress 'done' "$_total" "$_total" "$_alive" "$_tested" 0
 		say_message "$_alive of $_total nodes answered a handshake, but none of them could complete a request."
 		warn "no server completed a test request"
 		return 1
@@ -557,7 +557,7 @@ cmd_select() {
 	fi
 	select_tag "$_btag" "$_bms" || return 1
 
-	progress done "$_total" "$_total" "$_alive" "$_tested" "$_bms"
+	progress 'done' "$_total" "$_total" "$_alive" "$_tested" "$_bms"
 	log "selected $(sed -n 's/^label=//p' "$ZGZ_BEST_META" | head -1) at ${_bms}ms ($(count "$RESULTS") of $_tested measured servers answered)"
 	return 0
 }

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 set -u
-src="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+src="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 common="${AUDIT_COMMON:-$src/package/zirgozar/files/zgz-common.sh}"
 cores="${AUDIT_CORES:-$src/package/zirgozar/files/zgz-cores}"
 audit_root="$(mktemp -d /tmp/zgz-package-audit.XXXXXX)"

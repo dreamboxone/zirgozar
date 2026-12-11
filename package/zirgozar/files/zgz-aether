@@ -155,7 +155,7 @@ if [ "$MODE" = test ]; then
 	check_test_cancel
 	if _active_ms="$(active_url_ms "$WORK/etc/bridge.json")" && [ -n "$_active_ms" ]; then
 		check_test_cancel
-		FINISH=done
+		FINISH='done'
 		echo "$_active_ms"
 		exit 0
 	fi
@@ -228,7 +228,7 @@ if [ "$MODE" = test ]; then
 	done
 	check_test_cancel
 	if [ "$MS" -gt 0 ]; then
-		FINISH=done
+		FINISH='done'
 		mkdir -p "$REAL_STATE/$ID"
 		for _key in "$ZGZ_ETC/aether/$ID"/identity*.toml; do
 			[ -s "$_key" ] || continue

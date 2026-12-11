@@ -168,13 +168,15 @@ cmd_config() {
 	printf 'no-resolv\nno-poll\nbind-dynamic\ninterface=lo\ncache-size=150\n'
 	for dev in $(lan_devices); do printf 'interface=%s\n' "$dev"; done
 	printf 'server=127.0.0.1#%s\naddn-hosts=%s/resolver.hosts\n' "$core" "$ZGZ_RUN"
-	if ir_dns_target >/dev/null 2>&1 && [ -n "$(ir_dns_uid)" ]; then
-		set -- $(ir_dns_target)
+	if _ir_target="$(ir_dns_target)" && [ -n "$(ir_dns_uid)" ]; then
+		IFS=' ' read -r _ _ir_addr _ir_port <<EOF
+$_ir_target
+EOF
 		printf 'user=zirgozar-dns\ngroup=zirgozar-dns\n'
 		# dnsmasq does not replay nftset inserts when serving cached answers.
 		# Keep its cache shorter than the firewall's learned-address lifetime.
 		printf 'max-cache-ttl=300\nmax-ttl=300\n'
-		ir_servers "$2#$3" > "$ZGZ_RUN/ir-dns.servers.new" || return 1
+		ir_servers "$_ir_addr#$_ir_port" > "$ZGZ_RUN/ir-dns.servers.new" || return 1
 		chmod 644 "$ZGZ_RUN/ir-dns.servers.new"
 		splitfile="$ZGZ_RUN/ir-dns.$(md5sum "$ZGZ_RUN/ir-dns.servers.new" | cut -d' ' -f1).conf"
 		mv -f "$ZGZ_RUN/ir-dns.servers.new" "$splitfile"

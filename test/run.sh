@@ -14,7 +14,7 @@
 # without a core and a great deal more with one, which is why the release
 # build sets RIG_XRAY.
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 rc=0
 sh test/test-start-cancel.sh || rc=1

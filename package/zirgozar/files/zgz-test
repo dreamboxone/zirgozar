@@ -239,9 +239,9 @@ url_ms() {
 
 	_geo="$(geo_dir)" || _geo=""
 	if [ -n "$_geo" ]; then
-		XRAY_LOCATION_ASSET="$_geo" "$_x" $(core_run_args "$_eng" "$_cfg") >/dev/null 2>&1 &
+		XRAY_LOCATION_ASSET="$_geo" "$_x" run "$(core_config_flag "$_eng")" "$_cfg" >/dev/null 2>&1 &
 	else
-		"$_x" $(core_run_args "$_eng" "$_cfg") >/dev/null 2>&1 &
+		"$_x" run "$(core_config_flag "$_eng")" "$_cfg" >/dev/null 2>&1 &
 	fi
 	_pid=$!
 	# Otherwise the core's own start-up is charged to the node.
@@ -470,7 +470,7 @@ cmd_wan_isp() {
 	identity="$(wan_isp_identity)" || return 0
 	[ -z "$(find "$cache.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$cache.lock" 2>/dev/null || true
 	mkdir "$cache.lock" 2>/dev/null || return 0
-	read -r family device address gateway <<EOF
+	read -r family device _ <<EOF
 $identity
 EOF
 	name="$(wan_isp_lookup "$family" "$device" domestic 'https://api.ipmyp.ir/json?fields=status,countryCode,isp')" || name=""

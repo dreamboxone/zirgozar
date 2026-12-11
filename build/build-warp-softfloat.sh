@@ -3,7 +3,7 @@
 
 set -eu
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=$1
 output=$2
 case "$name" in
@@ -27,7 +27,7 @@ case "$name" in
 esac
 
 mkdir -p "$output"
-output=$(CDPATH= cd -- "$output" && pwd)
+output=$(CDPATH='' cd -- "$output" && pwd)
 tag=$(sed -n "s/^$tag_var=//p" "$root/package/zirgozar/files/zgz-cores")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
