@@ -15,7 +15,7 @@ for (const language of ['en', 'fa']) {
 	const draw = new Function('document', 'E', '_', render + '\nreturn renderNodes;')(
 		{ getElementById: id => id === 'pwp-nodecount' ? count : id === 'pwp-nodelist' ? box : null },
 		(tag, attrs, text) => ({ text }),
-		text => ({ format: n => language === 'fa' ? n + ' کانفیگ' : n + ' nodes' })
+		() => ({ format: n => language === 'fa' ? n + ' کانفیگ' : n + ' nodes' })
 	);
 	draw({ nodes: [] });
 	assert.equal(count.textContent, language === 'fa' ? '0 کانفیگ' : '0 nodes', 'empty list resets the count in ' + language);
@@ -59,7 +59,7 @@ const drawPopulated = new Function('document', 'E', '_', 'listTestCell', 'addres
 	{ getElementById: id => id === 'pwp-nodelist' ? listBox : null },
 	(tag, attrs, children) => { const e = { tag, attrs, children }; if (tag === 'button') { buttons.push(children); buttonElements.push(e); } return e; },
 	text => text, () => 'Test', text => text, text => text,
-	(name, arg) => { copyCalls.push(name); return Promise.resolve({ link:'trojan://example@server:443#Example' }); },
+	(name) => { copyCalls.push(name); return Promise.resolve({ link:'trojan://example@server:443#Example' }); },
 	{ copyText: text => { copiedLink=text; return Promise.resolve(); }, note: () => assert.fail('copy failed') },
 	{ recordLink: () => assert.fail('original share link should be preferred') }
 );

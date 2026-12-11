@@ -52,7 +52,7 @@ return view.extend({
 		]);
 	},
 
-	render: function(data) {
+	render: function() {
 		i18n.setLang(uci.get('zirgozar', 'config', 'lang'));
 
 		var runtime = box(), core = box();

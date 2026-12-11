@@ -6,7 +6,7 @@ async function run(){
  let response=()=>Promise.resolve({ok:true,ip:'203.0.113.5'});
  let data={remote_dns_doh:'https://8.8.8.8/dns-query'},requests=[];
  const uci={get:(p,s,k)=>data[k],set:(p,s,k,v)=>data[k]=v,unset:(p,s,k)=>delete data[k]};
- const rpc={declare:spec=>(action,url)=>{requests.push([action,url]);return response();}};
+ const rpc={declare:()=>(action,url)=>{requests.push([action,url]);return response();}};
  const api=new Function('rpc','i18n','uci','form','validation',source+'\nreturn {remoteDohFields,remoteTlsFields};')(rpc,{tr:v=>v},uci,{Value:1,ListValue:2},{parseIPv4:v=>net.isIP(v)===4,parseIPv6:v=>net.isIP(v)===6});
  function section(){const fields={};const s={formvalue:(sid,k)=>fields[k].formvalue(sid),taboption:(tab,type,key)=>{const o={section:s,choices:[],value(v,l){this.choices.push([v,l]);},depends(){},cfgvalue:()=>data[key],formvalue(){return this.current===undefined?this.cfgvalue('config'):this.current;},getUIElement(){return {setValue:v=>{this.current=v;},triggerValidation(){}};},parse(){return this.validate?this.validate('config',this.formvalue('config')):true;},isActive:()=>true};fields[key]=o;return o;}};return s;}
  let doh=api.remoteDohFields(section());

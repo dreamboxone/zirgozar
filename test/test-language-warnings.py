@@ -24,7 +24,13 @@ changed = finding(source="bar()")
 assert policy.classify([changed], [old]) == ([changed], [])
 fatal = finding(fatal=True)
 assert policy.classify([fatal], [fatal]) == ([fatal], [])
-print("Language warning policy: movement, duplication, edits and fatal diagnostics passed")
+manifest = __import__("json").loads((path.parents[1] / "build/reviewed-js-warnings.json").read_text())
+reviewed = policy.load_reviewed_findings(manifest)
+assert len(reviewed) == len(manifest["findings"]) == 197
+assert policy.classify(reviewed, reviewed) == ([], reviewed)
+assert policy.classify(reviewed + reviewed[:1], reviewed)[0] == reviewed[:1]
+assert policy.classify([dict(reviewed[0], source="changed binding")], reviewed)[0]
+print("Language warning policy: movement, duplication, edits, fatal diagnostics and exact review inventory passed")
 
 # Run the real tools in CI. In particular, LuCI's function-body syntax
 # must be accepted without hiding genuine syntax or undefined-name errors.
