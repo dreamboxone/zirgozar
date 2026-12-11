@@ -7,6 +7,8 @@
 return baseclass.extend({ strings: {
 	"Security warning": "Предупреждение безопасности",
 	"PPTP uses obsolete authentication and encryption.": "PPTP использует устаревшие механизмы аутентификации и шифрования.",
+	"ShadowsocksR can use legacy ciphers and authentication.": "ShadowsocksR может использовать устаревшие шифры и методы аутентификации.",
+	"IKEv2 password authentication can use EAP-MSCHAPv2 and MD4.": "Аутентификация IKEv2 по паролю может использовать EAP-MSCHAPv2 и MD4.",
 	"SSTP currently tolerates invalid server certificates.": "Текущая реализация SSTP допускает недействительные сертификаты сервера.",
 	"L2TP without IPsec does not encrypt the tunnel.": "L2TP без IPsec не шифрует туннель.",
 	"OpenVPN requests a legacy or unreviewed data cipher.": "OpenVPN запрашивает устаревший или непроверенный алгоритм шифрования данных.",

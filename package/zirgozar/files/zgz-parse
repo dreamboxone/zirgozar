@@ -3745,11 +3745,14 @@ BEGIN {
 }
 
 
-# Initial scope: reviewed legacy transport options, not a full crypto audit.
+# Identify transports and authentication methods that require explicit approval.
 function legacy_reason(doc,   p) {
 	p = tolower(jstr(doc,"type"))
 	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
 	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
+	if (p == "ssr") return "ShadowsocksR can use legacy ciphers and authentication."
+	if (p == "ikev2" && jstr(doc, "psk") == "" && jstr(doc, "username") != "")
+		return "IKEv2 password authentication can use EAP-MSCHAPv2 and MD4."
 	if (p == "l2tp" && jraw(doc,"ipsec") != "true") return "L2TP without IPsec does not encrypt the tunnel."
 	if (p != "openvpn") return ""
 	return ovpn_policy(ovpn_filtered(b64(jstr(doc,"profile")), jstr(doc,"username") != "", 0), 0)

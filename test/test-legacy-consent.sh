@@ -3,7 +3,9 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
-for entry in 'pptp://u:p@192.0.2.1' 'sstp://u:p@192.0.2.1' 'l2tp://u:p@192.0.2.1?ipsec=0'; do
+ssr="$(printf '192.0.2.1:8388:origin:rc4-md5:plain:cA==' | base64 | tr -d '\n')"
+for entry in 'pptp://u:p@192.0.2.1' 'sstp://u:p@192.0.2.1' 'l2tp://u:p@192.0.2.1?ipsec=0' \
+ 'ikev2://u:p@192.0.2.1' "ssr://$ssr"; do
  payload="$(printf '%s\n' "$entry" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
  [ -n "$payload" ] || { bad 'fixture failed to parse'; continue; }
  reason="$(legacy_reason "$payload")"
@@ -38,4 +40,16 @@ payload="$(printf 'client\nremote 192.0.2.1 1194\ndata-ciphers AES-256-GCM\n' | 
 legacy_allowed "$payload" && ok 'normal modern OpenVPN profile allowed' || bad 'modern profile blocked'
 payload="$(printf 'l2tp+ipsec://u:p@192.0.2.1?psk=fixture\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 legacy_allowed "$payload" && ok 'L2TP with IPsec unaffected by this policy' || bad 'IPsec blocked'
+payload="$(printf 'ikev2://192.0.2.1?psk=test-only-shared-key\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+[ -n "$payload" ] && legacy_allowed "$payload" && ok 'IKEv2 PSK does not use password authentication' || bad 'IKEv2 PSK blocked'
+payload="$(printf 'ikev2://u:p@192.0.2.1\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+printf '%s\n' "$payload" > "$ZGZ_ETC/bridge.json"
+if "$ZGZ_LIB/zgz-ikev2" run >"$RIG/ikev2.log" 2>&1; then
+ bad 'direct IKEv2 startup bypassed consent'
+elif grep -q '^Security consent required\.' "$RIG/ikev2.log"; then
+ ok 'direct IKEv2 startup checks consent before dependencies'
+else
+ bad 'direct IKEv2 startup did not reject missing consent'
+fi
+check "$(printf '%s\n' "$payload" | "$ZGZ_LIB/zgz-ikev2" test url 2>/dev/null)" -2 'direct IKEv2 test rejects missing consent'
 rig_report

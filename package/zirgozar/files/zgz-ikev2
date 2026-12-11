@@ -30,6 +30,14 @@ fail() {
 	exit 1
 }
 
+require_consent() (
+	payload="$(cat "$NODE")" || fail 'The IKEv2 account could not be read.'
+	if ! legacy_allowed "$payload"; then
+		[ "$MODE" != test ] || echo -2
+		fail 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	fi
+)
+
 ikev2config() {
 	ucode "$ZGZ_LIB/zgz-ikev2config" "$@"
 }
@@ -322,6 +330,7 @@ case "$MODE" in
 	check) check ;;
 	prepare) ensure_dependencies; check ;;
 	run)
+		require_consent || exit 1
 		trap cleanup EXIT
 		trap 'exit 1' INT TERM USR1
 		connect
@@ -334,7 +343,7 @@ case "$MODE" in
 		done
 		log "IKEv2: the connection was lost"
 		exit 1 ;;
-	verify) verify_traffic ;;
+	verify) require_consent || exit 1; verify_traffic ;;
 	test)
 		KIND="${2:-url}"
 		case "$KIND" in tcp|url) : ;; *) exit 1 ;; esac
@@ -356,6 +365,7 @@ case "$MODE" in
 		umask 077
 		cat > "$TEST_IN"
 		NODE="$TEST_IN"
+		require_consent || exit 1
 		# curl binds to the tunnel device, so a localhost REDIRECT would
 		# send it to a loopback listener it cannot reach. Pause interception
 		# for reused connections too; cleanup restores it after the request.
