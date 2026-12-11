@@ -47,6 +47,8 @@ var CATALOGS = { zh: zh.strings, ru: ru.strings };
 var FA = {
 	'Security warning': 'هشدار امنیتی',
 	'PPTP uses obsolete authentication and encryption.': 'پروتکل PPTP از احراز هویت و رمزنگاری قدیمی و ناامن استفاده می‌کند.',
+	'ShadowsocksR can use legacy ciphers and authentication.': 'ShadowsocksR می‌تواند از روش‌های قدیمی رمزنگاری و احراز هویت استفاده کند.',
+	'IKEv2 password authentication can use EAP-MSCHAPv2 and MD4.': 'احراز هویت IKEv2 با گذرواژه می‌تواند از EAP-MSCHAPv2 و MD4 استفاده کند.',
 	'SSTP currently tolerates invalid server certificates.': 'در پیاده‌سازی فعلی SSTP، گواهی نامعتبر سرور پذیرفته می‌شود.',
 	'L2TP without IPsec does not encrypt the tunnel.': 'L2TP بدون IPsec تونل را رمزنگاری نمی‌کند.',
 	'OpenVPN requests a legacy or unreviewed data cipher.': 'کانفیگ OpenVPN از الگوریتم رمزنگاری قدیمی یا بررسی‌نشده استفاده می‌کند.',
