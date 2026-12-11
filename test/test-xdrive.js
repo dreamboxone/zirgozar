@@ -112,7 +112,7 @@ const core = process.env.RIG_XDRIVE_LIVE === '1' ? path.join(root,'.test-tools',
 if (core) fs.accessSync(core, fs.constants.X_OK);
 let liveJob;
 function command(binary,args,input) {
-	const result = spawnSync(binary,args,{input,encoding:'utf8',env:{...process.env,LC_ALL:'C'}});
+	const result = spawnSync(binary,args,{input,encoding:'utf8',shell:false,env:{...process.env,LC_ALL:'C'}});
 	assert.equal(result.status,0,result.stderr || result.stdout);
 	return result.stdout;
 }
@@ -126,17 +126,28 @@ function parse(input,decorate=false) {
 	return command('awk',decorate?['-v','DECORATE=1','-f',parser]:['-f',parser],input+'\n')
 		.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line.split('\t').at(-1)));
 }
-function quote(v) { return "'"+String(v).replace(/'/g,"'\\''")+"'"; }
 const serverScript = fs.readFileSync(path.join(root,'package/zirgozar/files/zgz-server'),'utf8')
 	.replace(/^\. .*zgz-common\.sh.*$/m,'');
 const functions = serverScript.slice(0,serverScript.lastIndexOf('\ncase "$1" in'));
+// Shell source consists only of checked-in functions and fixed fixture code.
+// Values (including temporary paths) travel as data, never as shell source.
+const serverHarness = path.join(work,'server-fixture.sh');
+fs.writeFileSync(serverHarness, functions +
+	'\ns_get() { printenv "ZGZ_FIXTURE_$2" || :; }\n'+
+	's_list() { s_get "$@" | tr " " "\\n"; }\nusers() { echo test; }\n'+
+	'uci() { return 0; }\nj() { printf "%s" "$1"; }\nchain_outbounds() { :; }\n'+
+	'jsonfilter() { python3 -c \'import json,sys; print(json.dumps(json.load(sys.stdin),separators=(",",":")))\'; }\nconfig_xray\n',
+	{mode:0o600});
 function serverConfig(values) {
-	const cases = Object.entries(values).map(([key,val])=>key+") printf '%s\\n' "+quote(val)+' ;;').join('\n');
-	const harness = functions + '\ns_get() { case "$2" in\n'+cases+'\nesac; }\n'+
-		's_list() { s_get "$@" | tr " " "\\n"; }\nusers() { echo test; }\n'+
-		'uci() { return 0; }\nj() { printf "%s" "$1"; }\nchain_outbounds() { :; }\n'+
-		'jsonfilter() { python3 -c '+quote('import json,sys; print(json.dumps(json.load(sys.stdin),separators=(",",":")))')+'; }\nconfig_xray\n';
-	return spawnSync('sh',['-c',harness],{encoding:'utf8'});
+	const env = {...process.env, LC_ALL:'C'};
+	for (const key of Object.keys(env)) {
+		if (key.startsWith('ZGZ_FIXTURE_')) delete env[key];
+	}
+	for (const [key,value] of Object.entries(values)) {
+		assert.match(key, /^[a-z][a-z0-9_]*$/);
+		env['ZGZ_FIXTURE_'+key] = String(value);
+	}
+	return spawnSync('/bin/sh',[serverHarness],{encoding:'utf8',shell:false,env});
 }
 async function liveChecks() {
 	const children=[];
@@ -237,8 +248,11 @@ try {
 		'count() { wc -l < "$1"; }\nprogress() { :; }\nlog() { :; }\nwarn() { :; }\ndirect_dns() { :; }\n'+
 		'global_preproxy() { return 1; }\nfirst_hop_is_chained() { return 1; }\ntcp_ms() { echo 0; }\n'+
 		'ZGZ_CANDIDATES="$1"\nALIVE="$2"\nATTEMPTS="$3"\nSIFT_PARALLEL=1\nPREFILTER=tcp\ncmd_sift\n';
-	// Pass filesystem paths as argv, not as shell source.
-	command('sh',['-c',sift,'zgz-sift-test',candidates,alive,path.join(work,'attempts')]);
+	// Run the checked-in fixture functions from a private script, with paths as argv.
+	const siftHarness=path.join(work,'sift-fixture.sh');
+	fs.writeFileSync(siftHarness,sift,{mode:0o600});
+	const siftResult=spawnSync('/bin/sh',[siftHarness,candidates,alive,path.join(work,'attempts')],{encoding:'utf8',shell:false,env:{...process.env,LC_ALL:'C'}});
+	assert.equal(siftResult.status,0,siftResult.stderr || siftResult.stdout);
 	assert.match(fs.readFileSync(alive,'utf8'),/9000\tdrive/);
 	assert.ok(!fs.readFileSync(alive,'utf8').includes('raw'),'the TCP prefilter must still reject unreachable raw nodes');
 	for (const protocol of ['vless','vmess','trojan','socks','http','shadowsocks','tunnel']) {
