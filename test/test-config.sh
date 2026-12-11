@@ -484,9 +484,9 @@ echo "== a wireguard .conf, as it comes"
 
 WG="$RIG/work/wg.conf"
 mkdir -p "$RIG/work"
+# Synthetic 32-byte keys; no production key material.
 cat > "$WG" <<'CONF'
 # home wireguard
-# Synthetic 32-byte keys; no production key material.
 [Interface]
 PrivateKey = aGVsbG93b3JsZGhlbGxvd29ybGRoZWxsb3dvcmxkMTI=
 Address = 10.66.0.2/32, fd00::2/128
