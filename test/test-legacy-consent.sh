@@ -101,4 +101,29 @@ check "$("$ZGZ_LIB/zgz-test" current 2>/dev/null)" -2 'current-node measurement 
     balancing_payload 1 "$row" >/dev/null; then exit 1; fi
 ) && ok 'native ACL, shunt with pre-proxy and balancing reject unapproved rows' ||
  bad 'a composite native outbound bypassed consent'
+# Explicit fixed-width key material and TLS override policy are checked before
+# the configuration is handed to either core.
+for payload in \
+ '{"protocol":"wireguard","settings":{"secretKey":"YWJj","peers":[{"publicKey":"YWJj"}]}}' \
+ '{"type":"amneziawg","private_key":"YWJj","public_key":"YWJj"}' \
+ '{"type":"ssrust","method":"2022-blake3-aes-128-gcm","password":"YWJj"}' \
+ '{"protocol":"vless","streamSettings":{"security":"reality","realitySettings":{"publicKey":"YWJj"}}}' \
+ '{"protocol":"shadowsocks","settings":{"method":"aes-128-cfb","password":"fixture"}}' \
+ '{"protocol":"vless","streamSettings":{"tlsSettings":{"curvePreferences":["secp192r1"]}}}' \
+ '{"type":"trusttunnel","native":{"type":"trusttunnel"}}' \
+ '{"protocol":"vless","streamSettings":{"tlsSettings":{"cipherSuites":"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA"}}}'; do
+ if legacy_allowed "$payload"; then bad 'short key or unreviewed override passed'; else ok 'short key or unreviewed override blocked by default'; fi
+ digest="$(legacy_digest "$(legacy_reason "$payload")" "$payload")"
+ legacy_approve "$payload" "$digest" 0 || bad 'could not record explicit compatibility choice'
+ rig_set crypto_strict 1
+ if legacy_allowed "$payload"; then bad 'strict mode accepted short key or unreviewed override'; else ok 'strict mode rejects approved short key or unreviewed override'; fi
+ rig_set crypto_strict 0
+done
+key='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='
+for payload in \
+ "{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$key\",\"peers\":[{\"publicKey\":\"$key\"}]}}" \
+ '{"type":"ssrust","method":"2022-blake3-aes-128-gcm","password":"AQEBAQEBAQEBAQEBAQEBAQ=="}' \
+ '{"protocol":"vless","streamSettings":{"tlsSettings":{"curvePreferences":["X25519","P-256"],"cipherSuites":"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384"}}}'; do
+ legacy_allowed "$payload" && ok 'known key size or AEAD override remains available' || bad 'known key size or AEAD override rejected'
+done
 rig_report
