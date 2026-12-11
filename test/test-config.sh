@@ -486,6 +486,7 @@ WG="$RIG/work/wg.conf"
 mkdir -p "$RIG/work"
 cat > "$WG" <<'CONF'
 # home wireguard
+# Synthetic 32-byte keys; no production key material.
 [Interface]
 PrivateKey = aGVsbG93b3JsZGhlbGxvd29ybGRoZWxsb3dvcmxkMTI=
 Address = 10.66.0.2/32, fd00::2/128
@@ -494,8 +495,8 @@ MTU = 1420
 Reserved = 78,251,145
 
 [Peer]
-PublicKey = cHVia2V5cHVia2V5cHVia2V5cHVia2V5cHVia2V5MQ=
-PresharedKey = cHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrMTI=
+PublicKey = cHVia2V5cHVia2V5cHVia2V5cHVia2V5cHVia2V5MTI=
+PresharedKey = cHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrMTI=
 AllowedIPs = 0.0.0.0/0, ::/0
 Endpoint = 188.114.97.3:2408
 PersistentKeepalive = 25
@@ -518,7 +519,7 @@ for want in '"secretKey":"aGVsbG93b3JsZGhlbGxvd29ybGRoZWxsb3dvcmxkMTI="' \
             '"address":["10.66.0.2/32","fd00::2/128"]' \
             '"mtu":1420' \
             '"reserved":[78,251,145]' \
-            '"preSharedKey":"cHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrMTI="' \
+            '"preSharedKey":"cHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrMTI="' \
             '"keepAlive":25'; do
 	if printf '%s' "$WGOUT" | grep -qF "$want"; then
 		ok "carried through: $want"
