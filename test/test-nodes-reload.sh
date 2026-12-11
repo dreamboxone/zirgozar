@@ -79,11 +79,18 @@ rpc="$RIG_SRC/package/zirgozar/files/luci.zirgozar"
 for fn in method_action apply_selected_node node_selection_in_effect; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" "$rpc")"
 done
+rig_set manual.link 'vless://11111111-2222-3333-4444-555555555555@manual.example:443?security=tls'
 NODES="$RIG/bin/rpc-nodes"
 PROBE="$RIG/bin/rpc-probe"
 cat > "$NODES" <<'NODES'
 #!/bin/sh
-[ "$1:$2" != origin:tracked ] || printf '%s\n' 'sub:s1:vless|example.com|443|Tracked'
+case "$1:$2" in
+	origin:tracked) printf '%s\n' 'sub:s1:vless|example.com|443|Tracked' ;;
+	record:tracked|record:measured)
+		printf '%s\n' 'vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls#Tracked' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" ;;
+	record:legacy)
+		printf '%s\n' 'pptp://test:fixture@192.0.2.1' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" ;;
+esac
 NODES
 printf '#!/bin/sh\n[ "$1:$2" = pick:measured ]\n' > "$PROBE"
 chmod +x "$NODES" "$PROBE"
@@ -125,4 +132,12 @@ rig_set enabled 0
 rpc_action=use_node rpc_arg=manual method_action </dev/null
 check "$(cfg node '')" manual 'Use while off saves the node'
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'Use still leaves a disabled tunnel off'
+# Selection must refuse an unapproved legacy record before changing UCI or
+# queuing a reload. Keep the actual classifier and approval store in this test.
+rpc_error=''
+fail() { rpc_error="$*"; }
+rpc_action=pick rpc_arg=legacy method_action </dev/null
+check "$rpc_error" 'Security consent required. Open Configs and approve this exact legacy configuration.' 'RPC rejects unapproved legacy record'
+check "$(cfg node '')" manual 'refused legacy selection preserves the configured node'
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'refused legacy selection queues no reload'
 rig_report

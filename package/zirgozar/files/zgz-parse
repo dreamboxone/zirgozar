@@ -2994,6 +2994,8 @@ LANDING {
 # For a WireGuard node, the .conf it reads is written to WGFILE.
 WARPCONF { wdoc = wdoc $0; next }
 
+LEGACY_CHECK { legacy_doc = legacy_doc $0 "\n"; next }
+
 OVPNCONF { wdoc = wdoc $0; next }
 
 # -v WARPWG=1: a WARP account on stdin - the wgcf-identity.json warp-plus
@@ -3059,6 +3061,7 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 }
 
 END {
+	if (LEGACY_CHECK) { reason = legacy_reason(legacy_doc); if (reason != "") print reason; exit 0 }
 	if (XCONFIG) exit(xray_config(xdoc, XCONFIG == "modern"))
 	else if (STORED_OUTBOUND) exit(stored_outbound(xdoc))
 	else if (WARPCONF) warp_conf(wdoc)
@@ -3681,4 +3684,34 @@ BEGIN {
 	AWG_EXTRA["rejectaftertime"] = "reject_after_time"
 	AWG_EXTRA["keepalivetimeout"] = "keepalive_timeout"
 	AWG_EXTRA["maxhandshakeattempts"] = "max_handshake_attempts"
+}
+
+
+# Initial scope: reviewed legacy transport options, not a full crypto audit.
+function legacy_reason(doc,   p,profile,lines,n,i,l,w,k,v,parts,c,j,tls,static_key) {
+	p = tolower(jstr(doc,"type"))
+	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
+	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
+	if (p == "l2tp" && jraw(doc,"ipsec") != "true") return "L2TP without IPsec does not encrypt the tunnel."
+	if (p != "openvpn") return ""
+	profile = b64(jstr(doc,"profile"))
+	n = split(profile,lines,"\n")
+	for (i=1;i<=n;i++) {
+		l=tolower(lines[i]); gsub(/\r/,"",l); sub(/^[ \t]+/,"",l); sub(/[ \t]+[#;].*$/,"",l)
+		split(l,w,/[ \t]+/); k=w[1]; v=w[2]; gsub(/["\047]/,"",v)
+		if (k ~ /^(client|tls-client|tls-server)$/) tls=1
+		if (k == "secret" || k == "<secret>") static_key=1
+		if (k ~ /^(cipher|data-ciphers|data-ciphers-fallback|ncp-ciphers)$/) {
+			c=split(v,parts,":")
+			for(j=1;j<=c;j++) if(parts[j] !~ /^(aes-(128|192|256)-gcm|chacha20-poly1305)$/)
+				return "OpenVPN requests a legacy or unreviewed data cipher."
+		}
+		if (k == "auth" && v ~ /^(none|md4|md5)$/) return "OpenVPN requests an insecure authentication digest."
+		if (k == "tls-version-min" && v !~ /^1\.[23]$/) return "OpenVPN permits an obsolete TLS version."
+		if (k ~ /^(tls-cipher|tls-ciphersuites|compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
+		    (k == "tls-cert-profile" && v !~ /^(preferred|suiteb)$/))
+			return "OpenVPN requests custom or legacy cryptographic settings."
+	}
+	if (static_key || !tls) return "OpenVPN does not use a normal TLS client profile."
+	return ""
 }

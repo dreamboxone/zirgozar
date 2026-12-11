@@ -28,6 +28,7 @@ trap 'exit 1' INT TERM
 umask 077
 work="$(mktemp -d "$ZGZ_RUN/openvpn-test.XXXXXX")"
 cat > "$work/bridge.json"
+legacy_allowed "$(cat "$work/bridge.json")" || { echo -2; exit 1; }
 core="$(find_xray)" || { echo -2; exit 1; }
 client="$(command -v openvpn)" || { echo -2; exit 1; }
 command -v ip >/dev/null && command -v curl >/dev/null || { echo -2; exit 1; }

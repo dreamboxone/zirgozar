@@ -146,8 +146,11 @@ start_service() {
 	# for this, unlike measuring.
 	_fixed="$(cfg node '')"
 	if [ -n "$_fixed" ]; then
-		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 ||
+		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 || {
+			_use_status=$?
+			if [ "$_use_status" = 2 ]; then say_status failed; return 1; fi
 			log_step "The node chosen in Basic Settings cannot be read - keeping the last one"
+		}
 	fi
 
 	# Choosing a server is seconds of timed requests and must not happen here:
@@ -165,6 +168,9 @@ start_service() {
 			( "$ZGZ_LIB/zgz-connect" </dev/null >/dev/null 2>&1 & ) &
 		fi
 		return 0
+	fi
+	if [ -s "$ZGZ_ETC/bridge.json" ] && ! legacy_require "$(cat "$ZGZ_ETC/bridge.json")"; then
+		say_status failed; return 1
 	fi
 	log_step "Node: $(sed -n 's/^label=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) [$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) $(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1):$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)]"
 

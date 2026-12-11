@@ -328,6 +328,10 @@ ovpn_config() {
 		rm -f "$_ovf.new"
 		return 1
 	}
+	# Modern profiles must not rely on an older OpenVPN TLS default.
+	if [ -z "$(legacy_reason "$(cat "$NODE")")" ] && ! grep -qiE '^[[:space:]]*tls-version-min[[:space:]]' "$_ovf.new"; then
+		echo "tls-version-min 1.2" >> "$_ovf.new"
+	fi
 	_verb=3
 	[ "$(cfg loglevel warning)" = "debug" ] && _verb=4
 	# A static-key profile - no TLS, one shared key. OpenVPN 2.7 still runs
@@ -402,6 +406,7 @@ EOF
 
 cmd_config() {
 	cmd_needed || { echo "no bridge needed" >&2; return 1; }
+	legacy_require "$(cat "$NODE")" || return 1
 	if [ "$(bridge_type)" = xray-profile ]; then
 		xray_profile_command >/dev/null || return 1
 		echo "$PROFILE_CONFIG"
@@ -494,6 +499,7 @@ cmd_config() {
 # is a procd instance like any other and gets its respawning for free.
 cmd_command() {
 	cmd_needed || return 1
+	legacy_require "$(cat "$NODE")" || return 1
 	if [ "$(bridge_type)" = xray-profile ]; then
 		xray_profile_command
 		return $?

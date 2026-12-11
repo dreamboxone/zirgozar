@@ -12,6 +12,8 @@ rig_set native.link 'vless://11111111-1111-1111-1111-111111111111@balancing.exam
 rig_set group.link 'balancing://'
 rig_set group.balancing_node 'tunnel aether native'
 rig_set node group
+legacy_payload="$(node_records tunnel 1 | cut -f6-)"
+legacy_approve "$legacy_payload" "$(legacy_digest "$(legacy_reason "$legacy_payload")" "$legacy_payload")" 1 || exit 1
 
 # UCI quotes subscription references containing spaces.
 check "$(

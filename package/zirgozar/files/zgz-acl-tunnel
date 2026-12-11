@@ -16,6 +16,7 @@ prepare() {
 	[ "$(printf '%s' "$row" | cut -f3)" = l2tp ] || return 1
 	payload="$(printf '%s' "$row" | cut -f6-)"
 	[ -n "$payload" ] || return 1
+	legacy_allowed "$payload" || return 1
 	umask 077
 	snapshot="$(uci export zirgozar)"
 	digest="$(printf '%s\n%s\n' "$payload" "$snapshot" | sha256sum | cut -c1-20)"
@@ -47,6 +48,7 @@ run_tunnel() {
 	local work="$1" slot
 	case "$work" in "$ZGZ_RUN"/acl-tunnels/[0-9]*-[0-9a-f]*) : ;; *) return 1 ;; esac
 	[ -s "$work/ready" ] && [ -s "$work/node.json" ] || return 1
+	legacy_allowed "$(cat "$work/node.json")" || return 1
 	slot="$(cat "$work/ready")"
 	case "$slot" in ''|*[!0-9]*) return 1 ;; esac
 	[ "$slot" -ge 1 ] && [ "$slot" -le 1000 ] || return 1

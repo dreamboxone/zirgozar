@@ -578,6 +578,7 @@ cmd_run() {
 	_host="$(printf '%s' "$_row" | cut -f4)"
 	_port="$(printf '%s' "$_row" | cut -f5)"
 	_payload="$(printf '%s' "$_row" | cut -f6-)"
+	if ! legacy_allowed "$_payload"; then put "$_id.$_kind" -2; return 0; fi
 
 	# A TCP handshake to a port that only speaks UDP can never be answered, and
 	# a cross would say the node is dead when it is not.

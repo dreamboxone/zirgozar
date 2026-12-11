@@ -667,6 +667,7 @@ AAAA
 </ca>
 ' > "$OV"
 	LC_ALL=C awk -f "$RIG/lib/zgz-parse" < "$OV" | cut -f6- > "$RIG/etc/bridge.json"
+	( . "$RIG/lib/zgz-common.sh"; legacy_payload="$(cat "$RIG/etc/bridge.json")"; legacy_approve "$legacy_payload" "$(legacy_digest "$(legacy_reason "$legacy_payload")" "$legacy_payload")" 1 ) || exit 1
 	ZGZ_BRIDGE_JSON="$WORK/ovb.json" sh "$RIG/lib/zgz-bridge" config >/dev/null 2>&1 || bad "zgz-bridge config failed"
 	if grep -qx 'data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC' "$WORK/ovb.json.ovpn" 2>/dev/null &&
 	   grep -qx 'data-ciphers-fallback AES-128-CBC' "$WORK/ovb.json.ovpn"; then

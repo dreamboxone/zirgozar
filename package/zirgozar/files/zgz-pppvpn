@@ -66,6 +66,7 @@ pptp_plugin() {
 }
 
 check() {
+	legacy_allowed "$(cat "$NODE")" || fail "Security consent required. Open Configs and approve this exact legacy configuration."
 	command -v pppd >/dev/null 2>&1 || fail "$NAME needs PPP. Install dependencies under Router requirements."
 	if [ "$TYPE" = pptp ]; then
 		pptp_plugin >/dev/null || fail 'PPTP needs the PPTP plugin for PPP. Install dependencies under Router requirements.'
@@ -294,6 +295,7 @@ case "$MODE" in
 		NODE="$STATE/node.json"
 		trap cleanup EXIT
 		trap 'exit 1' INT TERM
+		legacy_allowed "$(cat "$NODE")" || { echo -2; exit 1; }
 		# An already connected identical account can be measured without reconnecting.
 		if cmp -s "$NODE" "$ZGZ_ETC/bridge.json" && ip -4 addr show dev "zgz$TYPE" 2>/dev/null | grep -q 'inet '; then
 			DEV="zgz$TYPE"

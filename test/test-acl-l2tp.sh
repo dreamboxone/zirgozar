@@ -14,6 +14,10 @@ rig_set main.link 'l2tp://main:mainpass@192.0.2.1?ipsec=0'
 rig_set private.link 'l2tp://device:privatepass@192.0.2.2?ipsec=0'
 rig_set secure.link 'l2tp+ipsec://secure:securepass@192.0.2.3?psk=secret'
 rig_set node main
+for legacy_node in main private; do
+ legacy_payload="$(node_records "$legacy_node" 1 | cut -f6-)"
+ legacy_approve "$legacy_payload" "$(legacy_digest "$(legacy_reason "$legacy_payload")" "$legacy_payload")" 1 || exit 1
+done
 node_records main 1 | cut -f6- > "$ZGZ_ETC/bridge.json"
 printf '%s\n' '{"protocol":"freedom","settings":{},"streamSettings":{"sockopt":{"interface":"zgzl2tp","mark":255}}}' > "$ZGZ_BEST"
 printf 'protocol=l2tp\n' > "$ZGZ_BEST_META"
@@ -65,6 +69,8 @@ start_acl_tunnels
 check "$(grep -c '^instance acl-l2tp-' "$WORK/procd")" 2 'procd supervises each distinct private L2TP account'
 check "$(grep -c '^term_timeout 30$' "$WORK/procd")" 2 'each private connection gets time to clean up on stop'
 rig_set private.link 'l2tp://device:newpass@192.0.2.2?ipsec=0'
+legacy_payload="$(node_records private 1 | cut -f6-)"
+legacy_approve "$legacy_payload" "$(legacy_digest "$(legacy_reason "$legacy_payload")" "$legacy_payload")" 1 || exit 1
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/changed.json"
 if cmp -s "$WORK/config.json" "$WORK/changed.json" && ! cmp -s "$WORK/old-instances" "$ZGZ_RUN/acl-tunnels.instances"; then
  ok 'credential changes refresh worker snapshots even when parent routing stays identical'
