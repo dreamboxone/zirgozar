@@ -496,7 +496,7 @@ Reserved = 78,251,145
 
 [Peer]
 PublicKey = cHVia2V5cHVia2V5cHVia2V5cHVia2V5cHVia2V5MTI=
-PresharedKey = cHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrMTI=
+PresharedKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=
 AllowedIPs = 0.0.0.0/0, ::/0
 Endpoint = 188.114.97.3:2408
 PersistentKeepalive = 25
@@ -519,7 +519,7 @@ for want in '"secretKey":"aGVsbG93b3JsZGhlbGxvd29ybGRoZWxsb3dvcmxkMTI="' \
             '"address":["10.66.0.2/32","fd00::2/128"]' \
             '"mtu":1420' \
             '"reserved":[78,251,145]' \
-            '"preSharedKey":"cHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrcHNrMTI="' \
+            '"preSharedKey":"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="' \
             '"keepAlive":25'; do
 	if printf '%s' "$WGOUT" | grep -qF "$want"; then
 		ok "carried through: $want"
