@@ -11,7 +11,6 @@ const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const net = require('node:net');
 const http = require('node:http');
-const dgram = require('node:dgram');
 const root = path.join(__dirname, '..');
 const resources = path.join(root, 'package/luci-app-zirgozar/root/www/luci-static/resources');
 const read = file => fs.readFileSync(path.join(resources, file), 'utf8');
@@ -79,27 +78,11 @@ for (const protocol of ['vless']) {
 	assert.deepEqual(JSON.parse(api.parseLink(api.buildLink(parsed, protocol)).xdrive_settings), drive);
 	inputs.push(link);
 }
-const serverSource = read('view/zirgozar/server.js');
-let serverValues = {protocol:'vless',port:'443',uuid:[id],transport:'xdrive',security:'tls',alpn:['h3'],vless_decryption:decryption,
-	link_address:'example.com',vless_encryption:encryption,xdrive_settings:JSON.stringify(template,null,2)};
-const share = new Function('rpc','uci','i18n',serverSource.slice(0,serverSource.indexOf('\nreturn view.extend(')) + '\nreturn shareLink;')(
-	{declare:()=>()=>{}},{get:(_c,_sid,key)=>serverValues[key]},{tr:v=>v});
-for (const protocol of ['vless']) {
-	serverValues.protocol = protocol;
-	const link = share('test');
-	assert.deepEqual(JSON.parse(api.parseLink(link).xdrive_settings), template);
-	assert.equal(api.parseLink(link).encryption,encryption);
-	assert.ok(!decodeURIComponent(link).includes(decryption),'the server decryption key must stay out of share links');
-	inputs.push(link);
-}
 for (const settings of s3Variants) {
 	const link=api.buildLink({proto:'vless',address:'example.com',port:'443',uuid:id,type:'xdrive',security:'none',encryption,xdrive_settings:JSON.stringify(settings)},'s3');
 	assert.deepEqual(JSON.parse(api.parseLink(link).xdrive_settings),settings);
-	serverValues.xdrive_settings=JSON.stringify(settings);
-	assert.deepEqual(JSON.parse(api.parseLink(share('test')).xdrive_settings),settings);
 }
-serverValues.xdrive_settings=JSON.stringify(template);
-console.log('XDRIVE forms: S3 validation, nested settings, XMUX, two-step templates and client/server share links passed');
+console.log('XDRIVE forms: S3 validation, nested settings, XMUX, two-step templates and client share links passed');
 
 if (process.platform === 'win32') {
 	console.log('XDRIVE shell checks: run this suite on Linux or WSL');
@@ -126,35 +109,10 @@ function parse(input,decorate=false) {
 	return command('awk',decorate?['-v','DECORATE=1','-f',parser]:['-f',parser],input+'\n')
 		.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line.split('\t').at(-1)));
 }
-const serverScript = fs.readFileSync(path.join(root,'package/zirgozar/files/zgz-server'),'utf8')
-	.replace(/^\. .*zgz-common\.sh.*$/m,'');
-const functions = serverScript.slice(0,serverScript.lastIndexOf('\ncase "$1" in'));
-// Shell source consists only of checked-in functions and fixed fixture code.
-// Values (including temporary paths) travel as data, never as shell source.
-const serverHarness = path.join(work,'server-fixture.sh');
-fs.writeFileSync(serverHarness, functions +
-	'\ns_get() { printenv "ZGZ_FIXTURE_$2" || :; }\n'+
-	's_list() { s_get "$@" | tr " " "\\n"; }\nusers() { echo test; }\n'+
-	'uci() { return 0; }\nj() { printf "%s" "$1"; }\nchain_outbounds() { :; }\n'+
-	'jsonfilter() { python3 -c \'import json,sys; print(json.dumps(json.load(sys.stdin),separators=(",",":")))\'; }\nconfig_xray\n',
-	{mode:0o600});
-function serverConfig(values) {
-	const env = {...process.env, LC_ALL:'C'};
-	for (const key of Object.keys(env)) {
-		if (key.startsWith('ZGZ_FIXTURE_')) delete env[key];
-	}
-	for (const [key,value] of Object.entries(values)) {
-		assert.match(key, /^[a-z][a-z0-9_]*$/);
-		env['ZGZ_FIXTURE_'+key] = String(value);
-	}
-	return spawnSync('/bin/sh',[serverHarness],{encoding:'utf8',shell:false,env});
-}
 async function liveChecks() {
 	const children=[];
 	const logs={};
 	const site=http.createServer((_req,res)=>res.end('xdrive-ok'));
-	const echo=dgram.createSocket('udp4');
-	echo.on('message',(data,peer)=>echo.send(data,peer.port,peer.address));
 	const listen=server=>new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address().port)));
 	async function unusedPort() { const socket=net.createServer(); const port=await listen(socket); await new Promise(resolve=>socket.close(resolve)); return port; }
 	async function start(config,name) {
@@ -169,57 +127,23 @@ async function liveChecks() {
 			child.once('exit',code=>{clearTimeout(timeout);reject(new Error('Core exited '+code+': '+output));});
 		});
 	}
-	function handshake(port) {
-		return new Promise((resolve,reject)=>{
-			let received=Buffer.alloc(0);
-			const socket=net.connect(port,'127.0.0.1',()=>socket.write(Buffer.from([5,1,0])));
-			socket.setTimeout(3000,()=>{socket.destroy();reject(new Error('SOCKS handshake timed out'));});
-			socket.on('data',data=>{received=Buffer.concat([received,data]);socket.end();});
-			socket.on('error',error=>{if(error.code==='ECONNRESET')resolve(received);else reject(error);});
-			socket.on('close',()=>resolve(received));
-		});
-	}
 	try {
 		const targetPort=await listen(site), socksPort=await unusedPort();
 		const local={service:'local',remoteFolder:path.join(work,'storage'),pollIntervalMs:10,maxPollIntervalMs:20};
-		const server=JSON.parse(serverConfig({protocol:'vless',port:'23456',uuid:id,transport:'xdrive',security:'none',
-			vless_decryption:decryption,xdrive_settings:JSON.stringify(local),accept_lan:'1'}).stdout);
-		// Permit only this loopback fixture through the core's private-target guard.
-		server.outbounds[0].settings={finalRules:[{action:'allow',ip:['127.0.0.1'],port:String(targetPort)}]};
+		const server={inbounds:[{port:23456,protocol:'vless',settings:{clients:[{id}],decryption},
+			streamSettings:{network:'xdrive',security:'none',xdriveSettings:local}}],
+			outbounds:[{protocol:'freedom', settings:{finalRules:[{action:'allow',ip:['127.0.0.1'],port:String(targetPort)}]}}]};
 		await start(server,'live-server');
 		const link=api.buildLink({proto:'vless',uuid:id,encryption,address:'unused.invalid',port:'443',type:'xdrive',security:'none',xdrive_settings:JSON.stringify(local)},'local');
 		await start({inbounds:[{listen:'127.0.0.1',port:socksPort,protocol:'socks',settings:{auth:'noauth'}}],outbounds:parse(link)},'live-client');
 		const response=await promisify(execFile)('curl',['--silent','--show-error','--max-time','15','--noproxy','','--proxy',`socks5h://127.0.0.1:${socksPort}`,`http://127.0.0.1:${targetPort}/`],{timeout:17000})
 			.catch(error=>{error.message+='\n'+JSON.stringify(logs,null,2);throw error;});
 		assert.equal(response.stdout,'xdrive-ok');
-		for (const blocked of [false,true]) {
-			const port=await unusedPort();
-			const config=JSON.parse(serverConfig({protocol:'socks',port,bind_local:'1',filter_allowed:'127.0.0.1',filter_blocked:blocked?'127.0.0.1':''}).stdout);
-			await start(config,'live-filter-'+blocked);
-			assert.equal((await handshake(port)).toString('hex'),blocked?'':'0500');
-		}
-		await new Promise(resolve=>echo.bind(0,'127.0.0.1',resolve));
-		for (const blocked of [false,true]) {
-			const port=await unusedPort(),target=echo.address().port;
-			const config=JSON.parse(serverConfig({protocol:'tunnel',port,bind_local:'1',tunnel_address:'127.0.0.1',tunnel_port:target,
-				accept_lan:'1',filter_allowed:'127.0.0.1',filter_blocked:blocked?'127.0.0.1':''}).stdout);
-			config.outbounds[0].settings={finalRules:[{action:'allow',ip:['127.0.0.1'],port:String(target)}]};
-			await start(config,'live-udp-filter-'+blocked);
-			const received=await new Promise((resolve,reject)=>{
-				const client=dgram.createSocket('udp4');
-				const timeout=setTimeout(()=>{client.close();resolve('');},700);
-				client.once('message',data=>{clearTimeout(timeout);client.close();resolve(data.toString());});
-				client.once('error',error=>{clearTimeout(timeout);client.close();reject(error);});
-				client.send(Buffer.from('udp-ok'),port,'127.0.0.1');
-			});
-			assert.equal(received,blocked?'':'udp-ok');
-		}
-		console.log('Live XDRIVE transfer and TCP/UDP Finalmask allow/block precedence passed');
+		console.log('Live XDRIVE client transfer passed');
 	} finally {
 		for (const child of children) child.kill();
 		await Promise.all(children.map(child=>child.exitCode!==null?Promise.resolve():new Promise(resolve=>child.once('exit',resolve))));
 		await new Promise(resolve=>site.close(resolve));
-		try { echo.close(); } catch (e) {}
 	}
 }
 try {
@@ -255,57 +179,21 @@ try {
 	assert.equal(siftResult.status,0,siftResult.stderr || siftResult.stdout);
 	assert.match(fs.readFileSync(alive,'utf8'),/9000\tdrive/);
 	assert.ok(!fs.readFileSync(alive,'utf8').includes('raw'),'the TCP prefilter must still reject unreachable raw nodes');
-	for (const protocol of ['vless','vmess','trojan','socks','http','shadowsocks','tunnel']) {
-		const result=serverConfig({protocol,port:'23456',uuid:id,method:'aes-128-gcm',password:'password',
-			tunnel_address:'127.0.0.1',tunnel_port:'12345',transport:'raw',security:'none',filter_allowed:'127.0.0.1 ::1',filter_blocked:'192.0.2.0/24'});
-		assert.equal(result.status,0,result.stderr);
-		const config=JSON.parse(result.stdout), stream=config.inbounds[0].streamSettings;
-		for (const network of ['tcp','udp'])
-			assert.deepEqual(stream.finalmask[network],[{type:'filter',settings:{allowedSourceIPs:['127.0.0.1','::1'],blockedSourceIPs:['192.0.2.0/24']}}]);
-		checkCore(config,'filter-'+protocol);
-	}
-	const base={protocol:'vless',port:'23456',uuid:id,transport:'xdrive',security:'none',vless_decryption:decryption,xdrive_settings:JSON.stringify(template,null,2)};
-	const result=serverConfig(base);
-	assert.equal(result.status,0,result.stderr);
-	const config=JSON.parse(result.stdout);
-	assert.deepEqual(config.inbounds[0].streamSettings.xdriveSettings,template);
-	assert.equal(config.inbounds[0].streamSettings.finalmask,undefined);
-	checkCore(config,'server-xdrive');
-	const h2Params={maxConcurrentStreams:128};
-	const xhttp={protocol:'vless',port:'23456',uuid:id,transport:'xhttp',security:'none'};
-	const h2Result=serverConfig({...xhttp,xhttp_h2_params:JSON.stringify(h2Params,null,2)});
-	assert.equal(h2Result.status,0,h2Result.stderr);
-	const h2Config=JSON.parse(h2Result.stdout);
-	assert.deepEqual(h2Config.inbounds[0].streamSettings.xhttpSettings.h2Params,h2Params);
-	checkCore(h2Config,'server-xhttp-h2');
-	assert.equal(JSON.parse(serverConfig(xhttp).stdout).inbounds[0].streamSettings.xhttpSettings.h2Params,undefined);
-	for (const invalid of ['not-json','[]','null','42'])
-		assert.notEqual(serverConfig({...xhttp,xhttp_h2_params:invalid}).status,0,'invalid h2Params must fail');
 	for (const fp of ['chrome','hellochrome_155']) {
 		const outbound=parse('vless://'+id+'@example.com:443?security=tls&type=tcp&fp='+fp)[0];
 		assert.equal(outbound.streamSettings.tlsSettings.fingerprint,fp);
 		checkCore({outbounds:[outbound]},'fingerprint-'+fp);
 	}
 	assert.equal(parse('vless://'+id+'@example.com:443?security=tls&fp=hellochrome_999')[0].streamSettings.tlsSettings.fingerprint,undefined);
-	const h3=JSON.parse(serverConfig({...base,security:'tls',alpn:'h3',xdrive_settings:JSON.stringify(drive)}).stdout);
-	assert.deepEqual(h3.inbounds[0].streamSettings.tlsSettings,{alpn:['h3']},'XDRIVE storage TLS does not need a local server certificate');
-	checkCore(h3,'server-xdrive-h3');
 	for (const [index, settings] of s3Variants.entries()) {
 		const link=api.buildLink({proto:'vless',address:'unused.invalid',port:'443',uuid:id,type:'xdrive',security:'none',encryption,xdrive_settings:JSON.stringify(settings)},'s3');
 		const outbound=parse(link)[0];
 		assert.deepEqual(outbound.streamSettings.xdriveSettings,settings);
 		assert.deepEqual(parse(JSON.stringify({outbounds:[{...native,streamSettings:{...native.streamSettings,xdriveSettings:settings}}]}))[0].streamSettings.xdriveSettings,settings);
 		checkCore({outbounds:[outbound]},'s3-client-'+index);
-		const result=serverConfig({...base,xdrive_settings:JSON.stringify(settings)});
-		assert.equal(result.status,0,result.stderr);
-		const inbound=JSON.parse(result.stdout);
-		assert.deepEqual(inbound.inbounds[0].streamSettings.xdriveSettings,settings);
-		checkCore(inbound,'s3-server-'+index);
 	}
-	for (const changes of [{xdrive_settings:'not-json'},{xdrive_settings:'[]'},{security:'reality'},{protocol:'vmess'},{vless_decryption:'none'}])
-		assert.notEqual(serverConfig({...base,...changes}).status,0,'invalid server settings must fail the whole config');
-	console.log('XDRIVE backend: link/JSON imports, global Mux exclusion, inbound filters and invalid server settings passed');
-	if (core) console.log('Generated XDRIVE and Finalmask configurations accepted by '+command(core,['version']).split('\n')[0]);
+	console.log('XDRIVE backend: link/JSON imports, global Mux exclusion and TLS fingerprints passed');
+	if (core) console.log('Generated XDRIVE client configurations accepted by '+command(core,['version']).split('\n')[0]);
 	if (core) liveJob=liveChecks();
 } finally {
 	if (liveJob) liveJob.catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>fs.rmSync(work,{recursive:true,force:true}));

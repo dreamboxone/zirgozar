@@ -52,6 +52,7 @@ define Package/zirgozar/install
 	$(INSTALL_DATA) ./files/zirgozar.config $(1)/etc/config/zirgozar
 	$(INSTALL_DATA) ./files/zirgozar_clients.config $(1)/etc/config/zirgozar_clients
 	$(INSTALL_DATA) ./files/zirgozar_server.config $(1)/etc/config/zirgozar_server
+	chmod 0600 $(1)/etc/config/zirgozar_server
 	$(INSTALL_DIR) $(1)/usr/share/zirgozar
 	$(INSTALL_DATA) ./files/zirgozar.config $(1)/usr/share/zirgozar/zirgozar.config
 	$(INSTALL_DATA) ./files/rebind-domains $(1)/usr/share/zirgozar/rebind-domains
@@ -216,6 +217,9 @@ if [ -f "$upgrade_configs" ]; then
 	tar -xf "$upgrade_configs" -C "$config_stage" || exit 1
 	for config in zirgozar zirgozar_server zirgozar_clients; do
 		[ -f "$config_stage/$config" ] || continue
+		if [ "$config" = zirgozar_server ]; then
+			chmod 0600 "$config_stage/$config" || exit 1
+		fi
 		mv -f "$config_stage/$config" "/etc/config/$config" || exit 1
 		[ "$config" != zirgozar ] || existing_config=1
 	done
@@ -267,6 +271,7 @@ if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc
 	touch /etc/zirgozar/.from-passwall-plus
 fi
 /usr/libexec/zgz-router migrate-xray-path >/dev/null 2>&1 || true
+/usr/libexec/zgz-server remove-legacy >/dev/null 2>&1 || true
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root

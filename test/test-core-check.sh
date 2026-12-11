@@ -152,4 +152,29 @@ check "$(install_aether 2>&1 || :)" \
 check "$(install_singbox sing-box-lx 2>&1 || :)" \
 	"https://github.com/$LX_REPO/releases/download/v9.9.9/sing-box-9.9.9-linux-armv7.tar.gz" \
 	'sing-box-lx keeps the upstream download on ARMv7 with VFPv3'
+(
+	# Start only the configuration check path with a rejecting fixture engine.
+	eval "$(sed -n '/^clear_server_files() {/,/^}/p; /^server_failure() {/,/^}/p; /^start_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar-server.init" |
+		sed -e 's|/etc/config/zirgozar_server|$RIG/server.uci|g' -e 's|/var/etc|$RIG/var|g')"
+	SERVER="$RIG/server-generator"
+	SCONF="$RIG/var/singbox.json"
+	uci() { [ "$*" = '-q get zirgozar_server.global.enable' ] && echo 1; }
+	find_singbox() { printf '%s\n' "$RIG/core/rejected-server"; }
+	cat > "$SERVER" <<'EOF'
+#!/bin/sh
+echo '{}'
+EOF
+	cat > "$RIG/core/rejected-server" <<'EOF'
+#!/bin/sh
+echo 'error: rejected test-credential-marker' >&2
+exit 1
+EOF
+	chmod +x "$SERVER" "$RIG/core/rejected-server"
+	start_service || exit 1
+	grep -qx 'singbox_error=Server configuration rejected.' "$ZGZ_RUN/server.info" &&
+		! grep -q 'test-credential-marker' "$ZGZ_RUN/server.info" &&
+		[ "$(stat -c %a "$ZGZ_RUN/server-check.err")" = 600 ] &&
+		grep -q 'test-credential-marker' "$ZGZ_RUN/server-check.err" || exit 1
+) && ok 'server validation keeps diagnostics private and displays generic status' ||
+	bad 'server validation diagnostics are missing or exposed'
 rig_report

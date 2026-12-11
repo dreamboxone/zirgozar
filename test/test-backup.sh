@@ -17,7 +17,21 @@ export ZGZ_UCI_DIR ZGZ_BACKUP_OUT ZGZ_RESTORE_IN ZGZ_CRONTAB
 : > "$ZGZ_CRONTAB"
 mkdir -p "$ZGZ_UCI_DIR" "$ZGZ_ETC/warp/n1/primary" "$ZGZ_ETC/geo" "$ZGZ_ETC/subs" "$ZGZ_ETC/aether/a1/identity.toml-psiphon"
 printf "config zirgozar 'config'\n\toption node 'n1'\n" > "$ZGZ_UCI_DIR/zirgozar"
-printf "config global 'global'\n\toption enable '0'\n" > "$ZGZ_UCI_DIR/zirgozar_server"
+printf "config global 'global'\n\toption schema 'wireguard'\n\toption enable '0'\n" > "$ZGZ_UCI_DIR/zirgozar_server"
+mv "$RIG/bin/uci" "$RIG/bin/uci-original"
+cat > "$RIG/bin/uci" <<'SH'
+#!/bin/sh
+if [ "$2" = "-c" ] && [ "$4" = show ] && [ "$5" = zirgozar_server ]; then
+	awk '
+		$1 == "config" { type=$2; name=$3; gsub(/\047/,"",name); print "zirgozar_server." name "=" type }
+		$1 == "option" { print "zirgozar_server." name "." $2 "=" $3 }
+	' "$3/zirgozar_server"
+else
+	exec "$(dirname "$0")/uci-original" "$@"
+fi
+SH
+chmod +x "$RIG/bin/uci"
+chmod 0644 "$ZGZ_UCI_DIR/zirgozar_server"
 echo account > "$ZGZ_ETC/warp/n1/wgcf-account.toml"
 echo identity > "$ZGZ_ETC/warp/n1/primary/wgcf-identity.json"
 echo big > "$ZGZ_ETC/geo/geosite.dat"
@@ -30,6 +44,7 @@ ROUTER="$RIG/lib/zgz-router"
 
 sh "$ROUTER" backup >/dev/null 2>&1
 check "$?" 0 'backup is made'
+check "$(stat -c %a "$ZGZ_BACKUP_OUT")" 600 'backup is private'
 _list="$(tar -tf "$ZGZ_BACKUP_OUT" 2>/dev/null | sed 's#^\./##' | sort | tr '\n' ' ')"
 case "$_list" in
 	*etc/config/zirgozar\ *) ok 'backup holds the settings' ;;
@@ -58,11 +73,14 @@ esac
 
 # Changed after the backup, then restored: back as it was.
 printf "config zirgozar 'config'\n\toption node 'n2'\n" > "$ZGZ_UCI_DIR/zirgozar"
+printf 'changed server settings\n' > "$ZGZ_UCI_DIR/zirgozar_server"
 rm -rf "$ZGZ_ETC/warp" "$ZGZ_ETC/geo" "$ZGZ_ETC/aether"
 echo '{}' > "$ZGZ_ETC/best.json"
 cp "$ZGZ_BACKUP_OUT" "$ZGZ_RESTORE_IN"
 sh "$ROUTER" restore >/dev/null 2>&1
 check "$?" 0 'restore succeeds'
+check "$(stat -c %a "$ZGZ_UCI_DIR/zirgozar_server")" 600 'backup restores WireGuard settings as a private file'
+grep -q "option enable '0'" "$ZGZ_UCI_DIR/zirgozar_server" && ok 'server settings are back' || bad 'server settings were not restored'
 check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'settings are back as they were'
 check "$(cat "$ZGZ_ETC/warp/n1/wgcf-account.toml" 2>/dev/null)" account 'WARP accounts are back'
 check "$(cat "$ZGZ_ETC/warp/n1/primary/wgcf-identity.json" 2>/dev/null)" identity 'and the ones in folders of their own'
