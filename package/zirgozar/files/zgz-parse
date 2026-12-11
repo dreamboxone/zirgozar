@@ -3766,6 +3766,7 @@ function legacy_reason(doc,   p, settings, servers, i, count) {
 	}
 	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
 	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
+	if (p == "xray-profile") return "This full Xray profile supplies its own cryptographic settings."
 	if (p == "ssr") return "ShadowsocksR can use legacy ciphers and authentication."
 	if (p == "ikev2" && jstr(doc, "psk") == "" && jstr(doc, "username") != "")
 		return "IKEv2 password authentication can use EAP-MSCHAPv2 and MD4."

@@ -59,4 +59,11 @@ for payload in '{"protocol":"shadowsocks","settings":{"method":"rc4-md5"}}' \
 done
 legacy_allowed '{"protocol":"shadowsocks","settings":{"method":"aes-128-gcm"}}' &&
  ok 'Shadowsocks AEAD remains available' || bad 'Shadowsocks AEAD was blocked'
+payload='{"type":"xray-profile","profile":"{}"}'
+if legacy_allowed "$payload"; then bad 'full profile bypassed approval'; else ok 'full profile requires approval'; fi
+digest="$(legacy_digest "$(legacy_reason "$payload")" "$payload")"
+legacy_approve "$payload" "$digest" 1 && legacy_allowed "$payload" &&
+ ok 'full profile is available after approval' || bad 'full profile approval failed'
+rig_set crypto_strict 1
+if legacy_allowed "$payload"; then bad 'strict mode honored legacy approval'; else ok 'strict mode blocks an approved full profile'; fi
 rig_report

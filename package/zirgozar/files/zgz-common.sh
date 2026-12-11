@@ -48,6 +48,7 @@ legacy_allowed() {
 	local reason digest
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 0
+	[ "$(cfg_bool crypto_strict 0)" != 1 ] || return 1
 	digest="$(legacy_digest "$reason" "$1")" || return 1
 	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
 		return 0
