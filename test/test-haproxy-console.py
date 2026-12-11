@@ -116,7 +116,7 @@ sys.exit(1)
     example = "$2y$12$" + "A" * 53
     for changes in (
         {"console_password_hash": example.replace("$12$", "$04$")},
-        {"console_password_hash": example + "\n"},
+        {"console_password_hash": example[:30] + "\n" + example[30:]},
         {"console_password_hash": example[:-1] + "'"},
         {"console_password_hash": example, "console_user": "admin\nlisten evil"},
         {"console_password_hash": example, "console_user": ""},
