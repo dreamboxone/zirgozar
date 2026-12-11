@@ -13,6 +13,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
@@ -166,7 +167,22 @@ func newHTTP(proxy string) (*http.Client, error) {
 		d := &net.Dialer{Timeout: 3 * time.Second, Control: dial.Control}
 		return d.DialContext(ctx, n, a)
 	}}
-	t := &http.Transport{DialContext: dial.DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 6 * time.Second}
+	t := &http.Transport{
+		DialContext: dial.DialContext,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			CipherSuites: []uint16{
+				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+				tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+				tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+			},
+		},
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 6 * time.Second,
+	}
 	if proxy != "" {
 		u, e := url.Parse(proxy)
 		if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" && u.Scheme != "socks5h") {
@@ -179,8 +195,8 @@ func newHTTP(proxy string) (*http.Client, error) {
 
 func request(ctx context.Context, c *http.Client, method, target string, body []byte) ([]byte, error) {
 	r, e := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
-	if e != nil {
-		return nil, errors.New("Invalid Amnezia endpoint.")
+	if e != nil || r.URL.Scheme != "https" || r.URL.Host == "" || r.URL.User != nil {
+		return nil, errors.New("Amnezia endpoints must use HTTPS without URL credentials.")
 	}
 	r.Header.Set("Content-Type", "application/json")
 	resp, e := c.Do(r)
@@ -224,6 +240,9 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 	pub, ok := pk.(*rsa.PublicKey)
 	if !ok {
 		return nil, errors.New("Invalid Amnezia gateway public key.")
+	}
+	if pub.N.BitLen() < 2048 {
+		return nil, errors.New("Amnezia gateway RSA key must be at least 2048 bits.")
 	}
 	key := make([]byte, 32)
 	iv := make([]byte, 32)
@@ -535,7 +554,7 @@ func main() {
 		var client *http.Client
 		client, e = newHTTP(os.Getenv("ZGZ_AMNEZIA_PROXY"))
 		if e == nil {
-			g := gateway{client: client, key: gatewayKey, endpoint: "http://gw.amnezia.org:80/", stores: storages}
+			g := gateway{client: client, key: gatewayKey, endpoint: "https://gw.amnezia.org/", stores: storages}
 			var s string
 			s, e = resolve(ctx, strings.TrimSpace(string(b)), *cache, *offline, g)
 			if e == nil {

@@ -553,23 +553,11 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 
 ### 🖥️ 4.10 Server-Side — сервер
 
-Позволяет внешним устройствам подключаться к домашней сети или использовать роутер как прокси/ретранслятор. Независимые служба `/etc/init.d/zirgozar-server` и настройки `/etc/config/zirgozar_server`; сохранение не перезапускает клиентский туннель, сервер работает и без него.
+Внешние устройства подключаются к роутеру по WireGuard. Для сервера требуется sing-box. Сервер работает независимо от клиентского туннеля.
 
-| Поле / ключ | Назначение |
-|---|---|
-| Enable / `global.enable` | Общий переключатель. |
-| Protocol / `protocol` | Xray: VLESS/VMess/Trojan/Shadowsocks/SOCKS/HTTP; sing-box: Hysteria2/TUIC, его нужно установить. |
-| Port / Bind Local | `port` / `bind_local`; при внешнем прослушивании firewall открывается на время работы. |
-| ID / Password / `uuid` | Учётные данные пользователя. |
-| Security / `security` | None, TLS с файлами сертификата/ключа на роутере, REALITY; Generate создаёт пару REALITY без домена и сертификата. |
-| Transport / `transport` | RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP, XDRIVE (VLESS), mKCP. |
-| XDRIVE | `xdrive_settings`, `vless_decryption`, `vless_encryption`; в ссылку попадает только клиентский encryption. |
-| Source filters | `filter_allowed`, `filter_blocked`: IP/CIDR, запрет приоритетнее, непустой allowlist отвергает остальных. Только Xray 26.10.21+. |
-| Outbound / `outbound` | Напрямую, текущий туннель, SOCKS или ручной узел. |
-| Accept LAN Access / `accept_lan` | Выключено: частные адреса роутера и домашней сети запрещены. |
-| Share address / `link_address` | Публичный IP/домен, пусто — адрес открытой страницы. |
+Создайте пару ключей роутера и задайте адрес туннеля и публичный адрес. Создайте ключи на каждом клиенте и добавьте на роутере лишь публичный ключ и свободный адрес IPv4 из подсети туннеля. Скопируйте конфигурацию клиента из таблицы, заполните приватный ключ на устройстве клиента, включите сервер и сохраните настройки.
 
-Кнопка Share link показывает ссылку/QR для v2rayNG, NekoBox и подобных клиентов. Для доступа извне нужен публично достижимый адрес или проброс порта на вышестоящем модеме.
+По умолчанию используется порт UDP 51820. Для подключения извне нужен доступный адрес или проброс UDP-порта. Доступ к частным сетям по умолчанию закрыт.
 
 ### 👥 4.11 Управление пользователями
 
@@ -657,7 +645,7 @@ GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [L
 
 Благодарим **Tuhin Garai (nightcodex7)** за разработку и публикацию [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Раздел управления пользователями Zirgozar основан на этом проекте с лицензией Apache-2.0.
 
-Спасибо [patterniha](https://github.com/patterniha) за [Xray-core](https://github.com/patterniha/Xray-core) и [PattN](https://github.com/patterniha/PattN), благодаря которым поддерживаются ядро и параметры ссылок. Подписка по умолчанию использует [Patterniha-F](https://github.com/patterniha/Free-Configs). Спасибо [@Raydikalx](https://t.me/raydikalx) за поддержку публичного списка **TOP 100**, который включался в предыдущие версии. Иранские данные — [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), форк проекта [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
+Спасибо [patterniha](https://github.com/patterniha) за [Xray-core](https://github.com/patterniha/Xray-core) и [PattN](https://github.com/patterniha/PattN), благодаря которым поддерживаются ядро и параметры ссылок. [Patterniha-F](https://github.com/patterniha/Free-Configs) входила в комплект предыдущих версий. Спасибо [@Raydikalx](https://t.me/raydikalx) за поддержку публичного списка **TOP 100**, который включался в предыдущие версии. Иранские данные — [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), форк проекта [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules), просмотр — [Geoview](https://github.com/snowie2000/geoview), WARP — [warp-plus](https://github.com/bepass-org/warp-plus). Проект не содержит собственных прокси-серверов: он измеряет доступность этих источников и выбирает рабочие для вашей сети.
 
 ## 💚 11. Поддержать проект
 

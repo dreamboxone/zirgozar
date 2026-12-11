@@ -78,7 +78,7 @@ link_wanted() {
 	# tunnel is carried on.
 	if printf '%s\n' "$_lw" | grep -q "ikev2://"; then
 		echo "strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity"
-		echo "strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-eap-md5 kmod-xfrm-interface"
+		echo "strongswan-mod-eap-mschapv2 strongswan-mod-md4 kmod-xfrm-interface"
 		echo "kmod-crypto-gcm kmod-crypto-seqiv ucode-mod-socket"
 	fi
 	return 0

@@ -306,13 +306,8 @@ tail -n 60 /var/run/zirgozar/deps-install.log
 
 1. In LuCI go to **Services → Zirgozar**. The first page is **Basic
    Settings**.
-2. As the page opens, the router starts measuring configs straight away; the
-   status card shows how far it has got.
+2. In **Configs**, import your own config or subscription and return to **Basic Settings**.
 3. In the **Main** tab turn on **Main switch**, then press **Save & Apply**.
-
-That is all. If there is no list to choose from — the default subscription
-cannot be read, and you have no config of your own — go to **Configs**, press
-**Import share links**, paste one of your own configs, and come back.
 
 > [!WARNING]
 > **If PassWall2 is running on the same router, turn it off first.** Two
@@ -609,7 +604,7 @@ settings.
 
 Connecting can take up to a minute (the scan, and for Psiphon finding a server), and the service waits two. Like OpenVPN it is chosen by hand: the automatic ranking does not measure it. Its **URL Test** runs a warp-plus of its own for the test and takes up to a minute; Ping and TCPing mean nothing for it.
 
-Plain WARP, once it has an account, also works where Xray has to hold the config itself: as a **Preproxy Node** or a **Landing Node** (vless and then out through WARP, for a site that refuses datacenter addresses), in a **shunt rule**, on **Access Control**, for a **SOCKS port** and as a **Server-Side** way out. There the same account is built as Xray's own WireGuard outbound, sent to the config's endpoint or `162.159.192.1:2408`. WARP in WARP and Psiphon are things only warp-plus does, and run only as the tunnel's own config. A WARP config that is the tunnel's config right now goes the tunnel's way in shunt rules and Access Control, rather than as a second session on the same account.
+Plain WARP, once it has an account, also works where Xray has to hold the config itself: as a **Preproxy Node** or a **Landing Node** (vless and then out through WARP, for a site that refuses datacenter addresses), in a **shunt rule**, on **Access Control**, and for a **SOCKS port**. There the same account is built as Xray's own WireGuard outbound, sent to the config's endpoint or `162.159.192.1:2408`. WARP in WARP and Psiphon are things only warp-plus does, and run only as the tunnel's own config. A WARP config that is the tunnel's config right now goes the tunnel's way in shunt rules and Access Control, rather than as a second session on the same account.
 
 **Carry with warp-plus.** The edit page of a plain WireGuard config (not AmneziaWG) has a tick box of that name. warp-plus sends junk ahead of every handshake, which gets WireGuard past a filter that drops it on sight. Ticked, the config runs the way WARP does; as a pre-proxy or a landing node Xray still carries it.
 
@@ -669,7 +664,7 @@ Each subscription's edit window:
 | Keyword filter method inside the config | **Keyword filter method inside the config** | `filter_keyword_mode` | Use global config | This subscription's own filter, or the global one above |
 | Keyword filter method inside the config | **Discard List / Keep List** | `filter_discard_list` / `filter_keep_list` | — | Its own words |
 | Auto Update | **Update Once on Boot** | `boot_update` | off | Read once after every boot |
-| Auto Update | **Auto Update Mode** | `update_week_mode` | Disable | *Disable*: only when its button is pressed, or once if it has never been read. *Every 15 minutes* — how the default list is read. *Loop Mode*: every so many hours. *Every day*, or one day of the week |
+| Auto Update | **Auto Update Mode** | `update_week_mode` | Disable | *Disable*: only when its button is pressed, or once if it has never been read. *Every 15 minutes*: at each quarter hour. *Loop Mode*: every so many hours. *Every day*, or one day of the week |
 | Auto Update | **Update Time** | `update_time_mode` | 0:00 | The time, for every day or one day of the week |
 | Auto Update | **Update Interval(hour)** | `update_interval_mode` | 2 | The hours, for Loop Mode |
 | Chain Proxy | **Chain Proxy** | `chain_proxy` | Close | For every config of this subscription: *Preproxy Node* or *Landing Node*. Xray configs only; a hysteria2 or tuic one is left out of a landing chain |
@@ -912,30 +907,13 @@ seconds. In Persian mode, recognised messages are translated for display; the or
 
 ### 🖥️ 4.10 Server-Side
 
-The Server-Side: the router becomes a proxy server, and a phone or
-laptop away from home connects to it - to reach the home network, to use the
-router's tunnel from anywhere, or as a relay. It has a service and a settings
-file of its own (`/etc/init.d/zirgozar-server`, `/etc/config/zirgozar_server`),
-so saving a server never restarts the tunnel, and the servers run whether or
-not the tunnel does.
+This page lets other devices connect to the router over WireGuard. The server requires sing-box and runs independently of the client tunnel.
 
-| Option | In the file | What it does |
-|---|---|---|
-| **Enable** | `global.enable` | The switch for all the servers |
-| **Protocol** | `protocol` | VLESS, VMess, Trojan, Shadowsocks, Socks and HTTP through Xray; Hysteria2 and TUIC through sing-box, which has to be installed on App Update |
-| **Listen Port** / **Bind Local** | `port` / `bind_local` | Each server's port is opened in the firewall while it runs, unless it listens on the router only |
-| **ID / Password** | `uuid` | One per user |
-| **Security** | `security` | None, TLS (certificate and key as files on the router) or REALITY. REALITY needs no certificate and no domain; **Generate** makes its key pair |
-| **Transport** | `transport` | RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP, XDRIVE (VLESS), mKCP |
-| **XDRIVE settings** | `xdrive_settings`, `vless_decryption`, `vless_encryption` | Storage settings and the matching VLESS key pair. Only encryption is included in the share link |
-| **Allowed / blocked source IPs** | `filter_allowed`, `filter_blocked` | Finalmask filters incoming TCP and UDP by IP or CIDR. A nonempty allowlist rejects other sources; the blocklist takes precedence. Empty lists leave filtering off. Xray servers only; requires Xray 26.10.21 or newer |
-| **Outbound** | `outbound` | Where the traffic of whoever connects leaves from: directly, through the Zirgozar tunnel, through a SOCKS server, or through one of the configs added by hand |
-| **Accept LAN Access** | `accept_lan` | Off, the private ranges - the home network and the router itself - are refused |
-| **Address in the share link** | `link_address` | The router's public address or domain for the link; empty is the address the page was opened at |
+1. Generate the router key pair. Set the private tunnel subnet and the public endpoint address.
+2. Generate a WireGuard key pair on each client. Add the client's public key and an unused IPv4 address in the tunnel subnet under **Users Manager**. Keep the client's private key on that device.
+3. Copy the client configuration from the peer's row and fill in the private key on the client. Enable the server and select **Save & Apply**.
 
-**Share link** beside each server shows its link and QR code, ready for
-v2rayNG, NekoBox and the like. To connect from outside, the router has to be
-reachable from the internet: a public IP, or a port forward on the modem.
+The default port is UDP 51820. Internet clients need a reachable router address or UDP port forwarding on the upstream modem. Access to private networks is blocked by default.
 
 ### 👥 4.11 User Management
 
@@ -988,8 +966,7 @@ names the right one.
 
 > Upgrading from 1.0.x: the old `stats_flush_seconds` is no longer read — use
 > `stats_flush_minutes`. `ir_dns` became the Direct DNS, `autostart` the Main
-> switch. The default list keeps its quarter-hourly read; any other subscription
-> is read on its own schedule from Node Subscribe.
+> switch. Each subscription follows its own schedule from Node Subscribe.
 
 ---
 
@@ -1007,9 +984,7 @@ there and something between you and them is stopping the traffic. Press
 **Choose again**, and if it says the same thing, change the list.
 
 **It says no config answered at all.** The list has gone stale, or your
-connection is blocking all of them. The default list is read every quarter of
-an hour and the router repairs itself when the tunnel should be up and is not,
-so sometimes the answer is to wait.
+connection is blocking all of them. Refresh your subscription or add another config.
 
 **It connects but a site will not open.** First check the Status card really
 says **Connected**. If it does:
@@ -1135,7 +1110,7 @@ Thanks to [patterniha](https://github.com/patterniha) for developing
 [PattN](https://github.com/patterniha/PattN). Zirgozar supports this core and
 reads configuration parameters from PattN links thanks to these projects.
 
-The default subscription uses [Patterniha-F](https://github.com/patterniha/Free-Configs).
+[Patterniha-F](https://github.com/patterniha/Free-Configs) was bundled in earlier versions.
 Thanks to [@Raydikalx](https://t.me/raydikalx) for publishing and maintaining
 the public **TOP 100** list bundled in earlier versions. The Iranian routing data is
 [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), a fork of

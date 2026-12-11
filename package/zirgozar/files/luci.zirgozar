@@ -572,18 +572,13 @@ method_warp() {
 		"$(json_escape "$(cat "$ZGZ_RUN/warp-$sid.message" 2>/dev/null)")"
 }
 
-# The Server-Side page's status line: which of the two cores is running its
-# servers, and why one is not.
+# WireGuard server status.
 method_server() {
 	_si="$ZGZ_RUN/server.info"
 	json_init
 	json_add_boolean "enabled" "$([ "$(uci -q get zirgozar_server.global.enable)" = "1" ] && echo 1 || echo 0)"
-	json_add_boolean "xray" "$(pgrep -f 'zirgozar-server.json' >/dev/null 2>&1 && echo 1 || echo 0)"
 	json_add_boolean "singbox" "$(pgrep -f 'zirgozar-server-sb.json' >/dev/null 2>&1 && echo 1 || echo 0)"
-	json_add_string "xray_error" "$(sed -n 's/^xray_error=//p' "$_si" 2>/dev/null | tail -1)"
 	json_add_string "singbox_error" "$(sed -n 's/^singbox_error=//p' "$_si" 2>/dev/null | tail -1)"
-	json_add_boolean "ssrust" "$(pgrep -f 'zirgozar-server-ssrust.json' >/dev/null 2>&1 && echo 1 || echo 0)"
-	json_add_string "ssrust_error" "$(sed -n 's/^ssrust_error=//p' "$_si" 2>/dev/null | tail -1)"
 	json_add_string "ports" "$("$ZGZ_LIB/zgz-server" ports 2>/dev/null | tr '\n' ' ')"
 	json_dump
 }
@@ -1242,7 +1237,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			# backup is answered at once; the restart that follows runs
 			# on after this answer.
 			_why="$("$ROUTER" restore 2>/dev/null)" || { fail "${_why:-This is not a Zirgozar backup file.}"; return; }
-			detach /bin/sh -c "'$NODES' build; /etc/init.d/zirgozar restart; [ -x /etc/init.d/zirgozar-server ] && /etc/init.d/zirgozar-server restart"
+			detach /bin/sh -c "'$NODES' build; /etc/init.d/zirgozar restart; [ -x /etc/init.d/zirgozar-server ] && /etc/init.d/zirgozar-server reload"
 			;;
 		rebuild_nodes)
 			# The list rebuilt from what has already been fetched. No
@@ -1410,10 +1405,8 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			fi
 			;;
 		server_keys)
-			# A REALITY key pair for a server on the Server-Side page.
-			case "$arg" in wg) : ;; *) arg="" ;; esac
-			_k="$("$ZGZ_LIB/zgz-server" keys $arg 2>/dev/null)" || _k=""
-			[ -n "$_k" ] || { fail "Xray could not make a key pair."; return; }
+			_k="$("$ZGZ_LIB/zgz-server" keys 2>/dev/null)" || _k=""
+			[ -n "$_k" ] || { fail "Install sing-box to run the WireGuard server."; return; }
 			json_init
 			json_add_boolean "ok" 1
 			json_add_string "private" "${_k%% *}"

@@ -169,6 +169,10 @@ start_service() {
 		fi
 		return 0
 	fi
+	# Recheck saved outbound consent at every startup.
+	if ! legacy_require "$(cat "$ZGZ_BEST")"; then
+		say_status failed; return 1
+	fi
 	if [ -s "$ZGZ_ETC/bridge.json" ] && ! legacy_require "$(cat "$ZGZ_ETC/bridge.json")"; then
 		say_status failed; return 1
 	fi

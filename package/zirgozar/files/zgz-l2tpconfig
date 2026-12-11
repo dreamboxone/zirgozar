@@ -126,13 +126,13 @@ if (mode != 'ipsec' && mode != 'ipsec-load') fail('Invalid L2TP config command.'
 let connection = {};
 connection[name] = {
 	version: '1', local_addrs: [ node.local_address ?? '%any' ], remote_addrs: [ node.server ],
-	proposals: [ 'aes256-sha256-modp2048', 'aes256-sha1-modp2048', 'aes128-sha1-modp2048', 'aes256-sha1-modp1024', 'aes128-sha1-modp1024' ],
+	proposals: [ 'aes256-sha256-modp2048', 'aes128-sha256-modp2048' ],
 	encap: 'yes', reauth_time: '0', dpd_delay: '20s',
 	local: { auth: 'psk' }, remote: { auth: 'psk', id: '%any' },
 	children: { l2tp: {
 		mode: 'transport', local_ts: [ node.relay ? 'dynamic[udp]' : 'dynamic[udp/' + localport + ']' ],
 		remote_ts: [ 'dynamic[udp/' + node.port + ']' ],
-		esp_proposals: [ 'aes256-sha256', 'aes256-sha1', 'aes128-sha1' ],
+		esp_proposals: [ 'aes256-sha256-modp2048', 'aes128-sha256-modp2048' ],
 		start_action: 'trap', dpd_action: 'trap', close_action: 'trap'
 	} }
 };

@@ -55,6 +55,8 @@ rm -f "$RIG/core/xray-patterniha"
 CHECK_CORES="$RIG/core/rejected $RIG/core/accepted"
 result=$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_RUN/config.json")
 check "$result" "$RIG/core/accepted" 'another compatible core is still tried'
+printf '%s\n' '{"outbounds":[{"protocol":"trojan","sbNative":{"tls":{"certificate_public_key_sha256":["fixture"]}}}]}' > "$ZGZ_RUN/pinned.json"
+if find_xray "$ZGZ_RUN/pinned.json" >/dev/null; then bad 'Xray dropped a native sing-box pin'; else ok 'Xray refuses a native sing-box pin'; fi
 if [ -e "$ZGZ_RUN/config-check.err" ]; then bad 'successful validation leaves a stale error'; else ok 'successful validation clears stale rejection'; fi
 cat > "$ZGZ_RUN/legacy.json" <<'EOF'
 {"outbounds":[{"protocol":"vless","settings":{"vnext":[{"address":"example.com","port":443,"users":[{"id":"11111111-2222-3333-4444-555555555555","encryption":"none"}]}]},"mux":{"enabled":true,"concurrency":8,"xudpConcurrency":16}},{"protocol":"socks","settings":{"servers":[{"address":"example.com","port":1080,"users":[{"user":"name","pass":"secret"}]}]}}]}
@@ -152,4 +154,29 @@ check "$(install_aether 2>&1 || :)" \
 check "$(install_singbox sing-box-lx 2>&1 || :)" \
 	"https://github.com/$LX_REPO/releases/download/v9.9.9/sing-box-9.9.9-linux-armv7.tar.gz" \
 	'sing-box-lx keeps the upstream download on ARMv7 with VFPv3'
+(
+	# Start only the configuration check path with a rejecting fixture engine.
+	eval "$(sed -n '/^clear_server_files() {/,/^}/p; /^server_failure() {/,/^}/p; /^start_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar-server.init" |
+		sed -e 's|/etc/config/zirgozar_server|$RIG/server.uci|g' -e 's|/var/etc|$RIG/var|g')"
+	SERVER="$RIG/server-generator"
+	SCONF="$RIG/var/singbox.json"
+	uci() { [ "$*" = '-q get zirgozar_server.global.enable' ] && echo 1; }
+	find_singbox() { printf '%s\n' "$RIG/core/rejected-server"; }
+	cat > "$SERVER" <<'EOF'
+#!/bin/sh
+echo '{}'
+EOF
+	cat > "$RIG/core/rejected-server" <<'EOF'
+#!/bin/sh
+echo 'error: rejected test-credential-marker' >&2
+exit 1
+EOF
+	chmod +x "$SERVER" "$RIG/core/rejected-server"
+	start_service || exit 1
+	grep -qx 'singbox_error=Server configuration rejected.' "$ZGZ_RUN/server.info" &&
+		! grep -q 'test-credential-marker' "$ZGZ_RUN/server.info" &&
+		[ "$(stat -c %a "$ZGZ_RUN/server-check.err")" = 600 ] &&
+		grep -q 'test-credential-marker' "$ZGZ_RUN/server-check.err" || exit 1
+) && ok 'server validation keeps diagnostics private and displays generic status' ||
+	bad 'server validation diagnostics are missing or exposed'
 rig_report

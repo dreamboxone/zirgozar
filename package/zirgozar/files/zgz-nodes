@@ -612,13 +612,13 @@ cmd_forget() {
 
 # Remove the formerly bundled subscription without touching user-added sources.
 retire_default_subscription() {
-	local selected tag key
-	[ "$(uci -q get zirgozar.default)" = subscription ] || return 0
-	[ "$(uci -q get zirgozar.default.url)" = 'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt' ] || return 0
+	local section="$1" url="$2" selected tag key
+	[ "$(uci -q get "zirgozar.$section")" = subscription ] || return 0
+	[ "$(uci -q get "zirgozar.$section.url")" = "$url" ] || return 0
 	selected="$(uci -q get zirgozar.config.node)" || selected=''
-	uci -q delete zirgozar.default || return 1
+	uci -q delete "zirgozar.$section" || return 1
 	case "$selected" in
-		sub:default:*) uci -q delete zirgozar.config.node || return 1 ;;
+		sub:"$section":*) uci -q delete zirgozar.config.node || return 1 ;;
 	esac
 	uci -q commit zirgozar || return 1
 	if [ -s "$ZGZ_BEST_META" ] && ! grep -q '^section=.' "$ZGZ_BEST_META"; then
@@ -628,14 +628,27 @@ retire_default_subscription() {
 			$2 == meta["label"] && $3 == meta["protocol"] && $4 == meta["host"] && $5 == meta["port"] {
 				print $2 "|" $3 "|" $4 "|" $5 "|" $6
 			}' "$ZGZ_BEST_META" -)"
-		if grep -qx 'sub=default' "$ZGZ_BEST_META" ||
+		if grep -Fqx "sub=$section" "$ZGZ_BEST_META" ||
 		   { [ -n "$key" ] && [ -f "$ZGZ_RUN/candidate-sources.tsv" ] &&
-		     [ "$(printf '%s\n' "$key" | awk -F '\t' 'NR == FNR { key = $0; next } $1 == key { print $2 }' - "$ZGZ_RUN/candidate-sources.tsv" | sort -u)" = sub:default ]; }; then
+		     [ "$(printf '%s\n' "$key" | awk -F '\t' 'NR == FNR { key = $0; next } $1 == key { print $2 }' - "$ZGZ_RUN/candidate-sources.tsv" | sort -u)" = "sub:$section" ]; }; then
 			rm -f "$ZGZ_BEST" "$ZGZ_BEST_META"
 		fi
 	fi
-	cmd_forget default
+	cmd_forget "$section"
 	build_candidates || true
+}
+
+retire_patterniha_subscription() {
+	local url actual expected
+	[ ! -s "$SUBS_KEEP/patterniha.edited" ] && [ ! -s "$SUBS_KEEP/patterniha.deleted" ] || return 0
+	url='https://raw.githubusercontent.com/patterniha/Free-Configs/main/configs.txt'
+	actual="$(uci -q show zirgozar.patterniha | LC_ALL=C sort)"
+	expected="$(printf '%s\n' 'zirgozar.patterniha=subscription' \
+		"zirgozar.patterniha.enabled='1'" "zirgozar.patterniha.name='Patterniha-F'" \
+		"zirgozar.patterniha.update_minute_offset='0'" "zirgozar.patterniha.update_week_mode='refresh'" \
+		"zirgozar.patterniha.url='$url'" | LC_ALL=C sort)"
+	[ "$actual" = "$expected" ] || return 0
+	retire_default_subscription patterniha "$url"
 }
 
 # ---------------------------------------------------------------- building
@@ -1596,7 +1609,8 @@ case "${1:-update}" in
 		esac
 		;;
 	forget) cmd_forget "${2:-}"; cmd_build || true ;;
-	retire-default) nodes_locked retire_default_subscription ;;
+	retire-default) nodes_locked retire_default_subscription default 'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt' ;;
+	retire-patterniha) nodes_locked retire_patterniha_subscription ;;
 	status) cmd_status ;;
 	inuse)  cmd_inuse ;;
 	addlinks) cmd_addlinks ;;

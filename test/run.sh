@@ -40,6 +40,10 @@ sh test/test-tunnel-connect.sh || rc=1
 sh test/test-openvpn-test.sh || rc=1
 sh test/test-dnsmasq-install.sh || rc=1
 sh test/test-core-check.sh || rc=1
+sh test/test-legacy-consent.sh || rc=1
+python3 test/test-crypto-hardening.py || rc=1
+python3 test/test-ikev2-ca.py || rc=1
+python3 test/test-server-wireguard.py || rc=1
 sh test/test-finalmask-check.sh || rc=1
 sh test/test-patterniha.sh || rc=1
 sh test/test-lx-options.sh || rc=1
@@ -53,6 +57,19 @@ for t in test/test-package.sh test/test-led.sh test/test-package-install.sh test
 done
 
 echo
+
+# Run standalone JavaScript regression tests.
+for t in test/test-*.js; do
+    case "$t" in
+        test/test-aether.js|test/test-aether-v240.js|test/test-config-modes.js)
+            continue
+            ;;
+    esac
+    echo
+    echo "######## $t"
+    node "$t" || rc=1
+done
+
 if [ "$rc" = "0" ]; then
 	echo "######## all suites passed"
 else

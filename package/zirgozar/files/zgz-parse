@@ -310,7 +310,7 @@ function stream(net, sec, host, path, sni, fp, alpn, pbk, sid, spx, svc, hdr, mo
 			# on the list outright, on the newest core, for all of them at
 			# once. A server whose certificate does not verify simply fails
 			# its measurement and is passed over, which is the right outcome.
-			s = s ",\"tlsSettings\":{" t "}"
+			s = s ",\"tlsSettings\":{" t ",\"minVersion\":\"1.2\"}"
 		}
 	} else {
 		s = s ",\"security\":\"none\""
@@ -1202,9 +1202,10 @@ function mk_ssrust(method, pass) {
 # without colons.
 function pin_extra(query,   v) {
 	v = qs(query, "pinSHA256"); if (v == "") v = qs(query, "pinsha256")
+	if (v == "") return ""
 	gsub(/:/, "", v)
 	v = tolower(v)
-	return (v ~ /^[0-9a-f]+$/ && length(v) == 64) ? ",\"pin\":\"" v "\"" : ""
+	return ",\"pin\":\"" ((v ~ /^[0-9a-f]+$/ && length(v) == 64) ? v : "invalid") "\""
 }
 
 # Port hopping and bandwidth, as the clients write them: mport (or ports) a
@@ -2457,7 +2458,7 @@ function from_xray(it,   proto, st, srv, lab, payload) {
 	emit(lab, proto, payload)
 }
 
-function sb_stream(it,   tls, rel, tr, net, sec, sni, fp, alpn, pbk, sid, path, host, svc) {
+function sb_stream(it,   tls, rel, tr, net, sec, sni, fp, alpn, pbk, sid, path, host, svc, opts, body, v) {
 	tls = jraw(it, "tls")
 	sec = "none"
 	if (tls != "" && jbool(tls, "enabled")) sec = "tls"
@@ -2480,7 +2481,25 @@ function sb_stream(it,   tls, rel, tr, net, sec, sni, fp, alpn, pbk, sid, path, 
 	# xhttp carries a mode - packet-up, stream-one, auto - and a fork of
 	# sing-box that speaks xhttp writes it here. Dropped, the outbound is
 	# built with the wrong mode and carries nothing.
-	return stream(net, sec, host, path, sni, fp, alpn, pbk, sid, "", svc, "", jstr(tr, "mode"))
+	opts = stream(net, sec, host, path, sni, fp, alpn, pbk, sid, "", svc, "", jstr(tr, "mode"))
+	if (sec != "tls") return opts
+	body = "{" opts "}"
+	opts = jraw(body, "tlsSettings")
+	v = jstr(tls, "min_version")
+	if (v ~ /^1\.[0-3]$/) opts = jset(opts, "minVersion", "\"" v "\"")
+	v = jstr(tls, "max_version")
+	if (v ~ /^1\.[0-3]$/) opts = jset(opts, "maxVersion", "\"" v "\"")
+	body = jset(body, "tlsSettings", opts)
+	return substr(body, 2, length(body) - 2)
+}
+
+function native_tls_options(tls,   n, keys, i, v, out) {
+	n = split("min_version max_version certificate_sha256 certificate_public_key_sha256", keys, " ")
+	for (i = 1; i <= n; i++) {
+		v = jraw(tls, keys[i])
+		if (v != "") out = out (out != "" ? "," : "") "\"" keys[i] "\":" v
+	}
+	return out != "" ? ",\"tls_options\":{" out "}" : ""
 }
 
 function from_singbox(it,   t, lab, peer, aw, ak, ai, nk, sbp, hyo, derp_servers, derp_region) {
@@ -2555,7 +2574,7 @@ function from_singbox(it,   t, lab, peer, aw, ak, ai, nk, sbp, hyo, derp_servers
 			",\"alpn\":\"" jesc(jjoin(jraw(jraw(it, "tls"), "alpn"))) "\"" \
 			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") \
 			",\"up_mbps\":" (jnum(it, "up_mbps") > 0 ? jnum(it, "up_mbps") : 10) \
-			",\"down_mbps\":" (jnum(it, "down_mbps") > 0 ? jnum(it, "down_mbps") : 50) hy_native_hopping(it) "}"
+			",\"down_mbps\":" (jnum(it, "down_mbps") > 0 ? jnum(it, "down_mbps") : 50) hy_native_hopping(it) native_tls_options(jraw(it, "tls")) "}"
 		emit(lab, "hysteria", hyo)
 		return
 	}
@@ -2566,7 +2585,7 @@ function from_singbox(it,   t, lab, peer, aw, ak, ai, nk, sbp, hyo, derp_servers
 			",\"sni\":\"" jesc(jstr(jraw(it, "tls"), "server_name")) "\"" \
 			",\"obfs\":\"" jesc(jstr(jraw(it, "obfs"), "type")) "\"" \
 			",\"obfs_password\":\"" jesc(jstr(jraw(it, "obfs"), "password")) "\"" \
-			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") hy_native_hopping(it) "}")
+			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") hy_native_hopping(it) native_tls_options(jraw(it, "tls")) "}")
 		return
 	}
 	if (t == "tuic") {
@@ -2576,14 +2595,14 @@ function from_singbox(it,   t, lab, peer, aw, ak, ai, nk, sbp, hyo, derp_servers
 			",\"sni\":\"" jesc(jstr(jraw(it, "tls"), "server_name")) "\"" \
 			",\"congestion_control\":\"" jesc(jstr(it, "congestion_control")) "\"" \
 			",\"alpn\":\"" jesc(jjoin(jraw(jraw(it, "tls"), "alpn"))) "\"" \
-			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") "}")
+			",\"insecure\":" (jbool(jraw(it, "tls"), "insecure") ? "true" : "false") native_tls_options(jraw(it, "tls")) "}")
 		return
 	}
 
 	if (t == "anytls") {
 		emit(lab, "anytls", mk_anytls(jstr(it, "password"), jstr(jraw(it, "tls"), "server_name"), \
 			jbool(jraw(it, "tls"), "insecure"), jstr(jraw(jraw(it, "tls"), "utls"), "fingerprint"), \
-			jjoin(jraw(jraw(it, "tls"), "alpn"))))
+			jjoin(jraw(jraw(it, "tls"), "alpn")), native_tls_options(jraw(it, "tls"))))
 		return
 	}
 	if (t == "snell") {
@@ -3047,7 +3066,9 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 			else if (tolower(probe) ~ /^\[(interface|peer)\]/) { WGCONF = 1; doc = head }
 			# An OpenVPN profile: the first directive is one of these, or the
 			# file opens with a block holding the certificate authority.
-			else if (tolower(probe) ~ /^(client|dev[ \t]|remote[ \t]|proto[ \t]|setenv[ \t]|nobind|persist-(key|tun)|tls-client|pull|resolv-retry|auth-user-pass|cipher[ \t]|data-ciphers[ \t]|verb[ \t]|secret[ \t]|<(ca|cert|key|secret|pkcs12|tls-crypt|tls-auth)>)/) { OVPN = 1; doc = head }
+			else if (tolower(probe) ~ /^(client|dev[ \t]|remote[ \t]|proto[ \t]|setenv[ \t]|nobind|persist-(key|tun)|tls-client|pull|resolv-retry|auth-user-pass|cipher[ \t]|data-ciphers[ \t]|verb[ \t]|secret[ \t]|<(ca|cert|key|secret|pkcs12|tls-crypt|tls-auth|connection)>)/) { OVPN = 1; doc = head }
+			else if (probe ~ /^("|'|--)/ && ov_words(probe, ov_probe) &&
+			         tolower(ov_probe[1]) ~ /^(client|dev|remote|proto|tls-client|pull|auth-user-pass|cipher|data-ciphers)$/) { OVPN = 1; doc = head }
 			else if (substr(probe, 1, 1) == "[") JSONDOC = 1
 			# A YAML key, which is what a Clash or a hysteria file opens
 			# with. Not a link: "vless://x" also starts with letters and a
@@ -3428,6 +3449,35 @@ function ov_net(p) {
 	return ""
 }
 
+# Inspect option words using OpenVPN's quoted arguments and optional prefix.
+function ov_words(line, words,   count, i, token, quote) {
+	delete words
+	while (line != "") {
+		sub(/^[[:space:]]+/, "", line)
+		if (line == "" || line ~ /^[#;]/) break
+		quote = substr(line, 1, 1)
+		if (quote == "\"") {
+			if (!match(line, /^"([^"\\]|\\.)*"/)) return 0
+		} else if (quote == "'") {
+			if (!match(line, /^'[^']*'/)) return 0
+		} else if (!match(line, /^([^[:space:]\\]|\\.)+/)) return 0
+		token = substr(line, 1, RLENGTH)
+		line = substr(line, RLENGTH + 1)
+		if (quote == "\"" || quote == "'")
+			token = substr(token, 2, length(token) - 2)
+		words[++count] = token
+	}
+	sub(/^--/, "", words[1])
+	if (words[1] == "setenv" && words[2] == "opt" && count > 2) {
+		words[0] = 1
+		for (i = 3; i <= count; i++) words[i - 2] = words[i]
+		delete words[count]
+		delete words[count - 1]
+		count -= 2
+	}
+	return count
+}
+
 # Directives left out of the profile this program runs. After the ones that
 # would act on the router: those OpenVPN 2.6 no longer has and refuses the
 # whole profile over - removed outright, or Windows-only and unknown to the
@@ -3440,7 +3490,7 @@ function ov_dropped(k) {
 }
 
 function ovpn_conf(doc,   lines, m, i, l, t, k, w, nw, p, inblk, name, nrem, rh, rp, rn, \
-                          proto, dport, extra, keep, auth, authblk, pl, j, servers, out, tap, vx) {
+                          proto, dport, extra, auth, authblk, pl, j, servers, out, tap, vx) {
 	m = split(doc, lines, "\n")
 	proto = "udp"; dport = 1194
 	for (i = 1; i <= m; i++) {
@@ -3467,13 +3517,14 @@ function ovpn_conf(doc,   lines, m, i, l, t, k, w, nw, p, inblk, name, nrem, rh,
 			}
 			continue
 		}
-		if (t ~ /^<[A-Za-z0-9-]+>$/) {
-			inblk = substr(t, 2, length(t) - 2)
-			if (inblk == "auth-user-pass") authblk = 1
+		nw = ov_words(t, w)
+		if (!nw) continue
+		k = tolower(w[1])
+		if (!w[0] && nw == 1 && k ~ /^<[a-z0-9-]+>$/ && k != "<connection>") {
+			inblk = substr(w[1], 2, length(w[1]) - 2)
+			if (k == "<auth-user-pass>") authblk = 1
 			continue
 		}
-		nw = split(t, w, /[ \t]+/)
-		k = tolower(w[1])
 		if (k == "remote") {
 			nrem++
 			rh[nrem] = w[2]
@@ -3491,38 +3542,7 @@ function ovpn_conf(doc,   lines, m, i, l, t, k, w, nw, p, inblk, name, nrem, rh,
 	# Nowhere to connect to: a server's profile, or half of one.
 	if (nrem < 1) return
 
-	# The profile as it will run: the same lines, without the dropped ones,
-	# and without the user name and password block when the node's settings
-	# give them instead.
-	out = ""; inblk = ""
-	for (i = 1; i <= m; i++) {
-		l = lines[i]
-		gsub(/\r/, "", l)
-		t = l
-		sub(/^[ \t]+/, "", t)
-		sub(/[ \t]+$/, "", t)
-		if (inblk != "") {
-			if (keep) out = out l "\n"
-			if (t ~ ("^</" inblk ">")) inblk = ""
-			continue
-		}
-		if (t == "" || t ~ /^[#;]/) continue
-		if (t ~ /^<[A-Za-z0-9-]+>$/) {
-			inblk = substr(t, 2, length(t) - 2)
-			keep = !(inblk == "auth-user-pass" && extra["user"] != "")
-			if (keep) out = out l "\n"
-			continue
-		}
-		nw = split(t, w, /[ \t]+/)
-		# tls-remote is gone, and the check it made is verify-x509-name's
-		# now: a plain common name says the same thing in the new words.
-		if (tolower(w[1]) == "tls-remote" && nw == 2 && !vx && w[2] !~ /[\/=,"]/) {
-			out = out "verify-x509-name " w[2] " name\n"
-			continue
-		}
-		if (ov_dropped(tolower(w[1]))) continue
-		out = out t "\n"
-	}
+	out = ovpn_filtered(doc, extra["user"] != "", !vx)
 
 	for (j = 1; j <= nrem; j++) {
 		if (rp[j] <= 0) rp[j] = dport
@@ -3549,13 +3569,51 @@ function ovpn_conf(doc,   lines, m, i, l, t, k, w, nw, p, inblk, name, nrem, rh,
 	emit(name, "openvpn", pl)
 }
 
+# Strip router-managed options when importing and again when rendering saved profiles.
+function ovpn_filtered(doc, has_user, rename_tls_remote,   lines,m,i,l,t,inblk,keep,w,nw,k,out) {
+	m = split(doc, lines, "\n")
+	for (i = 1; i <= m; i++) {
+		l = lines[i]
+		gsub(/\r/, "", l)
+		t = l
+		sub(/^[[:space:]]+/, "", t)
+		sub(/[[:space:]]+$/, "", t)
+		if (inblk != "") {
+			if (keep) out = out l "\n"
+			if (index(t, "</" inblk ">") == 1) inblk = ""
+			continue
+		}
+		if (t == "" || t ~ /^[#;]/) continue
+		nw = ov_words(t, w)
+		if (!nw) {
+			out = out t "\n"
+			continue
+		}
+		k = tolower(w[1])
+		if (!w[0] && nw == 1 && k ~ /^<[a-z0-9-]+>$/ && k != "<connection>") {
+			inblk = substr(w[1], 2, length(w[1]) - 2)
+			keep = k == "<auth-user-pass>" ? !has_user : !ov_dropped(tolower(inblk))
+			if (keep) out = out l "\n"
+			continue
+		}
+		# A plain tls-remote name can use its replacement, verify-x509-name.
+		if (k == "tls-remote" && rename_tls_remote && nw == 2 && w[2] !~ /[[:space:]\/=,"]/)
+			out = out "verify-x509-name " w[2] " name\n"
+		else if (!ov_dropped(k))
+			out = out t "\n"
+	}
+	return out
+}
+
 # -v OVPNCONF=1: an openvpn record's payload on stdin, the profile it keeps
 # on stdout as OpenVPN reads it. The user name and password, and the pass
 # phrase of the key, go to the files named by AUTHFILE and PASSFILE, and the
 # lines that point OpenVPN at them follow the profile.
-function ovpn_run(doc,   u) {
-	printf "%s", b64(jstr(doc, "profile"))
+function ovpn_run(doc,   profile, u) {
 	u = jstr(doc, "username")
+	profile = ovpn_filtered(b64(jstr(doc, "profile")), u != "", 0)
+	printf "%s", profile
+	printf "%s", ovpn_policy(profile, 1)
 	if (u != "" && ENVIRON["AUTHFILE"] != "") {
 		printf "%s\n%s\n", u, jstr(doc, "password") > ENVIRON["AUTHFILE"]
 		close(ENVIRON["AUTHFILE"])
@@ -3688,30 +3746,134 @@ BEGIN {
 
 
 # Initial scope: reviewed legacy transport options, not a full crypto audit.
-function legacy_reason(doc,   p,profile,lines,n,i,l,w,k,v,parts,c,j,tls,static_key) {
+
+# Inspect structured proxy objects, including nested outbound profiles.
+function legacy_has_vmess(doc, depth,   keys,n,i,j,m,raw,items) {
+        if (depth > 16) return 1
+        doc = jtrim(doc)
+        if (substr(doc,1,1) == "[") {
+                m = jsplit(doc,items)
+                for (j=1;j<=m;j++)
+                        if (legacy_has_vmess(items[j],depth+1)) return 1
+                return 0
+        }
+        if (substr(doc,1,1) != "{") return 0
+        if (tolower(jstr(doc,"protocol")) == "vmess" ||
+            tolower(jstr(doc,"type")) == "vmess") return 1
+        n = split("outbounds endpoints proxies nodes sbNative profile streamSettings tlsSettings echOutbound",keys," ")
+        for (i=1;i<=n;i++) {
+                raw = jraw(doc,keys[i])
+                if (raw != "" && legacy_has_vmess(raw,depth+1)) return 1
+        }
+        return 0
+}
+
+
+function legacy_tls_reason(doc, depth,   keys,n,i,j,m,raw,items,v,r) {
+        if (depth > 16)
+                return "Nested configuration exceeds the security inspection limit."
+
+        doc = jtrim(doc)
+
+        if (substr(doc,1,1) == "[") {
+                m = jsplit(doc,items)
+                for (j=1;j<=m;j++) {
+                        r = legacy_tls_reason(items[j],depth+1)
+                        if (r != "") return r
+                }
+                return ""
+        }
+
+        if (substr(doc,1,1) != "{") return ""
+
+        n = split("insecure allowInsecure allow_insecure skip-cert-verify skip_cert_verify insecure_skip_verify",keys," ")
+
+        for (i=1;i<=n;i++) {
+                v = tolower(junq(jraw(doc,keys[i])))
+                if (v ~ /^(true|1|yes|on)$/)
+                        return "TLS certificate verification is disabled."
+        }
+
+        n = split("minVersion min_version maxVersion max_version",keys," ")
+
+        for (i=1;i<=n;i++) {
+                v = tolower(junq(jraw(doc,keys[i])))
+                if (v ~ /^(tlsv?)?1[.]?[01]$/)
+                        return "TLS configuration permits obsolete TLS 1.0 or 1.1."
+        }
+
+        n = split("outbounds endpoints proxies nodes native sbNative profile streamSettings tlsSettings tls tls_options echOutbound settings transport",keys," ")
+
+        for (i=1;i<=n;i++) {
+                raw = jraw(doc,keys[i])
+
+                if (raw == "") continue
+
+                if (substr(raw,1,1) == "\"")
+                        raw = junq(raw)
+
+                r = legacy_tls_reason(raw,depth+1)
+
+                if (r != "") return r
+        }
+
+        return ""
+}
+
+function legacy_reason(doc,   p,r) {
+        r = legacy_tls_reason(doc,0)
+        if (r != "") return r
+        if (legacy_has_vmess(doc, 0))
+                return "VMess uses legacy MD5-based key derivation even with AEAD."
 	p = tolower(jstr(doc,"type"))
+	if (p == "ikev2" && jstr(doc,"psk") == "") return "IKEv2 EAP-MSCHAPv2 uses legacy MD4-based password authentication."
 	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
 	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
 	if (p == "l2tp" && jraw(doc,"ipsec") != "true") return "L2TP without IPsec does not encrypt the tunnel."
 	if (p != "openvpn") return ""
-	profile = b64(jstr(doc,"profile"))
+	return ovpn_policy(ovpn_filtered(b64(jstr(doc,"profile")), jstr(doc,"username") != "", 0), 0)
+}
+
+# Keep the consent check and generated TLS defaults on the same option scan.
+function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,static_key,block,minimum,cert,compression,out) {
 	n = split(profile,lines,"\n")
 	for (i=1;i<=n;i++) {
-		l=tolower(lines[i]); gsub(/\r/,"",l); sub(/^[ \t]+/,"",l); sub(/[ \t]+[#;].*$/,"",l)
-		split(l,w,/[ \t]+/); k=w[1]; v=w[2]; gsub(/["\047]/,"",v)
+		l=lines[i]; sub(/^[[:space:]]+/,"",l); sub(/[[:space:]]+$/,"",l)
+		if (block != "") {
+			if (index(l, "</" block ">") == 1) block = ""
+			continue
+		}
+		nw = ov_words(l,w)
+		if (!nw) continue
+		k=tolower(w[1]); v=tolower(w[2])
+		if (!w[0] && nw == 1 && k ~ /^<[a-z0-9-]+>$/ && k != "<connection>") {
+			block = substr(w[1], 2, length(w[1]) - 2)
+			if (k == "<secret>") static_key=1
+			continue
+		}
 		if (k ~ /^(client|tls-client|tls-server)$/) tls=1
-		if (k == "secret" || k == "<secret>") static_key=1
+		if (k == "secret") static_key=1
 		if (k ~ /^(cipher|data-ciphers|data-ciphers-fallback|ncp-ciphers)$/) {
 			c=split(v,parts,":")
 			for(j=1;j<=c;j++) if(parts[j] !~ /^(aes-(128|192|256)-gcm|chacha20-poly1305)$/)
-				return "OpenVPN requests a legacy or unreviewed data cipher."
+				return defaults ? "" : "OpenVPN requests a legacy or unreviewed data cipher."
 		}
-		if (k == "auth" && v ~ /^(none|md4|md5)$/) return "OpenVPN requests an insecure authentication digest."
-		if (k == "tls-version-min" && v !~ /^1\.[23]$/) return "OpenVPN permits an obsolete TLS version."
+		if (k == "auth" && v ~ /^(none|md4|md5)$/) return defaults ? "" : "OpenVPN requests an insecure authentication digest."
+		if (k == "tls-version-min" && v !~ /^1\.[23]$/) return defaults ? "" : "OpenVPN permits an obsolete TLS version."
 		if (k ~ /^(tls-cipher|tls-ciphersuites|compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
 		    (k == "tls-cert-profile" && v !~ /^(preferred|suiteb)$/))
-			return "OpenVPN requests custom or legacy cryptographic settings."
+			return defaults ? "" : "OpenVPN requests custom or legacy cryptographic settings."
+		if ((k == "compress" && v != "" && v != "stub" && v != "stub-v2") ||
+		    (k == "comp-lzo" && v != "no") || (k == "allow-compression" && v != "no"))
+			return defaults ? "" : "OpenVPN requests custom or legacy cryptographic settings."
+		if (k == "tls-version-min") minimum=1
+		if (k == "tls-cert-profile") cert=1
+		if (k == "allow-compression") compression=1
 	}
-	if (static_key || !tls) return "OpenVPN does not use a normal TLS client profile."
-	return ""
+	if (static_key || !tls) return defaults ? "" : "OpenVPN does not use a normal TLS client profile."
+	if (!defaults) return ""
+	if (!minimum) out = "tls-version-min 1.2\n"
+	if (!cert) out = out "tls-cert-profile preferred\n"
+	if (!compression) out = out "allow-compression no\n"
+	return out
 }

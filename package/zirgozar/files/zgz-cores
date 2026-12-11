@@ -156,12 +156,12 @@ asset_for() {
 # is asked first, and the API only when it does not say.
 latest_tag() {
 	local response tag=''
-	if response="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
+	if response="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
 		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" -o /dev/null -w '%{url_effective}' \
 		"https://github.com/$1/releases/latest" 2>/dev/null)"; then
 		case "$response" in */releases/tag/*) tag="${response#*/releases/tag/}" ;; esac
 	fi
-	if [ -z "$tag" ] && response="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
+	if [ -z "$tag" ] && response="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
 		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" \
 		"https://api.github.com/repos/$1/releases/latest" 2>/dev/null)"; then
 		tag="$(printf '%s\n' "$response" | sed -n 's/.*"tag_name"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' | head -1)"
@@ -194,7 +194,7 @@ softfloat_release_url() {
 
 core_archive_checksum() {
 	local want got
-	want="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 45 "$1.sha256" | awk 'NR == 1 {print $1}')"
+	want="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 "$1.sha256" | awk 'NR == 1 {print $1}')"
 	got="$(sha256sum "$2" | awk '{print $1}')"
 	[ "${#want}" = 64 ] && [ "$want" = "$got" ] || return 1
 	return 0
@@ -251,7 +251,7 @@ install_xray() {
 			core_install_error xray "the archive download failed" "" "$_xdownload_error"
 			exit 1
 		fi
-		if _xdigest="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 "$_url.dgst" 2>&1)"; then
+		if _xdigest="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>&1)"; then
 			_xwant="$(printf '%s\n' "$_xdigest" |
 				sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\)[[:space:]]*$/\1/p' | head -1 | tr 'A-F' 'a-f')"
 		else
@@ -379,7 +379,7 @@ install_xray_patterniha() {
 	need_room $((_size * 3)) || return 1
 	log "installing patterniha's Xray"
 	download_checked "$_url" "$_zip" "$_size" || return 1
-	_want="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
+	_want="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
 		sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\).*/\1/p' | head -1 | tr 'A-F' 'a-f')"
 	_got="$(sha256sum "$_zip" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
@@ -466,7 +466,7 @@ install_singbox() {
 		# The archive is written on flash beside where the program goes,
 		# never in memory, so that how far it has got can be shown.
 		printf '%s %s\n' "$_size" "$_target.tgz" > "$ZGZ_RUN/download" 2>/dev/null || true
-		if ! curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+		if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			"$@" -o "$_target.tgz" "$_url" 2>/dev/null ||
 			{ [ "$_asset" = arm-softfloat ] && ! core_archive_checksum "$_url" "$_target.tgz"; } ||
 			! tar -xzO -f "$_target.tgz" "$_name/sing-box" > "$_bin" 2>/dev/null; then
@@ -580,7 +580,7 @@ install_sslocal() {
 	need_room $((_size * 6)) "$(dirname "$_target")" || return 1
 	mkdir -p "$(dirname "$_target")"
 	download_checked "$_url" "$_txz" "$_size" || return 1
-	_want="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 "$_url.sha256" 2>/dev/null |
+	_want="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.sha256" 2>/dev/null |
 		awk 'NR == 1 && $1 ~ /^[0-9a-fA-F]+$/ { print tolower($1) }')"
 	_got="$(sha256sum "$_txz" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
@@ -652,7 +652,7 @@ install_warpplus() {
 	need_room $((_size * 4)) "$(dirname "$_target")" || return 1
 	download_checked "$_url" "$_zip" "$_size" || return 1
 
-	_want="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
+	_want="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
 		sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\).*/\1/p' | head -1 | tr 'A-F' 'a-f')"
 	_got="$(sha256sum "$_zip" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
@@ -1071,7 +1071,7 @@ XRAY_PINNED=v26.1.23
 
 xray_releases() {
 	local releases
-	releases="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-8}" \
+	releases="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-8}" \
 		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-25}" \
 		"https://api.github.com/repos/${1:-$XRAY_REPO}/releases?per_page=10" 2>/dev/null)" || return 0
 	printf '%s\n' "$releases" | tr ',' '\n' | awk '
@@ -1478,7 +1478,7 @@ install_self() {
 		_b="https://github.com/$SELF_REPO/releases/download/$_tag"
 		# Only what the release's own checksum list names, so that a release
 		# with nothing for this processor still says so below.
-		_sumtxt="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 "$_b/SHA256SUMS" 2>/dev/null)" || _sumtxt=""
+		_sumtxt="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_b/SHA256SUMS" 2>/dev/null)" || _sumtxt=""
 		if [ -n "$_sumtxt" ]; then
 			_urls="$_b/SHA256SUMS"
 			for _n in "zirgozar-$_v.$_arch.apk" "luci-app-zirgozar-$_v.apk" \
@@ -1491,7 +1491,7 @@ $_b/$_n"
 		fi
 	fi
 	if [ -z "$_urls" ]; then
-		_urls="$(curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 45 \
+		_urls="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
 			"https://api.github.com/repos/$SELF_REPO/releases/latest" 2>/dev/null |
 			tr ',' '\n' |
 			sed -n 's/.*"browser_download_url"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p')"
@@ -1528,14 +1528,14 @@ $_b/$_n"
 	mkdir -p "$SELF_DIR"
 	# Far smaller than download_checked's floor for a real file, so fetched
 	# plainly.
-	curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 -o "$SELF_DIR/SHA256SUMS" "$_sums" 2>/dev/null ||
+	curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -o "$SELF_DIR/SHA256SUMS" "$_sums" 2>/dev/null ||
 		{ self_fail "Download failed."; return 1; }
 	# The checksummed layout distinguishes a complete unified release from
 	# an incomplete legacy release whose UI asset is missing.
 	_unified=0
 	_layout_hash="$(awk '$2 == "PACKAGE_LAYOUT" || $2 == "*PACKAGE_LAYOUT" { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
 	if [ -n "$_layout_hash" ]; then
-		curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 -o "$SELF_DIR/PACKAGE_LAYOUT" "${_sums%/*}/PACKAGE_LAYOUT" 2>/dev/null &&
+		curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -o "$SELF_DIR/PACKAGE_LAYOUT" "${_sums%/*}/PACKAGE_LAYOUT" 2>/dev/null &&
 		[ "$(sha256sum "$SELF_DIR/PACKAGE_LAYOUT" | awk '{ print $1 }')" = "$_layout_hash" ] &&
 		[ "$(cat "$SELF_DIR/PACKAGE_LAYOUT")" = unified-v1 ] || {
 			self_fail "The latest release is incomplete."; return 1;

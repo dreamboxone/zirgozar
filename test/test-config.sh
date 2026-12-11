@@ -140,7 +140,7 @@ case "$(pl 'MIERU TCP')" in 'mieru {"type":"mieru","server":"mi.example.com","po
 case "$(pl 'MIERU UDP')" in *'"port":3000,"port_range":"3000-3010","transport":"UDP"'*) ok "and a range of ports is kept" ;; *) bad "a mieru port range is kept: $(pl 'MIERU UDP')" ;; esac
 case "$(pl SQUIC)" in 'shadowquic {"type":"shadowquic","server":"sq.example.com","port":10443,"username":"u","password":"p","sni":"sq.example.com","udp_over_stream":false,"zero_rtt":true,"alpn":"h3"}') ok "a ShadowQUIC link is read" ;; *) bad "a ShadowQUIC link is read: $(pl SQUIC)" ;; esac
 case "$(pl 'TT 2')" in 'trusttunnel {"type":"trusttunnel","server":"5.6.7.8","port":8443,"username":"alice","password":"secret","sni":"vpn.example.com","insecure":false,"quic":true}') ok "a TrustTunnel link is read, a node for each address" ;; *) bad "a TrustTunnel link is read: $(pl 'TT 2')" ;; esac
-case "$(pl ROCKET)" in 'vmess {"protocol":"vmess"'*'"address":"sr.example.com","port":443'*'"network":"ws","security":"tls","tlsSettings":{"serverName":"sni.example.com"},"wsSettings":{"path":"/ws","headers":{"Host":"cdn.example.com"}}'*) ok "a Shadowrocket vmess link is read" ;; *) bad "a Shadowrocket vmess link is read: $(pl ROCKET)" ;; esac
+case "$(pl ROCKET)" in 'vmess {"protocol":"vmess"'*'"address":"sr.example.com","port":443'*'"network":"ws","security":"tls","tlsSettings":{"serverName":"sni.example.com","minVersion":"1.2"},"wsSettings":{"path":"/ws","headers":{"Host":"cdn.example.com"}}'*) ok "a Shadowrocket vmess link is read with TLS 1.2 or newer" ;; *) bad "a Shadowrocket vmess link is read: $(pl ROCKET)" ;; esac
 case "$(pl PINNED)" in *'"pin":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"'*) ok "a pinned certificate is kept, without its colons" ;; *) bad "a pinned certificate is kept: $(pl PINNED)" ;; esac
 case "$(pl 'SSR node')" in 'ssr {"type":"ssr","server":"ssr.example.com","port":8388,"protocol":"auth_aes128_md5","method":"aes-256-cfb","obfs":"tls1.2_ticket_auth","password":"pa:ss","obfs_param":"bing.com","protocol_param":"12:abc"}') ok "an ssr link is read" ;; *) bad "an ssr link is read: $(pl 'SSR node')" ;; esac
 case "$(pl HY2-REALM)" in *'"realm":"realm://tok123@rv.example.com:443/myrealm","password":"pw"'*'"obfs":"gecko"'*'"stun":"stun.a.com:3478"'*) ok "a hysteria2 realm link is read" ;; *) bad "a hysteria2 realm link is read: $(pl HY2-REALM)" ;; esac
@@ -609,6 +609,16 @@ for gone in 'up /etc/x.sh' 'script-security 2' 'redirect-gateway'; do
 	if printf '%s\n' "$OVRUN" | grep -qF "$gone"; then bad "the profile drops: $gone"; else ok "the profile drops: $gone"; fi
 done
 check "$(cat "$RIG/work/ov.auth" 2>/dev/null | tr '\n' ' ')" "bob secret " "the user name and password go to a file of their own"
+
+OVRUN="$(printf '%s\n' '--client' '<connection>' 'remote "203.0.113.9" 1194' '</connection>' 'setenv opt "verb" 6' |
+	LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f6- | LC_ALL=C awk -v OVPNCONF=1 -f "$RIG/lib/zgz-parse")"
+printf '%s\n' "$OVRUN" | grep -qx 'remote "203.0.113.9" 1194' && ok 'quoted address in an OpenVPN connection block is preserved' || bad 'missing OpenVPN connection block'
+if printf '%s\n' "$OVRUN" | grep -q 'verb'; then bad 'profile overrides router-managed verbosity'; else ok 'optional router-managed directives are dropped'; fi
+
+OVBODY="$(printf '%s\n' 'client' 'remote 203.0.113.9 1194' '--verb 6' | base64 | tr -d '\n')"
+OVRUN="$(printf '{"type":"openvpn","profile":"%s"}\n' "$OVBODY" | LC_ALL=C awk -v OVPNCONF=1 -f "$RIG/lib/zgz-parse")"
+if printf '%s\n' "$OVRUN" | grep -q 'verb'; then bad 'saved profile overrides router-managed verbosity'; else ok 'previously saved profiles are filtered on render'; fi
+
 # A profile made for Windows, or for an old server: directives OpenVPN 2.6
 # refuses the whole file over. sing-box passed over them, and so must this.
 printf 'client

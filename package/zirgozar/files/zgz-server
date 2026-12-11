@@ -3,482 +3,318 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 # Part of Zirgozar - https://github.com/dreamboxone/zirgozar
-#
-# zgz-server - the Server-Side: the router as a proxy server that
-# phones and laptops away from home connect to.
-#
-#   zgz-server config xray      the Xray configuration for every server it speaks
-#   zgz-server config singbox   the sing-box one, for what Xray does not serve
-#   zgz-server config ssrust    shadowsocks-rust's, for its Shadowsocks servers
-#   zgz-server fw up|down       open or close the servers' ports in the firewall
-#   zgz-server keys [wg]        a new REALITY (or WireGuard) key pair, as "private public"
-#
-# Its settings are /etc/config/zirgozar_server, a file of its own as
-# The are, so that saving a server never touches the tunnel.
-#
-# Every server leaves through one of four ways: straight out, through this
-# program's tunnel (its SOCKS port), through a SOCKS server named on the
-# page, or through one of the configs added by hand. Unless it is told to
-# accept them, what arrives is kept away from the private ranges - a phone
-# that knows the link can reach the internet through the router, not the
-# devices behind it.
 
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
 CONF=zirgozar_server
 NFT_INC=/usr/share/nftables.d/chain-pre/input/zirgozar-server.nft
-
-PRIVATE_CIDRS="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 fc00::/7 fe80::/10 ::1/128"
-
-XRAY_PROTOS=" vless vmess trojan shadowsocks socks http tunnel "
-SB_PROTOS=" hysteria2 tuic hysteria anytls naive mixed snell wireguard "
+PRIVATE_CIDRS='"0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8","169.254.0.0/16","172.16.0.0/12","192.168.0.0/16","224.0.0.0/4","240.0.0.0/4","::/128","::1/128","fc00::/7","fe80::/10","ff00::/8"'
 
 s_get() { uci -q get "$CONF.$1.$2" 2>/dev/null; }
-s_list() { uci -q get "$CONF.$1.$2" 2>/dev/null | tr ' ' '\n' | grep -v '^$'; }
-j() { json_escape "$1"; }
 
-# ["a","b"] from words on stdin.
-jarr() {
-	awk 'NF { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "%s\"%s\"", (n++ ? "," : ""), $0 } END { }' |
-		{ printf '['; cat; printf ']'; }
+valid_key() {
+	[ "${#1}" -eq 44 ] &&
+		[ "$1" != AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= ] &&
+		printf '%s\n' "$1" | LC_ALL=C grep -Eq '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
 }
 
-private_json() { printf '%s\n' $PRIVATE_CIDRS | jarr; }
-
-# The servers that are switched on, one section name per line.
-users() {
-	[ "$(uci -q get "$CONF.global.enable" 2>/dev/null)" = "1" ] || return 0
-	uci -q show "$CONF" 2>/dev/null | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p" | while read -r _u; do
-		[ "$(s_get "$_u" enable)" = "0" ] && continue
-		case "$(s_get "$_u" port)" in ''|*[!0-9]*) continue ;; esac
-		echo "$_u"
-	done
+server_port() {
+	local port
+	port="$(s_get global port)"
+	port="${port:-51820}"
+	printf '%s\n' "$port" | awk '
+		NR==1 && /^[1-9][0-9]*$/ && $0<=65535 { port=$0 }
+		END { if (NR!=1 || !port) exit 1; print port }'
 }
 
-port_of() { s_get "$1" port; }
-listen_of() { if [ "$(s_get "$1" bind_local)" = "1" ]; then echo 127.0.0.1; else echo "::"; fi; }
-
-# ------------------------------------------------------------ the way out
-
-# The outbound a server's traffic leaves by, tagged out-<section>, as Xray
-# writes it. A config that cannot be used goes straight out instead, and
-# says so in the log.
-xray_out() {
-	_u="$1"; _o="$(s_get "$_u" outbound)"
-	case "$_o" in
-		''|_direct)
-			printf '{"tag":"out-%s","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}' "$_u"
-			;;
-		_tunnel)
-			printf '{"tag":"out-%s","protocol":"socks","settings":{"address":"127.0.0.1","port":%s}}' \
-				"$_u" "$(cfg node_socks_port 1070)"
-			;;
-		_socks)
-			_a="$(s_get "$_u" outbound_socks_address)"; _p="$(s_get "$_u" outbound_socks_port)"
-			_n="$(s_get "$_u" outbound_socks_username)"; _w="$(s_get "$_u" outbound_socks_password)"
-			_users=""
-			[ -n "$_n" ] && _users=",\"user\":\"$(j "$_n")\",\"pass\":\"$(j "$_w")\""
-			printf '{"tag":"out-%s","protocol":"socks","settings":{"address":"%s","port":%s%s},"streamSettings":{"sockopt":{"mark":255}}}' \
-				"$_u" "$(j "${_a:-127.0.0.1}")" "${_p:-1080}" "$_users"
-			;;
-		*)
-			_r="$(node_records "$_o" 1 2>/dev/null | head -1 | warp_natives)"
-			case "$(printf '%s' "$_r" | cut -f3)" in
-				''|hysteria2|hysteria|tuic|openvpn|amneziawg)
-					warn "server $_u: the config '$_o' cannot be used as its way out - going out directly"
-					printf '{"tag":"out-%s","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}' "$_u"
-					return 0
-					;;
-			esac
-			printf '%s\n' "$_r" | DOMSTRAT="" decorate | cut -f6- | sed "s/^{/{\"tag\":\"out-$_u\",/"
-			;;
-	esac
-	return 0
-}
-
-# --------------------------------------------------------------- Xray side
-
-xray_stream() {
-	_u="$1"; _proto="$2"
-	_net="$(s_get "$_u" transport)"; _net="${_net:-raw}"
-	_sec="$(s_get "$_u" security)"; _sec="${_sec:-none}"
-	case "$_proto" in shadowsocks|socks|http|tunnel) _net=raw; _sec=none ;; esac
-	if [ "$_net:$_sec" = "xdrive:reality" ]; then
-		echo 'XDRIVE does not support REALITY.' >&2; return 1
-	fi
-	if [ "$_net" = xdrive ] && [ "$_proto" != vless ]; then
-		echo 'XDRIVE works with VLESS only.' >&2; return 1
-	fi
-	[ "$_sec" = "reality" ] && case "$_proto" in vless|trojan) : ;; *) _sec=none ;; esac
-	_path="$(s_get "$_u" path)"; _host="$(s_get "$_u" host)"
-	_ss=""
-	case "$_net" in
-		ws) _ss="\"wsSettings\":{\"path\":\"$(j "${_path:-/}")\"$([ -n "$_host" ] && printf ',"host":"%s"' "$(j "$_host")")}" ;;
-		httpupgrade) _ss="\"httpupgradeSettings\":{\"path\":\"$(j "${_path:-/}")\"$([ -n "$_host" ] && printf ',"host":"%s"' "$(j "$_host")")}" ;;
-		grpc) _ss="\"grpcSettings\":{\"serviceName\":\"$(j "$(s_get "$_u" service_name)")\"}" ;;
-		xdrive)
-			_xd="$(s_get "$_u" xdrive_settings | jsonfilter -e '@' 2>/dev/null)" || {
-				echo 'Invalid XDRIVE settings JSON.' >&2; return 1;
-			}
-			case "$_xd" in \{*\}) : ;; *) echo 'XDRIVE settings must be a JSON object.' >&2; return 1 ;; esac
-			_ss="\"xdriveSettings\":$_xd"
-			;;
-		xhttp)
-			_m="$(s_get "$_u" xhttp_mode)"
-			_h2="$(s_get "$_u" xhttp_h2_params)"
-			if [ -n "$_h2" ]; then
-				_h2="$(printf '%s' "$_h2" | jsonfilter -e '@' 2>/dev/null)" || {
-					echo 'Invalid XHTTP h2Params JSON.' >&2; return 1;
-				}
-				case "$_h2" in \{*\}) : ;; *) echo 'XHTTP h2Params must be a JSON object.' >&2; return 1 ;; esac
-			fi
-			_ss="\"xhttpSettings\":{\"path\":\"$(j "${_path:-/}")\"$([ -n "$_host" ] && printf ',"host":"%s"' "$(j "$_host")"),\"mode\":\"${_m:-auto}\"$([ -n "$_h2" ] && printf ',"h2Params":%s' "$_h2")}"
-			;;
-		kcp)
-			_seed="$(s_get "$_u" kcp_seed)"; _ht="$(s_get "$_u" header_type)"
-			_ss="\"kcpSettings\":{\"header\":{\"type\":\"${_ht:-none}\"}$([ -n "$_seed" ] && printf ',"seed":"%s"' "$(j "$_seed")")}"
-			;;
-		*) _net=raw ;;
-	esac
-	_sx=""
-	case "$_sec" in
-		tls)
-			_alpn="$(s_list "$_u" alpn | jarr)"
-			if [ "$_net" = xdrive ]; then
-				# XDRIVE's TLS connects to storage; it does not accept TLS sockets.
-				_sx="\"tlsSettings\":{$([ "$_alpn" != "[]" ] && printf '"alpn":%s' "$_alpn")}"
-			else
-				_sx="\"tlsSettings\":{\"certificates\":[{\"certificateFile\":\"$(j "$(s_get "$_u" tls_cert)")\",\"keyFile\":\"$(j "$(s_get "$_u" tls_key)")\"}]$([ "$_alpn" != "[]" ] && printf ',"alpn":%s' "$_alpn")}"
-			fi
-			;;
-		reality)
-			_dest="$(s_get "$_u" reality_dest)"; _dest="${_dest:-www.microsoft.com:443}"
-			_names="$(s_list "$_u" reality_server_name | jarr)"
-			[ "$_names" = "[]" ] && _names="[\"$(j "${_dest%:*}")\"]"
-			_sids="$(s_list "$_u" reality_short_id | jarr)"
-			[ "$_sids" = "[]" ] && _sids='[""]'
-			_sx="\"realitySettings\":{\"show\":false,\"target\":\"$(j "$_dest")\",\"serverNames\":$_names,\"privateKey\":\"$(j "$(s_get "$_u" reality_private_key)")\",\"shortIds\":$_sids}"
-			;;
-	esac
-	_fa="$(s_list "$_u" filter_allowed | jarr)"
-	_fb="$(s_list "$_u" filter_blocked | jarr)"
-	_fm=""
-	if [ "$_fa" != '[]' ] || [ "$_fb" != '[]' ]; then
-		_filter="{\"type\":\"filter\",\"settings\":{\"allowedSourceIPs\":$_fa,\"blockedSourceIPs\":$_fb}}"
-		_fm=",\"finalmask\":{\"tcp\":[$_filter],\"udp\":[$_filter]}"
-	fi
-	printf ',"streamSettings":{"network":"%s","security":"%s"%s%s%s}' "$_net" "$_sec" "${_ss:+,$_ss}" "${_sx:+,$_sx}" "$_fm"
-	return 0
-}
-
-xray_inbound() {
-	_u="$1"; _proto="$(s_get "$_u" protocol)"
-	_set=""
-	case "$_proto" in
-		vless)
-			_dec=none
-			if [ "$(s_get "$_u" transport)" = xdrive ]; then
-				_dec="$(s_get "$_u" vless_decryption)"
-				case "$_dec" in ''|none) echo 'XDRIVE requires VLESS decryption.' >&2; return 1 ;; esac
-			fi
-			_flow="$(s_get "$_u" flow)"
-			# Vision only on raw TCP with TLS or REALITY; anywhere else Xray
-			# refuses the whole file.
-			case "$(s_get "$_u" transport):$(s_get "$_u" security)" in
-				:tls|:reality|raw:tls|raw:reality) : ;;
-				*) _flow="" ;;
-			esac
-			_cl="$(s_list "$_u" uuid | awk -v f="$_flow" '{ printf "%s{\"id\":\"%s\"%s}", (n++ ? "," : ""), $0, (f != "" ? ",\"flow\":\"" f "\"" : "") }')"
-			_set="{\"clients\":[$_cl],\"decryption\":\"$(j "$_dec")\"}"
-			;;
-		vmess)
-			_cl="$(s_list "$_u" uuid | awk '{ printf "%s{\"id\":\"%s\"}", (n++ ? "," : ""), $0 }')"
-			_set="{\"clients\":[$_cl]}"
-			;;
-		trojan)
-			_cl="$(s_list "$_u" uuid | awk '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "%s{\"password\":\"%s\"}", (n++ ? "," : ""), $0 }')"
-			_set="{\"clients\":[$_cl]}"
-			;;
-		shadowsocks)
-			_m="$(s_get "$_u" method)"
-			_set="{\"method\":\"$(j "${_m:-aes-256-gcm}")\",\"password\":\"$(j "$(s_get "$_u" password)")\",\"network\":\"tcp,udp\"}"
-			;;
-		socks|http)
-			_acc=""
-			if [ "$(s_get "$_u" auth)" = "1" ]; then
-				_acc="\"accounts\":[{\"user\":\"$(j "$(s_get "$_u" username)")\",\"pass\":\"$(j "$(s_get "$_u" password)")\"}]"
-			fi
-			if [ "$_proto" = "socks" ]; then
-				_set="{\"auth\":\"$([ -n "$_acc" ] && echo password || echo noauth)\",\"udp\":true${_acc:+,$_acc}}"
-			else
-				_set="{${_acc}}"
-			fi
-			;;
-		tunnel)
-			# Everything that arrives, to one address: a port forward
-			# that leaves the way the server is told to.
-			_ta="$(s_get "$_u" tunnel_address)"; _tp="$(s_get "$_u" tunnel_port)"
-			case "$_tp" in ''|*[!0-9]*) return 1 ;; esac
-			[ -n "$_ta" ] || return 1
-			_set="{\"address\":\"$(j "$_ta")\",\"port\":$_tp,\"network\":\"tcp,udp\"}"
-			_proto=dokodemo-door
-			;;
-		*) return 1 ;;
-	esac
-	_stream="$(xray_stream "$_u" "$_proto")" || return 1
-	printf '{"tag":"in-%s","listen":"%s","port":%s,"protocol":"%s","settings":%s%s,"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}}' \
-		"$_u" "$(listen_of "$_u")" "$(port_of "$_u")" "$_proto" "$_set" "$_stream"
-	return 0
-}
-
-config_xray() {
-	_ins=""; _outs=""; _rules=""; _ds=AsIs
-	for _u in $(users); do
-		case "$XRAY_PROTOS" in *" $(s_get "$_u" protocol) "*) : ;; *) continue ;; esac
-		_in="$(xray_inbound "$_u")" || return 1
-		_ins="$_ins${_ins:+,}$_in"
-		_outs="$_outs${_outs:+,}$(xray_out "$_u")"
-		if [ "$(s_get "$_u" accept_lan)" != "1" ]; then
-			_rules="$_rules${_rules:+,}{\"type\":\"field\",\"inboundTag\":[\"in-$_u\"],\"ip\":$(private_json),\"outboundTag\":\"block\"}"
-			# A name is not an address: "localhost", or any name pointing
-			# at the LAN, passed the rule above untouched. Looked up when an
-			# address rule is reached, it is held to the rule like an address.
-			_ds=IPOnDemand
-		fi
-		_rules="$_rules${_rules:+,}{\"type\":\"field\",\"inboundTag\":[\"in-$_u\"],\"outboundTag\":\"out-$_u\"}"
-	done
-	[ -n "$_ins" ] || return 1
-	_chains="$(chain_outbounds "$_outs" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)"
-	_lvl="$(uci -q get "$CONF.global.loglevel" 2>/dev/null)"
-	printf '{"log":{"loglevel":"%s"},"inbounds":[%s],"outbounds":[%s%s,{"tag":"block","protocol":"blackhole"}],"routing":{"domainStrategy":"%s","rules":[%s]}}\n' \
-		"${_lvl:-warning}" "$_ins" "$_outs" "$_chains" "$_ds" "$_rules"
-	return 0
-}
-
-# ------------------------------------------------------------ sing-box side
-
-sb_out() {
-	_u="$1"
-	case "$(s_get "$_u" outbound)" in
-		_tunnel)
-			printf '{"type":"socks","tag":"out-%s","server":"127.0.0.1","server_port":%s,"version":"5"}' "$_u" "$(cfg node_socks_port 1070)"
-			;;
-		_socks)
-			_n="$(s_get "$_u" outbound_socks_username)"; _a="$(s_get "$_u" outbound_socks_address)"; _p="$(s_get "$_u" outbound_socks_port)"
-			printf '{"type":"socks","tag":"out-%s","server":"%s","server_port":%s,"version":"5"%s,"routing_mark":255}' \
-				"$_u" "$(j "${_a:-127.0.0.1}")" "${_p:-1080}" \
-				"$([ -n "$_n" ] && printf ',"username":"%s","password":"%s"' "$(j "$_n")" "$(j "$(s_get "$_u" outbound_socks_password)")")"
-			;;
-		''|_direct) printf '{"type":"direct","tag":"out-%s","routing_mark":255}' "$_u" ;;
-		*)
-			# A config added by hand is spoken in Xray's words; sing-box
-			# servers go straight out rather than guess at a translation.
-			warn "server $_u: a $(s_get "$_u" protocol) server can leave directly, through the tunnel or through a SOCKS server - going out directly"
-			printf '{"type":"direct","tag":"out-%s","routing_mark":255}' "$_u"
-			;;
-	esac
-}
-
-sb_inbound() {
-	_u="$1"; _proto="$(s_get "$_u" protocol)"
-	_alpn="$(s_list "$_u" alpn | jarr)"; [ "$_alpn" = "[]" ] && _alpn='["h3"]'
-	_tls="\"tls\":{\"enabled\":true,\"alpn\":$_alpn,\"certificate_path\":\"$(j "$(s_get "$_u" tls_cert)")\",\"key_path\":\"$(j "$(s_get "$_u" tls_key)")\"}"
-	_lst="::"; [ "$(s_get "$_u" bind_local)" = "1" ] && _lst="127.0.0.1"
-	case "$_proto" in
-		hysteria2)
-			_ob=""; _op="$(s_get "$_u" hy2_obfs_password)"
-			[ -n "$_op" ] && _ob=",\"obfs\":{\"type\":\"salamander\",\"password\":\"$(j "$_op")\"}"
-			_bw=""
-			_up="$(s_get "$_u" hy2_up_mbps)"; _dn="$(s_get "$_u" hy2_down_mbps)"
-			case "$_up" in ''|*[!0-9]*) : ;; *) _bw="$_bw,\"up_mbps\":$_up" ;; esac
-			case "$_dn" in ''|*[!0-9]*) : ;; *) _bw="$_bw,\"down_mbps\":$_dn" ;; esac
-			printf '{"type":"hysteria2","tag":"in-%s","listen":"%s","listen_port":%s,"users":[{"password":"%s"}]%s%s,%s}' \
-				"$_u" "$_lst" "$(port_of "$_u")" "$(j "$(s_get "$_u" password)")" "$_ob" "$_bw" "$_tls"
-			;;
-		tuic)
-			_cc="$(s_get "$_u" tuic_cc)"
-			_cl="$(s_list "$_u" uuid | awk -v p="$(j "$(s_get "$_u" password)")" '{ printf "%s{\"uuid\":\"%s\",\"password\":\"%s\"}", (n++ ? "," : ""), $0, p }')"
-			printf '{"type":"tuic","tag":"in-%s","listen":"%s","listen_port":%s,"users":[%s],"congestion_control":"%s",%s}' \
-				"$_u" "$_lst" "$(port_of "$_u")" "$_cl" "${_cc:-bbr}" "$_tls"
-			;;
-		hysteria)
-			_ob=""; _op="$(s_get "$_u" hy2_obfs_password)"
-			[ -n "$_op" ] && _ob=",\"obfs\":\"$(j "$_op")\""
-			_up="$(s_get "$_u" hy2_up_mbps)"; _dn="$(s_get "$_u" hy2_down_mbps)"
-			case "$_up" in ''|*[!0-9]*) _up=100 ;; esac
-			case "$_dn" in ''|*[!0-9]*) _dn=100 ;; esac
-			# Hysteria's first version names itself in the handshake.
-			_tls="$(printf '%s' "$_tls" | sed 's/"alpn":\["h3"\]/"alpn":["hysteria"]/')"
-			printf '{"type":"hysteria","tag":"in-%s","listen":"%s","listen_port":%s,"users":[{"auth_str":"%s"}],"up_mbps":%s,"down_mbps":%s%s,%s}' \
-				"$_u" "$_lst" "$(port_of "$_u")" "$(j "$(s_get "$_u" password)")" "$_up" "$_dn" "$_ob" "$_tls"
-			;;
-		anytls)
-			_tls="$(printf '%s' "$_tls" | sed 's/"alpn":\["h3"\],//')"
-			printf '{"type":"anytls","tag":"in-%s","listen":"%s","listen_port":%s,"users":[{"password":"%s"}],%s}' \
-				"$_u" "$_lst" "$(port_of "$_u")" "$(j "$(s_get "$_u" password)")" "$_tls"
-			;;
-		naive)
-			_tls="$(printf '%s' "$_tls" | sed 's/"alpn":\["h3"\],//')"
-			printf '{"type":"naive","tag":"in-%s","listen":"%s","listen_port":%s,"users":[{"username":"%s","password":"%s"}],%s}' \
-				"$_u" "$_lst" "$(port_of "$_u")" "$(j "$(s_get "$_u" username)")" "$(j "$(s_get "$_u" password)")" "$_tls"
-			;;
-		mixed)
-			_acc=""
-			[ "$(s_get "$_u" auth)" = "1" ] &&
-				_acc=",\"users\":[{\"username\":\"$(j "$(s_get "$_u" username)")\",\"password\":\"$(j "$(s_get "$_u" password)")\"}]"
-			printf '{"type":"mixed","tag":"in-%s","listen":"%s","listen_port":%s%s}' "$_u" "$_lst" "$(port_of "$_u")" "$_acc"
-			;;
-		snell)
-			_sv="$(s_get "$_u" snell_version)"
-			case "$_sv" in 6) : ;; *) _sv=5 ;; esac
-			printf '{"type":"snell","tag":"in-%s","listen":"%s","listen_port":%s,"psk":"%s","version":%s}' \
-				"$_u" "$_lst" "$(port_of "$_u")" "$(j "$(s_get "$_u" password)")" "$_sv"
-			;;
-		wireguard)
-			# An endpoint rather than an inbound: the router's key, and the
-			# one client it lets in, at the second address of the network.
-			_wa="$(s_get "$_u" wg_address)"; _wa="${_wa:-10.7.0.1/24}"
-			_ca="$(printf '%s' "${_wa%/*}" | awk -F. '{ print $1 "." $2 "." $3 "." ($4 + 1) "/32" }')"
-			printf '{"type":"wireguard","tag":"in-%s","address":["%s"],"private_key":"%s","listen_port":%s,"peers":[{"public_key":"%s","allowed_ips":["%s"]}]}' \
-				"$_u" "$(j "$_wa")" "$(j "$(s_get "$_u" wg_private_key)")" "$(port_of "$_u")" "$(j "$(s_get "$_u" wg_client_public_key)")" "$_ca"
-			;;
-		*) return 1 ;;
-	esac
-	return 0
+# Require distinct usable IPv4 addresses in one private subnet.
+valid_address() {
+	case "$1/$2" in *[!0-9./]*) return 1 ;; esac
+	awk -v cidr="$1" -v peer="$2" '
+	function ip(s,   a,n,i,v) {
+		n=split(s,a,".")
+		if (n!=4) return -1
+		for (i=1;i<=n;i++) {
+			if (a[i] !~ /^(0|[1-9][0-9]*)$/ || a[i]+0>255) return -1
+			v=v*256+a[i]
+		}
+		return v
+	}
+	BEGIN {
+		if (split(cidr,a,"/")!=2 || a[2] !~ /^([89]|[12][0-9]|30)$/) exit 1
+		router=ip(a[1]); bits=a[2]+0
+		size=2^(32-bits); start=int(router/size)*size; end=start+size-1
+		if (!((start>=ip("10.0.0.0") && end<=ip("10.255.255.255")) ||
+		      (start>=ip("172.16.0.0") && end<=ip("172.31.255.255")) ||
+		      (start>=ip("192.168.0.0") && end<=ip("192.168.255.255")))) exit 1
+		if (router<=start || router>=end) exit 1
+		if (peer=="") exit 0
+		address=ip(peer)
+		exit !(address>start && address<end && address!=router)
+	}'
 }
 
 config_singbox() {
-	_ins=""; _eps=""; _outs=""; _rules=""
-	for _u in $(users); do
-		case "$SB_PROTOS" in *" $(s_get "$_u" protocol) "*) : ;; *) continue ;; esac
-		_in="$(sb_inbound "$_u")" || continue
-		if [ "$(s_get "$_u" protocol)" = "wireguard" ]; then
-			_eps="$_eps${_eps:+,}$_in"
-		else
-			_ins="$_ins${_ins:+,}$_in"
-		fi
-		_outs="$_outs${_outs:+,}$(sb_out "$_u")"
-		# A name is looked up first, so that one pointing at the LAN is held
-		# to the same rule as the address - see config_xray.
-		[ "$(s_get "$_u" accept_lan)" = "1" ] ||
-			_rules="$_rules${_rules:+,}{\"inbound\":[\"in-$_u\"],\"action\":\"resolve\"},{\"inbound\":[\"in-$_u\"],\"ip_cidr\":$(private_json),\"action\":\"reject\"}"
-		_rules="$_rules${_rules:+,}{\"inbound\":[\"in-$_u\"],\"outbound\":\"out-$_u\"}"
+
+    # Refuse to start with a retired server configuration.
+    [ "$(s_get global schema)" = wireguard ] || return 1
+
+	local address port private public peer peer_ip peer_key peers seen_ips seen_keys lvl rules
+	[ "$(s_get global enable)" = "1" ] || return 1
+	port="$(server_port)" || return 1
+	address="$(s_get global address)"
+	address="${address:-10.7.0.1/24}"
+	valid_address "$address" "" || return 1
+	private="$(s_get global private_key)"
+	public="$(s_get global public_key)"
+	valid_key "$private" && valid_key "$public" || return 1
+	peers=""; seen_ips=" "; seen_keys=" $public "
+	for peer in $(uci -q show "$CONF" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=peer$/\1/p"); do
+		[ "$(s_get "$peer" enable)" != "0" ] || continue
+		peer_ip="$(s_get "$peer" address)"
+		peer_key="$(s_get "$peer" public_key)"
+		[ -n "$peer_ip" ] && valid_address "$address" "$peer_ip" && valid_key "$peer_key" || return 1
+		case "$seen_ips" in *" $peer_ip "*) return 1 ;; esac
+		case "$seen_keys" in *" $peer_key "*) return 1 ;; esac
+		seen_ips="$seen_ips$peer_ip "
+		seen_keys="$seen_keys$peer_key "
+		peers="$peers${peers:+,}{\"public_key\":\"$peer_key\",\"allowed_ips\":[\"$peer_ip/32\"]}"
 	done
-	[ -n "$_ins$_eps" ] || return 1
-	_lvl="$(uci -q get "$CONF.global.loglevel" 2>/dev/null)"
-	case "$_lvl" in warning) _lvl=warn ;; none) _lvl=panic ;; '') _lvl=warn ;; esac
-	printf '{"log":{"level":"%s","timestamp":false},"inbounds":[%s]%s,"outbounds":[%s,{"type":"direct","tag":"direct","routing_mark":255}],"route":{"rules":[%s],"final":"direct"}}\n' \
-		"$_lvl" "$_ins" "${_eps:+,\"endpoints\":[$_eps]}" "$_outs" "$_rules"
-	return 0
-}
-
-# ------------------------------------------------------- shadowsocks-rust
-
-# Its own server, for the Shadowsocks servers set to use it. It has no way
-# out but straight out, and keeps away from the private ranges with an ACL.
-config_ssrust() {
-	_svs=""
-	for _u in $(users); do
-		[ "$(s_get "$_u" protocol)" = "ssrust" ] || continue
-		case "$(s_get "$_u" outbound)" in ''|_direct) : ;; *) warn "server $_u: a shadowsocks-rust server can only go out directly" ;; esac
-		_m="$(s_get "$_u" method)"
-		_acl=""
-		if [ "$(s_get "$_u" accept_lan)" != "1" ]; then
-			{ echo '[proxy_all]'; echo '[outbound_block_list]'; printf '%s\n' $PRIVATE_CIDRS; } > "$ZGZ_RUN/server-$_u.acl"
-			_acl=",\"acl\":\"$ZGZ_RUN/server-$_u.acl\""
-		fi
-		_svs="$_svs${_svs:+,}{\"server\":\"$(listen_of "$_u")\",\"server_port\":$(port_of "$_u"),\"method\":\"$(j "${_m:-aes-256-gcm}")\",\"password\":\"$(j "$(s_get "$_u" password)")\",\"mode\":\"tcp_and_udp\"$_acl}"
-	done
-	[ -n "$_svs" ] || return 1
-	printf '{"servers":[%s],"outbound_fwmark":255}\n' "$_svs"
-	return 0
-}
-
-# ---------------------------------------------------------------- firewall
-
-# The ports of the servers that listen beyond the router itself.
-open_ports() {
-	for _u in $(users); do
-		[ "$(s_get "$_u" bind_local)" = "1" ] && continue
-		port_of "$_u"
-	done | sort -un
+	[ -n "$peers" ] || return 1
+	lvl="$(s_get global loglevel)"
+	case "$lvl" in debug|info|error) : ;; none) lvl=panic ;; *) lvl=warn ;; esac
+	rules=""
+	if [ "$(s_get global accept_lan)" != "1" ]; then
+		rules="{\"inbound\":[\"wireguard-server\"],\"action\":\"resolve\"},{\"inbound\":[\"wireguard-server\"],\"ip_cidr\":[$PRIVATE_CIDRS],\"action\":\"reject\"}"
+	fi
+	printf '{"log":{"level":"%s"},"dns":{"servers":[{"type":"local","tag":"local"}]},"endpoints":[{"type":"wireguard","tag":"wireguard-server","address":["%s"],"private_key":"%s","listen_port":%s,"peers":[%s]}],"outbounds":[{"type":"direct","tag":"direct","routing_mark":255}],"route":{"rules":[%s],"final":"direct"}}\n' \
+		"$lvl" "$address" "$private" "$port" "$peers" "$rules"
 }
 
 fw_up() {
-	_ports="$(open_ports | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }')"
-	if [ -z "$_ports" ]; then
-		fw_down
-		return 0
-	fi
+	local port rule tool
+	config_singbox >/dev/null || { fw_down; return 1; }
+	port="$(server_port)" || return 1
 	case "$(firewall_backend)" in
 		nft)
-			# fw4 reads this into its own input chain, ahead of the zones,
-			# every time it builds the firewall - so a firewall restart keeps
-			# the ports open while the servers run.
-			mkdir -p "${NFT_INC%/*}"
-			_new="$(printf 'meta l4proto { tcp, udp } th dport { %s } counter accept comment "!zirgozar: Server-Side"\n' "$_ports")"
-			if [ "$(cat "$NFT_INC" 2>/dev/null)" != "$_new" ]; then
-				printf '%s\n' "$_new" > "$NFT_INC"
-				fw4 -q reload >/dev/null 2>&1 || /etc/init.d/firewall reload >/dev/null 2>&1 || true
+			mkdir -p "${NFT_INC%/*}" || return 1
+			rule="udp dport $port counter accept comment \"!zirgozar: WireGuard\""
+			if [ "$(cat "$NFT_INC" 2>/dev/null)" != "$rule" ]; then
+				printf '%s\n' "$rule" > "$NFT_INC" || return 1
+				fw4 -q reload >/dev/null 2>&1 || /etc/init.d/firewall reload >/dev/null 2>&1
 			fi
 			;;
 		ipt)
-			iptables -w 2 -N ZGZ_SERVER >/dev/null 2>&1 || true
-			iptables -w 2 -F ZGZ_SERVER >/dev/null 2>&1 || true
-			for _p in $(open_ports); do
-				iptables -w 2 -A ZGZ_SERVER -p tcp --dport "$_p" -j ACCEPT >/dev/null 2>&1
-				iptables -w 2 -A ZGZ_SERVER -p udp --dport "$_p" -j ACCEPT >/dev/null 2>&1
+			for tool in iptables ip6tables; do
+				command -v "$tool" >/dev/null 2>&1 || continue
+				"$tool" -w 2 -N ZGZ_SERVER >/dev/null 2>&1 || true
+				"$tool" -w 2 -F ZGZ_SERVER >/dev/null 2>&1 || return 1
+				"$tool" -w 2 -A ZGZ_SERVER -p udp --dport "$port" -j ACCEPT || return 1
+				"$tool" -w 2 -C INPUT -j ZGZ_SERVER >/dev/null 2>&1 ||
+					"$tool" -w 2 -I INPUT -j ZGZ_SERVER || return 1
 			done
-			iptables -w 2 -C INPUT -j ZGZ_SERVER >/dev/null 2>&1 ||
-				iptables -w 2 -I INPUT -j ZGZ_SERVER >/dev/null 2>&1
 			;;
+		*) return 1 ;;
 	esac
-	return 0
 }
 
 fw_down() {
+	local tool
 	if [ -f "$NFT_INC" ]; then
 		rm -f "$NFT_INC"
 		fw4 -q reload >/dev/null 2>&1 || /etc/init.d/firewall reload >/dev/null 2>&1 || true
 	fi
-	if command -v iptables >/dev/null 2>&1 && iptables -w 2 -S ZGZ_SERVER >/dev/null 2>&1; then
-		while iptables -w 2 -D INPUT -j ZGZ_SERVER >/dev/null 2>&1; do :; done
-		iptables -w 2 -F ZGZ_SERVER >/dev/null 2>&1
-		iptables -w 2 -X ZGZ_SERVER >/dev/null 2>&1
-	fi
+	for tool in iptables ip6tables; do
+		command -v "$tool" >/dev/null 2>&1 || continue
+		"$tool" -w 2 -S ZGZ_SERVER >/dev/null 2>&1 || continue
+		while "$tool" -w 2 -D INPUT -j ZGZ_SERVER >/dev/null 2>&1; do :; done
+		"$tool" -w 2 -F ZGZ_SERVER >/dev/null 2>&1 || true
+		"$tool" -w 2 -X ZGZ_SERVER >/dev/null 2>&1 || true
+	done
 	return 0
 }
 
-# ------------------------------------------------------------------- keys
-
 keys() {
-	_x="$(find_xray)" || { echo "no xray" >&2; return 1; }
-	_kc=x25519
-	[ "${1:-}" = wg ] && _kc=wg
-	"$_x" "$_kc" 2>/dev/null | awk -F': *' '
-		tolower($1) ~ /private/ { priv = $2 }
-		tolower($1) ~ /public|password/ { pub = $2 }
-		END { if (priv == "" || pub == "") exit 1; print priv, pub }'
+	local core pair private public
+	core="$(find_singbox)" || core="$(singbox_lx_path)"
+	[ -x "$core" ] || return 1
+	pair="$("$core" generate wg-keypair 2>/dev/null)" || return 1
+	private="$(printf '%s\n' "$pair" | awk -F': *' '$1=="PrivateKey" { print $2 }')"
+	public="$(printf '%s\n' "$pair" | awk -F': *' '$1=="PublicKey" { print $2 }')"
+	valid_key "$private" && valid_key "$public" || return 1
+	printf '%s %s\n' "$private" "$public"
+}
+
+config_is_current() {
+	local contents
+	contents="$(uci -q -c "$1" show "$CONF")" || return 1
+	printf '%s\n' "$contents" | awk -v cfg="$CONF" '
+	BEGIN { prefix=cfg "." }
+	index($0,prefix)!=1 { exit 1 }
+	{
+		line=substr($0,length(prefix)+1)
+		n=index(line,"=")
+		key=substr(line,1,n-1); value=substr(line,n+1)
+		if (!n) exit 1
+		if (key=="global.schema" && value=="\047wireguard\047") schema=1
+		if (key=="global" && value=="global") next
+		if (key ~ /^global\.(schema|enable|port|address|endpoint|accept_lan|loglevel|private_key|public_key)$/) next
+		if (key ~ /^[A-Za-z0-9_]+$/ && value=="peer") { peers[key]=1; next }
+		split(key,parts,".")
+		if (parts[1] in peers && parts[2] ~ /^(name|enable|address|public_key)$/ &&
+		    key==parts[1] "." parts[2]) next
+		exit 1
+	}
+	END { if (!schema) exit 1 }'
+}
+
+
+# Transactional server migration.
+remove_legacy_settings() (
+    umask 077
+
+    local config_dir work original changes
+
+    config_dir="${ZGZ_UCI_DIR:-/etc/config}"
+    original="$config_dir/$CONF"
+
+    [ -f "$original" ] || return 1
+    [ ! -L "$original" ] || return 1
+
+    changes="$(uci -q changes "$CONF")" || return 1
+
+    if [ -n "$changes" ]; then
+        log "Server migration deferred: uncommitted UCI changes."
+        return 1
+    fi
+
+    work="$(mktemp -d "$config_dir/.zgz-migration.XXXXXX")" ||
+        return 1
+
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    mkdir -p "$work/config" "$work/staged" "$work/override" ||
+        return 1
+
+    cp "$original" "$work/config/$CONF" || return 1
+    chmod 600 "$work/config/$CONF" || return 1
+
+    (
+        uci() {
+            command uci -c "$work/config" \
+                -C "$work/override" \
+                -t "$work/staged" "$@"
+        }
+
+        migrate_legacy_settings || exit 1
+
+        config_is_current "$work/config" || exit 1
+    ) || return 1
+
+    chmod 600 "$work/config/$CONF" || return 1
+
+    mv -f "$work/config/$CONF" "$original" || return 1
+
+    log "Server configuration migration committed."
+    return 0
+)
+
+migrate_legacy_settings() {
+    local section contents sections wg_sections wg_count
+    local address peer_ip private public peer_key port accept_lan
+
+    [ "$(s_get global schema)" != wireguard ] || return 0
+    [ "$(uci -q get "$CONF.global")" = global ] || return 0
+
+    contents="$(uci -q show "$CONF")" || return 1
+
+    sections="$(printf '%s\n' "$contents" |
+        sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p")"
+
+    wg_sections=""
+    wg_count=0
+
+    for section in $sections; do
+        if [ "$(s_get "$section" protocol)" = wireguard ]; then
+            wg_sections="$section"
+            wg_count=$((wg_count + 1))
+        fi
+    done
+
+    if [ "$wg_count" -gt 1 ]; then
+        log "Multiple legacy WireGuard servers require manual migration."
+        return 1
+    fi
+
+    if [ "$wg_count" -eq 1 ]; then
+        section="$wg_sections"
+
+        address="$(s_get "$section" wg_address)"
+        address="${address:-10.7.0.1/24}"
+        private="$(s_get "$section" wg_private_key)"
+        public="$(s_get "$section" wg_public_key)"
+        peer_key="$(s_get "$section" wg_client_public_key)"
+        port="$(s_get "$section" port)"
+        accept_lan="$(s_get "$section" accept_lan)"
+
+        peer_ip="$(printf '%s\n' "${address%/*}" |
+            awk -F. 'NF==4 {print $1 "." $2 "." $3 "." ($4+1)}')"
+
+        valid_address "$address" "" || return 1
+        [ -n "$peer_ip" ] || return 1
+        valid_address "$address" "$peer_ip" || return 1
+        valid_key "$private" || return 1
+        valid_key "$public" || return 1
+        valid_key "$peer_key" || return 1
+        [ "$public" != "$peer_key" ] || return 1
+
+        case "$port" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+
+        printf '%s\n' "$port" | awk '
+            /^[1-9][0-9]*$/ && $0<=65535 {ok=1}
+            END {exit !ok}' || return 1
+
+        [ "$accept_lan" = 1 ] || accept_lan=0
+
+        uci -q set "$CONF.global.address=$address" &&
+        uci -q set "$CONF.global.port=$port" &&
+        uci -q set "$CONF.global.private_key=$private" &&
+        uci -q set "$CONF.global.public_key=$public" &&
+        uci -q set "$CONF.global.accept_lan=$accept_lan" &&
+        uci -q set "$CONF.migrated_peer=peer" &&
+        uci -q set "$CONF.migrated_peer.enable=1" &&
+        uci -q set "$CONF.migrated_peer.address=$peer_ip" &&
+        uci -q set "$CONF.migrated_peer.public_key=$peer_key" ||
+        return 1
+    fi
+
+    for section in $sections; do
+        uci -q delete "$CONF.$section" || return 1
+    done
+
+    uci -q set "$CONF.global.enable=0" &&
+    uci -q set "$CONF.global.schema=wireguard" &&
+    uci -q commit "$CONF" || return 1
+
+    log "Legacy server migration completed."
+    return 0
 }
 
 case "$1" in
-	config)
-		case "$2" in
-			singbox) config_singbox ;;
-			ssrust) config_ssrust ;;
-			*) config_xray ;;
-		esac
-		;;
+	config) config_singbox ;;
 	fw)
 		case "$2" in
 			up) fw_up ;;
-			*) fw_down ;;
+			down) fw_down ;;
+			*) exit 1 ;;
 		esac
 		;;
-	keys) keys "${2:-}" ;;
-	ports) open_ports ;;
-	*)
-		echo "usage: $0 config xray|singbox | fw up|down | keys" >&2
-		exit 1
-		;;
+	keys) keys ;;
+	check-backup) config_is_current "$2" ;;
+	remove-legacy) remove_legacy_settings ;;
+	ports) if config_singbox >/dev/null; then server_port; fi ;;
+	*) echo "usage: $0 config | fw up|down | keys | ports" >&2; exit 1 ;;
 esac

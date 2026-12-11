@@ -411,7 +411,15 @@ acl_record() {
 
 acl_outbound() {
 	warp_in_use "$1" && return 1
-	{ if [ "$#" -gt 1 ]; then printf '%s\n' "$2"; else acl_record "$1"; fi; } | warp_natives |
+	local consent_row
+        if [ "$#" -gt 1 ]; then
+                consent_row="$2"
+        else
+                consent_row="$(acl_record "$1")" || return 1
+        fi
+        [ -n "$consent_row" ] || return 1
+        legacy_row_allowed "$consent_row" || return 1
+        printf '%s\n' "$consent_row" | warp_natives |
 		awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 		decorate | cut -f6-
 }
@@ -778,17 +786,21 @@ add_shunt() {
 # own outbound is made with the others that dial through something, from the
 # dialer tag.
 shunt_outbound() {
-	if [ -n "$2" ] && [ "$2" != "$1" ] && uci -q get "zirgozar.$2.link" >/dev/null 2>&1; then
-		warp_in_use "$1" && return 1
-		case "$1" in
-			sub:*) "$ZGZ_LIB/zgz-nodes" resolve "$1" 2>/dev/null | head -1 ;;
-			*) node_records "$1" 1 2>/dev/null | head -1 ;;
-		esac | warp_natives |
-			awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
-			decorate "chain-$2" | cut -f6-
-		return 0
-	fi
-	acl_outbound "$1"
+        local consent_row
+        if [ -n "$2" ] && [ "$2" != "$1" ] && uci -q get "zirgozar.$2.link" >/dev/null 2>&1; then
+                warp_in_use "$1" && return 1
+                consent_row="$(case "$1" in
+                        sub:*) "$ZGZ_LIB/zgz-nodes" resolve "$1" 2>/dev/null | head -1 ;;
+                        *) node_records "$1" 1 2>/dev/null | head -1 ;;
+                esac)"
+                [ -n "$consent_row" ] || return 1
+                legacy_row_allowed "$consent_row" || return 1
+                printf '%s\n' "$consent_row" | warp_natives |
+                        awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
+                        decorate "chain-$2" | cut -f6-
+                return 0
+        fi
+        acl_outbound "$1"
 }
 
 # Where a choice goes, as an outbound tag in SHUNT_TAG. A node - added by hand,

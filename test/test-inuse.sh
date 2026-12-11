@@ -72,6 +72,7 @@ log() { :; }
 tcp_ms() { echo 1; }
 masque_native() { return 1; }
 ppp_dev() { return 1; }
+legacy_require() { return 0; }
 node_records() { printf '%s\n' "$record"; }
 for proto in vless vmess trojan shadowsocks wireguard aether hysteria2 openvpn warp balancing shunt interface; do
  record="$(printf 'n0\tShared name\t%s\t162.159.198.4\t443\t{"type":"%s","id":"second"}' "$proto" "$proto")"

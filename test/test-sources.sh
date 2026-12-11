@@ -199,4 +199,51 @@ assert nodes['sub.example']['sources']==['sub:t']
 assert nodes['manual.example']['sources']==['manual']
 PY
 check "$?" 0 'clearing one subscription keeps manual nodes and shared nodes from other subscriptions'
+echo '== the bundled subscription is removed on upgrade'
+check "$(grep -c "^config subscription '" "$RIG_SRC/package/zirgozar/files/zirgozar.config")" 0 'new installs ship without a subscription'
+export STOCK_PATTERNIHA="$RIG/stock-patterniha"
+cat > "$STOCK_PATTERNIHA" <<'UCI'
+zirgozar.patterniha=subscription
+zirgozar.patterniha.name='Patterniha-F'
+zirgozar.patterniha.url='https://raw.githubusercontent.com/patterniha/Free-Configs/main/configs.txt'
+zirgozar.patterniha.enabled='1'
+zirgozar.patterniha.update_week_mode='refresh'
+zirgozar.patterniha.update_minute_offset='0'
+UCI
+mv "$RIG/bin/uci" "$RIG/bin/uci-original"
+cat > "$RIG/bin/uci" <<'UCI'
+#!/bin/sh
+case "$*" in
+	'-q show zirgozar.patterniha') cat "$STOCK_PATTERNIHA" 2>/dev/null ;;
+	'-q get zirgozar.patterniha') [ -f "$STOCK_PATTERNIHA" ] && echo subscription ;;
+	'-q get zirgozar.patterniha.url') sed -n "s/^zirgozar.patterniha.url='\(.*\)'$/\1/p" "$STOCK_PATTERNIHA" ;;
+	'-q delete zirgozar.patterniha') rm -f "$STOCK_PATTERNIHA"; sed -i '/^patterniha[[:space:]]/d' "$ZGZ_TEST_SECTIONS" ;;
+	'-q delete zirgozar.config.node') sed -i '/^node=/d' "$ZGZ_TEST_UCI" ;;
+	*) exec "$(dirname "$0")/uci-original" "$@" ;;
+esac
+UCI
+chmod +x "$RIG/bin/uci"
+mkdir -p "$RIG/etc/subs" "$RIG/run/subs"
+printf 'saved choices\n' > "$RIG/etc/subs/patterniha.edited"
+sh "$RIG/lib/zgz-nodes" retire-patterniha
+[ -f "$STOCK_PATTERNIHA" ] && ok 'migration preserves edited subscription nodes' || bad 'migration removed edited nodes'
+rm -f "$RIG/etc/subs/patterniha.edited"
+cp "$STOCK_PATTERNIHA" "$RIG/patterniha.original"
+printf "zirgozar.patterniha.chain_proxy='1'\n" >> "$STOCK_PATTERNIHA"
+sh "$RIG/lib/zgz-nodes" retire-patterniha
+[ -f "$STOCK_PATTERNIHA" ] && ok 'migration preserves a customized subscription' || bad 'migration removed customized settings'
+cp "$RIG/patterniha.original" "$STOCK_PATTERNIHA"
+printf '%s\n' "$subscription" > "$RIG/run/subs/patterniha.links"
+printf '%s\n' "$subscription" > "$RIG/run/subs/user_added.links"
+rig_set node 'sub:patterniha:vless|sub.example|443|subscription'
+printf 'sub=patterniha\n' > "$RIG/etc/best.meta"
+printf '{}\n' > "$RIG/etc/best.json"
+sh "$RIG/lib/zgz-nodes" retire-patterniha
+check "$?" 0 'upgrade migration succeeds'
+[ ! -e "$STOCK_PATTERNIHA" ] && [ ! -e "$RIG/run/subs/patterniha.links" ] && ok 'stock subscription and cache are removed' || bad 'stock subscription survived'
+[ -f "$RIG/run/subs/user_added.links" ] && ok 'user-added subscription cache is preserved' || bad 'user-added subscription cache was removed'
+check "$(uci -q get zirgozar.config.node)" '' 'selection referencing the stock subscription is cleared'
+[ ! -e "$RIG/etc/best.meta" ] && [ ! -e "$RIG/etc/best.json" ] && ok 'active choice from the stock subscription is cleared' || bad 'active choice survived'
+sh "$RIG/lib/zgz-nodes" retire-patterniha
+check "$?" 0 'migration can run again after removal'
 rig_report
