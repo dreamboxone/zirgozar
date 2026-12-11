@@ -9,7 +9,7 @@ To propose a code change:
 1. Fork the repository, create a topic branch from master, and keep the change focused.
 2. Follow the surrounding POSIX shell, AWK, JavaScript, Python and Go conventions. Keep OpenWrt and BusyBox compatibility and preserve user settings during upgrades.
 3. Add regression tests for bug fixes and tests for major new functionality. Use synthetic data, not real VPN credentials.
-4. Open a pull request against master, describe the reason and impact, link related issues, and report tests run. Changes are eligible for merge only after relevant checks pass; review by others is welcome.
+4. Open a pull request against master, describe the reason and impact, link related issues, and report tests run. Changes are eligible for merge only after relevant checks pass; review by others is welcome. Fix new ShellCheck warnings and review any retained warning touching your change; do not introduce blanket lint exclusions. See [warning policy](docs/security/verification.md#warning-policy).
 5. For security fixes, coordinate disclosure through the security reporting process.
 
 The automated tests live in [test/](test/) and [tools/amnezia/](tools/amnezia/). The [build workflow](.github/workflows/release.yml) records the full CI commands. Examples: `sh test/test-package.sh`, `node test/test-ui.js`, and `cd tools/amnezia && go test ./...`. Some integration tests require Linux, OpenWrt-compatible tools or additional dependencies; use the workflow as the reference environment. The build and security workflows must pass before publishing a release. Preserve license notices and contribute only material you are authorized to distribute under the applicable license.
