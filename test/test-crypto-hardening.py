@@ -20,7 +20,7 @@ assert 'https://*) set -- "$@" --proto "=https" --proto-redir "=https"' in commo
 
 init = (files / "zirgozar-server.init").read_text()
 start = init.split("start_service() {", 1)[1]
-assert start.index("umask 077") < start.index('> "$XCONF.new"')
+assert start.index("umask 077") < start.index('> "$SCONF.new"')
 with tempfile.TemporaryDirectory() as work:
     # Execute the actual permission directive with a permissive inherited umask.
     directive = re.search(r"^\s*umask 077$", start, re.M).group().strip()
@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as work:
     assert (Path(work) / "server.json.new").stat().st_mode & 0o777 == 0o600
 
 ui = (root / "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/server.js").read_text()
-assert "window.crypto.getRandomValues(a)" in ui
-assert "o.default = randomHex(16);" in ui
+assert "'PrivateKey = <client-private-key>'" in ui
+assert "'wg_client_private_key'" not in ui
+assert "'password'" not in ui
 print("HTTPS-only core/delta transfer flags and private server staging checks passed")
