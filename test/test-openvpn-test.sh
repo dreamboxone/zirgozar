@@ -24,6 +24,7 @@ esac
 IP
 cat > "$RIG/bin/openvpn" <<'VPN'
 #!/bin/sh
+cp "$2" "$RIG/rendered.ovpn"
 touch "$RIG/vpn.started"
 if [ "$OVPN_CASE" = auth ]; then echo AUTH_FAILED; else echo 'Initialization Sequence Completed'; fi
 trap 'exit 0' TERM INT
@@ -51,11 +52,16 @@ run() {
  [ -z "$(find "$RIG/run" -maxdepth 1 -name 'openvpn-test.*' -print)" ] && ok "$1 removes credentials and scratch files" || bad "$1 credentials leaked"
 }
 run success 123
+grep -qx 'tls-cert-profile preferred' "$RIG/rendered.ovpn" && ok 'default TLS certificate profile is preferred' || bad 'missing preferred TLS certificate profile'
+grep -qx 'allow-compression no' "$RIG/rendered.ovpn" && ok 'traffic compression is disabled by default' || bad 'missing compression safeguard'
 grep -q 'oif zgzovpnt lookup 19016' "$RIG/ip.log" && ok 'probe uses an interface-specific routing rule' || bad 'missing independent rule'
 grep -q 'route flush table 19016' "$RIG/ip.log" && ok 'probe routes cleaned up' || bad 'routes leaked'
 grep -q '"interface":"zgzovpnt","mark":255' "$RIG/proxy.json" && ok 'probe sockets bind the tunnel and bypass interception' || bad 'probe may escape tunnel'
 grep -q -- '--socks5 127.0.0.1:24902 --resolve example.com:443:192.0.2.2' "$RIG/curl.args" && ok 'URL request uses tunnel proxy with explicit DNS and TLS hostname' || bad 'URL did not use tunnel'
 check "$(cat "$RIG/etc/bridge.json")" 'live bridge state' 'production state remains unchanged'
+printf 'client\nremote 192.0.2.1 1194\nsetenv opt "tls-cert-profile" "suiteb"\n' | LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f6- > "$RIG/node.json"
+run success 123
+check "$(grep 'tls-cert-profile' "$RIG/rendered.ovpn")" 'setenv opt "tls-cert-profile" "suiteb"' 'explicit optional certificate profile is preserved'
 run failed 0
 run auth 0
 run conflict -2

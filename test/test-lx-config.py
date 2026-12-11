@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+from base64 import b64encode
 import json
 import os
 from pathlib import Path
@@ -57,6 +58,41 @@ with tempfile.TemporaryDirectory() as directory:
         out = next(o for o in json.loads(result.stdout)['outbounds'] if o['type'] == 'hysteria2')
         assert out['server_ports'] == ['20000:30000']
         assert out['hop_interval'] == lower and out.get('hop_interval_max') == upper
+        assert out['tls']['min_version'] == '1.2'
+
+    pin = '0123456789abcdef' * 4
+    pin_base64 = b64encode(bytes.fromhex(pin)).decode()
+    bridge_command = ['ucode', str(files / 'zgz-sbconfig'), 'mode=bridge', f'bridge={bridge}']
+    bridge.write_text(json.dumps({'type': 'anytls', 'server': 'example.com', 'port': 443,
+                                  'password': 'fixture', 'pin': pin}))
+    invalid = subprocess.run(bridge_command, text=True, capture_output=True)
+    assert invalid.returncode and 'requires sing-box with certificate pinning support' in invalid.stderr
+    supported = subprocess.check_output(bridge_command + ['certpin=1'], text=True)
+    assert json.loads(supported)['outbounds'][0]['tls']['certificate_sha256'] == [pin_base64]
+
+    parsed = subprocess.check_output(['awk', '-f', str(files / 'zgz-parse')],
+                                     input='anytls://fixture@example.com:443?pinSHA256=invalid\n', text=True)
+    bridge.write_text(parsed.rstrip('\n').split('\t')[5])
+    malformed = subprocess.run(bridge_command + ['certpin=1'], text=True, capture_output=True)
+    assert malformed.returncode and 'must be 64 hexadecimal digits' in malformed.stderr
+
+    native = {'type': 'hysteria2', 'server': 'example.com', 'server_port': 443, 'password': 'fixture',
+              'tls': {'enabled': True, 'min_version': '1.3', 'certificate_sha256': [pin_base64]}}
+    parsed = subprocess.check_output(['awk', '-f', str(files / 'zgz-parse')],
+                                     input=json.dumps({'outbounds': [native]}), text=True)
+    bridge.write_text(parsed.rstrip('\n').split('\t')[5])
+    unsupported = subprocess.run(bridge_command, text=True, capture_output=True)
+    assert unsupported.returncode and 'requires sing-box with certificate pinning support' in unsupported.stderr
+    supported = json.loads(subprocess.check_output(bridge_command + ['certpin=1'], text=True))
+    tls = supported['outbounds'][0]['tls']
+    assert tls['min_version'] == '1.3' and tls['certificate_sha256'] == [pin_base64]
+
+    xray = {'outbounds': [{'tag': 'proxy', 'protocol': 'trojan',
+                           'settings': {'address': 'example.com', 'port': 443, 'password': 'fixture'},
+                           'streamSettings': {'security': 'tls', 'tlsSettings': {'pinnedPeerCertSha256': pin}}}]}
+    result = subprocess.run(['ucode', str(files / 'zgz-sbconfig'), 'mode=test'],
+                            input=json.dumps(xray), text=True, capture_output=True)
+    assert result.returncode and 'Explicit Xray certificate verification requires Xray' in result.stderr
 
 masque = {'type':'masque', 'tag':'warp', 'server':'162.159.198.2', 'server_port':443,
           'profile':'cloudflare', 'tls':{'server_name':'www.microsoft.com'},

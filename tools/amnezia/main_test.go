@@ -79,7 +79,7 @@ func fakeGateway(t *testing.T, respond func(object) (int, object)) (*httptest.Se
 	}
 	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	pub := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var wire map[string]string
 		if e := json.NewDecoder(r.Body).Decode(&wire); e != nil {
 			t.Error(e)
@@ -195,22 +195,45 @@ func TestEncryptedAPIError(t *testing.T) {
 
 func TestFallbackStorageAndRelay(t *testing.T) {
 	server, key := fakeGateway(t, func(object) (int, object) { return 200, object{"http_status": 200} })
-	// Use a TLS relay with its own trusted test transport.
-	relay := httptest.NewTLSServer(server.Config.Handler)
-	defer relay.Close()
-	direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	direct := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
 	defer direct.Close()
-	list, _ := json.Marshal([]string{relay.URL})
+	list, _ := json.Marshal([]string{server.URL})
 	h := sha512.Sum512(key)
 	encrypted, _ := cbc(list, h[:32], h[32:48], false)
-	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(base64.StdEncoding.EncodeToString(encrypted)))
 	}))
 	defer storage.Close()
-	g := gateway{client: relay.Client(), key: key, endpoint: direct.URL, stores: []string{storage.URL + "/"}}
+	g := gateway{client: server.Client(), key: key, endpoint: direct.URL, stores: []string{storage.URL + "/"}}
 	r, e := g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir")
 	if e != nil || r["http_status"] != float64(200) {
 		t.Fatalf("fallback failed: %v", e)
+	}
+}
+
+func TestAPIRejectsPlainHTTP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("API request reached a plain HTTP server")
+	}))
+	defer server.Close()
+	if _, err := request(context.Background(), server.Client(), http.MethodPost, server.URL, []byte("{}")); err == nil {
+		t.Fatal("accepted a plain HTTP API endpoint")
+	}
+}
+
+func TestGatewayRejectsShortRSAKey(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := gateway{key: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})}
+	_, err = g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir")
+	if err == nil || !strings.Contains(err.Error(), "at least 2048 bits") {
+		t.Fatalf("short RSA key was not rejected: %v", err)
 	}
 }
 
