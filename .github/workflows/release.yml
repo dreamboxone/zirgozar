@@ -175,6 +175,22 @@ jobs:
           tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.8-linux-amd64/sing-box
           "$tools/sing-box" version
 
+      - name: Compile shipped ucode and inventory AWK diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/zirgozar-native-language-warnings"
+          mkdir -p "$report"
+          python3 build/check-native-languages.py "$report"
+      - name: Upload native language diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-native-language-warnings
+          path: ${{ runner.temp }}/zirgozar-native-language-warnings/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Test live WireGuard server
         run: |
           sudo env RIG_SINGBOX="$PWD/.test-tools/sing-box" RIG_WIREGUARD_LIVE=1 \
