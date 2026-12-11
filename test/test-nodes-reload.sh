@@ -140,4 +140,11 @@ rpc_action=pick rpc_arg=legacy method_action </dev/null
 check "$rpc_error" 'Security consent required. Open Configs and approve this exact legacy configuration.' 'RPC rejects unapproved legacy record'
 check "$(cfg node '')" manual 'refused legacy selection preserves the configured node'
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'refused legacy selection queues no reload'
+# Missing nested RPC fields must not reuse values from the original request.
+rpc_error=''
+rpc_action=amnezia_captcha rpc_arg='{}' method_action </dev/null
+check "$rpc_error" 'Invalid Amnezia verification request.' 'Amnezia import rejects missing link'
+rpc_error=''
+rpc_action=aether_scan_start rpc_arg='{}' method_action </dev/null
+check "$rpc_error" 'Invalid Aether account identifier.' 'Aether scan rejects missing account identifier'
 rig_report

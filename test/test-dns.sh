@@ -257,6 +257,24 @@ rig_set encrypted_dns_policy proxy
 export ZGZ_PASSWD="$RIG/passwd"
 printf 'zirgozar-dns:x:32769:32769:Split DNS:/var/empty:/bin/false\n' > "$ZGZ_PASSWD"
 printf 'aparat.com\nexample.ir\n' > "$RIG/etc/ir-domains.list"
+# The split DNS target is parsed as literal data, not shell arguments.
+(
+ . "$RIG/lib/zgz-common.sh"
+ firewall_backend() { echo nft; }
+ direct_dns() { printf '%s\n' "$fixture"; }
+ mkdir -p "$RIG/dns-inputs"
+ cd "$RIG/dns-inputs" || exit 1
+ touch 192.0.2.53
+ fixture='udp 192.0.2.53 5353'
+ [ "$(ir_dns_target)" = "$fixture" ] || exit 1
+ for fixture in 'udp 192.0.2.* 53' 'udp 192.0.2.53 53 extra' \
+     'tcp 192.0.2.53 53' 'udp 192.0.2.53 65536' \
+     'udp 192.0.2.53 53
+extra'; do
+  if ir_dns_target >/dev/null 2>&1; then exit 1; fi
+ done
+) && ok 'split DNS rejects glob expansion, extra fields and invalid targets' ||
+ bad 'split DNS accepted malformed target data'
 # A prepared list is sufficient: no account or geo extraction is needed here.
 sh "$RIG/lib/zgz-dns-local" config > "$RIG/run/split.conf"
 grep -q '^user=zirgozar-dns$' "$RIG/run/split.conf" && ok 'split resolver uses its own account' || bad 'split resolver shares a UID'

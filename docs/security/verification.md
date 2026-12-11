@@ -49,3 +49,7 @@ This is a ratchet for existing warning debt, not a blanket suppression or a clai
 ### راهنمای فارسی
 
 خطاهای ShellCheck همچنان مانع عبور آزمون می‌شوند. هشدارهای جدید نیز نسبت به شاخه مبنا مانع تایید خواهند شد و هشدارهای قدیمی با شماره خط و کد در گزارش قابل دانلود ثبت می‌شوند. این روش برای جلوگیری از افزایش هشدارها است؛ هشدارهای قبلی باید بررسی و اصلاح شوند. آزمون Go vet و بررسی نحو JavaScript و Python نیز اضافه شده‌اند. این بررسی‌ها جایگزین آزمون عملی یا تحلیل کامل امنیت نیستند.
+
+### Initial warning inventory
+
+The first successful warning-level CI run on PR #40 checked 100 shell scripts and reported 295 retained findings, with no new findings. Of these, 182 were SC3043 (the `local` extension to POSIX sh, supported by the target OpenWrt BusyBox ash), 65 were SC2034 (apparently unused variables, including variables consumed by sourced helpers and test fixtures), and 48 were other diagnostics. See [the recorded workflow run](https://github.com/dreamboxone/zirgozar/actions/runs/48760250635). These are diagnostic counts, not counts of confirmed defects. The cleanup prioritizes actual argument-boundary bugs, DNS parsing and validation of RPC fields, then reviews portability and sourced-variable findings in context. No global exclusion of these diagnostic codes is introduced. CI must report the new retained count before any reduction is claimed.
