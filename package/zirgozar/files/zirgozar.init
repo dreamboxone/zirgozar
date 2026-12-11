@@ -333,7 +333,7 @@ start_service() {
 	# running instance only when what it was given has changed, and the file
 	# name never does - so this is what tells it the core has something new
 	# to read, and what leaves it alone when it has not.
-	_sum="$(md5sum "$ZGZ_CONFIG_JSON" 2>/dev/null | cut -c1-32)"
+	_sum="$(sha256sum "$ZGZ_CONFIG_JSON" 2>/dev/null | cut -d' ' -f1)"
 	if [ -n "$_geo" ]; then
 		procd_set_param env XRAY_LOCATION_ASSET="$_geo" ZGZ_CONFIG_SUM="$_sum"
 	else
@@ -365,7 +365,7 @@ start_service() {
 		if _lb="$("$ZGZ_LIB/zgz-lb" path)"; then
 			procd_open_instance haproxy
 			procd_set_param command "$_lb" -db -f /var/etc/zirgozar-haproxy.conf
-			procd_set_param env ZGZ_CONFIG_SUM="$(md5sum /var/etc/zirgozar-haproxy.conf | cut -c1-32)"
+			procd_set_param env ZGZ_CONFIG_SUM="$(sha256sum /var/etc/zirgozar-haproxy.conf | cut -d' ' -f1)"
 			procd_set_param respawn 3600 5 0
 			procd_set_param stdout 1
 			procd_set_param stderr 1

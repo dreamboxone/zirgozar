@@ -178,7 +178,7 @@ EOF
 		printf 'max-cache-ttl=300\nmax-ttl=300\n'
 		ir_servers "$_ir_addr#$_ir_port" > "$ZGZ_RUN/ir-dns.servers.new" || return 1
 		chmod 644 "$ZGZ_RUN/ir-dns.servers.new"
-		splitfile="$ZGZ_RUN/ir-dns.$(md5sum "$ZGZ_RUN/ir-dns.servers.new" | cut -d' ' -f1).conf"
+		splitfile="$ZGZ_RUN/ir-dns.$(sha256sum "$ZGZ_RUN/ir-dns.servers.new" | cut -d' ' -f1).conf"
 		mv -f "$ZGZ_RUN/ir-dns.servers.new" "$splitfile"
 		printf 'conf-file=%s\n' "$splitfile"
 	fi
@@ -225,15 +225,15 @@ EOF
 hosts_signature() {
 	local path file
 	{
-		[ ! -r /etc/hosts ] || md5sum /etc/hosts
+		[ ! -r /etc/hosts ] || sha256sum /etc/hosts
 		while IFS= read -r path; do
 			if [ -d "$path" ]; then
-				for file in "$path"/*; do [ ! -f "$file" ] || md5sum "$file"; done
-			elif [ -r "$path" ]; then md5sum "$path"; fi
+				for file in "$path"/*; do [ ! -f "$file" ] || sha256sum "$file"; done
+			elif [ -r "$path" ]; then sha256sum "$path"; fi
 		done <<EOF
 $(sed -n -e 's/^addn-hosts=//p' -e 's/^hostsdir=//p' "$ZGZ_RUN/resolver.conf")
 EOF
-	} | md5sum | cut -d' ' -f1
+	} | sha256sum | cut -d' ' -f1
 }
 
 cmd_watch() {
