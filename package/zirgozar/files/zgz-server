@@ -168,8 +168,8 @@ config_is_current() {
 # Preserve only a single compatible direct WireGuard listener. An old
 # password listener, multiple listeners, or a routing change needs a planned
 # cutover. Never copy the legacy client private key into the new server.
-migrate_single_wireguard() {
-	local section="$1" address peer_ip port private public peer_key enabled lan endpoint
+migrate_single_wireguard() (
+	section="$1"
 	[ "$(s_get "$section" protocol)" = wireguard ] || return 1
 	case "$(s_get "$section" outbound)" in ''|_direct) : ;; *) return 1 ;; esac
 	[ "$(s_get "$section" bind_local)" != 1 ] || return 1
@@ -208,13 +208,13 @@ migrate_single_wireguard() {
 		uci -q set "$CONF.global.enable=$enabled" &&
 		uci -q commit "$CONF" || return 2
 	return 0
-}
+)
 
-remove_legacy_settings() {
-	local section sections schema rc
+remove_legacy_settings() (
 	[ "$(uci -q get "$CONF.global")" = global ] || return 0
 	schema="$(s_get global schema)"
-	sections="$(uci -q show "$CONF" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p")"
+	contents="$(uci -q show "$CONF")" || return 1
+	sections="$(printf '%s\n' "$contents" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p")"
 	if [ "$schema" = wireguard ] && [ -z "$sections" ]; then return 0; fi
 	if [ "$schema" != wireguard ]; then
 		case "$sections" in
@@ -234,7 +234,7 @@ remove_legacy_settings() {
 			uci -q set "$CONF.global.schema=wireguard" || return 1
 	fi
 	uci -q commit "$CONF"
-}
+)
 
 case "$1" in
 	config) config_singbox ;;
