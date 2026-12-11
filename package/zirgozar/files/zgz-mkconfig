@@ -410,8 +410,11 @@ acl_record() {
 }
 
 acl_outbound() {
+	local row
 	warp_in_use "$1" && return 1
-	{ if [ "$#" -gt 1 ]; then printf '%s\n' "$2"; else acl_record "$1"; fi; } | warp_natives |
+	if [ "$#" -gt 1 ]; then row="$2"; else row="$(acl_record "$1")" || return 1; fi
+	[ -n "$row" ] && legacy_row_allowed "$row" || return 1
+	printf '%s\n' "$row" | warp_natives |
 		awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 		decorate | cut -f6-
 }
@@ -778,12 +781,12 @@ add_shunt() {
 # own outbound is made with the others that dial through something, from the
 # dialer tag.
 shunt_outbound() {
+	local row
 	if [ -n "$2" ] && [ "$2" != "$1" ] && uci -q get "zirgozar.$2.link" >/dev/null 2>&1; then
 		warp_in_use "$1" && return 1
-		case "$1" in
-			sub:*) "$ZGZ_LIB/zgz-nodes" resolve "$1" 2>/dev/null | head -1 ;;
-			*) node_records "$1" 1 2>/dev/null | head -1 ;;
-		esac | warp_natives |
+		row="$(acl_record "$1")" || return 1
+		[ -n "$row" ] && legacy_row_allowed "$row" || return 1
+		printf '%s\n' "$row" | warp_natives |
 			awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 			decorate "chain-$2" | cut -f6-
 		return 0

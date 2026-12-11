@@ -3745,17 +3745,71 @@ BEGIN {
 }
 
 
-# Identify transports and authentication methods that require explicit approval.
-function legacy_reason(doc,   p) {
+function weak_shadowsocks_method(method) {
+	return tolower(method) ~ /^(rc4(-md5)?|des(-cfb)?|bf-cfb|table|none|plain)$/
+}
+
+# Inspect a parsed node and the supported nested forms of a core profile.
+function legacy_reason(doc, depth,   kind,p,n,i,value,reason,keys,items,settings,servers) {
+	doc = jtrim(doc)
+	kind = substr(doc,1,1)
+	if (kind != "{" && kind != "[") return ""
+	if (depth > 16) return "Nested configuration exceeds the security inspection limit."
+	if (kind == "[") {
+		n = jsplit(doc,items)
+		for (i=1;i<=n;i++) {
+			reason = legacy_reason(items[i],depth+1)
+			if (reason != "") return reason
+		}
+		return ""
+	}
 	p = tolower(jstr(doc,"type"))
+	if (p == "vmess" || tolower(jstr(doc,"protocol")) == "vmess")
+		return "VMess uses MD5-based key derivation even with AEAD."
+	if ((p == "ssrust" || p == "ssplugin" || p == "shadowsocks") &&
+	    weak_shadowsocks_method(jstr(doc,"method")))
+		return "Shadowsocks requests a broken cipher or unencrypted mode."
+	if (tolower(jstr(doc,"protocol")) == "shadowsocks") {
+		settings = jraw(doc,"settings")
+		if (weak_shadowsocks_method(jstr(settings,"method")))
+			return "Shadowsocks requests a broken cipher or unencrypted mode."
+		n = jsplit(jraw(settings,"servers"),servers)
+		for (i=1;i<=n;i++)
+			if (weak_shadowsocks_method(jstr(servers[i],"method")))
+				return "Shadowsocks requests a broken cipher or unencrypted mode."
+	}
+	n = split("insecure allowInsecure allow_insecure skip-cert-verify skip_cert_verify insecure_skip_verify",keys," ")
+	for (i=1;i<=n;i++) {
+		value = tolower(junq(jraw(doc,keys[i])))
+		if (value ~ /^(true|1|yes|on)$/) return "TLS certificate verification is disabled."
+	}
+	n = split("minVersion min_version maxVersion max_version",keys," ")
+	for (i=1;i<=n;i++) {
+		value = tolower(junq(jraw(doc,keys[i])))
+		if (value ~ /^(tlsv?)?1[.]?[01]$/) return "The profile permits obsolete TLS 1.0 or 1.1."
+	}
 	if (p == "pptp") return "PPTP uses obsolete authentication and encryption."
 	if (p == "sstp") return "SSTP currently tolerates invalid server certificates."
 	if (p == "ssr") return "ShadowsocksR can use legacy ciphers and authentication."
 	if (p == "ikev2" && jstr(doc, "psk") == "" && jstr(doc, "username") != "")
 		return "IKEv2 password authentication can use EAP-MSCHAPv2 and MD4."
 	if (p == "l2tp" && jraw(doc,"ipsec") != "true") return "L2TP without IPsec does not encrypt the tunnel."
-	if (p != "openvpn") return ""
-	return ovpn_policy(ovpn_filtered(b64(jstr(doc,"profile")), jstr(doc,"username") != "", 0), 0)
+	if (p == "ikev2" || p == "l2tp") {
+		value = jstr(doc,"psk")
+		if (value != "" && length(value) < 14) return "The IPsec pre-shared key is shorter than 14 bytes."
+	}
+	if (p == "xray-profile")
+		return "This full Xray profile supplies its own cryptographic settings."
+	if (p == "openvpn")
+		return ovpn_policy(ovpn_filtered(b64(jstr(doc,"profile")), jstr(doc,"username") != "", 0), 0)
+	n = split("inbounds outbounds endpoints proxies nodes native sbNative profile config streamSettings tlsSettings tls tls_options echOutbound settings transport",keys," ")
+	for (i=1;i<=n;i++) {
+		value = jraw(doc,keys[i])
+		if (substr(value,1,1) == "\"") value = junq(value)
+		reason = legacy_reason(value,depth+1)
+		if (reason != "") return reason
+	}
+	return ""
 }
 
 # Keep the consent check and generated TLS defaults on the same option scan.

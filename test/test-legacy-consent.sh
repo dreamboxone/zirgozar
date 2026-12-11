@@ -38,7 +38,7 @@ for config in 'cipher BF-CBC' 'auth MD5' 'tls-version-min 1.0' 'data-ciphers AES
 done
 payload="$(printf 'client\nremote 192.0.2.1 1194\ndata-ciphers AES-256-GCM\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 legacy_allowed "$payload" && ok 'normal modern OpenVPN profile allowed' || bad 'modern profile blocked'
-payload="$(printf 'l2tp+ipsec://u:p@192.0.2.1?psk=fixture\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+payload="$(printf 'l2tp+ipsec://u:p@192.0.2.1?psk=test-only-shared-key\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 legacy_allowed "$payload" && ok 'L2TP with IPsec unaffected by this policy' || bad 'IPsec blocked'
 payload="$(printf 'ikev2://192.0.2.1?psk=test-only-shared-key\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 [ -n "$payload" ] && legacy_allowed "$payload" && ok 'IKEv2 PSK does not use password authentication' || bad 'IKEv2 PSK blocked'
@@ -52,4 +52,30 @@ else
  bad 'direct IKEv2 startup did not reject missing consent'
 fi
 check "$(printf '%s\n' "$payload" | "$ZGZ_LIB/zgz-ikev2" test url 2>/dev/null)" -2 'direct IKEv2 test rejects missing consent'
+for payload in \
+	'{"protocol":"vmess"}' \
+	'{"type":"xray-profile","config":{"outbounds":[{"protocol":"vmess"}]}}' \
+	'{"protocol":"trojan","streamSettings":{"tlsSettings":{"minVersion":"1.0"}}}' \
+	'{"type":"tuic","native":{"tls":{"insecure":true}}}' \
+	'{"protocol":"shadowsocks","settings":{"servers":[{"method":"rc4-md5"}]}}' \
+	'{"type":"ssrust","method":"none"}' \
+	'{"type":"ikev2","psk":"short-key"}' \
+	'{"type":"l2tp","ipsec":true,"psk":"short-key"}'; do
+	if legacy_allowed "$payload"; then bad 'legacy crypto allowed by default'; else ok 'legacy crypto needs approval'; fi
+	reason="$(legacy_reason "$payload")"
+	digest="$(legacy_digest "$reason" "$payload")"
+	legacy_approve "$payload" "$digest" 1 && legacy_allowed "$payload" && ok 'compatibility approval works' || bad 'approval failed'
+	rig_set block_legacy_crypto 1
+	if legacy_allowed "$payload"; then bad 'strict setting accepted prior approval'; else ok 'strict setting overrides approval'; fi
+	rig_set block_legacy_crypto 0
+done
+legacy_allowed '{"protocol":"trojan","streamSettings":{"tlsSettings":{"minVersion":"1.2","allowInsecure":false}}}' &&
+	ok 'normal TLS allowed' || bad 'normal TLS blocked'
+vmess="$(printf '%s' 'auto:11111111-2222-3333-4444-555555555555@192.0.2.3:443' | base64 | tr -d '\n')"
+rig_set pre.link "vmess://$vmess?tls=1"
+payload="$(node_records pre 1 | cut -f6-)"
+[ -n "$payload" ] || { bad 'VMess fixture failed to parse'; rig_report; exit 1; }
+if chain_outbound pre >/dev/null; then bad 'VMess pre-proxy bypassed consent'; else ok 'VMess pre-proxy needs approval'; fi
+legacy_approve "$payload" "$(legacy_digest "$(legacy_reason "$payload")" "$payload")" 1 &&
+	chain_outbound pre >/dev/null && ok 'approved VMess pre-proxy is usable' || bad 'approved VMess pre-proxy failed'
 rig_report

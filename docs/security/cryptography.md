@@ -71,6 +71,16 @@ fi
 
 [OpenSSF Passing cryptography requirements](https://www.bestpractices.dev/en/criteria/0?details=true)
 
+### Compatibility approvals in the next release
+
+- Online Amnezia account creation and renewal require enabling **Amnezia gateway compatibility** in Basic Settings. The importer can still load a native configuration or a usable cached profile while this setting is off. The compatibility exchange uses the provider's RSA PKCS#1 v1.5 and AES-CBC protocol over certificate-validated HTTPS.
+- VMess, known broken Shadowsocks cipher choices, full Xray profiles, obsolete TLS versions, and disabled certificate verification require approval for the exact configuration. This also applies to profiles used as pre-proxies, ACL targets and shunt targets. A saved primary profile is checked again on service startup.
+- An IKEv2 or L2TP/IPsec pre-shared key shorter than 14 bytes requires approval. Fourteen bytes only set a lower bound on encoded length. Use a randomly generated key with at least 112 bits of entropy. **Block legacy cryptography** disables all of these approval exceptions and online Amnezia provisioning, including previously allowed configurations.
+
+These controls cover identifiable settings in Zirgozar and its supported profile formats. Some delegated engines negotiate keys and validate peer certificates at runtime. Evidence that they enforce the required size in every default path remains necessary for `crypto_keylength`.
+
+برای دریافت یا تمدید آنلاین پروفایل Amnezia، گزینه سازگاری با درگاه Amnezia را در تنظیمات اصلی فعال کنید. پروفایل آماده یا ذخیره‌شده تا زمانی که معتبر است بدون این گزینه کار می‌کند. اتصال‌های VMess، برخی روش‌های قدیمی Shadowsocks، TLS قدیمی، پروفایل کامل Xray و کلید ازپیش‌مشترک کوتاه IPsec به تایید کانفیگ نیاز دارند. کلید IPsec را به‌صورت تصادفی با دست‌کم ۱۱۲ بیت آنتروپی بسازید. گزینه مسدودسازی رمزنگاری قدیمی استثناهای تاییدشده و دریافت آنلاین پروفایل Amnezia را غیرفعال می‌کند.
+
 ## فارسی
 
 زیرگذر برای عملیات رمزنگاری از کتابخانه‌ها و هسته‌های موجود استفاده می‌کند. سرور وایرگارد کلید خصوصی روتر و کلید عمومی هر کاربر را نگه می‌دارد. کلید خصوصی کاربر روی دستگاه خودش ساخته می‌شود و همان‌جا می‌ماند. فایل تنظیمات سرور و نسخهٔ پشتیبان آن به کلید خصوصی روتر دسترسی دارند و باید خصوصی بمانند. پروتکل‌های قدیمی کلاینت، تنظیمات غیرفعال‌سازی اعتبارسنجی گواهی و تبادل سرویس Amnezia به بررسی جداگانه نیاز دارند. برای دریافت بسته‌ها تغییر مسیر از HTTPS به HTTP در مسیرهای مشخص‌شده مسدود می‌شود. این اقدامات معادل ممیزی مستقل نیستند.

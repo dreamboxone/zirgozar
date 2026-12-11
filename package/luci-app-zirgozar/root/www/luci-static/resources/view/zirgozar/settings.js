@@ -524,6 +524,14 @@ return view.extend({
 			}).catch(function(err) { ui.addNotification(null, E('p', {}, err.message), 'error'); });
 		};
 
+		o = s.taboption('main', form.Flag, 'block_legacy_crypto', _('Block legacy cryptography'),
+			_('Block all configurations identified by the legacy crypto checks, including previously approved ones. This also blocks online Amnezia provisioning.'));
+		o.default = '0';
+
+		o = s.taboption('main', form.Flag, 'amnezia_gateway_compat', _('Amnezia gateway compatibility'),
+			_('Allow new and expired Amnezia profiles to use the provider’s RSA PKCS#1 v1.5 and AES-CBC provisioning protocol inside authenticated HTTPS.'));
+		o.default = '0';
+
 		routingCoreOption(s, data[3]);
 
 		o = s.taboption('main', form.ListValue, 'node', _('Choose node'),

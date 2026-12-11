@@ -161,6 +161,9 @@ if command -v ucode >/dev/null 2>&1; then
  rig_set custom.link '{"inbounds":[{"tag":"original","listen":"0.0.0.0","port":9999,"protocol":"socks"},{"tag":"internal","port":9998,"protocol":"http"}],"outbounds":[{"tag":"direct","protocol":"freedom"},{"tag":"blocked","protocol":"blackhole"}],"dns":{"servers":["https://1.1.1.1/dns-query"]},"routing":{"rules":[{"type":"field","inboundTag":["internal"],"outboundTag":"direct"}]}}'
  check "$(node_records custom | cut -f3)" xray-profile 'complete JSON is stored as a single Xray profile'
  if node_records custom 1 1 >/dev/null; then bad 'complete Xray profile accepted as a composite member'; else ok 'complete Xray profile is a standalone selection'; fi
+ if "$ZGZ_LIB/zgz-probe" use custom >/dev/null 2>&1; then bad 'complete Xray profile bypassed approval'; else ok 'complete Xray profile requires explicit approval'; fi
+ custom_payload="$(node_records custom 1 | cut -f6-)"
+ legacy_approve "$custom_payload" "$(legacy_digest "$(legacy_reason "$custom_payload")" "$custom_payload")" 1 || exit 1
  if "$ZGZ_LIB/zgz-probe" use custom >/dev/null 2>&1; then
   check "$(bridge_type)" xray-profile 'selected Xray profile uses the dedicated bridge'
   if ucode "$ZGZ_LIB/zgz-xray-profile" prepare 10808 255 < "$ZGZ_ETC/bridge.json" > "$WORK/custom.json"; then
