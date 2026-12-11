@@ -469,7 +469,7 @@ function reassign(b) {
 	]);
 }
 
-function toolbar(s) {
+function toolbar() {
 	var all = false;
 	return E('div', { 'class': 'mk-row', 'style': 'gap:8px;flex-wrap:wrap;margin:0 0 12px' }, [
 		/* The Add: the whole Node Config page, empty. Nothing is
@@ -858,7 +858,6 @@ return view.extend({
 		};
 		/* Add is in the row of buttons above the table, not under it. */
 		s.renderSectionAdd = function() { return E([]); };
-		var manual = s;
 		/* Edit opens the Node Config page, with every field of the
 		   link and the settings a link has no place for. A node being added
 		   is not in the file yet, so it still gets the window: a link pasted
@@ -1086,7 +1085,6 @@ return view.extend({
 			return td;
 		};
 
-		var self = this;
 
 		/* ------------------------------------------ The three */
 		s = m.section(form.NamedSection, 'config', 'zirgozar');
@@ -1196,7 +1194,7 @@ return view.extend({
 			var grid = mapEl.querySelector('#cbi-zirgozar-node');
 			var table = grid && grid.querySelector('.cbi-section-table');
 			if (table) {
-				table.parentNode.insertBefore(toolbar(manual), table);
+				table.parentNode.insertBefore(toolbar(), table);
 				var groupTabs = E('div', { 'class': 'zgz-source-tabs zgz-manual-groups', 'role': 'tablist' });
 				var activeGroup = null;
 				function filterGroup(group) {

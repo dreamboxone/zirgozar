@@ -25,12 +25,6 @@ var callSetFirewallRule = rpc.declare({
 	params: ['mac', 'action']
 });
 
-var callDeleteFirewallRule = rpc.declare({
-	object: 'luci.zirgozar_clients',
-	method: 'deleteFirewallRule',
-	params: ['mac']
-});
-
 return clientUI.view('firewall', {
 	load: function() {
 		return Promise.all([

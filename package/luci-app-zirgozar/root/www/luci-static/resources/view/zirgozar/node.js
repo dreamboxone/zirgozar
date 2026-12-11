@@ -385,8 +385,8 @@ function parseLink(link) {
 		if (c.indexOf(':') < 0) c = dec(cred);
 		var ci = c.indexOf(':');
 		f.ss_method = c.slice(0, ci); f.password = c.slice(ci + 1);
-		var pl = take('plugin'), pi = pl.indexOf(';');
-		f.ss_plugin = pi >= 0 ? pl.slice(0, pi) : pl; f.ss_plugin_opts = pi >= 0 ? pl.slice(pi + 1) : '';
+		var pl = take('plugin'), pluginSeparator = pl.indexOf(';');
+		f.ss_plugin = pluginSeparator >= 0 ? pl.slice(0, pluginSeparator) : pl; f.ss_plugin_opts = pluginSeparator >= 0 ? pl.slice(pluginSeparator + 1) : '';
 		if (f.ss_plugin == 'simple-obfs' || f.ss_plugin == 'obfs') f.ss_plugin = 'obfs-local';
 		takeTls('none');
 		takeTransport();
@@ -1250,12 +1250,12 @@ return view.extend({
 			});
 
 			var rules = uci.sections('zirgozar', 'shunt_rules');
-			var groups = {};
-			rules.forEach(function(r) { if (r.group) groups[r.group] = true; });
+			var shuntGroups = {};
+			rules.forEach(function(r) { if (r.group) shuntGroups[r.group] = true; });
 			o = s.option(form.ListValue, 'shunt_group', _('Shunt Rule Group'));
 			o.depends('_proto', '_shunt');
 			o.value('', _('default'));
-			Object.keys(groups).sort().forEach(function(g) { o.value(g); });
+			Object.keys(shuntGroups).sort().forEach(function(g) { o.value(g); });
 
 			o = s.option(form.ListValue, 'shunt_default', _('Default Node'));
 			o.depends('_proto', '_shunt');

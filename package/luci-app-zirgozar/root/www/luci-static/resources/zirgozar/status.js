@@ -319,21 +319,6 @@ function setNode(id, content) {
 		: document.createTextNode(content === '' ? '-' : String(content)));
 }
 
-/* One of the row of tiles, drawn as Makhzan's metric card, with the
-   icon given as an element so a brand mark can stand in for a line icon. */
-function tile(id, ico, colour, title, value, onclick) {
-	return E('div', {
-		'class': 'mk-metric' + (onclick ? ' mk-click' : ''),
-		'style': '--accent:' + colour,
-		'id': id,
-		'click': onclick || null
-	}, [
-		E('span', { 'class': 'mk-metric-ico' }, ico),
-		E('div', { 'class': 'mk-metric-title', 'id': id + '-t' }, title),
-		E('div', { 'class': 'mk-big', 'id': id + '-v' }, value)
-	]);
-}
-
 function coreName(n, path) {
 	n = String(n || 'xray');
 	if (n === 'xray' && /(?:^|\/)xray-patterniha$/.test(path || ''))
