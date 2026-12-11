@@ -3747,11 +3747,39 @@ BEGIN {
 
 # Identify transports and authentication methods that require explicit approval.
 function weak_shadowsocks_method(method) {
-	return tolower(method) ~ /^(rc4(-md5)?|des(-cfb)?|table|none|plain)$/
+	return tolower(method) ~ /^(rc[24](-[a-z0-9-]+)?|des(-[a-z0-9-]+)?|bf(-[a-z0-9-]+)?|blowfish(-[a-z0-9-]+)?|cast5(-[a-z0-9-]+)?|table|none|plain)$/
 }
 
-function legacy_reason(doc,   p, settings, servers, i, count) {
+# Review explicit TLS overrides before either engine receives the record.
+# This is a configuration check, not a certificate-chain or negotiated-key audit.
+function legacy_tls_reason(tls,   v, suites) {
+	v = tolower(jstr(tls, "minVersion"))
+	if (v == "") v = tolower(jstr(tls, "min_version"))
+	if (v != "" && v !~ /^1\.[23]$/) return "TLS permits an obsolete or unreviewed minimum version."
+	v = tolower(jstr(tls, "maxVersion"))
+	if (v == "") v = tolower(jstr(tls, "max_version"))
+	if (v != "" && v !~ /^1\.[23]$/) return "TLS requests an obsolete or unreviewed maximum version."
+	if (jstr(tls,"allowInsecure") ~ /^(true|1)$/ || jstr(tls,"insecure") ~ /^(true|1)$/)
+		return "TLS certificate verification is disabled."
+	suites = tolower(jstr(tls, "cipherSuites") " " jstr(tls, "cipher_suites"))
+	if (suites ~ /(^|[^a-z0-9])(rc[24]|des|3des|null|export|md5|anon|40|56)([^a-z0-9]|$)/)
+		return "TLS requests a broken or short-key cipher suite."
+	return ""
+}
+
+function legacy_reason(doc,   p, settings, servers, i, count, reason, tls) {
 	p = tolower(jstr(doc,"type"))
+	if (jstr(doc,"insecure") ~ /^(true|1)$/) return "TLS certificate verification is disabled."
+	tls = jraw(jraw(doc,"streamSettings"),"tlsSettings")
+	reason = legacy_tls_reason(tls)
+	if (reason != "") return reason
+	reason = legacy_tls_reason(jraw(doc,"tls_options"))
+	if (reason != "") return reason
+	reason = legacy_tls_reason(jraw(doc,"tls"))
+	if (reason != "") return reason
+	# Custom ECH helpers can introduce independent outbounds; their complete
+	# configuration is not covered by the generated-node TLS policy.
+	if (jstr(tls,"echOutbound") != "") return "A custom ECH outbound supplies its own cryptographic settings."
 	if ((p == "ssrust" || p == "ssplugin" || p == "shadowsocks") &&
 	    weak_shadowsocks_method(jstr(doc, "method")))
 		return "Shadowsocks requests a broken cipher or unencrypted mode."

@@ -125,7 +125,7 @@ func TestCaptchaWhenSelectingSavedLink(t *testing.T) {
 	s, key := fakeGateway(t, func(p object) (int, object) {
 		return 402, object{"http_status": 402, "captcha_id": "challenge-1", "captcha_image": "aW1hZ2U="}
 	})
-	g := gateway{client: s.Client(), key: key, endpoint: s.URL}
+	g := gateway{client: s.Client(), key: key, endpoint: s.URL, allowProviderEnvelope: true}
 	_, err := resolve(context.Background(), "amnezia://free?country=ir", t.TempDir(), false, g)
 	if err == nil || !strings.Contains(err.Error(), "Import the same link again from Configs") {
 		t.Fatalf("expected renewal instructions outside the import dialog: %v", err)
@@ -149,7 +149,7 @@ func TestCaptchaAccountAndCache(t *testing.T) {
 		m["api_config"] = object{"service_type": "amnezia-free", "public_key": object{"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
 		return 201, object{"http_status": 201, "config": vpn(m, true)}
 	})
-	g := gateway{client: s.Client(), key: key, endpoint: s.URL}
+	g := gateway{client: s.Client(), key: key, endpoint: s.URL, allowProviderEnvelope: true}
 	cache := t.TempDir()
 	challenge := filepath.Join(t.TempDir(), "challenge.json")
 	t.Setenv("ZGZ_AMNEZIA_CHALLENGE", challenge)
@@ -376,5 +376,14 @@ func TestHTTPForwardSecrecyPolicy(t *testing.T) {
 				t.Fatalf("accepted=%v, expected=%v: %v", err == nil, tc.accepted, err)
 			}
 		})
+	}
+}
+
+func TestProviderEnvelopeRequiresOptIn(t *testing.T) {
+	// No network client is configured. The check must reject before any
+	// request, key generation, or provider-specific cryptographic operation.
+	_, err := resolve(context.Background(), "amnezia://free?country=ir", t.TempDir(), false, gateway{})
+	if err == nil || !strings.Contains(err.Error(), "explicit provider-envelope approval") {
+		t.Fatalf("expected approval failure before online provisioning: %v", err)
 	}
 }

@@ -187,6 +187,7 @@ lx_url_ms() (
 
 url_ms() {
 	_payload="$1"
+	legacy_allowed "$_payload" || { echo -2; return 1; }
 
 	_waited=0
 	while ! mkdir "$DIR/.url-lock" 2>/dev/null; do

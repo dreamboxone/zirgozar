@@ -2327,6 +2327,11 @@ amnezia_resolve() {
 	fi
 	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
 	proxy="$(cfg amnezia_proxy '')"
+	# Cached or native configurations need no provider provisioning request.
+	# Opt-in is passed to the executable only when strict mode is disabled.
+	if [ "$(cfg_bool crypto_strict 0)" != 1 ] && [ "$(cfg_bool amnezia_gateway_consent 0)" = 1 ]; then
+		set -- -allow-provider-envelope "$@"
+	fi
 	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
 }
 

@@ -66,4 +66,39 @@ legacy_approve "$payload" "$digest" 1 && legacy_allowed "$payload" &&
  ok 'full profile is available after approval' || bad 'full profile approval failed'
 rig_set crypto_strict 1
 if legacy_allowed "$payload"; then bad 'strict mode honored legacy approval'; else ok 'strict mode blocks an approved full profile'; fi
+rig_set crypto_strict 0
+for payload in '{"protocol":"shadowsocks","settings":{"method":"bf-cfb"}}' \
+ '{"protocol":"shadowsocks","settings":{"method":"rc4-md5-6"}}' \
+ '{"type":"hysteria2","insecure":true}' \
+ '{"type":"anytls","tls_options":{"min_version":"1.0"}}' \
+ '{"protocol":"vless","streamSettings":{"tlsSettings":{"minVersion":"1.1"}}}' \
+ '{"protocol":"vless","streamSettings":{"tlsSettings":{"cipherSuites":"TLS_RSA_WITH_3DES_EDE_CBC_SHA"}}}' \
+ '{"protocol":"vless","streamSettings":{"tlsSettings":{"echOutbound":"{}"}}}'; do
+ if legacy_allowed "$payload"; then bad 'unsafe override passed without consent'; else ok 'unsafe override requires consent'; fi
+ digest="$(legacy_digest "$(legacy_reason "$payload")" "$payload")"
+ legacy_approve "$payload" "$digest" 1 && legacy_allowed "$payload" && ok 'exact override can be approved' || bad 'override approval failed'
+ rig_set crypto_strict 1
+ if legacy_allowed "$payload"; then bad 'strict mode accepted approved override'; else ok 'strict mode rejected override'; fi
+ rig_set crypto_strict 0
+done
+# Exercise real configuration generation and current-node measurement rather
+# than relying exclusively on the node-selection UI.
+payload='{"protocol":"shadowsocks","settings":{"address":"192.0.2.1","port":8388,"method":"rc4-md5","password":"fixture"},"streamSettings":{"network":"tcp"}}'
+printf '%s\n' "$payload" > "$ZGZ_BEST"
+if sh "$ZGZ_LIB/zgz-mkconfig" nogeo >/dev/null 2>&1; then bad 'saved outbound bypassed consent'; else ok 'saved outbound blocked at generation'; fi
+check "$("$ZGZ_LIB/zgz-test" current 2>/dev/null)" -2 'current-node measurement checks stored outbound'
+# Run the actual source functions with a synthetic native row. Their security
+# checks must occur before decoration or preparation of an outbound.
+(
+ eval "$(sed -n '/^acl_outbound() (/,/^)/p' "$ZGZ_LIB/zgz-mkconfig")"
+ eval "$(sed -n '/^shunt_outbound() (/,/^)/p' "$ZGZ_LIB/zgz-mkconfig")"
+ eval "$(sed -n '/^balancing_payload() {/,/^}/p' "$ZGZ_LIB/zgz-mkconfig")"
+ row="$(printf 'id\tname\tshadowsocks\t192.0.2.1\t8388\t%s\n' "$payload")"
+ acl_record() { printf '%s\n' "$row"; }
+ warp_in_use() { return 1; }
+ rig_set pre.link 'vless://11111111-2222-3333-4444-555555555555@192.0.2.1:443?security=tls'
+ if acl_outbound fixture "$row" >/dev/null || shunt_outbound fixture pre >/dev/null ||
+    balancing_payload 1 "$row" >/dev/null; then exit 1; fi
+) && ok 'native ACL, shunt with pre-proxy and balancing reject unapproved rows' ||
+ bad 'a composite native outbound bypassed consent'
 rig_report
