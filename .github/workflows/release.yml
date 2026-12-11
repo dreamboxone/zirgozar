@@ -805,7 +805,8 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: zirgozar-${{ matrix.openwrt_arch }}
+          name: zirgozar-packages-${{ matrix.openwrt_arch }}
+          if-no-files-found: error
           path: |
             dist/*.apk
             dist/*.ipk
@@ -829,6 +830,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
+          pattern: zirgozar-packages-*
 
       - name: Set up Go for the ARM soft-float build
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -852,8 +854,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          for dir in artifacts/zirgozar-*; do
-            arch="${dir#artifacts/zirgozar-}"
+          for dir in artifacts/zirgozar-packages-*; do
+            test -d "$dir" || { echo "::error::No package artifacts found"; exit 1; }
+            arch="${dir#artifacts/zirgozar-packages-}"
+            compgen -G "$dir/*.apk" >/dev/null && compgen -G "$dir/*.ipk" >/dev/null || {
+              echo "::error::Missing APK or IPK packages for $arch"
+              exit 1
+            }
             for f in "$dir"/*.apk; do
               base=$(basename "$f" .apk)
               case "$base" in
@@ -905,12 +912,7 @@ jobs:
 
           sh build/release-notes.sh "$tag" > notes.md
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release/* --clobber
-            gh release edit   "$tag" --title "$tag" --notes-file notes.md
-          else
-            gh release create "$tag" release/* \
-              --target "$GITHUB_SHA" \
-              --title "$tag" \
-              --notes-file notes.md
-          fi
+          gh release create "$tag" release/* \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes-file notes.md
