@@ -25,7 +25,6 @@ CORES="$ZGZ_LIB/zgz-cores"
 DEPS="$ZGZ_LIB/zgz-deps"
 STATS="$ZGZ_LIB/zgz-stats"
 TEST="$ZGZ_LIB/zgz-test"
-RULES="$ZGZ_LIB/zgz-rules"
 ROUTER="$ZGZ_LIB/zgz-router"
 
 JOB="$ZGZ_RUN/job"

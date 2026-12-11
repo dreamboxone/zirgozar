@@ -1222,8 +1222,10 @@ chain_outs="$(printf '%s\n' "$chain_outs" | awk 'NF { printf "%s%s,\n", "    ", 
 # ---------------------------------------------------------------------- DNS
 
 # The DNS tab, option for option.
-set -- $(direct_dns)
-dd_proto="$1"; dd_addr="$2"; dd_port="$3"
+dd_record="$(direct_dns_record)" || config_error 'Invalid Direct DNS address or port.'
+IFS=' ' read -r dd_proto dd_addr dd_port <<EOF
+$dd_record
+EOF
 direct_qs="$(cfg direct_dns_query_strategy UseIP)"
 # Accept literal IPv4/IPv6 only, with no zone, prefix or hostname.
 dns_ip_literal() {
@@ -1376,8 +1378,8 @@ if [ -s "$ZGZ_ETC/bridge.json" ]; then
 		awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
 	[ -n "$_ovn" ] && node_names="${node_names:+$node_names,}$_ovn"
 fi
-node_dns_server() {
-	local endpoint="$1" per_node="${2:-0}" scheme=udp authority host port= tail= uri
+node_dns_server() (
+	endpoint="$1"; per_node="${2:-0}"; scheme=udp; port=''
 	case "$endpoint" in
 		udp://*|tcp://*|https://*) scheme="${endpoint%%://*}"; endpoint="${endpoint#*://}" ;;
 		*://*)
@@ -1413,7 +1415,7 @@ node_dns_server() {
 		case "$host" in *:*) uri="[$host]" ;; esac
 		printf '"address":"%s"' "$(json_escape "$scheme://$uri${port:+:$port}$tail")"
 	fi
-}
+)
 
 # The nodes' own names go to the direct resolver - or to the one the DNS tab
 # names for them, every node's, a subscription's included, straight out.
@@ -1431,7 +1433,9 @@ for country in $route_countries; do
 done
 
 if [ "$dd_proto" = "tcp" ]; then
-	direct_server="\"address\":\"tcp://$dd_addr:$dd_port\""
+	_tcp_host="$dd_addr"
+	case "$_tcp_host" in *:*) _tcp_host="[$_tcp_host]" ;; esac
+	direct_server="\"address\":\"tcp://$_tcp_host:$dd_port\""
 elif [ "$(cfg direct_dns_protocol '')" = udp ] && [ "$(cfg_bool direct_dns_native_udp 0)" = 1 ]; then
 	# The core's local UDP socket does not carry Zirgozar's bypass mark.
 	[ "$dd_port" -eq 53 ] 2>/dev/null || config_error 'Xray local UDP DNS requires port 53.'

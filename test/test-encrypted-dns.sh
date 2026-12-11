@@ -11,6 +11,40 @@ cat >> "$RIG/lib/zgz-common.sh" <<'STUB'
 resolve_direct() { echo unexpected >> "$ZGZ_RUN/direct.calls"; echo 9.9.9.9; }
 STUB
 make_config() { sh "$RIG/lib/zgz-mkconfig" > "$RIG/work/config.json" 2> "$RIG/work/error"; }
+# Exercise the shipped DNS tuple reader, including glob characters that
+# would match real files if the tuple were expanded as unquoted arguments.
+(
+ . "$RIG/lib/zgz-common.sh"
+ direct_dns() { printf '%s\n' "$fixture"; }
+ cd "$RIG/work" || exit 1
+ touch 192.0.2.53
+ for fixture in 'udp 192.0.2.53 53' 'tcp 2001:db8::53 5353' 'udp dns.example 53'; do
+  [ "$(direct_dns_record)" = "$fixture" ] || exit 1
+ done
+ fixture='tcp [2001:db8::53] 00053'
+ [ "$(direct_dns_record)" = 'tcp 2001:db8::53 53' ] || exit 1
+ for fixture in 'udp 192.0.2.* 53' 'udp 192.0.2.53 53 extra' 'udp a"b 53' \
+     'udp 192.0.2.53 0' 'udp 192.0.2.53 65536' 'udp 192.0.2.53 9999999999999999999' \
+     'tls 192.0.2.53 53' 'udp 192.0.2.53 53
+extra'; do
+  if direct_dns_record >/dev/null 2>&1; then exit 1; fi
+ done
+) && ok 'Direct DNS tuple treats input literally and validates ports' ||
+ bad 'Direct DNS tuple accepted malformed data'
+rig_set direct_dns_protocol udp
+for endpoint in '192.0.2.*' 'a"b' '192.0.2.53#65536' '192.0.2.53#0'; do
+ rig_set direct_dns "$endpoint"
+ if make_config; then bad "malformed Direct DNS accepted: $endpoint"
+ elif grep -q 'Invalid Direct DNS address or port' "$RIG/work/error"; then ok 'malformed Direct DNS rejected'
+ else bad "unexpected Direct DNS error: $(cat "$RIG/work/error")"; fi
+done
+rig_set direct_dns '192.0.2.53#00053'
+if make_config; then
+ python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$RIG/work/config.json" &&
+  ok 'Direct DNS leading zero port produces valid JSON' || bad 'Direct DNS generated invalid JSON'
+else bad "valid Direct DNS rejected: $(cat "$RIG/work/error")"; fi
+rig_set direct_dns_protocol ''
+rig_set direct_dns ''
 rig_set remote_dns_protocol doh
 for endpoint in 'https://dns.example.net/dns-query' 'https://dns.example.net/dns-query,999.1.1.1' 'https://dns.example.net/dns-query,1.1.1.1/24' 'https://dns.example.net/dns-query,1.1.1.1,8.8.8.8' 'http://1.1.1.1/dns-query'; do
  rig_set remote_dns_doh "$endpoint"
