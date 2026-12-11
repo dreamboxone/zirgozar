@@ -39,16 +39,17 @@ ZGZ_LEGACY_RUN="${ZGZ_LEGACY_RUN:-$ZGZ_RUN/legacy-consent}"
 export ZGZ_LEGACY_ETC ZGZ_LEGACY_RUN
 
 legacy_reason() {
-	printf '%s\n' "$1" | LC_ALL=C awk -v LEGACY_CHECK=1 -f "$ZGZ_LIB/zgz-parse"
+	printf '%s\n' "$1" | LC_ALL=C awk -v LEGACY_CHECK=1 -v STRICT_CRYPTO="${2:-0}" -f "$ZGZ_LIB/zgz-parse"
 }
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
 legacy_allowed() {
-	local reason digest
-	reason="$(legacy_reason "$1")" || return 1
+	local reason digest strict
+	strict="$(cfg_bool crypto_strict 0)"
+	reason="$(legacy_reason "$1" "$strict")" || return 1
 	[ -n "$reason" ] || return 0
-	[ "$(cfg_bool crypto_strict 0)" != 1 ] || return 1
+	[ "$strict" != 1 ] || return 1
 	digest="$(legacy_digest "$reason" "$1")" || return 1
 	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
 		return 0
@@ -57,7 +58,11 @@ legacy_allowed() {
 }
 legacy_require() {
 	legacy_allowed "$1" && return 0
-	say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	if [ "$(cfg_bool crypto_strict 0)" = 1 ]; then
+		say_message 'Strict cryptographic policy permits only reviewed native WireGuard configurations.'
+	else
+		say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	fi
 	return 2
 }
 legacy_approve() (

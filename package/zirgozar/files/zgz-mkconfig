@@ -72,7 +72,10 @@ if [ "$(cfg_bool dns_skip_hosts_when_fake 0)" = 1 ]; then
 fi
 
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
-legacy_require "$(cat "$BEST")" || config_error "Selected outbound requires security approval."
+if [ "$(cfg_bool crypto_strict 0)" = 1 ] && [ -s "$ZGZ_ETC/bridge.json" ]; then
+	config_error "Strict cryptographic policy does not permit helper tunnels."
+fi
+legacy_require "$(cat "$BEST")" || config_error "Selected outbound rejected by the security policy."
 best_payload="$(LC_ALL=C awk -v STORED_OUTBOUND=1 -f "$ZGZ_LIB/zgz-parse" "$BEST")" ||
 	config_error "The selected node does not contain a readable outbound."
 

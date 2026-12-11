@@ -126,4 +126,35 @@ for payload in \
  '{"protocol":"vless","streamSettings":{"tlsSettings":{"curvePreferences":["X25519","P-256"],"cipherSuites":"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384"}}}'; do
  legacy_allowed "$payload" && ok 'known key size or AEAD override remains available' || bad 'known key size or AEAD override rejected'
 done
+# Strict mode is intentionally narrower than compatibility mode. It is
+# opt-in and does not erase the user's stored profiles or remembered choices.
+key='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='
+valid="{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$key\",\"peers\":[{\"publicKey\":\"$key\"}]}}"
+rig_set crypto_strict 1
+legacy_allowed "$valid" && ok 'strict native WireGuard remains usable' || bad 'strict mode blocked a reviewed WireGuard record'
+for payload in \
+ '{"protocol":"vless","settings":{},"streamSettings":{"security":"tls"}}' \
+ '{"type":"ikev2","psk":"fixture"}' \
+ '{"type":"openvpn"}' \
+ '{"type":"amneziawg"}' \
+ '{"type":"ssh"}' \
+ '{"type":"balancing"}' \
+ '{"protocol":"socks","settings":{"address":"127.0.0.1","port":10808}}' \
+ "{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$key\",\"peers\":[{\"publicKey\":\"$key\"},{\"publicKey\":\"YWJj\"}]}}" \
+ "{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$key\",\"secretKey\":\"YWJj\",\"peers\":[{\"publicKey\":\"$key\"}]}}" \
+ "{\"protocol\":\"wireguard\",\"protocol\":\"vless\",\"settings\":{\"secretKey\":\"$key\",\"peers\":[{\"publicKey\":\"$key\"}]}}" \
+ "{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$key\",\"peers\":[{\"publicKey\":\"$key\",\"preSharedKey\":\"YWJj\"}]}}" \
+ "{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$key\",\"peers\":[{\"publicKey\":\"$key\"}]},\"streamSettings\":{\"security\":\"tls\"}}"; do
+ if legacy_allowed "$payload"; then bad 'strict mode accepted unreviewed transport, field or key'; else ok 'strict mode rejects unreviewed transport, field or key'; fi
+done
+# A stored helper must not be used by generation or current-node measurement
+# even if the primary record is a valid WireGuard outbound.
+printf '%s\n' "$valid" > "$ZGZ_BEST"
+printf '%s\n' '{"type":"ssh"}' > "$ZGZ_ETC/bridge.json"
+if sh "$ZGZ_LIB/zgz-mkconfig" nogeo >/dev/null 2>&1; then bad 'strict generation accepted a stored helper'; else ok 'strict generation rejects a stored helper'; fi
+check "$("$ZGZ_LIB/zgz-test" current 2>/dev/null)" -2 'strict measurement rejects a stored helper'
+rm -f "$ZGZ_ETC/bridge.json"
+rig_set crypto_strict 0
+legacy_allowed '{"protocol":"vless","settings":{},"streamSettings":{"security":"tls"}}' &&
+ ok 'compatibility mode remains unchanged' || bad 'compatibility mode blocked a normal TLS record'
 rig_report

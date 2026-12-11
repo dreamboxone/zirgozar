@@ -396,6 +396,10 @@ do_url() {
 # redirected into it, nothing gets through, and every quarter of an hour the
 # healer looked at it and said all was well.
 cmd_current() {
+	if [ "$(cfg_bool crypto_strict 0)" = 1 ] && [ -s "$ZGZ_ETC/bridge.json" ]; then
+		echo -2
+		return 1
+	fi
 	if [ ! -s "$ZGZ_BEST" ]; then
 		echo 0
 		return 1

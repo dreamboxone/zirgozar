@@ -513,7 +513,7 @@ return view.extend({
 		};
 
 		o = s.taboption('main', form.Flag, 'crypto_strict', _('Strict cryptographic compatibility policy'),
-			_('Reject configurations covered by the legacy security policy even when previously approved.'));
+			_('Allow only reviewed native WireGuard tunnel configurations. Other tunnel types and custom options are blocked while strict mode is enabled; saved profiles are retained.'));
 		o.default = '0';
 		o.rmempty = false;
 
