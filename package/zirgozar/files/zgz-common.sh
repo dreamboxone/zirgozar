@@ -65,15 +65,14 @@ legacy_require() {
 	return 2
 }
 
-saved_legacy_allowed() {
-	local path payload
+saved_legacy_allowed() (
 	for path in "$ZGZ_BEST" "$ZGZ_ETC/bridge.json"; do
 		[ -s "$path" ] || continue
 		payload="$(cat "$path")" || return 1
 		legacy_require "$payload" || return 2
 	done
 	return 0
-}
+)
 
 legacy_approve() (
 	umask 077

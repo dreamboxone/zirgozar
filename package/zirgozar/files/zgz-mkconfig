@@ -409,15 +409,14 @@ acl_record() {
 	esac
 }
 
-acl_outbound() {
-	local row
+acl_outbound() (
 	warp_in_use "$1" && return 1
 	if [ "$#" -gt 1 ]; then row="$2"; else row="$(acl_record "$1")" || return 1; fi
 	[ -n "$row" ] && legacy_row_allowed "$row" || return 1
 	printf '%s\n' "$row" | warp_natives |
 		awk -F'\t' '$6 ~ /"protocol"/ { print; found = 1; exit } END { exit found ? 0 : 1 }' |
 		decorate | cut -f6-
-}
+)
 
 acl_one() {
 	local enabled iface sources mode node macs ips sets port out row
@@ -780,8 +779,7 @@ add_shunt() {
 # its own keeps it: one layer of pre-proxy. The pre-proxy's
 # own outbound is made with the others that dial through something, from the
 # dialer tag.
-shunt_outbound() {
-	local row
+shunt_outbound() (
 	if [ -n "$2" ] && [ "$2" != "$1" ] && uci -q get "zirgozar.$2.link" >/dev/null 2>&1; then
 		warp_in_use "$1" && return 1
 		row="$(acl_record "$1")" || return 1
@@ -792,7 +790,7 @@ shunt_outbound() {
 		return 0
 	fi
 	acl_outbound "$1"
-}
+)
 
 # Where a choice goes, as an outbound tag in SHUNT_TAG. A node - added by hand,
 # or a subscription's, found again in its list - is built as its own outbound
