@@ -407,7 +407,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 账户卡显示免费/WARP+ 和剩余流量。每个配置的账户保存在 `/etc/zirgozar/warp/<section>`，重启不重新注册。**Register** 按路由器当前网络路径注册；若已有连接并开 Localhost Proxy，可经其访问注册 API。**New account** 替换现有账户。连接和 URL Test 可需约一分钟，服务等待两分钟；不参加自动排名，Ping/TCPing 无意义。
 
-普通 WARP 注册后可作为前置、落地、分流、设备规则、SOCKS 或服务端出口，由 Xray WireGuard 承载；WARP in WARP 和 Psiphon 仅作为主隧道。当前 WARP 主节点在分流/ACL 中复用现有隧道，不重复建立账户会话。普通 WireGuard 编辑页的 **Carry with warp-plus** 可让握手前加噪声；作为前置/落地时仍由 Xray 承载。
+普通 WARP 注册后可作为前置、落地、分流、设备规则、SOCKS，由 Xray WireGuard 承载；WARP in WARP 和 Psiphon 仅作为主隧道。当前 WARP 主节点在分流/ACL 中复用现有隧道，不重复建立账户会话。普通 WireGuard 编辑页的 **Carry with warp-plus** 可让握手前加噪声；作为前置/落地时仍由 Xray 承载。
 
 **WARP over MASQUE** 使用 [Vwarp](https://github.com/voidr3aper-anon/Vwarp)，链接 `mode=masque`，HTTP/3 默认端点 `162.159.198.1:443`，单独地址默认 443；账户独立，Register 可经当前隧道注册。WARP 的 `noize` 有 off/minimal/light/medium/heavy/stealth/gfw/firewall；非 off 交给 Vwarp，MASQUE 未指定时用 medium。更重不保证更快或一定可用。
 
@@ -553,23 +553,11 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 ### 🖥️ 4.10 Server-Side：服务端
 
-路由器可供外部设备接入，访问家庭网络、使用隧道或作中继。独立服务 `/etc/init.d/zirgozar-server`、配置 `/etc/config/zirgozar_server`，保存不重启客户端隧道，客户端关闭时也可运行。
+其他设备可以通过 WireGuard 连接到路由器。服务端需要 sing-box，独立于客户端隧道运行。
 
-| 字段 / 键 | 作用 |
-|---|---|
-| Enable / `global.enable` | 服务端总开关。 |
-| Protocol / `protocol` | Xray：VLESS/VMess/Trojan/Shadowsocks/SOCKS/HTTP；sing-box：Hysteria2/TUIC，需先安装。 |
-| Port / Bind Local | `port` / `bind_local`；非仅本机监听时运行期间开防火墙端口。 |
-| ID / Password / `uuid` | 每用户身份。 |
-| Security / `security` | 无、TLS（路由器证书/密钥文件）、REALITY；Generate 生成 REALITY 密钥，无需证书域名。 |
-| Transport / `transport` | RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP、XDRIVE（VLESS）、mKCP。 |
-| XDRIVE | `xdrive_settings`、`vless_decryption`、`vless_encryption`；分享仅含客户端 encryption。 |
-| Source filters | `filter_allowed`、`filter_blocked`，IP/CIDR；拒绝优先，非空允许表排除其余来源；仅 Xray，需 26.10.21+。 |
-| Outbound / `outbound` | 直连、当前隧道、SOCKS 或手动配置。 |
-| Accept LAN Access / `accept_lan` | 关闭时拒绝家庭网络及路由器私有地址。 |
-| Share address / `link_address` | 公网 IP/域名，空为打开页面的地址。 |
+生成路由器密钥对，填写隧道子网和公网端点。每台客户端在本机生成密钥对，在路由器上只登记客户端公钥和一个未使用的隧道 IPv4 地址。从对应行复制客户端配置，在客户端填写私钥，再启用服务端并保存。
 
-每行可显示链接和二维码，供 v2rayNG/NekoBox 等使用。外部接入需要公网可达地址或上级调制解调器端口转发。
+默认端口为 UDP 51820。外网接入需要可达地址或上级设备的 UDP 端口转发。默认禁止访问私有网络。
 
 ### 👥 4.11 用户管理
 

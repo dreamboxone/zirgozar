@@ -59,6 +59,7 @@ echo "== upgrading preserves saved DNS, server and client settings"
 			printf 'saved %s\n' "$config" > "$root/etc/config/$config"
 			cp "$root/etc/config/$config" "$root/$config.expected"
 		done
+		chmod 0644 "$root/etc/config/zirgozar_server"
 		sh "$root/save.sh" || exit 1
 		for config in zirgozar zirgozar_server zirgozar_clients; do
 			printf 'package default\n' > "$root/etc/config/$config"
@@ -67,6 +68,7 @@ echo "== upgrading preserves saved DNS, server and client settings"
 		for config in zirgozar zirgozar_server zirgozar_clients; do
 			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
 		done
+		[ "$(stat -c %a "$root/etc/config/zirgozar_server")" = 600 ] || exit 1
 		[ ! -e "$root/etc/zirgozar/.config-before-upgrade.tar" ] || exit 1
 	done
 ) && ok "both package hooks preserve installed configuration files" ||

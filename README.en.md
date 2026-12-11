@@ -609,7 +609,7 @@ settings.
 
 Connecting can take up to a minute (the scan, and for Psiphon finding a server), and the service waits two. Like OpenVPN it is chosen by hand: the automatic ranking does not measure it. Its **URL Test** runs a warp-plus of its own for the test and takes up to a minute; Ping and TCPing mean nothing for it.
 
-Plain WARP, once it has an account, also works where Xray has to hold the config itself: as a **Preproxy Node** or a **Landing Node** (vless and then out through WARP, for a site that refuses datacenter addresses), in a **shunt rule**, on **Access Control**, for a **SOCKS port** and as a **Server-Side** way out. There the same account is built as Xray's own WireGuard outbound, sent to the config's endpoint or `162.159.192.1:2408`. WARP in WARP and Psiphon are things only warp-plus does, and run only as the tunnel's own config. A WARP config that is the tunnel's config right now goes the tunnel's way in shunt rules and Access Control, rather than as a second session on the same account.
+Plain WARP, once it has an account, also works where Xray has to hold the config itself: as a **Preproxy Node** or a **Landing Node** (vless and then out through WARP, for a site that refuses datacenter addresses), in a **shunt rule**, on **Access Control**, and for a **SOCKS port**. There the same account is built as Xray's own WireGuard outbound, sent to the config's endpoint or `162.159.192.1:2408`. WARP in WARP and Psiphon are things only warp-plus does, and run only as the tunnel's own config. A WARP config that is the tunnel's config right now goes the tunnel's way in shunt rules and Access Control, rather than as a second session on the same account.
 
 **Carry with warp-plus.** The edit page of a plain WireGuard config (not AmneziaWG) has a tick box of that name. warp-plus sends junk ahead of every handshake, which gets WireGuard past a filter that drops it on sight. Ticked, the config runs the way WARP does; as a pre-proxy or a landing node Xray still carries it.
 
@@ -912,30 +912,13 @@ seconds. In Persian mode, recognised messages are translated for display; the or
 
 ### 🖥️ 4.10 Server-Side
 
-The Server-Side: the router becomes a proxy server, and a phone or
-laptop away from home connects to it - to reach the home network, to use the
-router's tunnel from anywhere, or as a relay. It has a service and a settings
-file of its own (`/etc/init.d/zirgozar-server`, `/etc/config/zirgozar_server`),
-so saving a server never restarts the tunnel, and the servers run whether or
-not the tunnel does.
+This page lets other devices connect to the router over WireGuard. The server requires sing-box and runs independently of the client tunnel.
 
-| Option | In the file | What it does |
-|---|---|---|
-| **Enable** | `global.enable` | The switch for all the servers |
-| **Protocol** | `protocol` | VLESS, VMess, Trojan, Shadowsocks, Socks and HTTP through Xray; Hysteria2 and TUIC through sing-box, which has to be installed on App Update |
-| **Listen Port** / **Bind Local** | `port` / `bind_local` | Each server's port is opened in the firewall while it runs, unless it listens on the router only |
-| **ID / Password** | `uuid` | One per user |
-| **Security** | `security` | None, TLS (certificate and key as files on the router) or REALITY. REALITY needs no certificate and no domain; **Generate** makes its key pair |
-| **Transport** | `transport` | RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP, XDRIVE (VLESS), mKCP |
-| **XDRIVE settings** | `xdrive_settings`, `vless_decryption`, `vless_encryption` | Storage settings and the matching VLESS key pair. Only encryption is included in the share link |
-| **Allowed / blocked source IPs** | `filter_allowed`, `filter_blocked` | Finalmask filters incoming TCP and UDP by IP or CIDR. A nonempty allowlist rejects other sources; the blocklist takes precedence. Empty lists leave filtering off. Xray servers only; requires Xray 26.10.21 or newer |
-| **Outbound** | `outbound` | Where the traffic of whoever connects leaves from: directly, through the Zirgozar tunnel, through a SOCKS server, or through one of the configs added by hand |
-| **Accept LAN Access** | `accept_lan` | Off, the private ranges - the home network and the router itself - are refused |
-| **Address in the share link** | `link_address` | The router's public address or domain for the link; empty is the address the page was opened at |
+1. Generate the router key pair. Set the private tunnel subnet and the public endpoint address.
+2. Generate a WireGuard key pair on each client. Add the client's public key and an unused IPv4 address in the tunnel subnet under **Users Manager**. Keep the client's private key on that device.
+3. Copy the client configuration from the peer's row and fill in the private key on the client. Enable the server and select **Save & Apply**.
 
-**Share link** beside each server shows its link and QR code, ready for
-v2rayNG, NekoBox and the like. To connect from outside, the router has to be
-reachable from the internet: a public IP, or a port forward on the modem.
+The default port is UDP 51820. Internet clients need a reachable router address or UDP port forwarding on the upstream modem. Access to private networks is blocked by default.
 
 ### 👥 4.11 User Management
 

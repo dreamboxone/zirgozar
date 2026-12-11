@@ -109,6 +109,7 @@ jobs:
       - name: Test security hardening
         run: |
           python3 test/test-crypto-hardening.py
+          python3 test/test-server-wireguard.py
           RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
           node test/test-wifi-mac-validation.js
 
@@ -132,7 +133,7 @@ jobs:
           node test/test-node-labels.js
           node test/test-nodes-ui.js
 
-      - name: Check XDRIVE and inbound source filters
+      - name: Check XDRIVE client routing
         env:
           XRAY_VERSION: ${{ steps.xray-version.outputs.version }}
         run: |
@@ -172,6 +173,17 @@ jobs:
             https://github.com/SagerNet/sing-box/releases/download/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz
           tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.8-linux-amd64/sing-box
           "$tools/sing-box" version
+
+      - name: Test live WireGuard server
+        run: |
+          sudo env RIG_SINGBOX="$PWD/.test-tools/sing-box" RIG_WIREGUARD_LIVE=1 \
+            RIG_WIREGUARD_TARGET=192.168.249.1 unshare -n sh -ec '
+            ip link set lo up
+            ip link add testnet type dummy
+            ip address add 192.168.249.1/24 dev testnet
+            ip link set testnet up
+            ip route add default dev testnet
+            python3 test/test-server-wireguard.py'
 
       - name: Fetch the routing data the split needs
         run: |
