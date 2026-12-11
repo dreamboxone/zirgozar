@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install ShellCheck
-        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck busybox-static
       - name: Scan shell scripts (error severity)
         shell: bash
         run: |
@@ -57,6 +57,41 @@ jobs:
         with:
           name: zirgozar-shell-warnings
           path: ${{ runner.temp }}/zirgozar-warnings.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Verify OpenWrt shell compatibility and inventory BusyBox warnings
+        if: ${{ !cancelled() }}
+        env:
+          WARNING_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '3ea0de455c7f6868e67c66e379c8fa267158e597' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Noble's packaged ShellCheck 0.9.0 has no BusyBox dialect.
+          # Keep it for the original report; verify a fixed upstream release
+          # before running the separate target-specific analysis.
+          work="$(mktemp -d "$RUNNER_TEMP/zirgozar-shellcheck.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          archive="$work/shellcheck.tar.xz"
+          curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 120 \
+            -o "$archive" 'https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz'
+          printf '%s  %s\n' '8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198' "$archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$work" shellcheck-v0.11.0/shellcheck
+          binary="$work/shellcheck-v0.11.0/shellcheck"
+          "$binary" --version
+          # Check the supported ash constructs explicitly, without running any router code.
+          busybox ash -c 'f() { local value=ok; [ "$value" = ok ]; }; f'
+          touch "$work/older"
+          sleep 1
+          touch "$work/newer"
+          busybox ash -c '[ "$1" -nt "$2" ]' ash "$work/newer" "$work/older"
+          python3 build/check-shell-warnings.py "$WARNING_BASE" "$RUNNER_TEMP/zirgozar-busybox-warnings.json" --busybox-shellcheck "$binary"
+      - name: Upload BusyBox warning inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-busybox-warnings
+          path: ${{ runner.temp }}/zirgozar-busybox-warnings.json
           if-no-files-found: warn
           retention-days: 30
       - name: Set up Go for static analysis
