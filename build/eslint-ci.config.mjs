@@ -6,7 +6,7 @@ const node = readonly('require module exports __dirname __filename process Buffe
 export default [
 	{
 		files: ['**/*.js', '**/*.cjs'],
-		languageOptions: { ecmaVersion: 'latest', sourceType: 'script', parserOptions: { globalReturn: true }, globals: { ...browser, ...luci, ...node } },
+		languageOptions: { ecmaVersion: 'latest', sourceType: 'script', parserOptions: { globalReturn: true }, globals: { ...node } },
 		rules: {
 			'no-undef': 'warn',
 			'no-unused-vars': ['warn', { args: 'all', caughtErrors: 'all' }],
@@ -23,5 +23,18 @@ export default [
 			'use-isnan': 'warn',
 			'valid-typeof': 'warn',
 		},
+	},
+	{
+		files: ['package/luci-app-zirgozar/**/*.js'],
+		languageOptions: {
+			globals: {
+				...Object.fromEntries(Object.keys(node).map(name => [name, 'off'])),
+				...browser, ...luci,
+			},
+		},
+	},
+	{
+		files: ['test/**/*.js', 'test/**/*.cjs'],
+		languageOptions: { globals: { ...browser, ...luci, ...node } },
 	},
 ];

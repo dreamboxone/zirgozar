@@ -57,7 +57,7 @@ def analyze(root, names, eslint, ruff):
         for record in records:
             for msg in record["messages"]:
                 findings.append(normalize(root, record["filePath"], msg["ruleId"] or "parser",
-                                          msg["message"], msg.get("line", 1), msg.get("column", 1),
+                                          msg["message"], msg.get("line") or 1, msg.get("column") or 1,
                                           bool(msg.get("fatal")) or msg["ruleId"] is None))
     if py:
         records = invoke([ruff, "check", "--isolated", "--no-cache", "--ignore-noqa",

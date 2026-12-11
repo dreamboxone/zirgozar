@@ -39,8 +39,10 @@ def main(output):
                             env=dict(os.environ, LC_ALL="C"))
     (output / "awk-lint.txt").write_text(result.stderr)
     (output / "ucode-compile.json").write_text(json.dumps(compiled, indent=2) + "\n")
+    help_result = subprocess.run(["ucode", "-h"], text=True, capture_output=True, timeout=10)
     (output / "versions.txt").write_text(subprocess.check_output(["gawk", "--version"], text=True)
-                                          + subprocess.check_output(["ucode", "-h"], text=True))
+                                          + "ucode source revision: 20eb2ca94a87ffdcc1515aa9b3a974d349addc6a\n"
+                                          + help_result.stdout + help_result.stderr)
     summary = (f"## Native language diagnostics\n\nCompiled {len(compiled)} standalone ucode scripts; "
                f"failures: {len(failures)}. GNU awk lint exit: {result.returncode}. "
                "The AWK warning log covers only the fixed fixture.\n")
