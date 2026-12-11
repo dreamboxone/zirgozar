@@ -147,8 +147,6 @@ fi
 # sifted - its output chain lets port 53, local and direct addresses past
 # before marking anything - and its rule has to come before the LAN-only
 # check, so it is first on purpose and left out here.
-order=$(awk '/chain prerouting/, /^\t}/' "$WORK/rules.nft" | grep -v 'iifname "lo"' |
-	grep -n 'th dport 53 return\|tproxy ip to' | head -2 | cut -d: -f2)
 first=$(awk '/chain prerouting/, /^\t}/' "$WORK/rules.nft" | grep -v 'iifname "lo"' |
 	grep -n 'th dport 53 return\|tproxy ip to' | head -1)
 case "$first" in

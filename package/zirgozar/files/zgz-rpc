@@ -56,6 +56,7 @@ rpc_ensure() {
 			mv -f "$RPC_STAMP.new" "$RPC_STAMP"
 			return 0
 		fi
+		[ "$attempt" -lt 5 ] || break
 		sleep 1
 	done
 	warn 'LuCI RPC recovery failed; the tunnel is still running.'

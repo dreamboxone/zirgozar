@@ -1879,6 +1879,28 @@ direct_dns() {
 	return 0
 }
 
+# Read the selected DNS tuple as literal data for JSON-producing callers.
+# Reject malformed records instead of expanding glob characters as filenames
+# or interpolating untrusted delimiters into JSON. Keep hostname compatibility.
+direct_dns_record() (
+	_record="$(direct_dns)" || return 1
+	case "$_record" in *'
+'*) return 1 ;; esac
+	IFS=' ' read -r _proto _addr _port _extra <<EOF
+$_record
+EOF
+	[ -z "$_extra" ] || return 1
+	case "$_proto" in tcp|udp) ;; *) return 1 ;; esac
+	case "$_addr" in \[*\]) _addr="${_addr#\[}"; _addr="${_addr%\]}" ;; esac
+	case "$_addr" in ''|*[!A-Za-z0-9._:%-]*) return 1 ;; esac
+	case "$_port" in ''|*[!0-9]*) return 1 ;; esac
+	# Normalize leading zeroes for JSON numbers and bound the arithmetic.
+	while [ "${_port#0}" != "$_port" ]; do _port="${_port#0}"; done
+	[ -n "$_port" ] && [ "${#_port}" -le 5 ] || return 1
+	[ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || return 1
+	printf '%s %s %s\n' "$_proto" "$_addr" "$_port"
+)
+
 # One name, resolved through the direct resolver rather than the router's own
 # - see above for why. Prints the first IPv4 address, or nothing.
 resolve_direct_all() {

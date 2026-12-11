@@ -214,8 +214,16 @@ url_ms() {
 	_out="$(printf 'x\tx\tx\t%s\t%s\t%s\n' "${2:-}" "${3:-}" "$_payload" |
 		DOMSTRAT="$(node_domain_strategy)" decorate "${_gp:+chain-$_gp}" "$_ghp" | cut -f6-)"
 	_url_dependencies="$(chain_outbounds "$_out")" || { rmdir "$DIR/.url-lock" 2>/dev/null || true; echo -2; return 1; }
-	set -- $(direct_dns)
-	if [ "$1" = "tcp" ]; then _dns="{\"address\":\"tcp://$2:$3\"}"; else _dns="{\"address\":\"$2\",\"port\":$3}"; fi
+	_dns_record="$(direct_dns_record)" || { rmdir "$DIR/.url-lock" 2>/dev/null || true; echo -2; return 1; }
+	IFS=' ' read -r _dns_proto _dns_addr _dns_port <<EOF
+$_dns_record
+EOF
+	if [ "$_dns_proto" = tcp ]; then
+		case "$_dns_addr" in *:*) _dns_addr="[$_dns_addr]" ;; esac
+		_dns="{\"address\":\"tcp://$_dns_addr:$_dns_port\"}"
+	else
+		_dns="{\"address\":\"$_dns_addr\",\"port\":$_dns_port}"
+	fi
 	printf '{"log":{"loglevel":"none"},"inbounds":[{"tag":"in","listen":"127.0.0.1","port":%d,"protocol":"socks","settings":{"udp":false}}],"outbounds":[%s%s,{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],"dns":{"tag":"dns-module","servers":[%s],"queryStrategy":"%s"},"routing":{"rules":[{"type":"field","inboundTag":["dns-module"],"outboundTag":"direct"},{"type":"field","inboundTag":["in"],"outboundTag":"out"}]}}' \
 		"$PORT" "$(printf '%s' "$_out" | sed 's/^{/{"tag":"out",/')" \
 		"$(printf '%s\n' "$_url_dependencies" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)" \

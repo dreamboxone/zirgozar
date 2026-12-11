@@ -17,8 +17,6 @@
 . "$(dirname "$0")/rig.sh"
 
 ROOT="$RIG_SRC"
-PASS=0
-FAIL=0
 
 echo "== every shell script parses"
 for f in "$ROOT"/package/zirgozar/files/zgz-* "$ROOT"/package/zirgozar/files/zirgozar.init "$ROOT"/package/zirgozar/files/zirgozar-led.init "$ROOT"/package/zirgozar/files/zirgozar-dns.init "$ROOT"/package/zirgozar/files/zirgozar-server.init \
