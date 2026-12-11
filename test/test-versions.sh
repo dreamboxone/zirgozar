@@ -34,7 +34,7 @@ printf '%s\n' '400/400 download' '20/100 install' >> "$RIG/run/apk-progress"
 check "$(apk_progress_percent "$RIG/run/apk-progress")" 100 'apk retains the completed download through installation'
 printf '%s\n' '10/100 install' > "$RIG/run/apk-progress"
 check "$(apk_progress_percent "$RIG/run/apk-progress")" 10 'a cached apk package reports installation progress'
-sed -n '/^pkg_latest() {/,/^}/p; /^ovpn_latest() {/,/^}/p; /^cmd_latest() {/,/^}/p' "$RIG/lib/zgz-cores" > "$RIG/run/package-version-functions.sh"
+sed -n '/^pkg_latest() {/,/^}/p; /^ovpn_latest() {/,/^}/p; /^cmd_latest() (/,/^)/p' "$RIG/lib/zgz-cores" > "$RIG/run/package-version-functions.sh"
 . "$RIG/run/package-version-functions.sh"
 LATEST_CACHE="$RIG/run/latest"
 CORE_RESULT="$RIG/run/core-result"
@@ -88,6 +88,19 @@ for manager in apk opkg; do
 	cmd_latest force openvpn
 	if [ ! -e "$CORE_RESULT" ] && [ ! -s "$ZGZ_MESSAGE" ]; then ok "$manager successful check clears only the matching legacy warning"; else bad 'legacy package warning survived'; fi
 done
+# The version check must not leak its scratch variables to a batch caller.
+_only=caller-only
+_manager=caller-manager
+cmd_latest force openvpn
+check "$_only" caller-only 'version check preserves caller selection'
+check "$_manager" caller-manager 'version check preserves caller package manager'
+# An unexpected package-manager discovery failure must not launch a refresh.
+ovpn_pkg_manager() { return 1; }
+: > "$RIG/run/package-calls"
+cmd_latest force openvpn >/dev/null 2>&1
+check "$?" 1 'failed package manager discovery is reported'
+check "$(cat "$RIG/run/package-calls")" '' 'failed discovery does not refresh repositories'
+ovpn_pkg_manager() { echo "$manager"; }
 manager=opkg
 : > "$RIG/run/package-calls"
 pkg_lock
