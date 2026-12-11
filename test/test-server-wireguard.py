@@ -177,6 +177,33 @@ elif action == "set":
                         "zirgozar_server.global.schema": "wireguard"}
     assert run(config, "remove-legacy").returncode == 0
     assert json.loads(data.read_text()) == {f"zirgozar_server.{k}": v for k, v in config.items()}
+    # Rehearse a compatible listener from the former server schema.
+    old_wireguard = {
+        "global": "global", "global.enable": "1",
+        "old": "user", "old.enable": "1", "old.protocol": "wireguard",
+        "old.port": "51939", "old.wg_address": "10.7.0.1/24",
+        "old.wg_private_key": server["PrivateKey"], "old.wg_public_key": server["PublicKey"],
+        "old.wg_client_public_key": client["PublicKey"],
+        "old.wg_client_private_key": key(10), "old.link_address": "vpn.example.test",
+    }
+    assert run(old_wireguard, "remove-legacy").returncode == 0
+    migrated = json.loads(data.read_text())
+    migrated = {k.removeprefix("zirgozar_server."): v for k, v in migrated.items()}
+    assert migrated["global.enable"] == "1"
+    assert migrated["global.endpoint"] == "vpn.example.test"
+    assert not any(k.startswith("old.") or k == "old" for k in migrated)
+    assert key(10) not in migrated.values()
+    new_config = run(migrated, "config")
+    assert new_config.returncode == 0, new_config.stderr
+    assert json.loads(new_config.stdout)["endpoints"] == wireguard["endpoints"]
+    assert run(migrated, "remove-legacy").returncode == 0
+    assert json.loads(data.read_text()) == {f"zirgozar_server.{k}": v for k, v in migrated.items()}
+    for incompatible in ({"old.outbound": "_tunnel"}, {"old.bind_local": "1"},
+                         {"other": "user", "other.protocol": "http", "other.password": "fixture"}):
+        assert run(old_wireguard | incompatible, "remove-legacy").returncode == 0
+        assert json.loads(data.read_text())["zirgozar_server.global.enable"] == "0"
+    assert run(config | legacy, "remove-legacy").returncode == 0
+    assert json.loads(data.read_text()) == {f"zirgozar_server.{k}": v for k, v in config.items()}
     for changes in ({"client.address": "10.7.1.2"}, {"client.address": "10.7.0.1"},
                     {"client.address": "10.7.0.255"}, {"client.public_key": key(0)},
                     {"client.public_key": server["PublicKey"]}, {"global.port": "65536"},
