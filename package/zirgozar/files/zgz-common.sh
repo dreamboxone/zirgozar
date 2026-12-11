@@ -44,8 +44,7 @@ legacy_reason() {
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
-legacy_allowed() {
-	local reason digest strict
+legacy_allowed() (
 	strict="$(cfg_bool crypto_strict 0)"
 	reason="$(legacy_reason "$1" "$strict")" || return 1
 	[ -n "$reason" ] || return 0
@@ -55,7 +54,7 @@ legacy_allowed() {
 		return 0
 	fi
 	return 1
-}
+)
 legacy_require() {
 	legacy_allowed "$1" && return 0
 	if [ "$(cfg_bool crypto_strict 0)" = 1 ]; then
