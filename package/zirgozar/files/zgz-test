@@ -465,8 +465,9 @@ wan_isp_lookup() {
 	' "$response" "$source" 2>/dev/null
 }
 
-cmd_wan_isp() {
-	local cache="$ZGZ_RUN/wan-isp" identity family device name
+cmd_wan_isp() (
+	# Isolate scratch variables with a POSIX subshell instead of local.
+	cache="$ZGZ_RUN/wan-isp"
 	identity="$(wan_isp_identity)" || return 0
 	[ -z "$(find "$cache.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$cache.lock" 2>/dev/null || true
 	mkdir "$cache.lock" 2>/dev/null || return 0
@@ -481,7 +482,7 @@ EOF
 		printf '%s\n%s\n' "$identity" "$name" > "$cache.$$" && mv -f "$cache.$$" "$cache"
 	fi
 	rmdir "$cache.lock" 2>/dev/null || true
-}
+)
 
 # ------------------------------------------------------------------ exit
 
