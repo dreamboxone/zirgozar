@@ -272,6 +272,7 @@ if [ "$existing_config" = 0 ] && [ -f /etc/config/passwall-plus ] && [ ! -f /etc
 fi
 /usr/libexec/zgz-router migrate-xray-path >/dev/null 2>&1 || true
 /usr/libexec/zgz-server remove-legacy >/dev/null 2>&1 || true
+/usr/libexec/zgz-lb retire-console-password >/dev/null 2>&1 || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
 sed -i '\|/usr/libexec/zgz-|d' /etc/crontabs/root

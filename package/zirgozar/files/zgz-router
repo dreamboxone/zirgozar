@@ -509,6 +509,11 @@ cmd_backup() {
 			cp -p "$UCI_DIR/$_f" "$_d/etc/config/$_f"
 		fi
 	done
+	if ! "$ZGZ_LIB/zgz-lb" retire-console-password "$_d/etc/config"; then
+		rm -rf "$_d"
+		echo "The backup file could not be made."
+		return 1
+	fi
 	if [ -d "$ZGZ_ETC/warp" ]; then cp -pR "$ZGZ_ETC/warp" "$_d/etc/zirgozar/warp"; fi
 	# Aether's keys, and not what Psiphon keeps beside them.
 	for _k in "$ZGZ_ETC"/aether/*/identity*.toml; do
@@ -596,6 +601,11 @@ cmd_restore() {
 		return 1
 	fi
 
+	if ! "$ZGZ_LIB/zgz-lb" retire-console-password "$_d/etc/config"; then
+		rm -rf "$_d"
+		echo "The settings in this backup file are damaged."
+		return 1
+	fi
 	log "Restoring the backup of $(sed -n 's/^date //p' "$_d/$BACKUP_MARK") (version $(sed -n 's/^version //p' "$_d/$BACKUP_MARK"))"
 	# Anything changed on the pages and not yet applied belongs to the
 	# settings being replaced.

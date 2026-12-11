@@ -361,7 +361,8 @@ start_service() {
 	fi
 
 	# Load balancing: HAProxy in front of the servers listed for it.
-	if "$ZGZ_LIB/zgz-lb" config > /var/etc/zirgozar-haproxy.conf 2>/dev/null; then
+	if ( umask 077; rm -f /var/etc/zirgozar-haproxy.conf &&
+	     "$ZGZ_LIB/zgz-lb" config > /var/etc/zirgozar-haproxy.conf ) 2>/dev/null; then
 		if _lb="$("$ZGZ_LIB/zgz-lb" path)"; then
 			procd_open_instance haproxy
 			procd_set_param command "$_lb" -db -f /var/etc/zirgozar-haproxy.conf

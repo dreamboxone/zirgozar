@@ -104,12 +104,13 @@ jobs:
         run: python3 test/test-build-xray-version.py
 
       - name: Install parser, firewall and DNS test tools
-        run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev
+        run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev haproxy apache2-utils
 
       - name: Test security hardening
         run: |
           python3 test/test-crypto-hardening.py
           python3 test/test-server-wireguard.py
+          RIG_HAPROXY_LIVE=1 python3 test/test-haproxy-console.py
           RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
           node test/test-wifi-mac-validation.js
 

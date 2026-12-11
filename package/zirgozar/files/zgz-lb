@@ -8,6 +8,7 @@
 #
 #   zgz-lb config    the HAProxy configuration, on stdout; exit 1 when off
 #   zgz-lb path      the haproxy program, when it is installed
+#   zgz-lb retire-console-password [config-dir]  remove the obsolete plaintext option
 #
 # Each `config haproxy_config` section is one server, host:port, listened
 # for on a port of the router. Servers that share a port are one group:
@@ -27,6 +28,43 @@ lb_path() {
 	done
 	return 1
 }
+
+# Only accept a salted bcrypt verifier, never a cleartext password or a
+# weak crypt format. A restricted alphabet also prevents config injection.
+console_hash_valid() {
+	[ "${#1}" -eq 60 ] &&
+		printf '%s\n' "$1" | LC_ALL=C grep -Eq '^\$2[aby]\$1[234]\$[./A-Za-z0-9]{53}$'
+}
+
+# Remove the retired option from a saved UCI file without applying live UCI
+# deltas to an upgrade or backup. A unique temporary package name isolates
+# the parser from the real zirgozar package's pending changes.
+retire_console_password() (
+	umask 077
+	local dir="${1:-/etc/config}" tmp pkg key hash changed=0
+	[ -f "$dir/zirgozar" ] || return 0
+	tmp="$(mktemp -d "$dir/.zgzconsole.XXXXXX")" || return 1
+	trap 'rm -rf "$tmp"' EXIT
+	pkg="zgzconsole${tmp##*.}"
+	key="$pkg.config.console_password"
+	cp -p "$dir/zirgozar" "$tmp/$pkg" || return 1
+	mkdir "$tmp/delta" || return 1
+	uci -q -c "$tmp" -t "$tmp/delta" show "$pkg" >/dev/null || return 1
+	if uci -q -c "$tmp" -t "$tmp/delta" get "$key" >/dev/null; then
+		uci -q -c "$tmp" -t "$tmp/delta" delete "$key" || return 1
+		changed=1
+	fi
+	# Imported settings must not retain an invalid value as a verifier.
+	key="$pkg.config.console_password_hash"
+	if hash="$(uci -q -c "$tmp" -t "$tmp/delta" get "$key")" && [ -n "$hash" ] && ! console_hash_valid "$hash"; then
+		uci -q -c "$tmp" -t "$tmp/delta" delete "$key" || return 1
+		changed=1
+	fi
+	[ "$changed" = 1 ] || return 0
+	uci -q -c "$tmp" -t "$tmp/delta" commit "$pkg" || return 1
+	# Keep the rest of the user's config, including the balancing groups.
+	chmod 0600 "$tmp/$pkg" && mv -f "$tmp/$pkg" "$dir/zirgozar"
+)
 
 lb_config() {
 	[ "$(cfg_bool balancing_enable 0)" = "1" ] || return 1
@@ -63,19 +101,27 @@ lb_config() {
 		{ printf "\tserver %s %s weight %s check inter %ss rise 1 fall 3%s\n", $2, $3, $4, inter, ($5 == "backup" ? " backup" : "") }
 		END { print "" }'
 
-	# The page that shows each server as up or down.
+	# The optional read-only stats page is reachable only through loopback
+	# (use an SSH local port forward). Invalid or missing credentials must
+	# never expose the console, and must not stop the balancing data plane.
 	_cp="$(cfg console_port '')"
-	case "$_cp" in ''|*[!0-9]*) : ;; *)
-		printf 'listen console\n\tbind :::%s v4v6\n\tmode http\n\tstats enable\n\tstats uri /\n\tstats refresh 30s\n' "$_cp"
-		_cu="$(cfg console_user '')"; _cw="$(cfg console_password '')"
-		[ -n "$_cu" ] && [ -n "$_cw" ] && printf '\tstats auth %s:%s\n' "$_cu" "$_cw"
-		;;
+	_cu="$(cfg console_user '')"; _ch="$(cfg console_password_hash '')"
+	case "$_cp" in
+		''|0*|*[!0-9]*) return 0 ;;
 	esac
+	[ "${#_cp}" -le 5 ] && [ "$_cp" -le 65535 ] || return 0
+	# Do not create a listener that conflicts with a configured group.
+	if printf '%s\n' "$_rows" | awk -v p="$_cp" '$1 == p { found=1 } END { exit !found }'; then return 0; fi
+	case "$_cu" in ''|*[!A-Za-z0-9_.-]*) return 0 ;; esac
+	[ "${#_cu}" -le 64 ] && console_hash_valid "$_ch" || return 0
+	printf "userlist zirgozar-console\n\tuser %s password '%s'\n\n" "$_cu" "$_ch"
+	printf 'listen console\n\tbind 127.0.0.1:%s\n\tmode http\n\tstats enable\n\tstats uri /\n\tstats refresh 30s\n\tstats http-request auth unless { http_auth(zirgozar-console) }\n' "$_cp"
 	return 0
 }
 
 case "${1:-}" in
 	config) lb_config ;;
 	path)   lb_path ;;
-	*) echo "usage: $0 config|path" >&2; exit 1 ;;
+	retire-console-password) retire_console_password "${2:-/etc/config}" ;;
+	*) echo "usage: $0 config|path|retire-console-password [config-dir]" >&2; exit 1 ;;
 esac

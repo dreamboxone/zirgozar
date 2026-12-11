@@ -41,6 +41,7 @@ sh test/test-openvpn-test.sh || rc=1
 sh test/test-dnsmasq-install.sh || rc=1
 sh test/test-core-check.sh || rc=1
 python3 test/test-server-wireguard.py || rc=1
+python3 test/test-haproxy-console.py || rc=1
 sh test/test-finalmask-check.sh || rc=1
 sh test/test-patterniha.sh || rc=1
 sh test/test-lx-options.sh || rc=1
