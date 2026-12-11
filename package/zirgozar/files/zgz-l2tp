@@ -16,6 +16,7 @@ fail() {
 	exit 1
 }
 check() {
+	legacy_allowed "$(cat "$NODE")" || fail "Security consent required. Open Configs and approve this exact legacy configuration."
 	command -v xl2tpd >/dev/null 2>&1 && command -v pppd >/dev/null 2>&1 ||
 		fail 'L2TP needs xl2tpd and PPP. Install dependencies under Router requirements.'
 	ucode "$ZGZ_LIB/zgz-l2tpconfig" check "$NODE" "$STATE" "$DEV" ||
@@ -173,6 +174,7 @@ case "$MODE" in
 		umask 077; mkdir -p "$STATE"
 		cat > "$STATE/node.json"
 		NODE="$STATE/node.json"
+		legacy_allowed "$(cat "$NODE")" || { echo -2; exit 1; }
 		# An already connected identical account can be measured without reconnecting.
 		if cmp -s "$NODE" "$ZGZ_ETC/bridge.json" && ip -4 addr show dev zgzl2tp 2>/dev/null | grep -q 'inet '; then
 			DEV=zgzl2tp

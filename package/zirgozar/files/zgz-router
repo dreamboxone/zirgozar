@@ -314,6 +314,7 @@ cmd_reset() {
 		return 1
 	fi
 	log "Back to the settings the program was installed with"
+	rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN"
 	cp -f "$DEFAULT_CONFIG" /etc/config/zirgozar
 	rm -rf "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" \
 	       "$ZGZ_ETC/nodes.cache" "$ZGZ_ETC/subs" "$ZGZ_ETC/warp"

@@ -35,6 +35,7 @@ prepare() {
 	case "$slot" in ''|*[!0-9]*) return 1 ;; esac
 	[ "$slot" -ge 1 ] && [ "$slot" -le 1000 ] || return 1
 	row="$(cat)"
+	legacy_row_allowed "$row" || return 1
 	proto="$(printf '%s' "$row" | cut -f3)"
 	case "$proto" in ''|balancing|shunt) return 1 ;; esac
 	root="$ZGZ_RUN/balancing"
@@ -94,6 +95,7 @@ run_member() {
 	fi
 	port=$((26000 + slot * 4))
 	row="$(cat "$work/record")"
+	legacy_row_allowed "$row" || return 1
 	proto="$(printf '%s' "$row" | cut -f3)"
 	payload="$(printf '%s' "$row" | cut -f6-)"
 	# The children inherit these, including the device used by the core and

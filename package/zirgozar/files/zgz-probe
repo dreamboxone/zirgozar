@@ -382,6 +382,12 @@ prune_batch() {
 # Measure one batch. Appends "ms<TAB>tag" per server that answered.
 run_batch() {
 	_list="$1"
+	# Recheck before authentication; candidates stay visible for consent.
+	while IFS= read -r legacy_row; do
+		if legacy_row_allowed "$legacy_row"; then printf '%s\n' "$legacy_row"; fi
+	done < "$_list" > "$_list.consented"
+	mv -f "$_list.consented" "$_list"
+	[ -s "$_list" ] || return 0
 	# L2TP, PPTP, SSTP and IKEv2 accounts need a negotiated tunnel before a
 	# request is meaningful. Test each in isolation; they cannot be placed in
 	# a batch of native outbounds.
@@ -638,6 +644,7 @@ select_row() {
 	_payload="$(printf '%s' "$_row" | cut -f6-)"
 
 	[ -n "$_payload" ] || { warn "The selected node did not produce an outbound."; return 1; }
+	legacy_require "$_payload" || return 2
 	mkdir -p "$ZGZ_ETC" || return 1
 	_tmp="$(mktemp "$ZGZ_BEST.XXXXXX")" || return 1
 	case "$_proto" in
