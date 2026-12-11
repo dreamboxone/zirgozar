@@ -44,6 +44,45 @@ jobs:
           echo "Shell scripts checked: $count"
           test "$count" -gt 0
           exit "$failed"
+      - name: Reject new ShellCheck warnings and inventory existing findings
+        if: ${{ !cancelled() }}
+        env:
+          WARNING_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '3ea0de455c7f6868e67c66e379c8fa267158e597' }}
+        run: |
+          python3 test/test-warning-policy.py
+          python3 build/check-shell-warnings.py "$WARNING_BASE" "$RUNNER_TEMP/zirgozar-warnings.json"
+      - name: Upload ShellCheck warning inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-shell-warnings
+          path: ${{ runner.temp }}/zirgozar-warnings.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Set up Go for static analysis
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Go static analysis
+        working-directory: tools/amnezia
+        run: go vet ./...
+      - name: Check JavaScript and Python syntax
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          for name in subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0"):
+              if not name:
+                  continue
+              path = Path(name)
+              if not path.is_file() or path.is_symlink():
+                  continue
+              if path.suffix in (".js", ".cjs"):
+                  subprocess.run(["node", "--check", str(path.resolve())], check=True)
+              elif path.suffix == ".py":
+                  compile(path.read_bytes(), str(path), "exec")
+          PY
       - name: Scan for leaked secrets
         if: ${{ !cancelled() }}
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
