@@ -302,10 +302,12 @@ guard_up() {
 				printf 'table inet %s\ndelete table inet %s\n' "$GUARD_TABLE" "$GUARD_TABLE"
 				printf 'table inet %s {\n' "$GUARD_TABLE"
 				_g_ir_uid="$(ir_dns_uid)"
-				if [ -n "$_g_ir_uid" ] && ir_dns_target >/dev/null 2>&1; then
-					set -- $(ir_dns_target)
+				if [ -n "$_g_ir_uid" ] && _g_ir_target="$(ir_dns_target)"; then
+					IFS=' ' read -r _ _g_ir_addr _g_ir_port <<EOF
+$_g_ir_target
+EOF
 					printf '\tchain ir_dns_out {\n\t\ttype route hook output priority -155; policy accept;\n'
-					printf '\t\tmeta skuid %s ip daddr %s meta l4proto { tcp, udp } th dport %s meta mark set meta mark & 0xffffff00 | 0xff counter\n\t}\n' "$_g_ir_uid" "$2" "$3"
+					printf '\t\tmeta skuid %s ip daddr %s meta l4proto { tcp, udp } th dport %s meta mark set meta mark & 0xffffff00 | 0xff counter\n\t}\n' "$_g_ir_uid" "$_g_ir_addr" "$_g_ir_port"
 				fi
 				if [ -n "$_g_nlan" ]; then
 					printf '\tchain dns_lan {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n'

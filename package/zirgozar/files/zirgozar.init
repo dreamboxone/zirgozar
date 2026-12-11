@@ -325,8 +325,7 @@ start_service() {
 	start_acl_tunnels
 
 	procd_open_instance zirgozar
-	# shellcheck disable=SC2046
-	procd_set_param command "$PROG" $(core_run_args "$ENGINE" "$ZGZ_CONFIG_JSON")
+	procd_set_param command "$PROG" run "$(core_config_flag "$ENGINE")" "$ZGZ_CONFIG_JSON"
 	# Where geoip.dat and geosite.dat are. Empty is fine and normal: the
 	# configuration only names geo categories when the files are there.
 	_geo="$(geo_dir)" || _geo=""

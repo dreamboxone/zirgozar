@@ -539,7 +539,7 @@ method_nodeconfig() {
 	config="$(printf '{"log":{"loglevel":"warning"},"inbounds":[{"tag":"socks","listen":"127.0.0.1","port":1080,"protocol":"socks","settings":{"udp":true},"sniffing":{"enabled":true,"destOverride":["http","tls","quic"]}},{"tag":"http","listen":"127.0.0.1","port":1081,"protocol":"http"}],"outbounds":[%s%s,{"tag":"direct","protocol":"freedom"},{"tag":"block","protocol":"blackhole"}]}' "$out" "$chains")"
 	case "$config" in
 		*'"echOutbound"'*)
-			compiled="$(printf '%s\n' "$config" | ZGZ_ECH_MARK= LC_ALL=C awk -v XCONFIG=compat -f "$ZGZ_LIB/zgz-parse")" || rc=$?
+			compiled="$(printf '%s\n' "$config" | ZGZ_ECH_MARK='' LC_ALL=C awk -v XCONFIG=compat -f "$ZGZ_LIB/zgz-parse")" || rc=$?
 			case "$rc" in
 				0) config="$compiled" ;;
 				3) : ;;
@@ -673,7 +673,7 @@ interfaces_json() {
 		_d="${_p##*/}"
 		[ -e "$_p" ] || continue
 		case "$_d" in
-			lo|bonding_masters|ifb*|sit*|ip6tnl*|ip6gre*|gre*|gretap*|erspan*|teql*|dummy*|*mon|mon.*|phy*) continue ;;
+			lo|bonding_masters|ifb*|sit*|ip6tnl*|ip6gre*|gre*|erspan*|teql*|dummy*|*mon|mon.*|phy*) continue ;;
 		esac
 		[ -e "$_p/master" ] && continue
 		case " $_known $_skip " in *" $_d "*) continue ;; esac
@@ -1144,8 +1144,11 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			# Import share links: one node per link.
 			if [ "$name" = 'amnezia_captcha' ]; then
 				json_load "$arg" || { fail 'Invalid Amnezia verification request.'; return; }
+				_solution=''
 				json_get_var _solution solution
+				arg=''
 				json_get_var arg link
+				[ -n "$arg" ] || { fail 'Invalid Amnezia verification request.'; return; }
 				case "$_solution" in ''|*[!A-Za-z0-9]*) fail 'Invalid Amnezia verification code.'; return ;; esac
 				export ZGZ_AMNEZIA_CAPTCHA_SOLUTION="$_solution"
 			fi
@@ -1263,6 +1266,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			;;
 		aether_scan_start)
 			json_load "$arg" 2>/dev/null || { fail 'Invalid Aether draft.'; return; }
+			_scan_sid=''
 			json_get_var _scan_sid sid
 			case "$_scan_sid" in ''|*[!A-Za-z0-9_]*) fail 'Invalid Aether account identifier.'; return ;; esac
 			printf '%s' "$arg" | "$ZGZ_LIB/zgz-aether-scan" start "$_scan_sid"

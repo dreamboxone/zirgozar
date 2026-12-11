@@ -965,8 +965,10 @@ core_config() {
 }
 
 # The command line that runs a configuration, and the one that only checks it.
-core_run_args() {
-	if [ "$1" = "singbox" ]; then echo "run -c $2"; else echo "run -config $2"; fi
+# Return a single option, not a string of arguments. Callers must pass
+# the configuration path as a separate quoted argument.
+core_config_flag() {
+	if [ "$1" = "singbox" ]; then printf '%s\n' '-c'; else printf '%s\n' '-config'; fi
 }
 
 # Does this core accept this configuration? The question every candidate is
@@ -1810,15 +1812,20 @@ ir_dns_target() {
 	[ "$(cfg_bool route_ir 0)" = 1 ] && [ "$(cfg_bool route_ir_pre 1)" = 1 ] || return 1
 	[ "$(cfg dns_mode dnsmasq)" = dnsmasq ] && [ "$(firewall_backend)" = nft ] || return 1
 	[ -s "$ZGZ_ETC/ir-domains.list" ] || return 1
-	set -- $(direct_dns)
-	[ "$#" = 3 ] || return 1
+	_idt_result="$(direct_dns)" || return 1
+	case "$_idt_result" in *'
+'*) return 1 ;; esac
+	IFS=' ' read -r _idt_proto _idt_addr _idt_port _idt_extra <<EOF
+$_idt_result
+EOF
+	[ -z "$_idt_extra" ] || return 1
 	# dnsmasq's ordinary upstream transport is UDP. An explicitly TCP-only
 	# direct resolver stays in the core instead of silently changing transport.
-	[ "$1" = udp ] || return 1
-	printf '%s\n' "$2" | awk -F. 'NF != 4 { exit 1 } { for(i=1;i<=4;i++) if($i !~ /^[0-9]+$/ || $i>255) exit 1 }' || return 1
-	case "$3" in ''|*[!0-9]*) return 1 ;; esac
-	[ "$3" -gt 0 ] && [ "$3" -le 65535 ] || return 1
-	printf '%s %s %s\n' "$1" "$2" "$3"
+	[ "$_idt_proto" = udp ] || return 1
+	printf '%s\n' "$_idt_addr" | awk -F. 'NF != 4 { exit 1 } { for(i=1;i<=4;i++) if($i !~ /^[0-9]+$/ || $i>255) exit 1 }' || return 1
+	case "$_idt_port" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$_idt_port" -gt 0 ] && [ "$_idt_port" -le 65535 ] || return 1
+	printf '%s %s %s\n' "$_idt_proto" "$_idt_addr" "$_idt_port"
 }
 
 direct_dns() {
@@ -2554,7 +2561,7 @@ kmods_feed() {
 	dir="$(kernel_feed_dir)" || return 1
 	release="$(sed -n "s/^DISTRIB_RELEASE='\(.*\)'/\1/p" "${ZGZ_RELEASE_FILE:-/etc/openwrt_release}")"
 	target="$(sed -n "s/^DISTRIB_TARGET='\(.*\)'/\1/p" "${ZGZ_RELEASE_FILE:-/etc/openwrt_release}")"
-	case "$release/$target/$dir" in *[!A-Za-z0-9._~/-]*|'') return 1 ;; esac
+	case "$release/$target/$dir" in *[!A-Za-z0-9._~/-]*) return 1 ;; esac
 	[ -n "$release" ] && [ -n "$target" ] && [ -n "$dir" ] || return 1
 	case "$release" in SNAPSHOT) path="/snapshots/targets/$target" ;; *) path="/releases/$release/targets/$target" ;; esac
 	base="$(apk_repositories | awk -v end="$path/packages/packages.adb" 'length($0)>=length(end) && substr($0,length($0)-length(end)+1)==end { print substr($0,1,length($0)-length(end)); exit }')"

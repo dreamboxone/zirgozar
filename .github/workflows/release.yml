@@ -313,6 +313,9 @@ jobs:
             PATH="$PATH" \
             timeout -k 5 90 sh test/test-health.sh
 
+      - name: Test WAN ISP identification
+        run: RIG_ROOT="$RUNNER_TEMP/zirgozar-wan-isp" timeout -k 5 90 sh test/test-wan-isp.sh
+
       - name: Test dns
         run: |
           set -euo pipefail

@@ -179,4 +179,13 @@ EOF
 		grep -q 'test-credential-marker' "$ZGZ_RUN/server-check.err" || exit 1
 ) && ok 'server validation keeps diagnostics private and displays generic status' ||
 	bad 'server validation diagnostics are missing or exposed'
+# The runtime and procd use a single flag and a separately quoted path.
+# Spaces and shell glob characters in a path must remain literal.
+check "$(core_config_flag singbox)" '-c' 'sing-box configuration flag'
+check "$(core_config_flag xray)" '-config' 'Xray configuration flag'
+(
+    path="$RIG/config with spaces [1].json"
+    set -- run "$(core_config_flag singbox)" "$path"
+    [ "$#" = 3 ] && [ "$2" = '-c' ] && [ "$3" = "$path" ]
+) && ok 'configuration path remains one argument' || bad 'configuration arguments are split'
 rig_report

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 set -eu
-src="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+src="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d /tmp/zgz-led.XXXXXX)"
 case "$tmp" in /tmp/zgz-led.*) : ;; *) exit 1 ;; esac
 trap 'rm -rf "$tmp"' EXIT
