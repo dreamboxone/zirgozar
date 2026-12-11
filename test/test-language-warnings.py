@@ -33,7 +33,12 @@ if len(sys.argv) > 1:
     with tempfile.TemporaryDirectory(prefix="zgz-lint-fixtures-") as directory:
         root = Path(directory)
         fixtures = {
-            "package/luci-app-zirgozar/valid.js": "'use strict';\nreturn view.extend({});\n",
+            "package/luci-app-zirgozar/valid.js": "'use strict';\n'require view';\nreturn view.extend({});\n",
+            "package/luci-app-zirgozar/alias.js": "'use strict';\n'require zirgozar.ui as exampleUI';\nreturn exampleUI.page([]);\n",
+            "package/luci-app-zirgozar/no-alias.js": "return exampleUI.page([]);\n",
+            "package/luci-app-zirgozar/comment.js": "/* 'require zirgozar.ui as fakeUI'; */\nreturn fakeUI.page([]);\n",
+            "package/luci-app-zirgozar/default-name.js": "'require zirgozar.ui';\nreturn zirgozar_ui.page([]);\n",
+            "package/luci-app-zirgozar/browser.js": "return [getComputedStyle(document.body), new DecompressionStream('gzip'), structuredClone({})];\n",
             "package/luci-app-zirgozar/undefined.js": "return unknownFixtureName;\n",
             "package/luci-app-zirgozar/node-only.js": "return require('fs');\n",
             "package/luci-app-zirgozar/invalid.js": "const = ;\n",
@@ -52,9 +57,12 @@ if len(sys.argv) > 1:
         by_path = {}
         for item in findings:
             by_path.setdefault(item["path"], []).append(item)
-        for name in ("package/luci-app-zirgozar/valid.js", "test/valid.js", "test/valid.cjs", "valid.py"):
+        for name in ("package/luci-app-zirgozar/valid.js", "package/luci-app-zirgozar/alias.js",
+                     "package/luci-app-zirgozar/default-name.js", "package/luci-app-zirgozar/browser.js",
+                     "test/valid.js", "test/valid.cjs", "valid.py"):
             assert name not in by_path, (name, by_path.get(name))
-        for name in ("package/luci-app-zirgozar/undefined.js", "package/luci-app-zirgozar/node-only.js"):
+        for name in ("package/luci-app-zirgozar/undefined.js", "package/luci-app-zirgozar/node-only.js",
+                     "package/luci-app-zirgozar/no-alias.js", "package/luci-app-zirgozar/comment.js"):
             assert any(item["code"] == "no-undef" for item in by_path[name]), by_path[name]
         for name in ("package/luci-app-zirgozar/invalid.js", "ordinary.js", "invalid.py"):
             assert any(item["fatal"] for item in by_path[name]), by_path[name]

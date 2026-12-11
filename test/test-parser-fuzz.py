@@ -25,7 +25,7 @@ seeds = [
 ]
 tokens = ["%", "%00", "%01", "%08", "%0B", "%1F", "%22", "%5C", '"', "\\", ":", "?", "#", "&", "65536", "999999999", "\t", "\r", "\x01", "\u0633"]
 cases = list(seeds)
-for n in range(1200):
+for _ in range(1200):
     s = rng.choice(seeds)
     for _ in range(rng.randint(1, 4)):
         i = rng.randrange(len(s) + 1)
@@ -41,7 +41,7 @@ commands = [["awk"]]
 if shutil.which("busybox"):
     commands.append(["busybox", "awk"])
 for command in commands:
-    def parse(data):
+    def parse(data, command=command):
         result = subprocess.run(command + ["-f", str(PARSER)], input=data,
                                 capture_output=True, timeout=15, env=dict(os.environ, LC_ALL="C"))
         assert result.returncode == 0, (command, "parser failed")
