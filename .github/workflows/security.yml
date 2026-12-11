@@ -133,7 +133,10 @@ jobs:
           npm --prefix "$work" install --ignore-scripts --no-audit --no-fund --save-exact eslint@9.39.5
           cp "$work/package-lock.json" "$report/eslint-package-lock.json"
           python3 -m venv "$work/venv"
-          printf '%s\n' 'ruff==0.15.7 --hash=sha256:b15e48602c9c1d9bdc504b472e90b90c97dc7d46c7028011ae67f3861ceba7b4' > "$work/requirements.txt"
+          # PyPI's published hash for the manylinux x86_64 wheel, not ARM/musl.
+          # https://pypi.org/project/ruff/0.15.7/#files
+          test "$(uname -m)" = x86_64
+          printf '%s\n' 'ruff==0.15.7 --hash=sha256:dce0896488562f09a27b9c91b1f58a097457143931f3c4d519690dea54e624c5' > "$work/requirements.txt"
           "$work/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r "$work/requirements.txt"
           python3 test/test-language-warnings.py
           python3 build/check-language-warnings.py "$WARNING_BASE" "$report" "$work/node_modules/.bin/eslint" "$work/venv/bin/ruff"
@@ -147,7 +150,7 @@ jobs:
           retention-days: 30
       - name: Scan for leaked secrets
         if: ${{ !cancelled() }}
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0 (Node 24)
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITLEAKS_ENABLE_COMMENTS: 'false'
