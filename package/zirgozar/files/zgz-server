@@ -173,7 +173,6 @@ config_is_current() {
 remove_legacy_settings() (
     umask 077
 
-    local config_dir work original changes
 
     config_dir="${ZGZ_UCI_DIR:-/etc/config}"
     original="$config_dir/$CONF"
@@ -220,9 +219,7 @@ remove_legacy_settings() (
     return 0
 )
 
-migrate_legacy_settings() {
-    local section contents sections wg_sections wg_count
-    local address peer_ip private public peer_key port accept_lan
+migrate_legacy_settings() (
 
     [ "$(s_get global schema)" != wireguard ] || return 0
     [ "$(uci -q get "$CONF.global")" = global ] || return 0
@@ -301,7 +298,7 @@ migrate_legacy_settings() {
 
     log "Legacy server migration completed."
     return 0
-}
+)
 
 case "$1" in
 	config) config_singbox ;;
