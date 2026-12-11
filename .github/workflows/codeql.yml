@@ -1,9 +1,6 @@
 name: CodeQL
 on:
-  push:
-    branches: [master, 'security/**']
-  pull_request:
-    branches: [master]
+  workflow_call:
   schedule:
     - cron: '38 4 * * 1'
   workflow_dispatch:

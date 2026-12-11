@@ -1,8 +1,6 @@
 name: Test coverage
 on:
-  pull_request:
-  push:
-    branches: [master]
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
