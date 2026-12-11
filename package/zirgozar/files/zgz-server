@@ -55,6 +55,10 @@ valid_address() {
 }
 
 config_singbox() {
+
+    # Refuse to start with a retired server configuration.
+    [ "$(s_get global schema)" = wireguard ] || return 1
+
 	local address port private public peer peer_ip peer_key peers seen_ips seen_keys lvl rules
 	[ "$(s_get global enable)" = "1" ] || return 1
 	port="$(server_port)" || return 1
@@ -164,17 +168,137 @@ config_is_current() {
 	END { if (!schema) exit 1 }'
 }
 
-remove_legacy_settings() {
-	local section
-	[ "$(s_get global schema)" != wireguard ] || return 0
-	[ "$(uci -q get "$CONF.global")" = global ] || return 0
-	for section in $(uci -q show "$CONF" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p"); do
-		uci -q delete "$CONF.$section" || return 1
-	done
-	uci -q set "$CONF.global.enable=0" &&
-		uci -q set "$CONF.global.schema=wireguard" &&
-		uci -q commit "$CONF"
-}
+
+# Transactional server migration.
+remove_legacy_settings() (
+    umask 077
+
+
+    config_dir="${ZGZ_UCI_DIR:-/etc/config}"
+    original="$config_dir/$CONF"
+
+    [ -f "$original" ] || return 1
+    [ ! -L "$original" ] || return 1
+
+    changes="$(uci -q changes "$CONF")" || return 1
+
+    if [ -n "$changes" ]; then
+        log "Server migration deferred: uncommitted UCI changes."
+        return 1
+    fi
+
+    work="$(mktemp -d "$config_dir/.zgz-migration.XXXXXX")" ||
+        return 1
+
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    mkdir -p "$work/config" "$work/staged" "$work/override" ||
+        return 1
+
+    cp "$original" "$work/config/$CONF" || return 1
+    chmod 600 "$work/config/$CONF" || return 1
+
+    (
+        uci() {
+            command uci -c "$work/config" \
+                -C "$work/override" \
+                -t "$work/staged" "$@"
+        }
+
+        migrate_legacy_settings || exit 1
+
+        config_is_current "$work/config" || exit 1
+    ) || return 1
+
+    chmod 600 "$work/config/$CONF" || return 1
+
+    mv -f "$work/config/$CONF" "$original" || return 1
+
+    log "Server configuration migration committed."
+    return 0
+)
+
+migrate_legacy_settings() (
+
+    [ "$(s_get global schema)" != wireguard ] || return 0
+    [ "$(uci -q get "$CONF.global")" = global ] || return 0
+
+    contents="$(uci -q show "$CONF")" || return 1
+
+    sections="$(printf '%s\n' "$contents" |
+        sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=user$/\1/p")"
+
+    wg_sections=""
+    wg_count=0
+
+    for section in $sections; do
+        if [ "$(s_get "$section" protocol)" = wireguard ]; then
+            wg_sections="$section"
+            wg_count=$((wg_count + 1))
+        fi
+    done
+
+    if [ "$wg_count" -gt 1 ]; then
+        log "Multiple legacy WireGuard servers require manual migration."
+        return 1
+    fi
+
+    if [ "$wg_count" -eq 1 ]; then
+        section="$wg_sections"
+
+        address="$(s_get "$section" wg_address)"
+        address="${address:-10.7.0.1/24}"
+        private="$(s_get "$section" wg_private_key)"
+        public="$(s_get "$section" wg_public_key)"
+        peer_key="$(s_get "$section" wg_client_public_key)"
+        port="$(s_get "$section" port)"
+        accept_lan="$(s_get "$section" accept_lan)"
+
+        peer_ip="$(printf '%s\n' "${address%/*}" |
+            awk -F. 'NF==4 {print $1 "." $2 "." $3 "." ($4+1)}')"
+
+        valid_address "$address" "" || return 1
+        [ -n "$peer_ip" ] || return 1
+        valid_address "$address" "$peer_ip" || return 1
+        valid_key "$private" || return 1
+        valid_key "$public" || return 1
+        valid_key "$peer_key" || return 1
+        [ "$public" != "$peer_key" ] || return 1
+
+        case "$port" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+
+        printf '%s\n' "$port" | awk '
+            /^[1-9][0-9]*$/ && $0<=65535 {ok=1}
+            END {exit !ok}' || return 1
+
+        [ "$accept_lan" = 1 ] || accept_lan=0
+
+        uci -q set "$CONF.global.address=$address" &&
+        uci -q set "$CONF.global.port=$port" &&
+        uci -q set "$CONF.global.private_key=$private" &&
+        uci -q set "$CONF.global.public_key=$public" &&
+        uci -q set "$CONF.global.accept_lan=$accept_lan" &&
+        uci -q set "$CONF.migrated_peer=peer" &&
+        uci -q set "$CONF.migrated_peer.enable=1" &&
+        uci -q set "$CONF.migrated_peer.address=$peer_ip" &&
+        uci -q set "$CONF.migrated_peer.public_key=$peer_key" ||
+        return 1
+    fi
+
+    for section in $sections; do
+        uci -q delete "$CONF.$section" || return 1
+    done
+
+    uci -q set "$CONF.global.enable=0" &&
+    uci -q set "$CONF.global.schema=wireguard" &&
+    uci -q commit "$CONF" || return 1
+
+    log "Legacy server migration completed."
+    return 0
+)
 
 case "$1" in
 	config) config_singbox ;;

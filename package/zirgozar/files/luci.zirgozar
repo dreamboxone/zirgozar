@@ -1239,7 +1239,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			# backup is answered at once; the restart that follows runs
 			# on after this answer.
 			_why="$("$ROUTER" restore 2>/dev/null)" || { fail "${_why:-This is not a Zirgozar backup file.}"; return; }
-			detach /bin/sh -c "'$NODES' build; /etc/init.d/zirgozar restart; [ -x /etc/init.d/zirgozar-server ] && /etc/init.d/zirgozar-server restart"
+			detach /bin/sh -c "'$NODES' build; /etc/init.d/zirgozar restart; [ -x /etc/init.d/zirgozar-server ] && /etc/init.d/zirgozar-server reload"
 			;;
 		rebuild_nodes)
 			# The list rebuilt from what has already been fetched. No

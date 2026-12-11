@@ -84,3 +84,20 @@ PPTP, L2TP without IPsec, SSTP with certificate-warning behavior, ShadowsocksR, 
 IKEv2 password authentication can negotiate EAP-MSCHAPv2, which uses MD4 even though the authentication exchange is protected by IKEv2. IKEv2 profiles with a configured PSK are outside this password-specific check. Prefer an authenticated WireGuard or modern TLS profile where the provider supports one. [strongSwan documentation](https://docs.strongswan.org/docs/latest/interop/windowsClients.html) · [RFC 2759](https://www.rfc-editor.org/rfc/rfc2759) Arbitrary core JSON, other cipher suites, certificate policy and provider-specific exchanges remain open review items.
 
 اتصال‌های PPTP، L2TP بدون IPsec، SSTP با رفتار فعلی گواهی، ShadowsocksR، احراز هویت گذرواژه‌ای IKEv2 و تنظیمات قدیمی OpenVPN فقط پس از تأیید کاربر مجاز هستند. کانفیگ‌های فعلی حفظ می‌شوند. کانفیگ‌های ShadowsocksR و IKEv2 با گذرواژه باید پیش از اولین اتصال یا آزمون در نسخهٔ جدید تأیید شوند. تایید برای محتوای همان کانفیگ است؛ بدون انتخاب ذخیره، تا راه‌اندازی مجدد روتر معتبر است. لغو تاییدها در تنظیمات اصلی انجام می‌شود. این کنترل به معنی اعتبارسنجی کامل رمزنگاری همه هسته‌ها نیست.
+
+## Combined regression validation
+
+Local validation on 2026-12-11:
+
+- 1714 numbered regression assertions passed.
+- Main regression runner exited successfully.
+- Live HAProxy 2.8.30 rejected anonymous and incorrect
+  password requests and accepted bcrypt authentication.
+- WireGuard accepted registered peers, rejected unknown
+  peers and blocked private destinations by default.
+- Transactional migration preserved the original
+  configuration after simulated UCI failures.
+- Balancing and connectivity regressions passed.
+
+These results describe the tested development branch,
+not an independent audit or a verified public release.

@@ -110,14 +110,32 @@ with tempfile.TemporaryDirectory() as work:
     uci.write_text("""#!/usr/bin/env python3
 import json, os, sys
 path = os.environ["WG_FIXTURE"]
+args = sys.argv[1:]
+config_dir = None
+
+while args and args[0].startswith("-"):
+    option = args.pop(0)
+    if option in ("-c", "-C", "-t", "-p", "-P"):
+        value = args.pop(0)
+        if option == "-c":
+            config_dir = value
+    elif option != "-q":
+        sys.exit(1)
+
+action, search = args
+
+if config_dir is not None:
+    path = os.path.join(config_dir, "zirgozar_server")
+
 with open(path) as fixture:
     config = json.load(fixture)
-args = sys.argv[1:]
-if args[0] == "-q":
-    args.pop(0)
-if args[0] == "-c":
-    args = args[2:]
-action, search = args
+
+if action == "changes":
+    print(os.environ.get("WG_UCI_PENDING", ""), end="")
+    sys.exit(0)
+
+if os.environ.get("WG_UCI_FAIL") == action:
+    sys.exit(1)
 exact = config.get(search)
 if action == "get":
     if exact is None:
@@ -139,9 +157,11 @@ elif action == "set":
         json.dump(config, fixture)
 """)
     uci.chmod(0o755)
-    data = directory / "settings.json"
+    data = directory / "zirgozar_server"
     env = dict(os.environ, PATH=f"{directory}:{os.environ['PATH']}", WG_FIXTURE=str(data),
                ZGZ_LIB=str(SCRIPT.parent), ZGZ_ETC=str(directory), ZGZ_RUN=str(directory))
+
+    env["ZGZ_UCI_DIR"] = str(directory)
 
     def run(config, *args):
         data.write_text(json.dumps({f"zirgozar_server.{k}": v for k, v in config.items()}))
@@ -172,6 +192,11 @@ elif action == "set":
     assert "obsolete-password" not in run(config | legacy, "config").stdout
     result = run({"global": "global", "global.enable": "1"} | legacy, "remove-legacy")
     assert result.returncode == 0, result.stderr
+    archive = directory / "legacy-server-backup"
+    assert not archive.exists()
+
+    print("No legacy password backup created")
+
     migrated = json.loads(data.read_text())
     assert migrated == {"zirgozar_server.global": "global", "zirgozar_server.global.enable": "0",
                         "zirgozar_server.global.schema": "wireguard"}
@@ -186,6 +211,143 @@ elif action == "set":
                     {"other": "peer", "other.address": "10.7.0.3", "other.public_key": client["PublicKey"]}):
         rejected = run(config | changes, "config")
         assert rejected.returncode != 0 and not rejected.stdout, changes
+
+
+    # Legacy WireGuard migration regression.
+    old_wg = {
+        "oldwg": "user",
+        "oldwg.protocol": "wireguard",
+        "oldwg.port": "51939",
+        "oldwg.wg_address": "10.7.0.1/24",
+        "oldwg.wg_private_key": server["PrivateKey"],
+        "oldwg.wg_public_key": server["PublicKey"],
+        "oldwg.wg_client_public_key": client["PublicKey"],
+        "oldwg.wg_client_private_key": key(15),
+        "oldwg.accept_lan": "0",
+    }
+
+    old_config = {
+        "global": "global",
+        "global.enable": "1",
+    } | old_wg | legacy
+
+    result = run(old_config, "remove-legacy")
+    assert result.returncode == 0, result.stderr
+
+    migrated = json.loads(data.read_text())
+    prefix = "zirgozar_server."
+
+    expected = {
+        "global.schema": "wireguard",
+        "global.enable": "0",
+        "global.port": "51939",
+        "global.address": "10.7.0.1/24",
+        "global.private_key": server["PrivateKey"],
+        "global.public_key": server["PublicKey"],
+        "global.accept_lan": "0",
+        "migrated_peer": "peer",
+        "migrated_peer.enable": "1",
+        "migrated_peer.address": "10.7.0.2",
+        "migrated_peer.public_key": client["PublicKey"],
+    }
+
+    for name, value in expected.items():
+        assert migrated.get(prefix + name) == value, name
+
+    assert not any(
+        name.startswith((prefix + "old.", prefix + "oldwg."))
+        for name in migrated
+    )
+
+    assert key(15) not in migrated.values()
+    assert "obsolete-password" not in migrated.values()
+    assert not archive.exists()
+
+    print("Legacy WireGuard keys, address and port preserved")
+    print("Retired credentials removed")
+    print("Migrated server remains disabled")
+
+    migrated_config = {
+        name[len(prefix):]: value
+        for name, value in migrated.items()
+    }
+
+    assert run(migrated_config, "remove-legacy").returncode == 0
+    assert json.loads(data.read_text()) == migrated
+
+    print("Repeated migration preserves settings")
+
+    # Multiple independent servers must not be silently deleted.
+    second = {
+        name.replace("oldwg", "secondwg", 1): value
+        for name, value in old_wg.items()
+    }
+
+    multiple = old_config | second
+    rejected = run(multiple, "remove-legacy")
+
+    assert rejected.returncode != 0
+    assert json.loads(data.read_text()) == {
+        prefix + name: value for name, value in multiple.items()
+    }
+
+    print("Multiple WireGuard servers preserved for manual migration")
+
+    invalid = old_config | {"oldwg.wg_private_key": "invalid"}
+    rejected = run(invalid, "remove-legacy")
+
+    assert rejected.returncode != 0
+    assert json.loads(data.read_text()) == {
+        prefix + name: value for name, value in invalid.items()
+    }
+
+    print("Invalid legacy keys prevent destructive migration")
+
+    # Transaction failure regression.
+    for action in ("set", "delete", "commit"):
+        env["WG_UCI_FAIL"] = action
+        try:
+            rejected = run(old_config, "remove-legacy")
+            assert rejected.returncode != 0, action
+            assert json.loads(data.read_text()) == {
+                prefix + name: value
+                for name, value in old_config.items()
+            }, action
+            assert not list(directory.glob(".zgz-migration.*")), action
+        finally:
+            env.pop("WG_UCI_FAIL", None)
+
+        print("Original settings preserved after UCI " + action + " failure")
+
+    env["WG_UCI_PENDING"] = "pending changes"
+    try:
+        rejected = run(old_config, "remove-legacy")
+        assert rejected.returncode != 0
+        assert json.loads(data.read_text()) == {
+            prefix + name: value
+            for name, value in old_config.items()
+        }
+    finally:
+        env.pop("WG_UCI_PENDING", None)
+
+    print("Pending UCI changes prevent migration")
+
+    assert run(old_config, "remove-legacy").returncode == 0
+    assert data.stat().st_mode & 0o777 == 0o600
+    assert not list(directory.glob(".zgz-migration.*"))
+
+    print("Successful migration uses private permissions and cleans temporary files")
+
+    # Reject retired or unknown server schemas.
+    for schema in ("", "legacy", "unknown"):
+        rejected = run(
+            config | {"global.schema": schema},
+            "config"
+        )
+        assert rejected.returncode != 0
+        assert not rejected.stdout
+
+    print("Retired and unknown server schemas rejected")
 
     if CORE:
         output = directory / "wireguard.json"
