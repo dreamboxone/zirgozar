@@ -145,7 +145,7 @@ return clientUI.view('dashboard', {
 			'class': 'cbi-input-select cm-dropdown',
 			'id': 'cm-ip-filter',
 			'aria-label': _('IP Address'),
-			'change': function(ev) {
+			'change': function() {
 				applyFilters();
 			}
 		}, [
@@ -179,7 +179,7 @@ return clientUI.view('dashboard', {
 			'class': 'cbi-input-select cm-dropdown',
 			'id': 'cm-iface-filter',
 			'aria-label': _('Interface'),
-			'change': function(ev) {
+			'change': function() {
 				applyFilters();
 			}
 		}, ifaceOptions);
@@ -188,7 +188,7 @@ return clientUI.view('dashboard', {
 			'class': 'cbi-input-select cm-dropdown',
 			'id': 'cm-lease-filter',
 			'aria-label': _('IP Lease'),
-			'change': function(ev) {
+			'change': function() {
 				applyFilters();
 			}
 		}, [
@@ -201,7 +201,7 @@ return clientUI.view('dashboard', {
 			'class': 'cbi-input-select cm-dropdown',
 			'id': 'cm-status-filter',
 			'aria-label': _('Status'),
-			'change': function(ev) {
+			'change': function() {
 				applyFilters();
 			}
 		}, [

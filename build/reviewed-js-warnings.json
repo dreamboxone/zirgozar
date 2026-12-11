@@ -1,0 +1,1393 @@
+{
+  "schema": 1,
+  "source_run": "https://github.com/dreamboxone/zirgozar/actions/runs/48787117381",
+  "reviewed_base": "934c798169f5a2db3ab25535858df34311fb4b12",
+  "original_count": 206,
+  "removed_count": 9,
+  "reasons": {
+    "c": "Intentional catch binding retains compatibility with browsers predating ES2019 optional catch binding; existing fallback is preserved.",
+    "p": "Positional LuCI or JavaScript callback argument retained to preserve later value, index, or regex capture argument position.",
+    "t": "Test double or callback preserves production API argument positions; unused input is intentional."
+  },
+  "findings": [
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/acl.js",
+      "line": 36,
+      "column": 23,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/acl.js",
+      "line": 141,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/appearance.js",
+      "line": 190,
+      "column": 25,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/appearance.js",
+      "line": 193,
+      "column": 38,
+      "name": "index",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/appearance.js",
+      "line": 347,
+      "column": 39,
+      "name": "index",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/log.js",
+      "line": 74,
+      "column": 14,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/log.js",
+      "line": 77,
+      "column": 40,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/log.js",
+      "line": 84,
+      "column": 14,
+      "name": "line",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 105,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 106,
+      "column": 34,
+      "name": "e2",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 116,
+      "column": 9,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 206,
+      "column": 54,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 513,
+      "column": 59,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 575,
+      "column": 70,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 731,
+      "column": 67,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 827,
+      "column": 40,
+      "name": "option_index",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1062,
+      "column": 15,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1074,
+      "column": 23,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1102,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1106,
+      "column": 14,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1233,
+      "column": 57,
+      "name": "all",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1237,
+      "column": 27,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1296,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1393,
+      "column": 29,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1403,
+      "column": 29,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1453,
+      "column": 26,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1456,
+      "column": 12,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1562,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1588,
+      "column": 26,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1594,
+      "column": 14,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1619,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1696,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1708,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1847,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1923,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1964,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 1970,
+      "column": 26,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2026,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2058,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2060,
+      "column": 52,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2065,
+      "column": 23,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2117,
+      "column": 26,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2133,
+      "column": 26,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2140,
+      "column": 14,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js",
+      "line": 2390,
+      "column": 70,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 299,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 321,
+      "column": 12,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 391,
+      "column": 17,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 927,
+      "column": 25,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 1110,
+      "column": 25,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 1110,
+      "column": 29,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 1121,
+      "column": 25,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js",
+      "line": 1147,
+      "column": 31,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 32,
+      "column": 23,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 211,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 214,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 229,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 234,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 236,
+      "column": 214,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 249,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 251,
+      "column": 111,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 258,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 265,
+      "column": 13,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 379,
+      "column": 25,
+      "name": "_section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 386,
+      "column": 25,
+      "name": "_section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/other.js",
+      "line": 404,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/server.js",
+      "line": 22,
+      "column": 19,
+      "name": "_section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 243,
+      "column": 37,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 272,
+      "column": 74,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 291,
+      "column": 30,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 292,
+      "column": 29,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 330,
+      "column": 30,
+      "name": "sid",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 332,
+      "column": 29,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 370,
+      "column": 29,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 511,
+      "column": 25,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 511,
+      "column": 29,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 538,
+      "column": 25,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 647,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 827,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 835,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 845,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 854,
+      "column": 26,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 954,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js",
+      "line": 987,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 106,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 147,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 153,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 159,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 178,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 194,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 205,
+      "column": 36,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/shunt_rule.js",
+      "line": 216,
+      "column": 14,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/subscribe.js",
+      "line": 134,
+      "column": 51,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/subscribe.js",
+      "line": 171,
+      "column": 42,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/subscribe.js",
+      "line": 299,
+      "column": 25,
+      "name": "ev",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/traffic.js",
+      "line": 373,
+      "column": 41,
+      "name": "_",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/traffic.js",
+      "line": 553,
+      "column": 29,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/traffic.js",
+      "line": 553,
+      "column": 41,
+      "name": "option_index",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/traffic.js",
+      "line": 565,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/traffic.js",
+      "line": 583,
+      "column": 25,
+      "name": "section_id",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/update.js",
+      "line": 406,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/update.js",
+      "line": 411,
+      "column": 78,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/connectionchecks.js",
+      "line": 27,
+      "column": 11,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/i18n.js",
+      "line": 2456,
+      "column": 77,
+      "name": "w",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/logfa.js",
+      "line": 312,
+      "column": 57,
+      "name": "w",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/logfa.js",
+      "line": 399,
+      "column": 62,
+      "name": "w",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/navigation.js",
+      "line": 18,
+      "column": 61,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 33,
+      "column": 64,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 51,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 139,
+      "column": 10,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 177,
+      "column": 72,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 192,
+      "column": 44,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 203,
+      "column": 10,
+      "name": "error",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 274,
+      "column": 45,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js",
+      "line": 290,
+      "column": 51,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/presets.js",
+      "line": 40,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/presets.js",
+      "line": 56,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/presets.js",
+      "line": 341,
+      "column": 29,
+      "name": "section",
+      "category": "p"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 54,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 64,
+      "column": 118,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 95,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 100,
+      "column": 144,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 104,
+      "column": 79,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 235,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 246,
+      "column": 69,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/status.js",
+      "line": 248,
+      "column": 89,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/transport.js",
+      "line": 19,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 151,
+      "column": 68,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 160,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 181,
+      "column": 31,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 206,
+      "column": 53,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 360,
+      "column": 53,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 433,
+      "column": 65,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 689,
+      "column": 65,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 780,
+      "column": 11,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 783,
+      "column": 135,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 796,
+      "column": 75,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 808,
+      "column": 79,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 1015,
+      "column": 10,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 1020,
+      "column": 69,
+      "name": "e",
+      "category": "c"
+    },
+    {
+      "path": "package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js",
+      "line": 1126,
+      "column": 40,
+      "name": "option_index",
+      "category": "p"
+    },
+    {
+      "path": "test/test-amnezia-ui.js",
+      "line": 16,
+      "column": 25,
+      "name": "title",
+      "category": "t"
+    },
+    {
+      "path": "test/test-amnezia-ui.js",
+      "line": 16,
+      "column": 88,
+      "name": "_",
+      "category": "t"
+    },
+    {
+      "path": "test/test-amnezia-ui.js",
+      "line": 17,
+      "column": 9,
+      "name": "_",
+      "category": "t"
+    },
+    {
+      "path": "test/test-balancing-ui.js",
+      "line": 35,
+      "column": 66,
+      "name": "config",
+      "category": "t"
+    },
+    {
+      "path": "test/test-balancing-ui.js",
+      "line": 35,
+      "column": 74,
+      "name": "section",
+      "category": "t"
+    },
+    {
+      "path": "test/test-balancing-ui.js",
+      "line": 35,
+      "column": 83,
+      "name": "key",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 38,
+      "column": 91,
+      "name": "event",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 41,
+      "column": 40,
+      "name": "value",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 41,
+      "column": 47,
+      "name": "choices",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 51,
+      "column": 27,
+      "name": "config",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 51,
+      "column": 35,
+      "name": "section",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 51,
+      "column": 44,
+      "name": "key",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 95,
+      "column": 31,
+      "name": "type",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 103,
+      "column": 10,
+      "name": "pkg",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 103,
+      "column": 15,
+      "name": "sec",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 103,
+      "column": 47,
+      "name": "pkg",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 103,
+      "column": 52,
+      "name": "sec",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 104,
+      "column": 12,
+      "name": "pkg",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 104,
+      "column": 17,
+      "name": "sec",
+      "category": "t"
+    },
+    {
+      "path": "test/test-checksites.js",
+      "line": 105,
+      "column": 26,
+      "name": "where",
+      "category": "t"
+    },
+    {
+      "path": "test/test-direct-rules-ui.js",
+      "line": 11,
+      "column": 10,
+      "name": "type",
+      "category": "t"
+    },
+    {
+      "path": "test/test-direct-rules-ui.js",
+      "line": 12,
+      "column": 7,
+      "name": "pkg",
+      "category": "t"
+    },
+    {
+      "path": "test/test-direct-rules-ui.js",
+      "line": 12,
+      "column": 12,
+      "name": "section",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 8,
+      "column": 18,
+      "name": "p",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 8,
+      "column": 20,
+      "name": "s",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 8,
+      "column": 39,
+      "name": "p",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 8,
+      "column": 41,
+      "name": "s",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 8,
+      "column": 66,
+      "name": "p",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 8,
+      "column": 68,
+      "name": "s",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 11,
+      "column": 101,
+      "name": "tab",
+      "category": "t"
+    },
+    {
+      "path": "test/test-dns-form.js",
+      "line": 11,
+      "column": 105,
+      "name": "type",
+      "category": "t"
+    },
+    {
+      "path": "test/test-home-ui.js",
+      "line": 11,
+      "column": 56,
+      "name": "tag",
+      "category": "t"
+    },
+    {
+      "path": "test/test-navigation.js",
+      "line": 16,
+      "column": 27,
+      "name": "title",
+      "category": "t"
+    },
+    {
+      "path": "test/test-navigation.js",
+      "line": 16,
+      "column": 97,
+      "name": "title",
+      "category": "t"
+    },
+    {
+      "path": "test/test-node-load.js",
+      "line": 15,
+      "column": 213,
+      "name": "key",
+      "category": "t"
+    },
+    {
+      "path": "test/test-node-picker.js",
+      "line": 43,
+      "column": 43,
+      "name": "_",
+      "category": "t"
+    },
+    {
+      "path": "test/test-node-save.js",
+      "line": 16,
+      "column": 56,
+      "name": "tag",
+      "category": "t"
+    },
+    {
+      "path": "test/test-node-save.js",
+      "line": 16,
+      "column": 61,
+      "name": "attrs",
+      "category": "t"
+    },
+    {
+      "path": "test/test-nodes-ui.js",
+      "line": 17,
+      "column": 4,
+      "name": "tag",
+      "category": "t"
+    },
+    {
+      "path": "test/test-nodes-ui.js",
+      "line": 17,
+      "column": 9,
+      "name": "attrs",
+      "category": "t"
+    },
+    {
+      "path": "test/test-nodes-ui.js",
+      "line": 37,
+      "column": 3,
+      "name": "tag",
+      "category": "t"
+    },
+    {
+      "path": "test/test-nodes-ui.js",
+      "line": 118,
+      "column": 56,
+      "name": "_",
+      "category": "t"
+    },
+    {
+      "path": "test/test-nodes-ui.js",
+      "line": 119,
+      "column": 3,
+      "name": "tag",
+      "category": "t"
+    },
+    {
+      "path": "test/test-presets.js",
+      "line": 123,
+      "column": 15,
+      "name": "title",
+      "category": "t"
+    },
+    {
+      "path": "test/test-routing-ui.js",
+      "line": 57,
+      "column": 8,
+      "name": "pkg",
+      "category": "t"
+    },
+    {
+      "path": "test/test-routing-ui.js",
+      "line": 57,
+      "column": 12,
+      "name": "section",
+      "category": "t"
+    },
+    {
+      "path": "test/test-routing-ui.js",
+      "line": 58,
+      "column": 14,
+      "name": "tone",
+      "category": "t"
+    },
+    {
+      "path": "test/test-subs-ui.js",
+      "line": 20,
+      "column": 8,
+      "name": "conf",
+      "category": "t"
+    },
+    {
+      "path": "test/test-subs-ui.js",
+      "line": 22,
+      "column": 8,
+      "name": "conf",
+      "category": "t"
+    },
+    {
+      "path": "test/test-subs-ui.js",
+      "line": 22,
+      "column": 14,
+      "name": "type",
+      "category": "t"
+    },
+    {
+      "path": "test/test-subs-ui.js",
+      "line": 23,
+      "column": 8,
+      "name": "conf",
+      "category": "t"
+    },
+    {
+      "path": "test/test-subs-ui.js",
+      "line": 84,
+      "column": 29,
+      "name": "tab",
+      "category": "t"
+    },
+    {
+      "path": "test/test-subs-ui.js",
+      "line": 84,
+      "column": 34,
+      "name": "type",
+      "category": "t"
+    },
+    {
+      "path": "test/test-transport-ui.js",
+      "line": 16,
+      "column": 76,
+      "name": "pkg",
+      "category": "t"
+    },
+    {
+      "path": "test/test-ui.js",
+      "line": 201,
+      "column": 4,
+      "name": "tag",
+      "category": "t"
+    },
+    {
+      "path": "test/test-xdrive.js",
+      "line": 115,
+      "column": 32,
+      "name": "_req",
+      "category": "t"
+    }
+  ]
+}

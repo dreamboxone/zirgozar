@@ -30,6 +30,35 @@ def classify(current, previous):
             new.append(item)
     return new, retained
 
+def load_reviewed_findings(manifest):
+    # The inventory references immutable source, not a mutable warning baseline.
+    # Preserve the full diagnostic report and match exact source fingerprints.
+    base = manifest["reviewed_base"]
+    if not re.fullmatch(r"[a-f0-9]{40}", base):
+        raise ValueError("Invalid reviewed source commit")
+    sources = {}
+    seen = set()
+    reviewed = []
+    for item in manifest["findings"]:
+        path, line, column, name, category = (
+            item[key] for key in ("path", "line", "column", "name", "category"))
+        location = (path, line, column)
+        if location in seen or category not in manifest["reasons"]:
+            raise ValueError(f"Invalid reviewed warning: {location}")
+        seen.add(location)
+        if path not in sources:
+            sources[path] = git("show", f"{base}:{path}").decode("utf-8").splitlines()
+        source = sources[path][line - 1]
+        if source[column - 1:column - 1 + len(name)] != name:
+            raise ValueError(f"Reviewed binding does not match source: {location}")
+        if category == "c" and not re.search(r"catch\s*\(\s*" + re.escape(name) + r"\s*\)", source):
+            raise ValueError(f"Invalid catch binding review: {location}")
+        reviewed.append(dict(path=path, code="no-unused-vars",
+                             message=f"'{name}' is defined but never used.",
+                             source=source.strip(), line=line, column=column,
+                             fatal=False))
+    return reviewed
+
 def normalize(root, path, code, message, line, column, fatal=False):
     path = Path(path)
     if not path.is_absolute():
@@ -102,22 +131,28 @@ def main(base, output, eslint, ruff):
         current = analyze(current_root, names, eslint, ruff)
         previous = analyze(previous_root, previous_names, eslint, ruff)
         new, retained = classify(current, previous)
+    manifest = json.loads((ROOT / "build/reviewed-js-warnings.json").read_text(encoding="utf-8"))
+    pending, accepted = classify(current, load_reviewed_findings(manifest))
     output.mkdir(parents=True, exist_ok=True)
     report = dict(baseline=base, head=git("rev-parse", "HEAD").decode().strip(),
                   eslint=subprocess.check_output([eslint, "--version"], text=True).strip(),
                   ruff=subprocess.check_output([ruff, "--version"], text=True).strip(),
-                  files=names, new_findings=new, retained_findings=retained)
+                  files=names, new_findings=new, retained_findings=retained,
+                  reviewed_findings=accepted, unreviewed_findings=pending)
     (output / "warnings.json").write_text(json.dumps(report, indent=2) + "\n")
     summary = (f"## JavaScript and Python warning policy\n\n"
                f"Checked {len(names)} files. New findings: **{len(new)}**; "
-               f"retained findings: **{len(retained)}**.\n")
+               f"retained findings: **{len(retained)}**. "
+               f"Reviewed: **{len(accepted)}**; unreviewed: **{len(pending)}**.\n")
     print(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as handle:
             handle.write(summary)
     for item in new:
         print(f"{item['path']}:{item['line']}:{item['column']} {item['code']} {item['message']}")
-    return int(bool(new))
+    for item in pending:
+        print(f"Unreviewed: {item['path']}:{item['line']}:{item['column']} {item['code']} {item['message']}")
+    return int(bool(new or pending))
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4]))

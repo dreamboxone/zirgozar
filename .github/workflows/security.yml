@@ -148,14 +148,55 @@ jobs:
           path: ${{ runner.temp }}/zirgozar-language-warnings/
           if-no-files-found: warn
           retention-days: 30
-      - name: Scan for leaked secrets
+      - name: Scan for leaked secrets with checksum-pinned native Gitleaks
         if: ${{ !cancelled() }}
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0 (Node 24)
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITLEAKS_ENABLE_COMMENTS: 'false'
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
-          GITLEAKS_ENABLE_SUMMARY: 'false'
+          SCAN_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/zirgozar-gitleaks.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          test "$(uname -m)" = x86_64
+          archive="$work/gitleaks.tar.gz"
+          curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --fail --silent --show-error --location --retry 3 --connect-timeout 10 --max-time 120 \
+            -o "$archive" 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz'
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$work" gitleaks
+          binary="$work/gitleaks"
+          "$binary" version
+          # A clean and a deliberately synthetic positive control ensure that
+          # switching away from the Node wrapper cannot silently disable scanning.
+          fixture="$work/fixture"
+          git init -q "$fixture"
+          printf '%s\n' 'public fixture' > "$fixture/check.txt"
+          git -C "$fixture" add check.txt
+          git -C "$fixture" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm clean
+          "$binary" git --redact=100 --no-banner --exit-code 23 "$fixture"
+          # Construct an artificial token at runtime; it is not a real credential.
+          printf 'token=%s%s\n' 'ghp_' 'aB7dE9fG2hJ4kL6mN8pQ0rS3tU5vW1xYz9C4' > "$fixture/check.txt"
+          git -C "$fixture" add check.txt
+          git -C "$fixture" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm synthetic
+          if "$binary" git --redact=100 --no-banner --exit-code 23 "$fixture"; then
+            echo 'Gitleaks failed to detect the synthetic control' >&2
+            exit 1
+          else
+            rc=$?
+            test "$rc" -eq 23
+          fi
+          echo 'Native Gitleaks clean and positive controls passed'
+          # Scan the checked-out PR merge, including its branch commits, or the
+          # complete pushed range. On manual/scheduled runs, or if the base is
+          # not an ancestor (e.g. force push), scan all available history.
+          opts='--full-history --all --diff-filter=tuxdb'
+          if [[ "$SCAN_BASE" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$SCAN_BASE^{commit}" 2>/dev/null &&
+             git merge-base --is-ancestor "$SCAN_BASE" HEAD; then
+            opts="--full-history --diff-merges=first-parent $SCAN_BASE..HEAD"
+          fi
+          "$binary" git --redact=100 --no-banner --exit-code 1 \
+            --gitleaks-ignore-path .gitleaksignore --log-opts "$opts" .
       - name: Scan recognized dependencies for critical known vulnerabilities
         if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
