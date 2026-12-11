@@ -55,6 +55,8 @@ rm -f "$RIG/core/xray-patterniha"
 CHECK_CORES="$RIG/core/rejected $RIG/core/accepted"
 result=$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_RUN/config.json")
 check "$result" "$RIG/core/accepted" 'another compatible core is still tried'
+printf '%s\n' '{"outbounds":[{"protocol":"trojan","sbNative":{"tls":{"certificate_public_key_sha256":["fixture"]}}}]}' > "$ZGZ_RUN/pinned.json"
+if find_xray "$ZGZ_RUN/pinned.json" >/dev/null; then bad 'Xray dropped a native sing-box pin'; else ok 'Xray refuses a native sing-box pin'; fi
 if [ -e "$ZGZ_RUN/config-check.err" ]; then bad 'successful validation leaves a stale error'; else ok 'successful validation clears stale rejection'; fi
 cat > "$ZGZ_RUN/legacy.json" <<'EOF'
 {"outbounds":[{"protocol":"vless","settings":{"vnext":[{"address":"example.com","port":443,"users":[{"id":"11111111-2222-3333-4444-555555555555","encryption":"none"}]}]},"mux":{"enabled":true,"concurrency":8,"xudpConcurrency":16}},{"protocol":"socks","settings":{"servers":[{"address":"example.com","port":1080,"users":[{"user":"name","pass":"secret"}]}]}}]}

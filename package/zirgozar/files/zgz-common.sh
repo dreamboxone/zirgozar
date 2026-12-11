@@ -467,6 +467,7 @@ finalmask_pattern_min() {
 
 xray_flatten_config() {
 	local config="$1" mode="${2:-}" flat rc=0
+	sb_tls_pin_required "$config" && return 1
 	grep -qE '"(vnext|servers|mux|multiplex|echOutbound)"[[:space:]]*:' "$config" || return 0
 	flat="$(mktemp "$config.flat.XXXXXX")" || return 1
 	ZGZ_ECH_MARK="${ZGZ_OUT_MARK:-255}" LC_ALL=C awk -v XCONFIG="${mode:-compat}" -f "$ZGZ_LIB/zgz-parse" "$config" > "$flat" || rc=$?
@@ -617,6 +618,7 @@ core_engine() {
 wanted_engine() {
 	if [ "$(bridge_type)" = xray-profile ]; then echo xray; return 0; fi
 	if sb15_required "$ZGZ_BEST"; then echo singbox; return 0; fi
+	if sb_tls_pin_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	_we="$(core_engine)"
 	if bridge_is_aether && [ -z "$(aether_via)" ] &&
 	   { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ] || [ -n "$(aether_entry_timeout)" ]; }; then
@@ -866,6 +868,11 @@ sb15_required() {
 	grep -Eq '"protocol"[[:space:]]*:[[:space:]]*"tailcat"|"sbHTTPAdvanced"[[:space:]]*:[[:space:]]*true' "$1" 2>/dev/null
 }
 
+sb_tls_pin_required() {
+	[ -r "$1" ] && tr -d '\r\n' < "$1" |
+		grep -Eq '"certificate_(public_key_)?sha256"[[:space:]]*:[[:space:]]*(\[[[:space:]]*)?"[^"]'
+}
+
 sb15_available() {
 	[ -x "$1" ] || return 1
 	core_version_cached "$1" | awk -F'[.-]' '
@@ -919,7 +926,7 @@ sb_certpin() {
 #                   rewritten in sing-box's words
 test_core() {
 	_tc_cfg="$1"
-	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg"; } &&
+	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg" || sb_tls_pin_required "$_tc_cfg"; } &&
 	   _tc_sb="$(engine_singbox_path)" && [ -x "$_tc_sb" ]; then
 		if sbconfig mode=test level=none < "$_tc_cfg" > "$_tc_cfg.sb" 2>/dev/null &&
 		   "$_tc_sb" check -c "$_tc_cfg.sb" >/dev/null 2>&1; then
@@ -947,6 +954,10 @@ core_config() {
 	else
 		if sb15_required "$ZGZ_BEST"; then
 			echo "This outbound requires official sing-box 1.15 or newer" >&2
+			return 1
+		fi
+		if sb_tls_pin_required "$ZGZ_BEST"; then
+			echo "The configured certificate pin requires sing-box" >&2
 			return 1
 		fi
 		"$ZGZ_LIB/zgz-mkconfig" "$@"
@@ -1343,7 +1354,7 @@ free_bytes() {
 # a HEAD that stops at the redirect reports nothing.
 remote_size() {
 	case "$1" in
-		https://*) set -- --proto "=https" --proto-redir "=https" "$1" ;;
+		https://*) set -- --proto "=https" --proto-redir "=https" --tlsv1.2 "$1" ;;
 	esac
 	curl -fsSLI --connect-timeout 10 --max-time 30 "$@" 2>/dev/null |
 		tr -d '\r' |
@@ -1457,7 +1468,7 @@ download_checked() {
 	set --
 	[ -z "${ZGZ_CORE_SPEED_LIMIT:-}" ] || set -- --speed-limit "$ZGZ_CORE_SPEED_LIMIT" --speed-time 30
 	case "$_url" in
-		https://*) set -- "$@" --proto "=https" --proto-redir "=https" ;;
+		https://*) set -- "$@" --proto "=https" --proto-redir "=https" --tlsv1.2 ;;
 	esac
 	for _dl_try in "$_url" $(mirrors_for "$_url"); do
 		if curl -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \

@@ -12,11 +12,11 @@ for name in ("zgz-cores", "zgz-delta"):
     source = (files / name).read_text()
     calls = re.findall(r"curl -fsSL[^\n]*", source)
     assert calls, name
-    assert all("--proto '=https' --proto-redir '=https'" in line for line in calls), name
+    assert all("--proto '=https' --proto-redir '=https' --tlsv1.2" in line for line in calls), name
 
 common = (files / "zgz-common.sh").read_text()
-assert 'https://*) set -- --proto "=https" --proto-redir "=https" "$1"' in common
-assert 'https://*) set -- "$@" --proto "=https" --proto-redir "=https"' in common
+assert 'https://*) set -- --proto "=https" --proto-redir "=https" --tlsv1.2 "$1"' in common
+assert 'https://*) set -- "$@" --proto "=https" --proto-redir "=https" --tlsv1.2' in common
 
 init = (files / "zirgozar-server.init").read_text()
 start = init.split("start_service() {", 1)[1]
