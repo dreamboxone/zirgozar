@@ -304,7 +304,12 @@ nft_ruleset() {
 	# returns, which would otherwise send them straight out, and only when
 	# the LAN goes through the tunnel at all.
 	_poison=""
-	if [ "$client_proxy" = "1" ]; then
+	# A plain forwarder cannot recover a hostname from a poisoned answer.
+	# Drop it before the private address exemption, even without a listener.
+	if [ "$client_proxy" = 1 ] && { [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; }; then
+		_poison="		ip daddr $ZGZ_POISON_V4 meta l4proto { tcp, udp } counter drop
+"
+	elif [ "$client_proxy" = "1" ]; then
 		_pp="$(poison_port)"
 		if [ "$block_quic" = "1" ]; then
 			_poison="		ip daddr $ZGZ_POISON_V4 udp dport 443 counter drop
@@ -731,7 +736,11 @@ ipt_up() {
 	ipt -t mangle -A ZGZ_PRE -p tcp --dport 53 -j RETURN
 	ipt -t mangle -A ZGZ_PRE -p udp --dport 53 -j RETURN
 	# The filtering addresses - see the nftables side.
-	if [ "$client_proxy" = "1" ]; then
+	if [ "$client_proxy" = 1 ] && { [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; }; then
+		for proto in tcp udp; do
+			ipt_must -t mangle -A ZGZ_PRE -d "$ZGZ_POISON_V4" -p "$proto" -j DROP || return 1
+		done
+	elif [ "$client_proxy" = "1" ]; then
 		if [ "$block_quic" = "1" ]; then
 			ipt -t mangle -A ZGZ_PRE -d "$ZGZ_POISON_V4" -p udp --dport 443 -j DROP
 		fi

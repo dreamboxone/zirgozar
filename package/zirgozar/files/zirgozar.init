@@ -272,9 +272,9 @@ start_service() {
 	# Which core, and which version of it, written down once here for the
 	# status page - which asks every few seconds, and starting a core just to
 	# ask it its version is not something to do every few seconds.
-	_ver="$(core_version "$PROG")" || _ver=""
-	printf 'name=%s\npath=%s\nversion=%s\n' "$(core_label "$ENGINE" "$PROG")" "$PROG" "$_ver" > "$ZGZ_RUN/core.info" 2>/dev/null || true
-	log_step "Core: $(core_title "$ENGINE") ${_ver:-?} ($PROG)"
+	rm -f "$ZGZ_RUN/hev.yml" "$ZGZ_RUN/ssnative.json"
+	forwarder=""
+	: > "$ZGZ_RUN/core.info"
 	_gp="$(global_preproxy)" && log_step "Pre-proxy: $(uci -q get "zirgozar.$_gp.name" 2>/dev/null || echo "$_gp")"
 	[ "$(cfg_bool fragment 0)" = "1" ] && log_step "Fragment: $(cfg fragment_packets tlshello), length $(cfg fragment_lengths '3-5,6-8,10-20'), delay $(cfg fragment_delays '10-20')"
 	[ "$(cfg_bool noise 0)" = "1" ] && log_step "Noise: on"
@@ -288,10 +288,15 @@ start_service() {
 	# zgz-sbconfig dials them directly, with no second program in between.
 	# WARP is warp-plus's under either engine.
 	if bridge_wanted "$ENGINE"; then
-		if BRIDGE_CMD="$("$BRIDGE" command 2>/dev/null)"; then
+		forwarder="$(prepare_forwarder "$ENGINE" "$(sslocal_path)")" || forwarder=""
+		if BRIDGE_CMD="$(ZGZ_FORWARDER="$forwarder" "$BRIDGE" command 2>/dev/null)"; then
+			_bbin="${BRIDGE_CMD%% *}"
+			if [ "$forwarder" = sslocal ]; then
+				mv "$ZGZ_BRIDGE_JSON.ssrust.json" "$ZGZ_RUN/ssnative.json" || return 1
+				BRIDGE_CMD="$_bbin -c $ZGZ_RUN/ssnative.json"
+			fi
 			log_step "Bridge: $(bridge_type) through $BRIDGE_CMD"
 			bridge_is_warp && log_step "WARP: $(sed -n 's/.*"mode":"\([^"]*\)".*/\1/p' "$ZGZ_ETC/bridge.json" | head -1) - finding an address and connecting can take a minute"
-			_bbin="${BRIDGE_CMD%% *}"
 			printf 'bridge=%s\nbridge_version=%s\n' "$_bbin" "$(core_version "$_bbin")" >> "$ZGZ_RUN/core.info" 2>/dev/null || true
 			procd_open_instance bridge
 			# shellcheck disable=SC2086
@@ -332,31 +337,47 @@ start_service() {
 
 	start_acl_tunnels
 
-	procd_open_instance zirgozar
-	procd_set_param command "$PROG" run "$(core_config_flag "$ENGINE")" "$ZGZ_CONFIG_JSON"
-	# Where geoip.dat and geosite.dat are. Empty is fine and normal: the
-	# configuration only names geo categories when the files are there.
-	_geo="$(geo_dir)" || _geo=""
-	# The configuration's fingerprint goes in with it. procd replaces a
-	# running instance only when what it was given has changed, and the file
-	# name never does - so this is what tells it the core has something new
-	# to read, and what leaves it alone when it has not.
-	_sum="$(sha256sum "$ZGZ_CONFIG_JSON" 2>/dev/null | cut -d' ' -f1)"
-	if [ -n "$_geo" ]; then
-		procd_set_param env XRAY_LOCATION_ASSET="$_geo" ZGZ_CONFIG_SUM="$_sum"
-	else
-		procd_set_param env ZGZ_CONFIG_SUM="$_sum"
+	case "$forwarder" in
+		sslocal) _program="$_bbin" ;;
+		hev-socks5-tproxy) _program=/usr/bin/hev-socks5-tproxy ;;
+		*) _program="$PROG" ;;
+	esac
+	_label="$forwarder"
+	[ -n "$_label" ] || _label="$(core_label "$ENGINE" "$PROG")"
+	_ver="$(core_version "$_program")" || _ver=""
+	printf 'name=%s\npath=%s\nversion=%s\n' "$_label" "$_program" "$_ver" >> "$ZGZ_RUN/core.info"
+	log_step "Core: $_label ($_program)"
+	if [ "$forwarder" != sslocal ]; then
+		procd_open_instance zirgozar
+		if [ "$forwarder" = hev-socks5-tproxy ]; then
+			procd_set_param command "$_program" "$ZGZ_RUN/hev.yml"
+		else
+			procd_set_param command "$PROG" run "$(core_config_flag "$ENGINE")" "$ZGZ_CONFIG_JSON"
+		fi
+		# Where geoip.dat and geosite.dat are. Empty is fine and normal: the
+		# configuration only names geo categories when the files are there.
+		_geo="$(geo_dir)" || _geo=""
+		# The configuration's fingerprint goes in with it. procd replaces a
+		# running instance only when what it was given has changed, and the file
+		# name never does - so this is what tells it the core has something new
+		# to read, and what leaves it alone when it has not.
+		_sum="$(sha256sum "$ZGZ_CONFIG_JSON" 2>/dev/null | cut -d' ' -f1)"
+		if [ -n "$_geo" ]; then
+			procd_set_param env XRAY_LOCATION_ASSET="$_geo" ZGZ_CONFIG_SUM="$_sum"
+		else
+			procd_set_param env ZGZ_CONFIG_SUM="$_sum"
+		fi
+		# A router's default of 1024 open files is not many when every device on
+		# the network has its connections held open by one process.
+		procd_set_param limits nofile="65535 65535"
+		procd_set_param respawn 3600 5 0
+		# The core's own complaints are the only explanation there is when it will
+		# not start, so let them reach the log.
+		procd_set_param stdout 1
+		procd_set_param stderr 1
+		procd_set_param pidfile /var/run/zirgozar.pid
+		procd_close_instance
 	fi
-	# A router's default of 1024 open files is not many when every device on
-	# the network has its connections held open by one process.
-	procd_set_param limits nofile="65535 65535"
-	procd_set_param respawn 3600 5 0
-	# The core's own complaints are the only explanation there is when it will
-	# not start, so let them reach the log.
-	procd_set_param stdout 1
-	procd_set_param stderr 1
-	procd_set_param pidfile /var/run/zirgozar.pid
-	procd_close_instance
 
 	# sing-box has no counters to ask for, so something beside it keeps them.
 	rm -f "$ZGZ_RUN/sb.counters"
@@ -524,6 +545,7 @@ service_started() {
 
 	tproxy_port="$(cfg tproxy_port 1082)"
 	bridge_port="$(cfg bridge_port 10808)"
+	[ ! -f "$ZGZ_RUN/hev.yml" ] || bridge_port="$(forwarding_socks_port)"
 
 	if bridge_wanted && { bridge_is_ovpn || bridge_is_l2tp || bridge_is_ppp || bridge_is_ikev2; }; then
 		_tunnel_dev="$ZGZ_OVPN_DEV"; _tunnel_name=OpenVPN
@@ -593,7 +615,7 @@ service_started() {
 		switched_off && { abandon_start; return 1; }
 		_cw=$((_cw + 1))
 		if [ "$_cw" -ge 20 ]; then
-			pgrep -f "$ZGZ_CONFIG_JSON" >/dev/null 2>&1 || break
+			tunnel_running || break
 			[ "$_cw" -lt 120 ] || break
 			if [ "$_cwarned" = 0 ]; then
 				log_step "the core is still starting - waiting for it"
@@ -640,7 +662,7 @@ service_started() {
 	# since the tunnel came up rather than counting the core's start-up twice.
 	"$STATS" sample >/dev/null 2>&1 || true
 
-	log_step "$(core_title "$(active_engine)")[$tproxy_port] transparent proxy, DNS[$(cfg dns_port 1053)], firewall: $("$RULES" status 2>/dev/null | sed -n 's/^backend:[ 	]*//p' | head -1)"
+	log_step "$(sed -n 's/^name=//p' "$ZGZ_RUN/core.info")[$tproxy_port] transparent proxy, DNS[$(cfg dns_port 1053)], firewall: $("$RULES" status 2>/dev/null | sed -n 's/^backend:[ 	]*//p' | head -1)"
 	report_ready || return 0
 	log "Running complete!"
 	return 0
@@ -679,7 +701,7 @@ stop_service() {
 	esac
 	"$RULES" down >/dev/null 2>&1 || true
 	# The Kill switch is not the tunnel's rules and is not taken down with them.
-	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters"
+	rm -f "$ZGZ_CONFIG_JSON" "$ZGZ_BRIDGE_JSON" "$ZGZ_BRIDGE_JSON.conf" "$STARTED_FLAG" "$ZGZ_RUN/core.info" "$ZGZ_RUN/sb.counters" "$ZGZ_RUN/hev.yml" "$ZGZ_RUN/ssnative.json"
 	ks_on && log "Kill switch stays in place: devices have no way out by the uplink until the tunnel is back"
 	log "Clearing and closing related programs complete."
 	return 0

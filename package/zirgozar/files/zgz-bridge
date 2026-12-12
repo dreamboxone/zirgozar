@@ -17,9 +17,8 @@
 # here for a single server and asked only to offer it as a SOCKS port on
 # loopback. Xray then reaches that port with an ordinary socks outbound.
 #
-# So the tunnel is always Xray. The bridge is a detail of one outbound, and
-# everything else in the program - measuring, routing, statistics, the rules -
-# carries on exactly as it does for a vless server and does not need to know.
+# For simple TPROXY configurations sslocal can also own the transparent
+# listener. Other SOCKS bridges may use a standalone transparent forwarder.
 #
 # A WARP node is warp-plus's, whichever engine carries the tunnel: it finds a
 # WARP address by scanning, puts a second WARP or Psiphon behind the first,
@@ -34,6 +33,7 @@ set -e
 
 NODE="$ZGZ_ETC/bridge.json"
 PORT="$(cfg bridge_port 10808)"
+[ "${ZGZ_FORWARDER:-}" != hev-socks5-tproxy ] || PORT="$(forwarding_socks_port)"
 PROFILE_CONFIG="$ZGZ_RUN/xray-profile.json"
 
 jget() {
@@ -273,10 +273,20 @@ ssr_config() {
 # shadowsocks-rust's client, for one server: SOCKS on loopback, TCP and UDP.
 ssrust_config() {
 	[ "$(jget type)" = "ssrust" ] || return 1
-	printf '{"server":"%s","server_port":%s,"method":"%s","password":"%s","local_address":"127.0.0.1","local_port":%s,"mode":"tcp_and_udp","outbound_fwmark":%s}\n' \
+	local listeners extra
+	listeners="\"local_address\":\"127.0.0.1\",\"local_port\":$PORT"
+	if [ "${1:-}" = sslocal ]; then
+		extra="$(cfg node_socks_port 1070)"
+		listeners="\"locals\":[{$listeners,\"protocol\":\"socks\",\"mode\":\"tcp_and_udp\"}"
+		if [ "$extra" != 0 ]; then
+			listeners="$listeners,{\"local_address\":\"127.0.0.1\",\"local_port\":$extra,\"protocol\":\"socks\",\"mode\":\"tcp_and_udp\"}"
+		fi
+		listeners="$listeners,{\"local_address\":\"127.0.0.1\",\"local_port\":$(cfg tproxy_port 1082),\"protocol\":\"redir\",\"tcp_redir\":\"tproxy\",\"udp_redir\":\"tproxy\",\"mode\":\"tcp_and_udp\"}]"
+	fi
+	printf '{"server":"%s","server_port":%s,"method":"%s","password":"%s",%s,"mode":"tcp_and_udp","outbound_fwmark":%s}\n' \
 		"$(jget server)" "$(jnum port)" "$(jget method)" \
 		"$(sed -n 's/.*"password":"\(\([^"\\]\|\\.\)*\)".*/\1/p' "$NODE" | head -1)" \
-		"$PORT" "$ZGZ_OUT_MARK" > "$ZGZ_BRIDGE_JSON.ssrust.json"
+		"$listeners" "$ZGZ_OUT_MARK" > "$ZGZ_BRIDGE_JSON.ssrust.json" || return 1
 	chmod 600 "$ZGZ_BRIDGE_JSON.ssrust.json" 2>/dev/null || true
 	return 0
 }
@@ -544,7 +554,7 @@ cmd_command() {
 	fi
 	if [ "$(jget type)" = "ssrust" ]; then
 		_sl="$(sslocal_path)"
-		[ -x "$_sl" ] && ssrust_config || return 1
+		[ -x "$_sl" ] && ssrust_config "${ZGZ_FORWARDER:-}" || return 1
 		echo "$_sl -c $ZGZ_BRIDGE_JSON.ssrust.json"
 		return 0
 	fi

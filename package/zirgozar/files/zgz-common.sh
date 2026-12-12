@@ -193,7 +193,7 @@ exit_identity() {
 connectivity_identity() {
 	local token processes
 	token="$(exit_identity)" || return 1
-	processes="$(pgrep -f "run -c(onfig)? $ZGZ_CONFIG_JSON" | tr '\n' ',')"
+	processes="$(tunnel_pids | tr '\n' ',')"
 	[ -n "$processes" ] || return 1
 	printf '%s:%s\n' "$token" "$processes"
 }
@@ -1750,11 +1750,95 @@ route_key() {
 
 # -------------------------------------------------------------------- misc
 
+# Only an unadorned local SOCKS bridge can replace the transparent listener.
+# DNS, statistics, routing and additional listeners still need the full core.
+prepare_forwarder() (
+	[ "$1" = xray ] || return 1
+	[ "$(cfg ipv6 off)" != proxy ] || return 1
+	case "$(bridge_type)" in
+		ssrust|ssr|mieru|shadowquic|trusttunnel|warp|xray-profile) ;;
+		*) return 1 ;;
+	esac
+	[ "$(cfg dns_mode dnsmasq)" = off ] || return 1
+	[ "$(cfg tcp_proxy_way redirect)" = tproxy ] || return 1
+	node="$(cfg node_socks_port 1070)"
+	if [ "$node" != 0 ]; then
+		[ "$(cfg_bool node_socks_bind_local 1)" = 1 ] || return 1
+	fi
+	[ "$(cfg_bool stats_enabled 1)" = 0 ] || return 1
+	[ "$(cfg_bool dns_hijack 1)" = 0 ] || return 1
+	[ "$(cfg encrypted_dns_policy proxy)" = proxy ] || return 1
+	for flag in route_ir route_cn route_ru route_games acl_enable socks_enabled block_ads block_porn block_torrent preproxy_enabled fragment noise mux sniffing_override_dest shunt_fakedns remote_fakedns; do
+		[ "$(cfg_bool "$flag" 0)" = 0 ] || return 1
+	done
+	for key in node_http_port direct_ip direct_domain shunt_group; do
+		[ -z "$(cfg "$key" '')" ] || return 1
+	done
+	if uci -q show zirgozar | grep -q '=shunt_rules$'; then return 1; fi
+	port="$(cfg tproxy_port 1082)"
+	server="$(cfg bridge_port 10808)"
+	for number in "$port" "$server" "$node"; do
+		[ "$number" != 0 ] || continue
+		case "$number" in ''|*[!0-9]*|0*) return 1 ;; esac
+		[ "$number" -ge 1024 ] && [ "$number" -le 65535 ] || return 1
+	done
+	[ "$port" != 0 ] && [ "$server" != 0 ] && [ "$port" != "$server" ] || return 1
+	[ "$node" != "$port" ] && [ "$node" != "$server" ] || return 1
+	grep -Fq "\"protocol\":\"socks\",\"settings\":{\"address\":\"127.0.0.1\",\"port\":$server}" "$ZGZ_BEST" || return 1
+	if [ "$(bridge_type)" = ssrust ] && "$2" --help 2>&1 | grep -q -- '--tcp-redir'; then
+		echo sslocal
+		return 0
+	fi
+	[ -x /usr/bin/hev-socks5-tproxy ] || return 1
+	if [ "$node" != 0 ]; then
+		[ "$(bridge_type)" != warp ] || return 1
+		server="$node"
+	fi
+	umask 077
+	cat > "$ZGZ_RUN/hev.yml.new" <<EOF || return 1
+socks5:
+  address: 127.0.0.1
+  port: $server
+  udp: udp
+  mark: $ZGZ_OUT_MARK
+tcp:
+  address: 127.0.0.1
+  port: $port
+udp:
+  address: 127.0.0.1
+  port: $port
+EOF
+	mv -f "$ZGZ_RUN/hev.yml.new" "$ZGZ_RUN/hev.yml" || return 1
+	echo hev-socks5-tproxy
+)
+
+# Reuse the loopback SOCKS endpoint for probes and the transparent adapter.
+forwarding_socks_port() {
+	local port
+	port="$(cfg node_socks_port 1070)"
+	if [ "$port" = 0 ] && { [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; }; then
+		port="$(cfg bridge_port 10808)"
+	fi
+	echo "$port"
+}
+
 # Is this tunnel's own core running? Matched on the configuration path, so it
 # holds for whichever core was chosen and cannot be confused with someone
 # else's.
+tunnel_pids() {
+	if [ -f "$ZGZ_RUN/ssnative.json" ]; then
+		pgrep -f " -c $ZGZ_RUN/ssnative.json$" 2>/dev/null
+		return $?
+	fi
+	if [ -f "$ZGZ_RUN/hev.yml" ]; then
+		pgrep -f "^/usr/bin/hev-socks5-tproxy $ZGZ_RUN/hev.yml$" 2>/dev/null
+		return $?
+	fi
+	pgrep -f "run -c(onfig)? $ZGZ_CONFIG_JSON" 2>/dev/null
+}
+
 tunnel_running() {
-	pgrep -f "run -c(onfig)? $ZGZ_CONFIG_JSON" >/dev/null 2>&1
+	tunnel_pids >/dev/null
 }
 
 # Another transparent proxy on the same router will fight this one for the
