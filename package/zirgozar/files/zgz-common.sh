@@ -44,11 +44,21 @@ legacy_reason() {
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
+legacy_router_approved() {
+	[ -f "$ZGZ_LEGACY_ETC/router-v1" ]
+}
+legacy_approve_router() (
+	umask 077
+	[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || return 1
+	mkdir -p "$ZGZ_LEGACY_ETC" && chmod 700 "$ZGZ_LEGACY_ETC" &&
+		: > "$ZGZ_LEGACY_ETC/router-v1"
+)
 legacy_allowed() {
 	local reason digest
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 0
 	[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || return 1
+	legacy_router_approved && return 0
 	digest="$(legacy_digest "$reason" "$1")" || return 1
 	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
 		return 0
@@ -2341,7 +2351,8 @@ amnezia_resolve() {
 	fi
 	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
 	proxy="$(cfg amnezia_proxy '')"
-	if [ "$(cfg_bool amnezia_gateway_compat 0)" = 1 ] && [ "$(cfg_bool block_legacy_crypto 0)" = 0 ]; then
+	if [ "$(cfg_bool block_legacy_crypto 0)" = 0 ] &&
+		{ legacy_router_approved || [ "$(cfg_bool amnezia_gateway_compat 0)" = 1 ]; }; then
 		set -- -allow-provider-crypto "$@"
 	fi
 	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"

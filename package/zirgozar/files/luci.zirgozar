@@ -875,6 +875,16 @@ method_action() {
 
 	case "$name" in
 
+		legacy_router_status)
+			json_init
+			if legacy_router_approved; then json_add_boolean approved 1; else json_add_boolean approved 0; fi
+			json_dump; return
+			;;
+		legacy_router_approve)
+			[ "$arg" = "accept-router-v1" ] || { fail "Invalid approval."; return; }
+			[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || { fail "Legacy cryptography is blocked in Basic Settings."; return; }
+			legacy_approve_router || { fail "Could not save settings."; return; }
+			;;
 		legacy_status|legacy_approve)
 			local kind ref digest remember row payload reason
 			kind="${arg%%|*}"; ref="${arg#*|}"

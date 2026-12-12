@@ -112,4 +112,23 @@ payload="$(node_records pre 1 | cut -f6-)"
 if chain_outbound pre >/dev/null; then bad 'VMess pre-proxy bypassed consent'; else ok 'VMess pre-proxy needs approval'; fi
 legacy_approve "$payload" "$(legacy_digest "$(legacy_reason "$payload")" "$payload")" 1 &&
 	chain_outbound pre >/dev/null && ok 'approved VMess pre-proxy is usable' || bad 'approved VMess pre-proxy failed'
+unseen='{"type":"ssrust","method":"rc4-md5","server":"192.0.2.19"}'
+if legacy_allowed "$unseen"; then bad 'unexpected global default'; else ok 'router approval is opt-in'; fi
+legacy_approve_router && legacy_allowed "$unseen" && ok 'router consent covers new nodes' || bad 'router approval failed'
+if ( . "$ZGZ_LIB/zgz-common.sh"; legacy_allowed '{"protocol":"vmess","tag":"new"}' ); then
+	ok 'fresh process reads router consent'
+else
+	bad 'router approval did not persist'
+fi
+ZGZ_AMNEZIA_BIN="$RIG/args"
+printf '%s\n' '#!/bin/sh' 'echo "${3:-disabled}"' > "$ZGZ_AMNEZIA_BIN"
+chmod +x "$ZGZ_AMNEZIA_BIN"
+check "$(amnezia_resolve)" '-allow-provider-crypto' 'router approval covers provider provisioning'
+rig_set block_legacy_crypto 1
+if legacy_allowed "$unseen" || legacy_approve_router; then bad 'strict policy bypassed'; else ok 'strict policy overrides router consent'; fi
+check "$(amnezia_resolve)" 'disabled' 'strict policy blocks provider provisioning'
+rig_set block_legacy_crypto 0
+rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN"
+if legacy_allowed "$unseen"; then bad 'router consent survived revocation'; else ok 'revocation removes router consent'; fi
+check "$(amnezia_resolve)" 'disabled' 'revocation restores default provider policy'
 rig_report

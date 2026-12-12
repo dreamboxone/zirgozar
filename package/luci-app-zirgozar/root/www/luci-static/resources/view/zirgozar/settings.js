@@ -417,7 +417,8 @@ return view.extend({
 		return Promise.all([
 			uci.load('zirgozar').catch(function() { return null; }),
 			status.load(),
-			callRoutingCores().catch(function() { return null; })
+			callRoutingCores().catch(function() { return null; }),
+			callAction('legacy_router_status', '').catch(function() { return null; })
 		]);
 	},
 
@@ -429,7 +430,7 @@ return view.extend({
 		var self = this;
 		/* Mount the dashboard before rendering the form. Subscription data is optional. */
 		window.setTimeout(function() {
-			self.renderForm([ data[0], data[1], { nodes: [] }, data[2] ], st).then(function(formEl) {
+			self.renderForm([ data[0], data[1], { nodes: [] }, data[2], data[3] ], st).then(function(formEl) {
 				while (content.firstChild) content.removeChild(content.firstChild);
 				content.appendChild(formEl);
 			}).catch(function() {
@@ -512,6 +513,22 @@ return view.extend({
 			if (status.mainSwitchChanged) status.mainSwitchChanged(value);
 		};
 
+		var routerApproved = !!(data[4] && data[4].approved);
+		var approvalLabel = E('span', {}, routerApproved ? _('Router approval saved') : _('Approve once for this router'));
+		o = s.taboption('main', form.Button, '_legacy_router', _('Router-wide security approval'),
+			_('Covers current and future profiles, including subscription updates and online Amnezia provisioning. Strict blocking takes priority. Use Clear approvals to revoke.'));
+		o.inputtitle = approvalLabel;
+		o.onclick = function() {
+			if (routerApproved) return;
+			if (!window.confirm(_('Allow weak encryption and disabled certificate checks for current and future profiles on this router? Subscription updates and online Amnezia provisioning are included. Traffic or credentials may be exposed.'))) return;
+			return callAction('legacy_router_approve', 'accept-router-v1').then(function(r) {
+				if (!r || !r.ok) throw new Error(_(r && r.error || 'Could not save settings.'));
+				routerApproved = true;
+				approvalLabel.textContent = _('Router approval saved');
+				ui.addNotification(null, E('p', {}, _('Router approval saved')), 'info');
+			}).catch(function(err) { ui.addNotification(null, E('p', {}, err.message), 'error'); });
+		};
+
 		o = s.taboption('main', form.Button, '_legacy_revoke', _('Clear legacy security approvals'),
 			_('Revokes all remembered and temporary approvals. An enabled tunnel is restarted; unapproved legacy configurations cannot connect.'));
 		o.inputtitle = _('Clear approvals');
@@ -519,7 +536,9 @@ return view.extend({
 		o.onclick = function() {
 			if (!window.confirm(_('Clear all legacy security approvals and restart the enabled tunnel?'))) return;
 			return callAction('legacy_revoke', '').then(function(r) {
-				if (r && r.error) throw new Error(_(r.error));
+				if (!r || !r.ok) throw new Error(_(r && r.error || 'Could not save settings.'));
+				routerApproved = false;
+				approvalLabel.textContent = _('Approve once for this router');
 				ui.addNotification(null, E('p', {}, _('Legacy security approvals cleared.')), 'info');
 			}).catch(function(err) { ui.addNotification(null, E('p', {}, err.message), 'error'); });
 		};
