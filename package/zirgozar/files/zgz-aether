@@ -317,6 +317,8 @@ if [ -n "$VIA" ]; then
 	chain_outbound "$VIA" >/dev/null 2>&1 || fail 'The selected Aether exit-node is missing or unsupported.'
 fi
 TOR="$(get tor)"; PSIPHON="$(get psiphon)"
+HANDSHAKE_PSIPHON=0
+case "$(get handshake_via)" in [a-zA-Z][a-zA-Z]) HANDSHAKE_PSIPHON=1 ;; esac
 # Straight out, the way Aether is meant to run: its own sockets carry the
 # core's mark and the firewall lets them past. Sent through the core instead,
 # a QUIC tunnel is relayed packet by packet through a SOCKS port, at a
@@ -344,7 +346,12 @@ if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
 	case "$PROTO:$TRANSPORT" in masque:h2|wg-over-masque:h2|mim:h2) : ;; *) fail 'Tor/Psiphon reverse mode requires MASQUE over HTTP/2.' ;; esac
 fi
 # Values are separate argv entries, never executable shell text.
-for KEY in dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noize region psiphon_mode cdn_ips cdn_sni cdn_sets api_host api_sni exit_loc_secs stats_secs h2_peer validate_secs startup_secs reconnect_secs tls_ciphers tls13_ciphers tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding keepalive tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token route_block route_direct routes perf log_level; do
+# A link must never disable certificate checks for login or bridge downloads.
+if [ "$(uci -q get "zirgozar.$ID.aether_insecure" 2>/dev/null || true)" = 1 ]; then
+	printf '%s\n' "$HELP" | grep -Fq -- '--insecure' || fail 'Aether 2.5 is required for --insecure.'
+	set -- "$@" --insecure
+fi
+for KEY in handshake_via nat64 opener dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noize region psiphon_mode cdn_ips cdn_sni cdn_sets api_host api_sni exit_loc_secs stats_secs h2_peer validate_secs startup_secs reconnect_secs tls_ciphers tls13_ciphers tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding keepalive tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token route_block route_direct routes perf log_level; do
 	VALUE="$(get "$KEY")"
 	if [ -z "$VALUE" ] && [ "$TOR" != only ] && [ "$PSIPHON" != only ]; then
 		case "$KEY:$PROTO" in sni:masque|sni:mim|sni:wg-over-masque) VALUE=chatgpt.com ;; esac
@@ -358,6 +365,15 @@ for KEY in dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noiz
 		*) FLAG="$(printf '%s' "$KEY" | tr '_' '-')" ;;
 	esac
 	case "$KEY" in
+		# New transport options are checked before reaching the core.
+		handshake_via)
+			case "$PROTO:$TRANSPORT:$IP" in masque:h3:v4|mim:h3:v4|wg-over-masque:h3:v4|masque:h3:both|mim:h3:both|wg-over-masque:h3:both) : ;; *) fail 'Handshake via requires HTTP/3 with IPv4.' ;; esac
+			printf '%s\n' "$VALUE" | grep -Eq '^([A-Za-z]{2}|(socks5|http)://[^[:space:]]+)$' || fail 'Invalid handshake proxy or country.' ;;
+		nat64)
+			[ "$PROTO" = wg-over-masque ] || fail 'NAT64 requires WireGuard over MASQUE.'
+			printf '%s\n' "$VALUE" | grep -Eq '^(auto|off|(NL|GB|FI|US)(,(NL|GB|FI|US))*|[0-9a-fA-F:]+/96(,[0-9a-fA-F:]+/96)*)$' || fail 'Invalid Gool NAT64 selection.' ;;
+		opener)
+			case "$VALUE" in auto|stun|quic-v2|off) : ;; *) fail 'Invalid HTTP/3 opener.' ;; esac ;;
 		*_secs|keepalive|tls_server_padding)
 			case "$VALUE" in *[!0-9]*) fail "Invalid Aether numeric option: $KEY." ;; esac ;;
 		tor_bridge_file|psiphon_config|routes)
@@ -445,7 +461,7 @@ case "$(get psiphon_bundled)" in
 			[ -s "$PSIPHON_ENTRIES" ] || fail 'The Psiphon server list is missing or empty.'
 			printf '%s\n' "$HELP" | grep -q -- '--psiphon-server-entries' || fail 'This Aether build does not support a Psiphon server list.'
 			set -- "$@" --psiphon-server-entries "$PSIPHON_ENTRIES"
-		elif [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ] &&
+		elif { [ "$HANDSHAKE_PSIPHON" = 1 ] || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; } &&
 			[ -s /usr/share/zirgozar/psiphon-server-entries ] &&
 			printf '%s\n' "$HELP" | grep -q -- '--psiphon-server-entries'; then
 			set -- "$@" --psiphon-server-entries /usr/share/zirgozar/psiphon-server-entries
