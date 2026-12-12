@@ -130,7 +130,8 @@ jobs:
           report="$RUNNER_TEMP/zirgozar-language-warnings"
           mkdir -p "$report"
           # CI-only tools; never execute dependency install scripts.
-          npm --prefix "$work" install --ignore-scripts --no-audit --no-fund --save-exact eslint@9.39.5
+          cp .github/ci-lint/package.json .github/ci-lint/package-lock.json "$work/"
+          npm --prefix "$work" ci --ignore-scripts --no-audit --no-fund
           cp "$work/package-lock.json" "$report/eslint-package-lock.json"
           python3 -m venv "$work/venv"
           # PyPI's published hash for the manylinux x86_64 wheel, not ARM/musl.
