@@ -28,17 +28,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
+          persist-credentials: false
       - name: Count downloads from every public release
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/download_badge.py
+      - name: Check out the download counter
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: download-stats
+          path: counter
       - name: Save updated badge
+        working-directory: counter
         run: |
+          cp --remove-destination ../.github/badges/downloads.svg downloads.svg
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add .github/badges/downloads.svg
+          git add downloads.svg
           if ! git diff --cached --quiet; then
             git commit -m 'به‌روزرسانی آمار کل دانلودها'
-            git pull --rebase origin master
-            git push origin HEAD:master
+            git push origin HEAD:refs/heads/download-stats
           fi
