@@ -22,6 +22,7 @@ Check that the exact file you intend to install reports OK. A checksum alone can
 For new releases that publish GitHub build provenance, use GitHub CLI on a computer:
 
 ```sh
+gh attestation verify SHA256SUMS --repo dreamboxone/zirgozar
 gh attestation verify ./PACKAGE --repo dreamboxone/zirgozar
 ```
 
