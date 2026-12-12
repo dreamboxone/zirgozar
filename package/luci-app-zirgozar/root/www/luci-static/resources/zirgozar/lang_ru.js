@@ -1220,6 +1220,8 @@ return baseclass.extend({ strings: {
 	"A downloaded file does not match the release's checksum - nothing was installed.": "Загруженный файл не соответствует контрольной сумме релиза — ничего не было установлено.",
 	"The package manager refused the new version. The Log page has the details.": "Менеджер пакетов отказался от новой версии. На странице журнала есть подробности.",
 	"View log": "Посмотреть журнал",
+	"WireGuard Native": "WireGuard в ядре",
+	"Use the OpenWrt kernel for the main WireGuard node with Xray. Unsupported profiles keep using Xray WireGuard.": "Использовать ядро OpenWrt для основного узла WireGuard с Xray. Для несовместимых профилей используется WireGuard в Xray.",
 	"Default Hysteria port hopping interval": "Интервал смены портов Hysteria по умолчанию",
 	"Seconds or a range such as 20-40. A value set on the config takes priority.": "Секунды или диапазон, например 20-40. Значение в профиле имеет приоритет.",
 	"Enter positive seconds or an ascending range.": "Введите положительное число секунд или возрастающий диапазон.",
