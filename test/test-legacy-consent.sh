@@ -86,6 +86,25 @@ for payload in \
 done
 legacy_allowed '{"protocol":"trojan","streamSettings":{"tlsSettings":{"minVersion":"1.2","allowInsecure":false}}}' &&
 	ok 'normal TLS allowed' || bad 'normal TLS blocked'
+for method in aes-128-gcm aes-256-gcm chacha20-ietf-poly1305; do
+	credential="$(printf '%s' "$method:example-password" | base64 | tr -d '\n')"
+	for engine in 0 1; do
+		row="$(printf '#!zgz-x.ssrust=%s\nss://%s@192.0.2.1:8388#PlainSSID\n' "$engine" "$credential" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse")"
+		expected=shadowsocks
+		[ "$engine" = 0 ] || expected=ssrust
+		check "$(printf '%s\n' "$row" | cut -f3)" "$expected" 'plain Shadowsocks uses the selected core'
+		payload="$(printf '%s\n' "$row" | cut -f6-)"
+		for block in 0 1; do
+			rig_set block_legacy_crypto "$block"
+			if [ -n "$payload" ] && legacy_allowed "$payload"; then
+				ok 'plain AEAD Shadowsocks needs no approval'
+			else
+				bad 'plain AEAD Shadowsocks unexpectedly blocked'
+			fi
+		done
+	done
+done
+rig_set block_legacy_crypto 0
 vmess="$(printf '%s' 'auto:11111111-2222-3333-4444-555555555555@192.0.2.3:443' | base64 | tr -d '\n')"
 rig_set pre.link "vmess://$vmess?tls=1"
 payload="$(node_records pre 1 | cut -f6-)"

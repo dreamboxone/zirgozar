@@ -74,6 +74,7 @@ fi
 ### Compatibility approvals in the next release
 
 - Online Amnezia account creation and renewal require enabling **Amnezia gateway compatibility** in Basic Settings. The importer can still load a native configuration or a usable cached profile while this setting is off. The compatibility exchange uses the provider's RSA PKCS#1 v1.5 and AES-CBC protocol over certificate-validated HTTPS.
+- Plain Shadowsocks profiles using AES-128-GCM, AES-256-GCM, or ChaCha20-IETF-Poly1305 do not require TLS or legacy approval. The policy test covers imported links for both Xray and shadowsocks-rust with the legacy block enabled and disabled.
 - VMess, known broken Shadowsocks cipher choices, full Xray profiles, obsolete TLS versions, and disabled certificate verification require approval for the exact configuration. This also applies to profiles used as pre-proxies, ACL targets and shunt targets. A saved primary profile is checked again on service startup.
 - An IKEv2 or L2TP/IPsec pre-shared key shorter than 14 bytes requires approval. Fourteen bytes only set a lower bound on encoded length. Use a randomly generated key with at least 112 bits of entropy. **Block legacy cryptography** disables all of these approval exceptions and online Amnezia provisioning, including previously allowed configurations.
 
