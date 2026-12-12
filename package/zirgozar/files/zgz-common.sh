@@ -77,6 +77,7 @@ saved_legacy_allowed() (
 legacy_approve() (
 	umask 077
 	local reason digest dir
+	[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || return 1
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 1
 	digest="$(legacy_digest "$reason" "$1")"

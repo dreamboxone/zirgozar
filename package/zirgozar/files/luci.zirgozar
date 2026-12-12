@@ -891,8 +891,10 @@ method_action() {
 			[ -n "$row" ] || { fail "unknown node"; return; }
 			payload="$(printf '%s' "$row" | cut -f6-)"
 			reason="$(legacy_reason "$payload")" || { fail "Could not check the configuration."; return; }
+			if [ -n "$reason" ] && [ "$(cfg_bool block_legacy_crypto 0)" != 0 ]; then
+				fail "Legacy cryptography is blocked in Basic Settings."; return
+			fi
 			if [ "$name" = legacy_approve ]; then
-				[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || { fail "Legacy cryptography is blocked in Basic Settings."; return; }
 				legacy_approve "$payload" "$digest" "$remember" || { fail "The configuration changed. Review it again."; return; }
 			fi
 			json_init; json_add_boolean "ok" 1

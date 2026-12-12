@@ -52,6 +52,21 @@ else
  bad 'direct IKEv2 startup did not reject missing consent'
 fi
 check "$(printf '%s\n' "$payload" | "$ZGZ_LIB/zgz-ikev2" test url 2>/dev/null)" -2 'direct IKEv2 test rejects missing consent'
+for prefix in 'ikev2://192.0.2.1' 'l2tp+ipsec://u:p@192.0.2.1'; do
+	short="$(printf '%s?psk=1234567890123\n' "$prefix" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+	minimum="$(printf '%s?psk=12345678901234\n' "$prefix" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+	[ -n "$short" ] && [ -n "$minimum" ] || { bad 'IPsec boundary fixture failed to parse'; continue; }
+	reason="$(legacy_reason "$short")"
+	check "$reason" 'The IPsec pre-shared key is shorter than 14 bytes.' '13-byte IPsec key requires consent'
+	digest="$(legacy_digest "$reason" "$short")"
+	rig_set block_legacy_crypto 1
+	for remember in 0 1; do
+		if legacy_approve "$short" "$digest" "$remember"; then bad 'blocked approval saved'; else ok 'strict policy refuses new approval'; fi
+	done
+	legacy_allowed "$minimum" && ok '14-byte IPsec key meets length floor' || bad 'minimum length rejected'
+	rig_set block_legacy_crypto 0
+	if legacy_allowed "$short"; then bad 'blocked approval survived policy change'; else ok 'no latent consent'; fi
+done
 for payload in \
 	'{"protocol":"vmess"}' \
 	'{"type":"xray-profile","config":{"outbounds":[{"protocol":"vmess"}]}}' \
