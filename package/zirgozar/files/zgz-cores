@@ -58,7 +58,7 @@ VWARP_SOFTFLOAT_TAG=v2.2.2
 # accepts the configuration is the one run.
 PATTERNIHA_REPO=patterniha/Xray-core
 AETHER_REPO=CluvexStudio/Aether
-AETHER_SOFTFLOAT_TAG=v2.4.0
+AETHER_SOFTFLOAT_TAG=v2.5.0
 # Mihomo carries the SSR nodes, which neither Xray nor sing-box speaks.
 MIHOMO_REPO=MetaCubeX/mihomo
 # shadowsocks-rust's own client, for the Shadowsocks nodes set to use it.

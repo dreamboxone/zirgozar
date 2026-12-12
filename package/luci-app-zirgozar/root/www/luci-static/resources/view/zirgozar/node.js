@@ -81,7 +81,7 @@ var OC_FLAVORS = [ [ 'anyconnect', 'Cisco AnyConnect / ocserv' ], [ 'gp', 'Globa
    providers hand them out with only a server name. */
 var PPP_PORT = { l2tp: '1701', pptp: '1723', sstp: '443', ikev2: '500' };
 var AETHER_FIELDS = 'protocol scan ip transport outer inner noize dns exit_loc fragment fragment_size fragment_delay ech ech_dns ech_domain api_address api_ech api_ech_dns fingerprint sni psiphon psiphon_mode region tor tor_bridges tor_relays bridges cdn_ips cdn_sni cdn_sets psiphon_bundled psiphon_servers'.split(' ');
-var AETHER_EXTRA = 'api_host api_sni exit_loc_secs stats stats_secs quick_reconnect h2_peer quic_v2 data_check validate_secs startup_secs reconnect_secs tls_verify ech_config tls_ciphers tls13_ciphers tls_groups tls_key_shares disable_grease enable_grease_sigalgs tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation keepalive profile_retry tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway route_block route_direct routes perf log_level route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs tcp_connect_secs reprovision'.split(' ');
+var AETHER_EXTRA = 'api_host api_sni exit_loc_secs stats stats_secs quick_reconnect h2_peer handshake_via nat64 opener quic_v2 data_check validate_secs startup_secs reconnect_secs tls_verify ech_config tls_ciphers tls13_ciphers tls_groups tls_key_shares disable_grease enable_grease_sigalgs tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation keepalive profile_retry tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway route_block route_direct routes perf log_level route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs tcp_connect_secs reprovision'.split(' ');
 AETHER_FIELDS = AETHER_FIELDS.concat(AETHER_EXTRA);
 
 /* Vwarp's disguises for the first packets, lightest first. */
@@ -231,7 +231,7 @@ function parseLink(link) {
 	if (proto == 'aether') {
 		f.aether_endpoint = body;
 		AETHER_FIELDS.forEach(function(k) { f['aether_' + k] = q[k] || ''; delete q[k]; });
-		f.aether_protocol = f.aether_protocol || 'wg';
+		if (!f.aether_protocol || f.aether_protocol == 'warp') f.aether_protocol = 'wg';
 		f.aether_scan = f.aether_scan || 'balanced';
 		f.aether_ip = f.aether_ip || 'v4';
 		f.aether_transport = f.aether_transport || 'h3';
@@ -1320,6 +1320,7 @@ return view.extend({
 				tor_bridges: [ 'auto', 'first', 'never', 'own' ], tor_relays: [ 'auto', 'only', 'off' ]
 			};
 			'stats quick_reconnect quic_v2 data_check tls_verify disable_grease enable_grease_sigalgs enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation profile_retry gateway route_sniff reprovision'.split(' ').forEach(function(k) { aetherChoices[k] = [ '', '0', '1' ]; });
+			aetherChoices.opener = [ '', 'auto', 'stun', 'quic-v2', 'off' ];
 			aetherChoices.perf = [ '', 'low', 'medium', 'high' ];
 			aetherChoices.log_level = [ '', 'error', 'warn', 'info', 'debug', 'trace' ];
 			aetherChoices.tor_relay_ports = [ '', 'web', 'any' ];
@@ -1338,6 +1339,7 @@ return view.extend({
 			Object.assign(aetherTitles, {
 				api_host: _('WARP API HTTP host'), api_sni: _('WARP API TLS server name'),
 				exit_loc_secs: _('Exit country check interval'), stats: _('Traffic statistics'), stats_secs: _('Statistics interval'),
+				handshake_via: _('HTTP/3 handshake via'), nat64: _('Gool NAT64'), opener: _('HTTP/3 opener'),
 				quick_reconnect: _('Reuse last working gateway'), h2_peer: _('HTTP/2 endpoint'), quic_v2: _('QUIC v2 opener'),
 				data_check: _('Validate tunnel traffic'), validate_secs: _('Validation timeout'), startup_secs: _('Startup timeout'),
 				reconnect_secs: _('Reconnect delay'), tls_verify: _('Verify MASQUE certificate'), ech_config: _('Custom ECH key'),
@@ -1410,7 +1412,10 @@ return view.extend({
 				if (k == 'api_ech') x.description = _('Used only to create WARP keys; it does not enable ECH on the tunnel.');
 				if (k == 'api_ech_dns') x.placeholder = 'udp://8.8.8.8';
 				if (k == 'api_address') x.placeholder = _('Auto');
+				if (k == 'handshake_via') x.placeholder = 'DE / socks5://127.0.0.1:1080 / http://127.0.0.1:8080';
+				if (k == 'nat64') x.placeholder = 'auto / NL,GB / 64:ff9b::/96 / off';
 				if (k == 'sni') {
+					x.description = _('Aether 2.5 accepts auto or comma-separated server names.');
 					x.placeholder = 'chatgpt.com';
 					[ 'chatgpt.com', 'www.chatgpt.com', 'chat.openai.com', 'ws.chatgpt.com',
 					  'android.chat.openai.com', 'tcr9i.chat.openai.com', 'chess.com', 'openai.com' ].forEach(function(host) {

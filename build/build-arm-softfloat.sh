@@ -15,7 +15,7 @@ case "$name" in
 		;;
 	aether)
 		repo=CluvexStudio/Aether
-		commit=d58f9d568083129ce2c767c85054021eb3ee6a38
+		commit=88393a60b4976f334446ce59f125fa7426fa4ec7
 		tag_var=AETHER_SOFTFLOAT_TAG
 		;;
 	*) exit 2 ;;

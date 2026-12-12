@@ -108,3 +108,8 @@ const saved = api.parseLink('aether://?protocol=masque&psiphon=off&region=NL');
 assert.match(api.buildLink(saved, ''), /[?&]psiphon=off&region=NL/);
 assert.deepEqual(options.aether_region.dependency, ['_proto', 'aether']);
 console.log('MASQUE SNI is editable in basic Aether options and shows the Zirgozar default');
+const modern = api.parseLink('aether://?protocol=wg-over-masque&handshake_via=DE&opener=stun&nat64=NL%2CGB&sni=one.example%2Ctwo.example');
+const roundTrip = api.parseLink(api.buildLink(modern, 'Modern'));
+assert.deepEqual([roundTrip.aether_handshake_via, roundTrip.aether_opener, roundTrip.aether_nat64, roundTrip.aether_sni],
+	['DE', 'stun', 'NL,GB', 'one.example,two.example']);
+assert.equal(api.parseLink('aether://?protocol=warp').aether_protocol, 'wg');
