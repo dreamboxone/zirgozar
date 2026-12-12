@@ -1765,7 +1765,9 @@ prepare_forwarder() (
 	if [ "$node" != 0 ]; then
 		[ "$(cfg_bool node_socks_bind_local 1)" = 1 ] || return 1
 	fi
-	[ "$(cfg_bool stats_enabled 1)" = 0 ] || return 1
+	if [ "$(cfg_bool stats_enabled 1)" = 1 ]; then
+		[ "$(firewall_backend)" = nft ] && nft_probe socket || return 1
+	fi
 	[ "$(cfg_bool dns_hijack 1)" = 0 ] || return 1
 	[ "$(cfg encrypted_dns_policy proxy)" = proxy ] || return 1
 	for flag in route_ir route_cn route_ru route_games acl_enable socks_enabled block_ads block_porn block_torrent preproxy_enabled fragment noise mux sniffing_override_dest shunt_fakedns remote_fakedns; do
@@ -1813,14 +1815,13 @@ EOF
 )
 
 # Reuse the loopback SOCKS endpoint for probes and the transparent adapter.
-forwarding_socks_port() {
-	local port
+forwarding_socks_port() (
 	port="$(cfg node_socks_port 1070)"
 	if [ "$port" = 0 ] && { [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; }; then
 		port="$(cfg bridge_port 10808)"
 	fi
 	echo "$port"
-}
+)
 
 # Is this tunnel's own core running? Matched on the configuration path, so it
 # holds for whichever core was chosen and cannot be confused with someone

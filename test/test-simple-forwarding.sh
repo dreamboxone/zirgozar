@@ -20,6 +20,8 @@ cfg() {
 }
 cfg_bool() { cfg "$@"; }
 client() { echo --tcp-redir; }
+firewall_backend() { echo nft; }
+nft_probe() { return 1; }
 fixture_key=''
 [ "$(prepare_forwarder xray client)" = sslocal ]
 if prepare_forwarder singbox client; then exit 1; fi
@@ -29,3 +31,8 @@ for pair in stats_enabled:1 dns_mode:dnsmasq dns_hijack:1 ipv6:proxy route_ir:1 
 	if prepare_forwarder xray client; then echo "Unexpected selection: $pair"; exit 1; fi
 done
 echo 'Forwarder selection and fallback passed'
+fixture_key=stats_enabled
+value=1
+nft_probe() { [ "$1" = socket ]; }
+[ "$(prepare_forwarder xray client)" = sslocal ]
+echo 'Native forwarding with kernel counters passed'

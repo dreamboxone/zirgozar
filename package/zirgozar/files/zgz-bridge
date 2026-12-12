@@ -271,9 +271,8 @@ ssr_config() {
 }
 
 # shadowsocks-rust's client, for one server: SOCKS on loopback, TCP and UDP.
-ssrust_config() {
+ssrust_config() (
 	[ "$(jget type)" = "ssrust" ] || return 1
-	local listeners extra
 	listeners="\"local_address\":\"127.0.0.1\",\"local_port\":$PORT"
 	if [ "${1:-}" = sslocal ]; then
 		extra="$(cfg node_socks_port 1070)"
@@ -289,7 +288,7 @@ ssrust_config() {
 		"$listeners" "$ZGZ_OUT_MARK" > "$ZGZ_BRIDGE_JSON.ssrust.json" || return 1
 	chmod 600 "$ZGZ_BRIDGE_JSON.ssrust.json" 2>/dev/null || true
 	return 0
-}
+)
 
 own_program_missing() {
 	say_message "$1"
