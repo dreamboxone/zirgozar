@@ -890,8 +890,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$BUNDLE_PATH"
-          for package in release/*.apk release/*.ipk; do
-            gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH"
+          for asset in release/*; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --bundle "$BUNDLE_PATH"
           done
           cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
 
