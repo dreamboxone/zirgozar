@@ -4,7 +4,6 @@
 import argparse
 import gzip
 import importlib.util
-import re
 import shutil
 import subprocess
 import tempfile
@@ -45,7 +44,7 @@ def check_ipk_index(index, directory, version, arch):
         package = directory / filename
         if (fields.get("Architecture") != pkg_arch
                 or fields.get("Version") != version
-                or fields.get("Filename") != filename
+                or fields.get("Filename") not in (filename, "./" + filename)
                 or fields.get("SHA256sum") != STAGING.digest(package)
                 or fields.get("Size") != str(package.stat().st_size)):
             raise ValueError(f"Incorrect IPK index metadata: {name}")
@@ -63,6 +62,8 @@ def build(args):
     ipk_key = args.ipk_key.resolve(strict=True)
     ipk_pub = args.ipk_public_key.resolve(strict=True)
     apk_pub = args.apk_public_key.resolve(strict=True)
+    if ipk_pub in (apk_key, ipk_key) or apk_pub in (apk_key, ipk_key):
+        raise ValueError("Public and private key paths must be distinct")
     for secret in (apk_key, ipk_key):
         if release in secret.parents:
             raise ValueError("Signing keys must be outside the release directory")
@@ -115,8 +116,10 @@ def build(args):
             # Open the repository with only the explicitly trusted public key.
             # Do not use the system package database or permit untrusted indexes.
             apk_root = work / f"apk-root-{arch}"
-            apk_root.mkdir()
-            run(apk, "--root", apk_root, "--keys-dir", keyring,
+            root_keys = apk_root / "etc/apk/keys"
+            root_keys.mkdir(parents=True)
+            shutil.copyfile(apk_pub, root_keys / "zirgozar.pem")
+            run(apk, "--root", apk_root,
                 "--arch", arch, "--repositories-file", "/dev/null",
                 "--repository", index.as_uri(), "--no-network",
                 "--initdb", "update")
