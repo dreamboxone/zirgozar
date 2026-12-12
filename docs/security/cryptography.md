@@ -31,7 +31,7 @@ The official release and core download paths use HTTPS with TLS 1.2 or newer, wi
 | WireGuard server | Uses the upstream WireGuard Noise handshake, ephemeral session keys and periodic rekeying. | Security depends on the deployed engine and endpoint keys. |
 | Amnezia API HTTPS | TLS 1.2 with ECDHE/AEAD or TLS 1.3, with certificate validation. | The provider-controlled inner RSA/AES envelope is unchanged; transport PFS does not make the envelope independently forward-secret. |
 | IKEv2 | Strong key exchange groups; prefer AEAD and CHILD_SA proposals with DH on rekey. | Non-DH CHILD_SA proposals remain available for interoperability. Initial CHILD_SA keys derive from IKE_SA; rekey PFS is not guaranteed for every peer. |
-| OpenVPN | TLS 1.2 minimum, preferred certificate profile, disabled compression for reviewed modern profiles; explicit consent for identified legacy options. | Negotiation is peer-dependent; static-key and custom profiles can lack PFS. |
+| OpenVPN | TLS 1.2 minimum, preferred certificate profile, bounded TLS groups and disabled compression for reviewed modern profiles. Weak or unreviewed groups require consent and are rejected by strict blocking. | Negotiation is peer-dependent; static-key and custom profiles can lack PFS. |
 | L2TP/IPsec | MODP 2048 IKE proposals; compatibility ESP proposals. | No independent CHILD_SA PFS guarantee. SHA-1 HMAC compatibility is not the same as collision resistance for SHA-1 signatures. |
 | Imported proxy configurations and custom core JSON | Existing legacy transport approval applies to its documented scope. | No universal PFS or cipher validation; an imported node can use static credentials, no TLS, or certificate bypass. |
 
@@ -78,6 +78,8 @@ fi
 - Plain Shadowsocks profiles using AES-128-GCM, AES-256-GCM, or ChaCha20-IETF-Poly1305 do not require TLS or legacy approval. The policy test covers imported links for both Xray and shadowsocks-rust with the legacy block enabled and disabled.
 - VMess, known broken Shadowsocks cipher choices, full Xray profiles, obsolete TLS versions, and disabled certificate verification require approval for the exact configuration. This also applies to profiles used as pre-proxies, ACL targets and shunt targets. A saved primary profile is checked again on service startup.
 - An IKEv2 or L2TP/IPsec pre-shared key shorter than 14 bytes requires approval. Fourteen bytes only set a lower bound on encoded length. Use a randomly generated key with at least 112 bits of entropy. **Block legacy cryptography** disables all of these approval exceptions and online Amnezia provisioning, including previously allowed configurations.
+
+OpenVPN keeps explicitly configured groups that meet the policy. Without a group list, it uses X25519, X448, and P-256, P-384 and P-521. The OpenVPN 2.6 OpenSSL build was tested with generated profiles against a local CA: a 2048-bit RSA leaf completed the handshake, and a 1024-bit RSA leaf was rejected. This evidence covers that backend. See the [OpenVPN certificate profile and group settings](https://openvpn.net/community-docs/community-articles/openvpn-2-6-manual/).
 
 These controls cover identifiable settings in Zirgozar and its supported profile formats. Some delegated engines negotiate keys and validate peer certificates at runtime. Evidence that they enforce the required size in every default path remains necessary for `crypto_keylength`.
 

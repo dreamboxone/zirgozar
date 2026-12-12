@@ -38,6 +38,21 @@ for config in 'cipher BF-CBC' 'auth MD5' 'tls-version-min 1.0' 'data-ciphers AES
 done
 payload="$(printf 'client\nremote 192.0.2.1 1194\ndata-ciphers AES-256-GCM\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 legacy_allowed "$payload" && ok 'normal modern OpenVPN profile allowed' || bad 'modern profile blocked'
+generated="$(printf '%s\n' "$payload" | LC_ALL=C awk -v OVPNCONF=1 -f "$ZGZ_LIB/zgz-parse")"
+printf '%s\n' "$generated" | grep -qx 'tls-groups x25519:secp256r1:x448:secp521r1:secp384r1' &&
+	ok 'OpenVPN supplies strong TLS groups by default' || bad 'missing OpenVPN TLS groups'
+for option in 'tls-groups X25519:secp192r1' '"ecdh-curve" "secp192r1"'; do
+	payload="$(printf 'client\nremote 192.0.2.1 1194\n%s\n' "$option" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+	if legacy_allowed "$payload"; then bad 'weak OpenVPN group allowed by default'; else ok 'weak OpenVPN group requires approval'; fi
+	digest="$(legacy_digest "$(legacy_reason "$payload")" "$payload")"
+	legacy_approve "$payload" "$digest" 1 && legacy_allowed "$payload" && ok 'existing weak group can be approved' || bad 'legacy compatibility lost'
+	rig_set block_legacy_crypto 1
+	if legacy_allowed "$payload"; then bad 'strict policy allowed weak OpenVPN group'; else ok 'strict policy blocks weak OpenVPN group'; fi
+	rig_set block_legacy_crypto 0
+done
+payload="$(printf 'client\nremote 192.0.2.1 1194\ntls-groups secp384r1:secp256r1\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+generated="$(printf '%s\n' "$payload" | LC_ALL=C awk -v OVPNCONF=1 -f "$ZGZ_LIB/zgz-parse")"
+check "$(printf '%s\n' "$generated" | grep '^tls-groups ')" 'tls-groups secp384r1:secp256r1' 'OpenVPN preserves an explicit strong group list'
 payload="$(printf 'l2tp+ipsec://u:p@192.0.2.1?psk=test-only-shared-key\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 legacy_allowed "$payload" && ok 'L2TP with IPsec unaffected by this policy' || bad 'IPsec blocked'
 payload="$(printf 'ikev2://192.0.2.1?psk=test-only-shared-key\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"

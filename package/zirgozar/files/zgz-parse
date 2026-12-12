@@ -3812,8 +3812,12 @@ function legacy_reason(doc, depth,   kind,p,n,i,value,reason,keys,items,settings
 	return ""
 }
 
+function ovpn_strong_group(group) {
+	return group ~ /^(x25519|x448|prime256v1|secp256r1|secp384r1|secp521r1|ffdhe(2048|3072|4096|6144|8192))$/
+}
+
 # Keep the consent check and generated TLS defaults on the same option scan.
-function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,static_key,block,minimum,cert,compression,out) {
+function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,static_key,block,minimum,cert,groups,compression,out) {
 	n = split(profile,lines,"\n")
 	for (i=1;i<=n;i++) {
 		l=lines[i]; sub(/^[[:space:]]+/,"",l); sub(/[[:space:]]+$/,"",l)
@@ -3837,6 +3841,14 @@ function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,sta
 				return defaults ? "" : "OpenVPN requests a legacy or unreviewed data cipher."
 		}
 		if (k == "auth" && v ~ /^(none|md4|md5)$/) return defaults ? "" : "OpenVPN requests an insecure authentication digest."
+		if (k == "tls-groups" || k == "ecdh-curve") {
+			c = split(v, parts, ":")
+			if (!c || (k == "ecdh-curve" && c != 1))
+				return defaults ? "" : "OpenVPN requests custom or legacy cryptographic settings."
+			for (j=1;j<=c;j++) if (!ovpn_strong_group(parts[j]))
+				return defaults ? "" : "OpenVPN requests custom or legacy cryptographic settings."
+			if (k == "tls-groups") groups=1
+		}
 		if (k == "tls-version-min" && v !~ /^1\.[23]$/) return defaults ? "" : "OpenVPN permits an obsolete TLS version."
 		if (k ~ /^(tls-cipher|tls-ciphersuites|compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
 		    (k == "tls-cert-profile" && v !~ /^(preferred|suiteb)$/))
@@ -3852,6 +3864,7 @@ function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,sta
 	if (!defaults) return ""
 	if (!minimum) out = "tls-version-min 1.2\n"
 	if (!cert) out = out "tls-cert-profile preferred\n"
+	if (!groups) out = out "tls-groups x25519:secp256r1:x448:secp521r1:secp384r1\n"
 	if (!compression) out = out "allow-compression no\n"
 	return out
 }
