@@ -28,6 +28,7 @@ async function run(fail) {
 	const page = new Function('view', 'rpc', 'uci', 'status', 'i18n', 'pui', 'E', 'window', source)(
 		{ extend: value => value },
 		{ declare: spec => () => {
+			if (spec.method === 'action') return Promise.resolve({ approved: true });
 			if (spec.method === 'routing_cores') return Promise.resolve(cores);
 			assert.equal(spec.method, 'subnodes');
 			requests++;
@@ -44,6 +45,7 @@ async function run(fail) {
 	page.renderForm = result => {
 		assert.equal(result[2].nodes.length, 0);
 		assert.equal(result[3], cores);
+		assert.equal(result[4].approved, true);
 		rendered = true;
 		return formReady;
 	};

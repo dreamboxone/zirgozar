@@ -120,13 +120,25 @@ func fakeGateway(t *testing.T, respond func(object) (int, object)) (*httptest.Se
 	return s, pub
 }
 
+func TestProviderProvisioningRequiresApproval(t *testing.T) {
+	ctx := context.Background()
+	cache := t.TempDir()
+	if _, err := resolve(ctx, "amnezia://free?country=ir", cache, false, false, gateway{}); err == nil || !strings.Contains(err.Error(), "needs approval") {
+		t.Fatalf("expected online provisioning to require approval: %v", err)
+	}
+	nativeConf := strings.ReplaceAll(testProfile, "$WIREGUARD_CLIENT_PRIVATE_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	if _, err := resolve(ctx, vpn(native(nativeConf), true), cache, false, false, gateway{}); err != nil {
+		t.Fatalf("native profile should work with no gateway approval: %v", err)
+	}
+}
+
 func TestCaptchaWhenSelectingSavedLink(t *testing.T) {
 	t.Setenv("ZGZ_AMNEZIA_CHALLENGE", "")
 	s, key := fakeGateway(t, func(p object) (int, object) {
 		return 402, object{"http_status": 402, "captcha_id": "challenge-1", "captcha_image": "aW1hZ2U="}
 	})
 	g := gateway{client: s.Client(), key: key, endpoint: s.URL}
-	_, err := resolve(context.Background(), "amnezia://free?country=ir", t.TempDir(), false, g)
+	_, err := resolve(context.Background(), "amnezia://free?country=ir", t.TempDir(), false, true, g)
 	if err == nil || !strings.Contains(err.Error(), "Import the same link again from Configs") {
 		t.Fatalf("expected renewal instructions outside the import dialog: %v", err)
 	}
@@ -154,21 +166,21 @@ func TestCaptchaAccountAndCache(t *testing.T) {
 	challenge := filepath.Join(t.TempDir(), "challenge.json")
 	t.Setenv("ZGZ_AMNEZIA_CHALLENGE", challenge)
 	link := "amnezia://free?country=ir"
-	if _, e := resolve(context.Background(), link, cache, false, g); e == nil || !strings.Contains(e.Error(), "verification code") {
+	if _, e := resolve(context.Background(), link, cache, false, true, g); e == nil || !strings.Contains(e.Error(), "verification code") {
 		t.Fatalf("expected CAPTCHA: %v", e)
 	}
 	if b, e := os.ReadFile(challenge); e != nil || !bytes.Contains(b, []byte("aW1hZ2U=")) {
 		t.Fatal("challenge missing")
 	}
 	t.Setenv("ZGZ_AMNEZIA_CAPTCHA_SOLUTION", " ab12 ")
-	profile, e := resolve(context.Background(), link, cache, false, g)
+	profile, e := resolve(context.Background(), link, cache, false, true, g)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if strings.Contains(profile, "$WIREGUARD") || !strings.Contains(profile, "I1 = <b 0x12>") {
 		t.Fatal("profile keys or AWG parameters corrupted")
 	}
-	cached, e := resolve(context.Background(), link, cache, true, g)
+	cached, e := resolve(context.Background(), link, cache, false, false, g)
 	if e != nil || cached != profile || count != 2 {
 		t.Fatal("cached profile required network access")
 	}
@@ -182,7 +194,7 @@ func TestCaptchaAccountAndCache(t *testing.T) {
 	json.Unmarshal(b, &a)
 	a.Expires = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	saveAccount(files[0], a)
-	if _, e := resolve(context.Background(), link, cache, true, g); e == nil {
+	if _, e := resolve(context.Background(), link, cache, true, false, g); e == nil {
 		t.Fatal("used an expired profile")
 	}
 }

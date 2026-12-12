@@ -408,7 +408,7 @@ func usable(a account, now time.Time) bool {
 	return e == nil && now.Add(5*time.Minute).Before(t)
 }
 
-func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (string, error) {
+func resolve(ctx context.Context, link, cache string, offline, allowProviderCrypto bool, g gateway) (string, error) {
 	m, e := decodeLink(link)
 	if e != nil {
 		return "", e
@@ -475,6 +475,9 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	}
 	if offline {
 		return "", errors.New("Amnezia configuration must be refreshed online.")
+	}
+	if !allowProviderCrypto {
+		return "", errors.New("Online Amnezia provisioning needs approval. Enable Amnezia gateway compatibility in Basic Settings.")
 	}
 	if a.PrivateKey == "" {
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -583,6 +586,7 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 func main() {
 	cache := flag.String("cache", "/etc/zirgozar/amnezia", "account directory")
 	offline := flag.Bool("offline", false, "use an existing configuration only")
+	allowProviderCrypto := flag.Bool("allow-provider-crypto", false, "allow the Amnezia gateway's RSA/AES compatibility protocol")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 28*time.Second)
 	defer cancel()
@@ -593,7 +597,7 @@ func main() {
 		if e == nil {
 			g := gateway{client: client, key: gatewayKey, endpoint: "https://gw.amnezia.org/", stores: storages}
 			var s string
-			s, e = resolve(ctx, strings.TrimSpace(string(b)), *cache, *offline, g)
+			s, e = resolve(ctx, strings.TrimSpace(string(b)), *cache, *offline, *allowProviderCrypto, g)
 			if e == nil {
 				fmt.Println(s)
 				return

@@ -12,7 +12,7 @@ export ZGZ_TEST_SECTIONS="$WORK/sections"
 rig_set acl_enable 1
 rig_set main.link 'l2tp://main:mainpass@192.0.2.1?ipsec=0'
 rig_set private.link 'l2tp://device:privatepass@192.0.2.2?ipsec=0'
-rig_set secure.link 'l2tp+ipsec://secure:securepass@192.0.2.3?psk=secret'
+rig_set secure.link 'l2tp+ipsec://secure:securepass@192.0.2.3?psk=test-only-shared-key'
 rig_set node main
 for legacy_node in main private; do
  legacy_payload="$(node_records "$legacy_node" 1 | cut -f6-)"

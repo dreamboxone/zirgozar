@@ -44,10 +44,21 @@ legacy_reason() {
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
+legacy_router_approved() {
+	[ -f "$ZGZ_LEGACY_ETC/router-v1" ]
+}
+legacy_approve_router() (
+	umask 077
+	[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || return 1
+	mkdir -p "$ZGZ_LEGACY_ETC" && chmod 700 "$ZGZ_LEGACY_ETC" &&
+		: > "$ZGZ_LEGACY_ETC/router-v1"
+)
 legacy_allowed() {
 	local reason digest
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 0
+	[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || return 1
+	legacy_router_approved && return 0
 	digest="$(legacy_digest "$reason" "$1")" || return 1
 	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
 		return 0
@@ -56,12 +67,27 @@ legacy_allowed() {
 }
 legacy_require() {
 	legacy_allowed "$1" && return 0
-	say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	if [ "$(cfg_bool block_legacy_crypto 0)" = 1 ]; then
+		say_message 'Legacy cryptography is blocked in Basic Settings.'
+	else
+		say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	fi
 	return 2
 }
+
+saved_legacy_allowed() (
+	for path in "$ZGZ_BEST" "$ZGZ_ETC/bridge.json"; do
+		[ -s "$path" ] || continue
+		payload="$(cat "$path")" || return 1
+		legacy_require "$payload" || return 2
+	done
+	return 0
+)
+
 legacy_approve() (
 	umask 077
 	local reason digest dir
+	[ "$(cfg_bool block_legacy_crypto 0)" = 0 ] || return 1
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 1
 	digest="$(legacy_digest "$reason" "$1")"
@@ -2223,7 +2249,7 @@ chain_outbound() {
 			$1 == id { sub(/^[^\t]*\t/, ""); printf "x\tx\tx\tx\t0\t%s\n", $0; exit }' \
 			"$ZGZ_RUN/chains.tsv" 2>/dev/null)"
 	fi
-	[ -n "$_co" ] || return 1
+	[ -n "$_co" ] && legacy_row_allowed "$_co" || return 1
 	_co="$(printf '%s\n' "$_co" | warp_natives)"
 	[ -n "$_co" ] || return 1
 	case "$(printf '%s' "$_co" | cut -f3)" in
@@ -2325,6 +2351,10 @@ amnezia_resolve() {
 	fi
 	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
 	proxy="$(cfg amnezia_proxy '')"
+	if [ "$(cfg_bool block_legacy_crypto 0)" = 0 ] &&
+		{ legacy_router_approved || [ "$(cfg_bool amnezia_gateway_compat 0)" = 1 ]; }; then
+		set -- -allow-provider-crypto "$@"
+	fi
 	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
 }
 

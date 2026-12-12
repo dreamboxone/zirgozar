@@ -91,6 +91,7 @@ start_acl_tunnels() {
 }
 
 start_service() {
+	local legacy_blocked
 	# Asked for and not carried out - a reboot came first, say.
 	if [ "$(cfg_bool factory_reset 0)" = "1" ]; then
 		"$ZGZ_LIB/zgz-router" reset >/dev/null 2>&1 || true
@@ -99,6 +100,7 @@ start_service() {
 		"$DNS" validate || return 1
 	fi
 	rm -f "$STARTED_FLAG"
+	legacy_blocked="$(cfg_bool block_legacy_crypto 0)"
 
 	# The rebind exceptions on the Traffic Rules page belong to dnsmasq, not
 	# to the tunnel, so they are brought in step whether or not the tunnel is
@@ -169,7 +171,7 @@ start_service() {
 		fi
 		return 0
 	fi
-	if [ -s "$ZGZ_ETC/bridge.json" ] && ! legacy_require "$(cat "$ZGZ_ETC/bridge.json")"; then
+	if ! saved_legacy_allowed; then
 		say_status failed; return 1
 	fi
 	log_step "Node: $(sed -n 's/^label=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) [$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) $(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1):$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)]"
@@ -396,7 +398,7 @@ start_service() {
 	else
 		: > "$ZGZ_RUN/acl-tunnels.applied"
 	fi
-	touch "$STARTED_FLAG"
+	printf '%s\n' "$legacy_blocked" > "$STARTED_FLAG"
 	return 0
 }
 
@@ -710,6 +712,7 @@ dns_signature() {
 # Anything else - the switch, a tunnel that is not up, a helper core for a
 # hysteria2 or tuic node - goes the whole way round, as before.
 reload_service() {
+	local old_legacy_blocked
 	# Restore defaults: the tunnel comes down while the old settings still
 	# describe what to take down, then everything goes back to how it was
 	# installed - with the main switch off, as it ships.
@@ -720,6 +723,14 @@ reload_service() {
 		return
 	fi
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then
+		if [ -f "$STARTED_FLAG" ]; then
+			old_legacy_blocked="$(cat "$STARTED_FLAG")"
+			if [ "${old_legacy_blocked:-0}" != "$(cfg_bool block_legacy_crypto 0)" ] ||
+			   ! saved_legacy_allowed; then
+				restart
+				return
+			fi
+		fi
 		"$DNS" validate || return 1
 	fi
 

@@ -75,6 +75,17 @@ if reload_service; then bad 'an unreadable node was applied'; else ok 'an unread
 check "$(cat "$ZGZ_STATUS")" ready 'an unreadable node keeps the old tunnel ready'
 check "$(wc -l < "$RIG/core-swaps" | tr -d ' ')" 2 'an unreadable node leaves the old core running'
 
+restart() { : > "$RIG/security-restart"; }
+rig_set block_legacy_crypto 1
+reload_service
+[ -f "$RIG/security-restart" ] && ok 'changing the legacy policy reloads existing connections' || bad 'old crypto sessions were left running'
+rm -f "$RIG/security-restart"
+rig_set block_legacy_crypto 0
+printf '{"protocol":"vmess"}\n' > "$ZGZ_BEST"
+reload_service
+[ -f "$RIG/security-restart" ] && ok 'unapproved cached VMess triggers the full startup checks' || bad 'cached VMess stayed active on reload'
+rm -f "$ZGZ_BEST"
+
 rpc="$RIG_SRC/package/zirgozar/files/luci.zirgozar"
 for fn in method_action apply_selected_node node_selection_in_effect; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" "$rpc")"
