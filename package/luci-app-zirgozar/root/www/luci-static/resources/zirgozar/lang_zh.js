@@ -1238,6 +1238,8 @@ return baseclass.extend({ strings: {
 	"A downloaded file does not match the release's checksum - nothing was installed.": "下载的文件与发行的校验和不符 - 没有安装 。",
 	"The package manager refused the new version. The Log page has the details.": "软件包管理器拒绝了新版本。 Log 页面有细节 。",
 	"View log": "查看日志",
+	"WireGuard Native": "内核 WireGuard",
+	"Use the OpenWrt kernel for the main WireGuard node with Xray. Unsupported profiles keep using Xray WireGuard.": "使用 OpenWrt 内核处理 Xray 的主 WireGuard 节点。不兼容的配置仍使用 Xray 内置的 WireGuard。",
 	"Default Hysteria port hopping interval": "默认 Hysteria 端口跳跃间隔",
 	"Seconds or a range such as 20-40. A value set on the config takes priority.": "输入秒数或范围，例如 20-40。配置中的值优先。",
 	"Enter positive seconds or an ascending range.": "请输入大于零的秒数或递增范围。",

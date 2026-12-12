@@ -565,6 +565,10 @@ return view.extend({
 		nodeChoices(o);
 		subChoices(o);
 
+		o = s.taboption('main', form.Flag, 'wireguard_native', _('WireGuard Native'),
+			_('Use the OpenWrt kernel for the main WireGuard node with Xray. Unsupported profiles keep using Xray WireGuard.'));
+		o.default = '0';
+
 		o = s.taboption('main', form.Value, 'hysteria_hop_interval', _('Default Hysteria port hopping interval'),
 			_('Seconds or a range such as 20-40. A value set on the config takes priority.'));
 		o.placeholder = '30';

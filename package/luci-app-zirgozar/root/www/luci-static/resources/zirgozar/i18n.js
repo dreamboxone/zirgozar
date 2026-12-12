@@ -121,6 +121,8 @@ var FA = {
 	'Outbound target strategy': 'روش حل نام مقصد در خروجی',
 	'Controls how Xray resolves the destination requested through this outbound.': 'تعیین می‌کند Xray چگونه نام مقصد درخواست‌شده از این خروجی را به نشانی IP تبدیل کند.',
 	'Reuse TLS sessions, including uTLS fingerprints with Xray-patterniha 26.11.9 or newer. Default uses the core setting.': 'از نشست‌های TLS دوباره استفاده می‌کند. فینگرپرینت‌های uTLS به Xray پترنی‌ها نسخه 26.11.9 یا جدیدتر نیاز دارند. حالت پیش‌فرض از تنظیم هسته پیروی می‌کند.',
+	'WireGuard Native': 'وایرگارد کرنل (WireGuard Native)',
+	'Use the OpenWrt kernel for the main WireGuard node with Xray. Unsupported profiles keep using Xray WireGuard.': 'برای کانفیگ اصلی وایرگارد با Xray از کرنل OpenWrt استفاده می‌شود. در صورت ناسازگاری، وایرگارد داخلی Xray فعال می‌ماند.',
 	'Default Hysteria port hopping interval': 'فاصله پیش‌فرض تغییر پورت Hysteria',
 	'Seconds or a range such as 20-40. A value set on the config takes priority.': 'زمان بر حسب ثانیه یا بازه‌ای مثل 20-40. مقدار کانفیگ اولویت دارد.',
 	'Enter positive seconds or an ascending range.': 'ثانیه را به صورت عدد مثبت یا یک بازه صعودی وارد کنید.',

@@ -263,6 +263,14 @@ start_service() {
 		start_failed
 		return 1
 	fi
+	if [ "$ENGINE" = xray ] && [ "$(cfg_bool wireguard_native 0)" = 1 ] &&
+	   grep -q '^protocol=wireguard$' "$ZGZ_BEST_META"; then
+		if "$ZGZ_LIB/zgz-wireguard" up "$PROG" 2>/dev/null; then
+			log_step "WireGuard Native: proxy bound to zgzwg"
+		else
+			log "WireGuard Native unavailable or incompatible with this profile. Keeping Xray WireGuard."
+		fi
+	fi
 	# Which core, and which version of it, written down once here for the
 	# status page - which asks every few seconds, and starting a core just to
 	# ask it its version is not something to do every few seconds.
@@ -470,6 +478,7 @@ wait_for_port() {
 # keeps lookups pointed at a listener whose tunnel is not there.
 # Under the Kill switch the devices have no way out anyway, and it stays.
 start_failed() {
+	[ ! -f "$ZGZ_RUN/native-wg" ] || "$ZGZ_LIB/zgz-wireguard" down
 	# An enabled but unusable node must not send foreign DNS to system
 	# upstreams. The isolated resolver can still answer Iranian names.
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then
@@ -640,6 +649,7 @@ service_started() {
 }
 
 stop_service() {
+	[ ! -f "$ZGZ_RUN/native-wg" ] || "$ZGZ_LIB/zgz-wireguard" down
 	# A WARP node about to take over with no account yet. Cloudflare's
 	# registration address is blocked on a great many connections, and once
 	# this stops, the only way the router has left is that connection - or,
@@ -753,6 +763,8 @@ reload_service() {
 	# is a helper program - one running, or one now wanted.
 	if [ "$(cfg_bool enabled 0)" != "1" ] || [ ! -f "$STARTED_FLAG" ] ||
 	   ! tunnel_running || bridge_wanted ||
+	   [ -f "$ZGZ_RUN/native-wg" ] ||
+	   { [ "$(cfg_bool wireguard_native 0)" = 1 ] && grep -q '^protocol=wireguard$' "$ZGZ_BEST_META"; } ||
 	   grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null ||
 	   [ "$(wanted_engine)" != "$(active_engine)" ]; then
 		restart
