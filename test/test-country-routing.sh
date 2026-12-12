@@ -44,7 +44,10 @@ for bit, country, cidr in [(0, 'ir', '192.0.2.0/24'), (1, 'ru', '198.51.100.0/24
     assert (cidr in firewall) == enabled, (mask, country, 'firewall')
     assert (f'2001:db8:{bit + 1}::/48' in firewall) == enabled, (mask, country, 'IPv6 firewall')
     assert (cidr in killswitch) == enabled, (mask, country, 'kill switch')
-assert 'ip6 daddr @iran6 meta l4proto { tcp, udp }' in firewall
+assert ('ip6 daddr @iran6 meta l4proto { tcp, udp }' in firewall) == bool(mask)
+if not mask:
+    assert not any(token in firewall for token in ('set iran4', 'set iran6', '@iran4', '@iran6'))
+    assert not any(token in killswitch for token in ('set ir4', 'set ir6', '@ir4', '@ir6'))
 PY
  then ok "country combination $mask: routing, direct DNS, firewall and Kill switch agree"
  else bad "country combination $mask is inconsistent"

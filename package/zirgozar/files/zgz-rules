@@ -529,8 +529,12 @@ $_aclnat"
 			_natrules="$_natrules		iifname != { $_iflist } return
 		meta mark & 0xff == $BYPASS return
 		ip6 daddr @reserved6 return
-		ip6 daddr @iran6 return
-		meta l4proto ipv6-icmp icmpv6 type echo-request counter redirect
+"
+			if [ -n "$(direct_countries)" ]; then
+				_natrules="$_natrules		ip6 daddr @iran6 return
+"
+			fi
+			_natrules="$_natrules		meta l4proto ipv6-icmp icmpv6 type echo-request counter redirect
 "
 		fi
 	fi
@@ -1154,7 +1158,7 @@ ks_ir_refresh() {
 	return 0
 }
 
-# Empty sets keep updates atomic even when the split is switched off. Shunt
+# Empty sets allow atomic refresh while country splitting is enabled. Shunt
 # rules can select a different outbound for country destinations, so defer to
 # the core whenever any are configured. Access Control runs before this path.
 ir_cidrs() {
@@ -1166,6 +1170,7 @@ ir_cidrs() {
 }
 
 ir_nft_set() {
+	[ -n "$(direct_countries)" ] || return 0
 	local ranges family elements
 	ranges="$(ir_cidrs)"
 	for family in 4 6; do
@@ -1181,6 +1186,7 @@ ir_nft_elements() {
 }
 
 ir_nft_return() {
+	[ -n "$(direct_countries)" ] || return 0
 	# Keep DNS redirection and encrypted DNS policies in force. The explicit
 	# strict ports must continue through the core even on Iranian addresses.
 	_ir_ports=53,853
