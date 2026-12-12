@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Unit tests for package-feed staging; no production signing keys required."""
+import hashlib
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location(
+    "stage_package_feed",
+    Path(__file__).resolve().parents[1] / "build/stage-package-feed.py",
+)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class FeedStagingTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.release = self.root / "release"
+        self.release.mkdir()
+        self.output = self.root / "feed"
+        self.version = "5.9.21-r3"
+        self.arches = ["x86_64", "arm_cortex-a7_neon-vfpv4"]
+        self.names = [
+            "zirgozar.pem", f"luci-app-zirgozar-{self.version}.apk",
+            f"luci-app-zirgozar_{self.version}_all.ipk",
+        ]
+        for arch in self.arches:
+            self.names += [f"zirgozar-{self.version}.{arch}.apk",
+                           f"zirgozar_{self.version}_{arch}.ipk"]
+        for name in self.names:
+            (self.release / name).write_bytes(name.encode())
+        self.write_manifest()
+
+    def write_manifest(self):
+        lines = []
+        for name in self.names:
+            value = hashlib.sha256((self.release / name).read_bytes()).hexdigest()
+            lines.append(f"{value}  {name}\n")
+        (self.release / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
+
+    def stage(self):
+        MODULE.stage(self.release, self.output, self.version, self.arches)
+
+    def test_layout(self):
+        self.stage()
+        self.assertEqual((self.output / "zirgozar.pem").read_bytes(),
+                         (self.release / "zirgozar.pem").read_bytes())
+        for arch in self.arches:
+            apk = self.output / "openwrt-25.12" / arch
+            ipk = self.output / "openwrt-24.10" / arch
+            self.assertEqual(len(list(apk.iterdir())), 2)
+            self.assertEqual(len(list(ipk.iterdir())), 2)
+            self.assertEqual((apk / f"zirgozar-{self.version}.apk").read_bytes(),
+                             (self.release / f"zirgozar-{self.version}.{arch}.apk").read_bytes())
+            self.assertTrue((ipk / f"luci-app-zirgozar_{self.version}_all.ipk").is_file())
+
+    def test_modified_package_rejected(self):
+        (self.release / self.names[-1]).write_bytes(b"modified")
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
+    def test_incomplete_matrix_rejected(self):
+        self.arches.pop()
+        with self.assertRaisesRegex(ValueError, "expected matrix"):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
+    def test_missing_package_rejected(self):
+        (self.release / self.names[-1]).unlink()
+        with self.assertRaises(ValueError):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
+    def test_duplicate_checksum_rejected(self):
+        manifest = self.release / "SHA256SUMS"
+        manifest.write_text(manifest.read_text() * 2)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
+    def test_symlink_rejected(self):
+        name = self.names[-1]
+        path = self.release / name
+        contents = path.read_bytes()
+        path.unlink()
+        target = self.root / "external"
+        target.write_bytes(contents)
+        path.symlink_to(target)
+        with self.assertRaisesRegex(ValueError, "invalid asset"):
+            self.stage()
+        self.assertFalse(self.output.exists())
+
+    def test_existing_feed_preserved(self):
+        self.output.mkdir()
+        sentinel = self.output / "previous"
+        sentinel.write_bytes(b"working")
+        with self.assertRaisesRegex(ValueError, "must not exist"):
+            self.stage()
+        self.assertEqual(sentinel.read_bytes(), b"working")
+
+
+if __name__ == "__main__":
+    unittest.main()
