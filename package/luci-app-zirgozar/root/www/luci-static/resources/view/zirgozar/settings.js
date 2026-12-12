@@ -527,6 +527,7 @@ return view.extend({
 			if (button) button.textContent = approvalButton.inputtitle();
 		}
 		o.onclick = function(ev, sectionId) {
+			ev.preventDefault();
 			if (routerApproved) return;
 			if (!window.confirm(_('Allow weak encryption and disabled certificate checks for current and future profiles on this router? Subscription updates and online Amnezia provisioning are included. Traffic or credentials may be exposed.'))) return;
 			return callAction('legacy_router_approve', 'accept-router-v1').then(function(r) {
@@ -541,6 +542,7 @@ return view.extend({
 		o.inputtitle = _('Clear approvals');
 		o.inputstyle = 'remove';
 		o.onclick = function(ev, sectionId) {
+			ev.preventDefault();
 			if (!window.confirm(_('Clear all legacy security approvals and restart the enabled tunnel?'))) return;
 			return callAction('legacy_revoke', '').then(function(r) {
 				if (!r || !r.ok) throw new Error(_(r && r.error || 'Could not save settings.'));
