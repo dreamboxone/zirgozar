@@ -1,0 +1,96 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -e
+. "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+dev=zgzwg
+table=19189
+state="$ZGZ_RUN/native-wg"
+
+down() {
+	[ -f "$state" ] || return 0
+	for af in 4 6; do
+		ip "-$af" rule del pref 99 oif "$dev" lookup "$table" 2>/dev/null || true
+	done
+	ip link del dev "$dev" 2>/dev/null || true
+	rm -f "$state"
+}
+
+case "$1" in
+	install)
+		# Let the package transaction that launched this worker release its lock.
+		trap '' HUP
+		for delay in 8 25 60; do
+			sleep "$delay"
+			if command -v wg >/dev/null && { [ -d /sys/module/wireguard ] || modprobe wireguard; }; then exit 0; fi
+			if command -v apk >/dev/null; then
+				bounded 120 apk add kmod-wireguard wireguard-tools && exit 0
+			elif command -v opkg >/dev/null; then
+				bounded 120 opkg install kmod-wireguard wireguard-tools && exit 0
+			else break
+			fi
+		done
+		log "Optional WireGuard packages unavailable. Using the configured core."
+		exit 0 ;;
+	down) down; exit 0 ;;
+	up) ;;
+	*) exit 1 ;;
+esac
+
+umask 077
+work="$(mktemp -d "$ZGZ_RUN/wg.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+# Only convert a standalone primary peer. Leave every routing and DNS rule intact.
+ucode -e '
+import { readfile, writefile } from "fs";
+let c=json(readfile(ARGV[0])), dir=ARGV[1];
+let o=filter(c.outbounds, (v) => v.tag=="proxy");
+if (length(o)!=1 || o[0].protocol!="wireguard") exit(1);
+let a=o[0], s=a.settings, p=s.peers[0], sock=a.streamSettings?.sockopt ?? {};
+if (length(s.peers)!=1 || s.reserved || a.proxySettings || sock.dialerProxy || sock.interface ||
+    a.mux?.enabled || p.allowedIPs || !length(s.address)) exit(1);
+function key(k) {
+	if (type(k)!="string" || !match(k,/^[A-Za-z0-9+\/]{43}=$/)) exit(1);
+	return k;
+}
+if (!match(p.endpoint,/^(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9_.-]+):[0-9]{1,5}$/)) exit(1);
+let conf="[Interface]\nFwMark = 255\nPrivateKey = "+key(s.secretKey)+"\n[Peer]\nPublicKey = "+key(p.publicKey)+"\nEndpoint = "+p.endpoint+"\n";
+if (p.preSharedKey) conf+="PresharedKey = "+key(p.preSharedKey)+"\n";
+if (p.keepAlive) conf+="PersistentKeepalive = "+int(p.keepAlive)+"\n";
+let ips=[], nets=[];
+for (let ip in s.address) {
+	if (!match(ip,/^[a-fA-F0-9:.]+(\/[0-9]+)?$/)) exit(1);
+	let v6=index(ip,":")>=0, net=v6?"::/0":"0.0.0.0/0";
+	if (index(nets,net)<0) push(nets,net);
+	push(ips,split(ip,"/")[0]+(v6?"/128":"/32"));
+}
+if (!length(ips)) exit(1);
+writefile(dir+"/peer",conf+"AllowedIPs = "+join(", ",nets)+"\n");
+writefile(dir+"/addresses",join("\n",ips)+"\n");
+writefile(dir+"/mtu",sprintf("%d",s.mtu || 1420));
+a.protocol="freedom";
+a.settings={domainStrategy:"UseIP"};
+a.streamSettings={sockopt:{interface:"zgzwg",mark:255,domainStrategy:"UseIP"}};
+printf("%J\n",c);
+' "$ZGZ_CONFIG_JSON" "$work" > "$work/native.json"
+command -v wg >/dev/null
+core_accepts "$2" "$work/native.json" xray
+ip link add dev "$dev" type wireguard
+trap 'down; rm -rf "$work"' EXIT
+: > "$state"
+bounded 15 wg setconf "$dev" "$work/peer"
+while read -r addr; do
+	ip addr add "$addr" dev "$dev"
+done < "$work/addresses"
+ip link set dev "$dev" mtu "$(cat "$work/mtu")" up
+for af in 4 6; do
+	case "$af" in
+		4) grep -q '\.' "$work/addresses" || continue ;;
+		6) grep -q ':' "$work/addresses" || continue ;;
+	esac
+	[ -z "$(ip "-$af" route show table "$table" 2>/dev/null)" ]
+	ip "-$af" route add default dev "$dev" table "$table"
+	ip "-$af" rule add pref 99 oif "$dev" lookup "$table"
+done
+mv "$work/native.json" "$ZGZ_CONFIG_JSON"
+trap 'rm -rf "$work"' EXIT
