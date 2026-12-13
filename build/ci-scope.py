@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Conservative CI scope selection; uncertainty always selects the full suite."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -54,59 +55,80 @@ def api(path):
     return json.loads(subprocess.check_output(["gh", "api", path], cwd=ROOT, timeout=30))
 
 
-def matches_run(run, pr, base, repo):
-    """Require a successful PR run with the same source and base revisions."""
+def validation_marker(number, base, source, tree):
+    """Bind the runner's checked-out merge tree to its PR and both parents."""
+    if type(number) is not int or number < 1:
+        raise ValueError("Invalid pull request number")
+    if not all(SHA.fullmatch(v) for v in (base, source, tree)):
+        raise ValueError("Invalid validation revisions")
+    payload = f"zirgozar-ci-v1\n{number}\n{base}\n{source}\n{tree}\n"
+    return "PR validation v1 " + hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
+def pr_validation_marker(number, base, source):
+    """Only record evidence if checkout really tested the expected merge."""
+    if not number.isascii() or not number.isdecimal() or not SHA.fullmatch(base) or not SHA.fullmatch(source):
+        return ""
+    try:
+        parent1, parent2, tree = git("rev-parse", "HEAD^1", "HEAD^2", "HEAD^{tree}").decode("ascii").splitlines()
+        if (parent1, parent2) != (base, source):
+            return ""
+        return validation_marker(int(number), base, source, tree)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+
+
+def matches_run(run, pr, repo):
+    """Select successful same-repository PR runs for the exact source SHA."""
+    # The REST run's pull_requests array can be empty, especially after
+    # merging. It is not proof of the tree that was actually checked out.
     return (run.get("status") == "completed" and run.get("conclusion") == "success"
             and run.get("event") == "pull_request" and run.get("head_sha") == pr["head"]["sha"]
-            and (run.get("head_repository") or {}).get("full_name") == repo
-            and any(p.get("number") == pr["number"]
-                    and p.get("head", {}).get("sha") == pr["head"]["sha"]
-                    and p.get("base", {}).get("sha") == base
-                    for p in (run.get("pull_requests") or [])))
+            and (run.get("head_repository") or {}).get("full_name") == repo)
 
 
-def complete_jobs(jobs, arches):
-    names = {j["name"] for j in jobs if j.get("status") == "completed" and j.get("conclusion") == "success"}
+def complete_jobs(jobs, arches, marker):
+    successful = [j for j in jobs if j.get("status") == "completed" and j.get("conclusion") == "success"]
+    names = {j["name"] for j in successful}
     required = {"scope", "test", "security / source-security", "coverage / coverage",
                 "parser-fuzzing / fuzz", "parser-fuzzing / clusterfuzzlite",
                 "package-feed / staging", "package-feed / native",
                 "codeql / analyze (actions)", "codeql / analyze (python)",
                 "codeql / analyze (javascript-typescript)"}
     required.update(f"build ({a}, {a})" for a in arches)
-    return required <= names
+    return required <= names and any(
+        step.get("name") == marker and step.get("status") == "completed" and step.get("conclusion") == "success"
+        for job in successful if job["name"] == "scope"
+        for step in (job.get("steps") or [])
+    )
 
 
 def reusable_run(base, head, repo, arches):
     """Reuse only a reviewed PR's successful checks for the exact merged tree."""
     if not SHA.fullmatch(base) or not SHA.fullmatch(head):
         return None
+    tree = git("rev-parse", f"{head}^{{tree}}").decode("ascii").strip()
     for item in api(f"repos/{repo}/commits/{head}/pulls?per_page=100"):
         number = item.get("number")
         if type(number) is not int or number < 1:
             continue
         pr = api(f"repos/{repo}/pulls/{number}")
         source = pr.get("head", {}).get("sha", "")
-        if (not pr.get("merged_at") or pr.get("merge_commit_sha") != head
+        if (not pr.get("merged_at") or pr.get("number") != number or pr.get("merge_commit_sha") != head
                 or pr.get("base", {}).get("ref") != "master"
                 or (pr.get("head", {}).get("repo") or {}).get("full_name") != repo
                 or not SHA.fullmatch(source)):
             continue
-        try:
-            git("cat-file", "-e", f"{source}^{{commit}}")
-        except subprocess.CalledProcessError:
-            git("fetch", "--no-tags", "origin", source)
-        # A merge may include edits or another PR. Do not reuse if it does.
-        git("merge-base", "--is-ancestor", base, source)
-        if git("rev-parse", f"{source}^{{tree}}") != git("rev-parse", f"{head}^{{tree}}"):
-            continue
+        marker = validation_marker(number, base, source, tree)
         runs = api(f"repos/{repo}/actions/workflows/release.yml/runs?event=pull_request&status=success&head_sha={source}&per_page=30")
         for run in runs.get("workflow_runs", []):
             run_id = run.get("id")
-            if type(run_id) is not int or run_id < 1 or not matches_run(run, pr, base, repo):
+            if type(run_id) is not int or run_id < 1 or not matches_run(run, pr, repo):
                 continue
             jobs = api(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
-            if complete_jobs(jobs.get("jobs", []), arches):
+            if complete_jobs(jobs.get("jobs", []), arches, marker):
                 return run_id
+            print(f"PR run {run_id} lacks matching tree evidence or successful required jobs.", file=sys.stderr)
     return None
 
 
@@ -142,10 +164,16 @@ def main():
                                     os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_REF", ""),
                                     os.environ.get("GITHUB_REPOSITORY", ""))
     matrix = json.dumps([{"name": a, "openwrt_arch": a} for a in selected], separators=(",", ":"))
+    marker = ""
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and mode in ("full", "ui"):
+        marker = pr_validation_marker(os.environ.get("PR_NUMBER", ""), os.environ.get("BASE_SHA", ""),
+                                      os.environ.get("PR_HEAD_SHA", ""))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        out.write(f"mode={mode}\nmatrix={matrix}\nreuse_run={run_id or ''}\n")
+        out.write(f"mode={mode}\nmatrix={matrix}\nreuse_run={run_id or ''}\nvalidation_marker={marker}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         out.write(f"## CI scope: {mode}\n\n")
+        if marker:
+            out.write(f"{marker}\n\n")
         if run_id:
             out.write(f"Exact merged tree validated by pull-request run {run_id}. Security checks remain active.\n")
         elif mode == "docs":
