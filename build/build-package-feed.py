@@ -50,6 +50,25 @@ def check_ipk_index(index, directory, version, arch):
             raise ValueError(f"Incorrect IPK index metadata: {name}")
 
 
+def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work):
+    """Resolve and retrieve the actual files through the native repository."""
+    options = (apk, "--root", apk_root, "--arch", arch,
+               "--repositories-file", "/dev/null", "--repository",
+               index.as_uri(), "--no-network")
+    run(*options, "--initdb", "update")
+    downloaded = work / f"apk-download-{arch}"
+    downloaded.mkdir()
+    run(*options, "fetch", "--output", downloaded,
+        "zirgozar", "luci-app-zirgozar")
+    expected = {p.name: STAGING.digest(p) for p in directory.glob("*.apk")}
+    actual = {p.name: STAGING.digest(p) for p in downloaded.iterdir()
+              if p.is_file() and not p.is_symlink()}
+    if actual != expected or len(list(downloaded.iterdir())) != len(expected):
+        raise ValueError(f"APK repository returned incorrect packages: {arch}")
+    run(apk, "--keys-dir", keyring, "verify",
+        *sorted(downloaded.glob("*.apk")))
+
+
 def build(args):
     output = args.output.absolute()
     if output.exists() or output.is_symlink():
@@ -109,6 +128,7 @@ def build(args):
             packages = sorted(apk_dir.glob("*.apk"))
             run(apk, "--keys-dir", keyring, "verify", *packages)
             run(apk, "--keys-dir", keyring, "mkndx", "--sign-key", apk_key,
+                "--pkgname-spec", "${name}-${version}.apk",
                 "--output", "packages.adb", *(p.name for p in packages), cwd=apk_dir)
             index = apk_dir / "packages.adb"
             if not index.is_file() or not index.stat().st_size:
@@ -119,10 +139,8 @@ def build(args):
             root_keys = apk_root / "etc/apk/keys"
             root_keys.mkdir(parents=True)
             shutil.copyfile(apk_pub, root_keys / "zirgozar.pem")
-            run(apk, "--root", apk_root,
-                "--arch", arch, "--repositories-file", "/dev/null",
-                "--repository", index.as_uri(), "--no-network",
-                "--initdb", "update")
+            check_apk_downloads(apk, apk_root, index, apk_dir, keyring,
+                                arch, work)
 
             ipk_dir = feed / "openwrt-24.10" / arch
             index = ipk_dir / "Packages"
