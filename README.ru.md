@@ -156,47 +156,15 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 Откройте **Система → Программное обеспечение → Загрузить пакет**, установите `zirgozar`, затем нажмите **Ctrl+F5**.
 
-### Через SSH прямо из GitHub
+### Автоматическая установка через SSH
 
-Выполните на роутере следующую команду. Она использует `jsonfilter`, определяет последний опубликованный релиз и устанавливает либо обновляет подходящий пакет:
+Выполните команду от имени `root` на роутере OpenWrt. [Скрипт](install.sh) использует стандартную оболочку, определяет версию, менеджер пакетов и архитектуру, устанавливает последний релиз и при необходимости ключ APK с проверкой SHA-256. Bash и отдельный импорт ключа не нужны. Нужны интернет, `wget`, `jsonfilter` и `sha256sum`.
 
 ```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
-  trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
-  tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
-  case "$tag" in
-    v[0-9]*) ;;
-    *) echo 'Could not determine the latest release.' >&2; exit 1 ;;
-  esac
-  version="${tag#v}"
-  if command -v apk >/dev/null 2>&1; then
-    main="zirgozar-$version.$DISTRIB_ARCH.apk"
-    if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-      echo "Package $main was not found in release $tag." >&2
-      exit 1
-    fi
-    wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-    apk update || echo "Warning: Could not refresh all package feeds." >&2
-    apk add --upgrade "$install_dir/$main"
-  elif command -v opkg >/dev/null 2>&1; then
-    main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
-    if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-      echo "Package $main was not found in release $tag." >&2
-      exit 1
-    fi
-    wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-    opkg update || echo "Warning: Could not refresh all package feeds." >&2
-    opkg install "$install_dir/$main"
-  else
-    echo 'apk or opkg was not found.' >&2
-    exit 1
-  fi
-)
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
+
+Для opkg при необходимости устанавливается dnsmasq-full с сохранением настроек DNS/DHCP и предварительной загрузкой пакета для отката. Резервные копии: `/tmp/zirgozar-dnsmasq-backup` (до перезагрузки). После установки обновите LuCI: **Ctrl+F5**.
 
 ### Установка файлов из `/tmp`
 
