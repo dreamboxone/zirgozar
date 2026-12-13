@@ -53,7 +53,11 @@ which includes a native integration job on an
 isolated runner, downloading the OpenWrt 25.12.5 and 24.10.6 x86/64 SDKs
 from the official target directories and checking fixed SHA256 digests
 before extraction. It uses disposable signing keys and requires no production
-secrets. A passing job is required before advancing to deployment.
+secrets. The CI cache contains only downloaded SDK and rootfs archives,
+not extracted tools, keys or signed packages. Each archive is verified
+against its pinned SHA256 before use; a missing or invalid cached archive
+is fetched again and verified. The signing workflow uses fresh downloads.
+The release job also requires the package-feed job to pass.
 
 On an isolated Linux build host with the authenticated SDKs available, put
 the OpenWrt 24.10 SDK host tools (including mkhash) on PATH and run:
