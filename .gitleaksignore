@@ -9,3 +9,6 @@ ed8586e5d25c99b5bfdf0b1fdd45ac7439c0aaf9:install.sh:generic-api-key:24
 61f259e257133d1d7d62309666570f2c5aafb4d9:test/test-config.sh:generic-api-key:374
 56fd581b3fad4ca4bbf3e69b5f21a0bf40c612e1:test/test-config.sh:generic-api-key:118
 56fd581b3fad4ca4bbf3e69b5f21a0bf40c612e1:test/test-config.sh:generic-api-key:134
+
+# Verified public APK signing key digest in installer history.
+efbc7548b9ddb74d32b7a3b10e0848178432c84f:install.sh:generic-api-key:47
