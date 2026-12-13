@@ -147,8 +147,45 @@ verification enabled.
 - These results establish package-manager installation, upgrade and
   observed service health on x86_64 virtual machines, not physical-router
   compatibility, all protocol behavior, or a working live VPN tunnel.
-  No live tunnel or leak test was performed during this matrix.
-  A separate runtime test and the final deployment review remain open.
+  A separate runtime smoke test is recorded below. The final deployment
+  review remains open.
+
+### Runtime smoke test (2026-12-13)
+
+The clean OpenWrt 25.12.6 x86_64 APK VM, installed from the signed
+v5.9.21-r3 candidate, was also exercised with a live VLESS XHTTP node.
+The built-in core installer installed official Xray 26.11.9 and Patterniha
+26.12.8 with its normal download checksum checks. Patterniha was installed
+in a temporary RAM-backed directory to conserve laboratory disk space.
+The official binary remained installed. The temporary directory is not
+a persistent installation recommendation.
+
+- With Patterniha selected, the process started and reported ready.
+  RPC health remained successful. The public IPv4 address was identical
+  to the host's address, so it was not used as proof of tunnel traffic.
+- A 1,048,576-byte HTTPS download increased the core's proxy downlink
+  counter from 23,658 to 1,079,913 bytes (1,056,255 bytes), while both
+  direct outbound counters remained unchanged. This demonstrates that
+  the test traffic passed through the proxy.
+- With the kill switch disabled, stopping the tunnel removed the
+  Zirgozar nftables tables and policy-routing rules, stopped the core
+  processes, and restored ordinary DNS and HTTPS connectivity.
+- With the tunnel ready, a WAN capture on eth1 filtering ports 53 and
+  853 during local resolver queries recorded zero packets captured and
+  zero kernel drops. Public names resolved successfully. This limited
+  observation is not a comprehensive DNS leak certification: forwarded
+  LAN traffic, encrypted DNS over HTTPS, IPv6 and intentional direct
+  routing were not independently exercised.
+- Normal LuCI main-switch off/on with Save & Apply was followed by
+  enabled=1, service running, tunnel ready and a running Patterniha
+  process. An earlier separate manual init-script stop had removed the
+  procd registration; after the switch was enabled, the service stayed
+  inactive until an explicit init-script start. That recovery case
+  remains a follow-up investigation. It is not evidence of a signing or
+  package installation failure.
+
+This is a runtime smoke test on one APK VM and one protocol/engine
+combination, not a physical-router, all-protocol or security audit.
 
 ## Protected publication workflow
 
@@ -194,7 +231,7 @@ test a revocation/rotation procedure before replacing either trusted key.
 
 ## راهنمای فارسی
 
-مخزن عمومی هنوز فعال نیست. نسخه آزمایشی امضاشده 5.9.21-r3 ساخته شده و نصب تمیز و ارتقای واقعی هر دو قالب APK و IPK روی ماشین مجازی x86_64 با موفقیت انجام شده است. در آزمون ارتقای APK فقط گزینه قدیمی رمز عبور متنی کنسول طبق سازوکار مهاجرت حذف شد. در ارتقای IPK اثر انگشت SHA256 هر سه فایل تنظیمات یکسان ماند. آزمون تونل فعال و سازگاری روتر فیزیکی هنوز انجام نشده است.
+مخزن عمومی هنوز فعال نیست. نسخه آزمایشی امضاشده 5.9.21-r3 ساخته شده و نصب تمیز و ارتقای واقعی هر دو قالب APK و IPK روی ماشین مجازی x86_64 با موفقیت انجام شده است. در آزمون ارتقای APK فقط گزینه قدیمی رمز عبور متنی کنسول طبق سازوکار مهاجرت حذف شد. در ارتقای IPK اثر انگشت SHA256 هر سه فایل تنظیمات یکسان ماند. آزمون عملی تونل VLESS XHTTP با Patterniha روی ماشین مجازی APK موفق بود؛ شمارنده دریافت پروکسی با دانلود یک مگابایتی افزایش یافت و شمارنده مسیر مستقیم ثابت ماند. در نمونه‌برداری DNS روتر هیچ بسته‌ای روی پورت‌های ۵۳ و ۸۵۳ رابط WAN ثبت نشد. خاموش و روشن کردن عادی از LuCI نیز موفق بود. راه‌اندازی پس از توقف دستی سرویس نیازمند بررسی جداگانه است. سازگاری روتر فیزیکی، نشت DNS کلاینت‌های LAN، DoH، IPv6 و سایر پروتکل‌ها در این آزمون تأیید نشده‌اند.
 
 در نصب تمیز IPK ابتدا باید dnsmasq-full با حفظ تنظیمات DHCP و آماده‌سازی بسته بازگشت جایگزین dnsmasq شود. در آزمون APK این جایگزینی در یک تراکنش انجام شد. روش نصب فعلی و به‌روزرسانی داخلی زیرگذر
 بدون تغییر باقی می‌ماند. برای APK از کلید معتبر فعلی استفاده می‌شود.
