@@ -2,11 +2,65 @@
 
 ## Status
 
-The package feed builder has produced a signed candidate for v5.9.21-r3.
+The signed package feed is public at
+https://dreamboxone.github.io/zirgozar/ as of 2026-12-13.
+The first published snapshot contains v5.9.21-r3.
 Clean installation and upgrade of the actual release packages have been
-validated on isolated x86_64 OpenWrt virtual machines. The public feed is
-not yet available. Existing release downloads and in-app updates remain
-unchanged.
+validated from the signed candidate on isolated x86_64 OpenWrt virtual
+machines. Public HTTPS and signature verification results are recorded below.
+Existing release downloads and in-app updates remain unchanged.
+
+## Public feed
+
+Select the release family and architecture matching the installed firmware.
+Replace `<arch>` with the value of `DISTRIB_ARCH` from
+`/etc/openwrt_release`. Keep the official OpenWrt dependency feeds.
+
+| OpenWrt family | Native repository |
+| --- | --- |
+| 25.12 (APK) | `https://dreamboxone.github.io/zirgozar/openwrt-25.12/<arch>/packages.adb` |
+| 24.10 (IPK) | `https://dreamboxone.github.io/zirgozar/openwrt-24.10/<arch>` |
+
+Verify the downloaded public key against its pinned SHA256 before adding it
+to the package manager's trust store. The production keys are:
+
+| Public key | SHA256 |
+| --- | --- |
+| [zirgozar.pem](https://dreamboxone.github.io/zirgozar/zirgozar.pem) | `5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5` |
+| [zirgozar-usign.pub](https://dreamboxone.github.io/zirgozar/zirgozar-usign.pub) | `3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0` |
+
+For APK, use the existing key import procedure in the README and retain
+the existing trusted keys. For IPK, the usign fingerprint is
+`993e47c0a35d38ee`; the key must be verified before trust is established.
+Do not use untrusted-package overrides or disable index signature checks.
+The IPK dnsmasq-full prerequisite and rollback precautions below still apply.
+Use the existing installation procedure for general installation and updates.
+The published snapshot version is available in
+[release-tag.txt](https://dreamboxone.github.io/zirgozar/release-tag.txt).
+
+### Public deployment verification (2026-12-13)
+
+The protected publication workflow succeeded with `publish=true` in
+[run 49132422062](https://github.com/dreamboxone/zirgozar/actions/runs/49132422062).
+The signing and Pages deployment environments were independently approved.
+The maintainer retrieved release-tag.txt (v5.9.21-r3), both public keys,
+the x86_64 APK index and the x86_64 IPK compressed index and signature
+over public HTTPS; all five key/index requests returned HTTP 200.
+
+- IPK: the downloaded public key matched its pinned SHA256. The native
+  usign verification of the decompressed Packages file against Packages.sig
+  returned OK.
+- APK: the downloaded public key matched its pinned SHA256. Native apk
+  accepted the public HTTPS index in an isolated x86_64 OpenWrt 25.12.6
+  package database, fetched both v5.9.21-r3 packages and verified both
+  signatures. No packages were installed in the active router system.
+
+These observations verify public retrieval and the stated cryptographic
+checks on x86_64. The clean-install and upgrade tests below used the earlier
+signed local candidate; they are not new installations from the public
+endpoint. Other architectures and physical routers were not independently
+tested against the public endpoint. Publication does not by itself establish
+recognition by the OpenSSF Scorecard Packaging check.
 
 ## Maintainer prerequisites
 
@@ -122,7 +176,7 @@ Do not deploy until the native tools have been tested with fixture keys,
 including wrong-key and tampered-index rejection. Confirm clean installs
 and configuration-preserving upgrades using both OpenWrt release families.
 The hosting and atomic deployment mechanism must be reviewed separately.
-No public feed URL or router installation command is claimed at this stage.
+These prerequisites were completed before the initial public deployment; see the deployment verification above.
 
 ## Actual release validation (2026-12-13)
 
@@ -175,8 +229,8 @@ verification enabled.
 - These results establish package-manager installation, upgrade and
   observed service health on x86_64 virtual machines, not physical-router
   compatibility, all protocol behavior, or a working live VPN tunnel.
-  A separate runtime smoke test is recorded below. The final deployment
-  review remains open.
+  A separate runtime smoke test is recorded below. The public deployment
+  verification is recorded above.
 
 ### Runtime smoke test (2026-12-13)
 
@@ -250,7 +304,7 @@ signature checks. Pages has a 1 GB site limit and a soft 100 GB monthly
 bandwidth limit. Monitor real traffic; move the same signed layout to an
 appropriate HTTPS package host if needed.
 
-No public feed is claimed until an actual deployment is successful.
+The initial public deployment succeeded as recorded above.
 A valid package-manager signature authenticates the index, but does not
 by itself prove freshness. Do not manually deploy older snapshots or
 downgrade installed packages. Keep the existing release download and
@@ -259,7 +313,7 @@ test a revocation/rotation procedure before replacing either trusted key.
 
 ## راهنمای فارسی
 
-مخزن عمومی هنوز فعال نیست. نسخه آزمایشی امضاشده 5.9.21-r3 ساخته شده و نصب تمیز و ارتقای واقعی هر دو قالب APK و IPK روی ماشین مجازی x86_64 با موفقیت انجام شده است. در آزمون ارتقای APK فقط گزینه قدیمی رمز عبور متنی کنسول طبق سازوکار مهاجرت حذف شد. در ارتقای IPK اثر انگشت SHA256 هر سه فایل تنظیمات یکسان ماند. آزمون عملی تونل VLESS XHTTP با Patterniha روی ماشین مجازی APK موفق بود؛ شمارنده دریافت پروکسی با دانلود یک مگابایتی افزایش یافت و شمارنده مسیر مستقیم ثابت ماند. در نمونه‌برداری DNS روتر هیچ بسته‌ای روی پورت‌های ۵۳ و ۸۵۳ رابط WAN ثبت نشد. خاموش و روشن کردن عادی از LuCI نیز موفق بود. راه‌اندازی پس از توقف دستی سرویس نیازمند بررسی جداگانه است. سازگاری روتر فیزیکی، نشت DNS کلاینت‌های LAN، DoH، IPv6 و سایر پروتکل‌ها در این آزمون تأیید نشده‌اند.
+مخزن عمومی از ۱۳ دسامبر ۲۰۲۶ در [این نشانی](https://dreamboxone.github.io/zirgozar/) فعال است. نسخه آزمایشی امضاشده 5.9.21-r3 ساخته شده و نصب تمیز و ارتقای واقعی هر دو قالب APK و IPK روی ماشین مجازی x86_64 با موفقیت انجام شده است. در آزمون ارتقای APK فقط گزینه قدیمی رمز عبور متنی کنسول طبق سازوکار مهاجرت حذف شد. در ارتقای IPK اثر انگشت SHA256 هر سه فایل تنظیمات یکسان ماند. آزمون عملی تونل VLESS XHTTP با Patterniha روی ماشین مجازی APK موفق بود؛ شمارنده دریافت پروکسی با دانلود یک مگابایتی افزایش یافت و شمارنده مسیر مستقیم ثابت ماند. در نمونه‌برداری DNS روتر هیچ بسته‌ای روی پورت‌های ۵۳ و ۸۵۳ رابط WAN ثبت نشد. خاموش و روشن کردن عادی از LuCI نیز موفق بود. راه‌اندازی پس از توقف دستی سرویس نیازمند بررسی جداگانه است. سازگاری روتر فیزیکی، نشت DNS کلاینت‌های LAN، DoH، IPv6 و سایر پروتکل‌ها در این آزمون تأیید نشده‌اند.
 
 در نصب تمیز IPK ابتدا باید dnsmasq-full با حفظ تنظیمات DHCP و آماده‌سازی بسته بازگشت جایگزین dnsmasq شود. در آزمون APK این جایگزینی در یک تراکنش انجام شد. روش نصب فعلی و به‌روزرسانی داخلی زیرگذر
 بدون تغییر باقی می‌ماند. برای APK از کلید معتبر فعلی استفاده می‌شود.
@@ -274,7 +328,18 @@ package-feed-signing و کلید محرمانه ZGZ_FEED_USIGN_KEY را ایجا
 انتشار واقعی نیازمند بررسی ظرفیت GitHub Pages، اختصاصی بودن سایت، حفاظت
 محیط github-pages و تایید جداگانه است.
 
-قبل از انتشار عمومی، آزمون نصب و ارتقا با ابزارهای واقعی OpenWrt،
-رد کلید نامعتبر، رد بسته و فهرست دستکاری‌شده و حفظ تنظیمات کاربران
-الزامی است. تا آن زمان نباید آدرس آزمایشی به کاربران معرفی شود یا
-اعتبارسنجی امضا غیرفعال شود.
+آزمون‌های پیش از انتشار شامل نصب و ارتقا با ابزارهای واقعی OpenWrt،
+رد کلید نامعتبر، رد بسته و فهرست دستکاری‌شده و حفظ تنظیمات کاربران بود.
+پس از انتشار، کلیدهای عمومی و فهرست‌های x86_64 از HTTPS دریافت شدند؛
+امضای فهرست IPK و امضای هر دو بسته APK پس از دریافت از مخزن عمومی
+با موفقیت بررسی شد. آزمون نصب و ارتقای قبلی از مخزن محلی امضاشده بود
+و نباید آن را نصب مجدد از نشانی عمومی تلقی کرد.
+
+نشانی مخزن APK برای خانواده ۲۵.۱۲ به صورت
+`https://dreamboxone.github.io/zirgozar/openwrt-25.12/<arch>/packages.adb`
+و نشانی مخزن IPK برای خانواده ۲۴.۱۰ به صورت
+`https://dreamboxone.github.io/zirgozar/openwrt-24.10/<arch>`
+است. به جای `<arch>` معماری روتر را وارد کنید. اثر انگشت SHA256 کلیدها
+در جدول بخش Public feed ثبت شده است. مخزن‌ها و کلیدهای رسمی OpenWrt
+را حفظ کنید، اعتبارسنجی امضا را غیرفعال نکنید و برای نصب عمومی از
+روش نصب فعلی استفاده کنید.

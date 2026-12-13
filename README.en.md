@@ -163,6 +163,12 @@ On GL.iNet Flint 3 (GL-BE9300) with stock QSDK firmware based on OpenWrt 23.05,
 check `opkg print-architecture` and choose the IPK for
 `aarch64_cortex-a53_neon-vfpv4`.
 
+### Official signed package feed
+
+The [public Zirgozar feed](https://dreamboxone.github.io/zirgozar/) is available for native OpenWrt package managers. It provides APK packages for the 25.12 family and IPK packages for the 24.10 family; select the architecture matching `DISTRIB_ARCH`. See [repository URLs, public keys and verification](docs/security/package-feed.md#public-feed).
+
+The existing automatic installer and in-app update path remain available. Retain the official OpenWrt feeds and do not disable signature verification.
+
 ### Trust the APK signing key on OpenWrt 25.12 and later
 
 Before installing a signed Zirgozar APK for the first time, run this once over SSH so the package manager can verify its signature.
