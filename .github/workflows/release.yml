@@ -192,7 +192,6 @@ jobs:
           python3 test/test-crypto-hardening.py
           python3 test/test-server-wireguard.py
           RIG_HAPROXY_LIVE=1 python3 test/test-haproxy-console.py
-          RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
           node test/test-wifi-mac-validation.js
 
       - name: Fuzz subscription parser
@@ -273,6 +272,12 @@ jobs:
           report="$RUNNER_TEMP/zirgozar-native-language-warnings"
           mkdir -p "$report"
           python3 build/check-native-languages.py "$report"
+      - name: Test persistent cryptography policy and legacy consent
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        run: |
+          set -eu
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-crypto-policy" sh test/test-crypto-policy.sh
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
       - name: Upload native language diagnostics
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
