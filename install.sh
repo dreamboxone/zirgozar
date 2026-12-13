@@ -44,7 +44,7 @@ case "$asset_url" in https://api.github.com/repos/dreamboxone/zirgozar/releases/
 wget -4 -T 90 --header='Accept: application/octet-stream' -O "$work/$package" "$asset_url"
 
 if [ "$manager" = apk ]; then
-    key_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5
+    key_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow -- SHA-256 of the public APK signing key
     if ! printf '%s  %s\n' "$key_hash" /etc/apk/keys/zirgozar.pem | sha256sum -c - >/dev/null 2>&1; then
         fetch "$work/zirgozar.pem" "https://github.com/dreamboxone/zirgozar/releases/download/$tag/zirgozar.pem"
         printf '%s  %s\n' "$key_hash" "$work/zirgozar.pem" | sha256sum -c - || die 'APK signing key checksum mismatch.'
