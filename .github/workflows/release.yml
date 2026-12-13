@@ -51,6 +51,10 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/coverage.yml
+  package-feed:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package-feed.yml
   # Everything that can be checked without building a package. It runs first
   # and the build waits on it, because a package that ships a script with a
   # syntax error in it is worse than no package at all.
@@ -812,7 +816,7 @@ jobs:
             dist/zirgozar-build.pem
 
   release:
-    needs: build
+    needs: [build, package-feed]
     permissions:
       contents: write
       id-token: write

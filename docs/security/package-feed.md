@@ -1,0 +1,156 @@
+# Native package feed / مخزن بسته‌های زیرگذر
+
+## Status
+
+The package feed builder is under development. The public feed is not yet
+available. Existing release downloads and in-app updates remain unchanged.
+
+## Maintainer prerequisites
+
+Use the host apk executable from an authenticated OpenWrt 25.12 SDK and
+usign, ipkg-make-index.sh and mkhash from an authenticated OpenWrt 24.10
+SDK. Put the SDK host tools required by the index script on PATH.
+Use a recent GitHub CLI with access to the project's build attestations.
+
+Keep the existing release APK signing key and its checked-in public key.
+For IPK, create a separate long-lived usign key pair on a trusted
+administrator machine:
+
+```sh
+umask 077
+usign -G -s zirgozar-usign.key -p zirgozar-usign.pub
+usign -F -p zirgozar-usign.pub
+sha256sum zirgozar-usign.pub
+```
+
+Generate the production key only once. Keep the private key in restricted
+secret storage, with a protected offline backup. Do not commit it, put it
+in release assets, paste it into issue comments, or share it through logs.
+Publish the authenticated public key and its independently verifiable
+fingerprint after review.
+
+## Build and verification
+
+The builder takes a directory containing the official release packages,
+SHA256SUMS and zirgozar.pem. Supply the exact release version and every
+architecture from the release build matrix using repeated --arch options.
+Run:
+
+```sh
+python3 build/build-package-feed.py --help
+```
+
+Use absolute paths to the authenticated SDK tools and the private/public
+key files. The output directory must not exist. The builder verifies the
+manifest's release-workflow attestation, package checksums, the APK key
+and package signatures, then builds an APK index for each architecture
+and a usign-authenticated IPK index. Existing output is not overwritten.
+
+## Native integration test (disposable keys)
+
+The unified Build and release packages workflow calls Package feed staging,
+which includes a native integration job on an
+isolated runner, downloading the OpenWrt 25.12.5 and 24.10.6 x86/64 SDKs
+from the official target directories and checking fixed SHA256 digests
+before extraction. It uses disposable signing keys and requires no production
+secrets. The CI cache contains only downloaded SDK and rootfs archives,
+not extracted tools, keys or signed packages. Each archive is verified
+against its pinned SHA256 before use; a missing or invalid cached archive
+is fetched again and verified. The signing workflow uses fresh downloads.
+The release job also requires the package-feed job to pass.
+
+On an isolated Linux build host with the authenticated SDKs available, put
+the OpenWrt 24.10 SDK host tools (including mkhash) on PATH and run:
+
+```sh
+python3 test/test-package-feed-native.py \
+  --apk /absolute/path/to/25.12-sdk/staging_dir/host/bin/apk \
+  --usign /absolute/path/to/24.10-sdk/staging_dir/host/bin/usign \
+  --ipkg-index /absolute/path/to/24.10-sdk/scripts/ipkg-make-index.sh
+```
+
+The test builds harmless fixture packages for x86_64 and
+arm_cortex-a7_neon-vfpv4 with temporary keys, generates both native index
+formats, retrieves APK files from the local repository, compares their
+bytes with the originals, installs the harmless APK fixtures and their
+dependency into isolated roots, and checks rejection of incorrect signing
+keys, altered packages and invalid APK repository indexes. Only the external GitHub attestation request is
+substituted inside the fixture test; production verification is unchanged.
+Do not pass production key files to this test. The CI job also passes an
+authenticated OpenWrt 24.10.6 x86/64 rootfs using --opkg-rootfs. It verifies
+native opkg install, upgrade, conffile preservation and rejection of an
+untrusted index or altered package in isolated chroots. The fixture tests
+passed in [run 49109177829](https://github.com/dreamboxone/zirgozar/actions/runs/49109177829).
+APK fixture upgrades also preserve a locally modified configuration on
+x86_64 and arm_cortex-a7_neon-vfpv4, as verified in
+[run 49111923211](https://github.com/dreamboxone/zirgozar/actions/runs/49111923211).
+These tests do not establish physical-router compatibility or an APK upgrade
+with existing production configuration.
+
+Do not deploy until the native tools have been tested with fixture keys,
+including wrong-key and tampered-index rejection. Confirm clean installs
+and configuration-preserving upgrades using both OpenWrt release families.
+The hosting and atomic deployment mechanism must be reviewed separately.
+No public feed URL or router installation command is claimed at this stage.
+
+## Protected publication workflow
+
+The `Prepare and publish signed package feed` workflow is manually invoked
+from master. It is not part of the existing release workflow and does not
+create a release or change the version. Before enabling it, the repository
+administrator must:
+
+1. Generate and back up the persistent usign key on a trusted host. Review
+   and commit only its public key as `build/keys/zirgozar-usign.pub`.
+2. Create the `package-feed-signing` environment. Restrict its deployment
+   branch to master and require an independent reviewer where available.
+   Store the private usign key in the environment secret
+   `ZGZ_FEED_USIGN_KEY`. Preserve the existing `ZGZ_RELEASE_APK_KEY`.
+3. Check that the repository's Pages site is dedicated to the feed and
+   will not overwrite another site. In Settings > Pages, select GitHub
+   Actions as the publishing source. Protect the `github-pages`
+   environment with the master-only deployment policy and approval.
+4. First run the workflow with `publish=false` (the default). Verify the
+   artifact against the authenticated release, confirm key fingerprints,
+   review the size, and test installation and upgrade on isolated routers.
+   Only then explicitly run with `publish=true`.
+
+The workflow selects the latest stable release, verifies the manifest
+attestation against the release's source commit and approved release
+workflow, checks the complete architecture matrix, builds signed indexes
+and packages in a new directory, and enforces a 900 MB snapshot budget.
+It serializes builds and checks the latest release again before a Pages
+deployment. A failed validation does not deploy an incomplete snapshot.
+The Pages artifact is a complete replacement site, not an incremental
+upload. An older cached index can temporarily reference a package no
+longer present after an update; refresh the index and retry, never disable
+signature checks. Pages has a 1 GB site limit and a soft 100 GB monthly
+bandwidth limit. Monitor real traffic; move the same signed layout to an
+appropriate HTTPS package host if needed.
+
+No public feed is claimed until an actual deployment is successful.
+A valid package-manager signature authenticates the index, but does not
+by itself prove freshness. Do not manually deploy older snapshots or
+downgrade installed packages. Keep the existing release download and
+in-app update paths available. Record production key fingerprints and
+test a revocation/rotation procedure before replacing either trusted key.
+
+## راهنمای فارسی
+
+مخزن عمومی هنوز فعال نیست. روش نصب فعلی و به‌روزرسانی داخلی زیرگذر
+بدون تغییر باقی می‌ماند. برای APK از کلید معتبر فعلی استفاده می‌شود.
+برای IPK باید یک کلید مستقل usign در محیط مطمئن ایجاد شود. کلید خصوصی
+نباید در سورس، فایل ریلیز یا گزارش‌ها منتشر شود. فقط کلید عمومی و اثر
+انگشت تاییدشده آن منتشر خواهد شد.
+
+برای انتشار، مدیر مخزن باید Environment محدود به شاخه master با نام
+package-feed-signing و کلید محرمانه ZGZ_FEED_USIGN_KEY را ایجاد کند.
+کلید عمومی usign پس از بازبینی در build/keys/zirgozar-usign.pub قرار می‌گیرد.
+اجرای اول Workflow باید با publish=false باشد تا فقط فایل آزمایشی ساخته شود.
+انتشار واقعی نیازمند بررسی ظرفیت GitHub Pages، اختصاصی بودن سایت، حفاظت
+محیط github-pages و تایید جداگانه است.
+
+قبل از انتشار عمومی، آزمون نصب و ارتقا با ابزارهای واقعی OpenWrt،
+رد کلید نامعتبر، رد بسته و فهرست دستکاری‌شده و حفظ تنظیمات کاربران
+الزامی است. تا آن زمان نباید آدرس آزمایشی به کاربران معرفی شود یا
+اعتبارسنجی امضا غیرفعال شود.
