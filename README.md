@@ -205,65 +205,19 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 `zirgozar` را آپلود و نصب کنید، سپس یک بار
 **Ctrl+F5** بزنید تا صفحه جدید ظاهر شود.
 
-### نصب مستقیم از GitHub با SSH
+### نصب خودکار با SSH
 
-دستور متناسب با نسخه OpenWrt را در SSH روتر اجرا کنید. هر دستور آخرین ریلیز منتشر شده
-و معماری روتر را خودکار تشخیص می دهد و فقط بسته اصلی `zirgozar` را دانلود و نصب می کند.
-رابط LuCI داخل همان بسته است و نصب جداگانه لازم ندارد. دریافت شماره نسخه به `jsonfilter` موجود در OpenWrt نیاز دارد.
-
-#### OpenWrt ۲۵.۱۲ و جدیدتر: APK
+این دستور را با کاربر `root` در SSH روتر اجرا کنید. [اسکریپت نصب](install.sh) با شِل پیش‌فرض OpenWrt اجرا می‌شود و به Bash نیاز ندارد. نسخهٔ OpenWrt، مدیر بسته و معماری را تشخیص می‌دهد و آخرین نسخهٔ زیرگذر را نصب یا به‌روزرسانی می‌کند. در سیستم‌های APK، کلید امضا در صورت نیاز دریافت می‌شود و صحت آن پیش از ثبت بررسی می‌شود؛ اجرای جداگانهٔ دستور ثبت کلید لازم نیست.
 
 <div dir="ltr">
 
 ```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
-  trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
-  tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
-  case "$tag" in v[0-9]*) ;; *) echo 'Could not determine the latest release.' >&2; exit 1 ;; esac
-  version="${tag#v}"
-  main="zirgozar-$version.$DISTRIB_ARCH.apk"
-  if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-    echo "Package $main was not found in release $tag." >&2
-    exit 1
-  fi
-  wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-  apk update || echo "Warning: Could not refresh all package feeds." >&2
-  apk add --upgrade "$install_dir/$main"
-)
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
 
 </div>
 
-#### OpenWrt ۲۴.۱۰ و ۲۳.۰۵: IPK
-
-<div dir="ltr">
-
-```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
-  trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
-  tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
-  case "$tag" in v[0-9]*) ;; *) echo 'Could not determine the latest release.' >&2; exit 1 ;; esac
-  version="${tag#v}"
-  main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
-  if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-    echo "Package $main was not found in release $tag." >&2
-    exit 1
-  fi
-  wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-  opkg update || echo "Warning: Could not refresh all package feeds." >&2
-  opkg install "$install_dir/$main"
-)
-```
-
-</div>
+روتر باید به اینترنت دسترسی داشته باشد و ابزارهای استاندارد `wget`، `jsonfilter` و `sha256sum` موجود باشند. اسکریپت مخصوص فریمور OpenWrt است. در نصب‌های `opkg`، در صورت نیاز `dnsmasq-full` با حفظ تنظیمات DNS/DHCP و دریافت بستهٔ بازگشت پیش از حذف `dnsmasq` نصب می‌شود. پشتیبان در `/tmp/zirgozar-dnsmasq-backup` نگه داشته می‌شود؛ در صورت شکست، پیام خطا و مسیر پشتیبان را بررسی کنید. `/tmp` پس از راه‌اندازی دوباره پاک می‌شود.
 
 پس از نصب، صفحه زیرگذر را با **Ctrl+F5** تازه کنید.
 

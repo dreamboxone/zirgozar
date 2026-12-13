@@ -48,7 +48,8 @@ and a usign-authenticated IPK index. Existing output is not overwritten.
 
 ## Native integration test (disposable keys)
 
-The Package feed staging workflow includes a native integration job on an
+The unified Build and release packages workflow calls Package feed staging,
+which includes a native integration job on an
 isolated runner, downloading the OpenWrt 25.12.5 and 24.10.6 x86/64 SDKs
 from the official target directories and checking fixed SHA256 digests
 before extraction. It uses disposable signing keys and requires no production
@@ -76,6 +77,9 @@ authenticated OpenWrt 24.10.6 x86/64 rootfs using --opkg-rootfs. It verifies
 native opkg install, upgrade, conffile preservation and rejection of an
 untrusted index or altered package in isolated chroots. The fixture tests
 passed in [run 49109177829](https://github.com/dreamboxone/zirgozar/actions/runs/49109177829).
+APK fixture upgrades also preserve a locally modified configuration on
+x86_64 and arm_cortex-a7_neon-vfpv4, as verified in
+[run 49111923211](https://github.com/dreamboxone/zirgozar/actions/runs/49111923211).
 These tests do not establish physical-router compatibility or an APK upgrade
 with existing production configuration.
 

@@ -156,47 +156,15 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 进入 **系统 → 软件包 → 上传软件包**，安装 `zirgozar` 包，然后按一次 **Ctrl+F5**。
 
-### 通过 SSH 从 GitHub 安装
+### 通过 SSH 自动安装
 
-在路由器上执行以下命令。它使用 `jsonfilter` 查找最新已发布版本，并按本机架构下载、安装或升级：
+以 `root` 身份在 OpenWrt 路由器上运行以下命令。[安装脚本](install.sh) 使用系统默认 shell，自动检测系统版本、软件包管理器和架构，安装或升级到最新版本，并在需要时验证 SHA-256 后导入 APK 签名密钥。无需 Bash 或单独导入密钥。需要互联网连接以及 `wget`、`jsonfilter` 和 `sha256sum`。
 
 ```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
-  trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
-  tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
-  case "$tag" in
-    v[0-9]*) ;;
-    *) echo 'Could not determine the latest release.' >&2; exit 1 ;;
-  esac
-  version="${tag#v}"
-  if command -v apk >/dev/null 2>&1; then
-    main="zirgozar-$version.$DISTRIB_ARCH.apk"
-    if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-      echo "Package $main was not found in release $tag." >&2
-      exit 1
-    fi
-    wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-    apk update || echo "Warning: Could not refresh all package feeds." >&2
-    apk add --upgrade "$install_dir/$main"
-  elif command -v opkg >/dev/null 2>&1; then
-    main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
-    if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-      echo "Package $main was not found in release $tag." >&2
-      exit 1
-    fi
-    wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-    opkg update || echo "Warning: Could not refresh all package feeds." >&2
-    opkg install "$install_dir/$main"
-  else
-    echo 'apk or opkg was not found.' >&2
-    exit 1
-  fi
-)
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
+
+使用 opkg 时，如有需要，脚本会保留 DNS/DHCP 配置，在下载回滚软件包后将 dnsmasq 替换为 dnsmasq-full。备份保存在 `/tmp/zirgozar-dnsmasq-backup`，重启后清除。安装完成后按 **Ctrl+F5** 刷新 LuCI。
 
 ### 安装已经下载到 `/tmp` 的包
 
