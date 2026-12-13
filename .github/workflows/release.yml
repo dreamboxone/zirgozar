@@ -33,6 +33,34 @@ env:
   SDK_TARGET: 'ipq40xx/generic'      # only the host apk tool is taken from it
 
 jobs:
+  # Classify the complete Git diff. Unknown changes run the full suite.
+  # Reuse a PR only when the exact merged tree and all successful checks match.
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      matrix: ${{ steps.select.outputs.matrix }}
+      reuse_run: ${{ steps.select.outputs.reuse_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test CI scope selection
+        run: python3 test/test-ci-scope.py
+      - name: Select CI scope
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))) }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build/ci-scope.py
+
   security:
     uses: ./.github/workflows/security.yml
   codeql:
@@ -42,16 +70,24 @@ jobs:
       security-events: write
     uses: ./.github/workflows/codeql.yml
   parser-fuzzing:
+    needs: scope
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    with:
+      skip_runtime: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'reuse' }}
     permissions:
       contents: read
     uses: ./.github/workflows/fuzz.yml
   coverage:
+    needs: scope
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    with:
+      skip_runtime: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'reuse' }}
     permissions:
       contents: read
     uses: ./.github/workflows/coverage.yml
   package-feed:
+    needs: scope
+    if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
     permissions:
       contents: read
     uses: ./.github/workflows/package-feed.yml
@@ -59,6 +95,8 @@ jobs:
   # and the build waits on it, because a package that ships a script with a
   # syntax error in it is worse than no package at all.
   test:
+    needs: scope
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
@@ -69,26 +107,55 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      # Keep the existing required test check real even when no code changed.
+      - name: Require valid CI scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          SCOPE_MODE: ${{ needs.scope.outputs.mode }}
+        run: |
+          set -eu
+          test "$SCOPE_RESULT" = success
+          case "$SCOPE_MODE" in docs|ui|full|reuse) ;; *) exit 1 ;; esac
+
+      - name: Check documentation diff
+        if: ${{ needs.scope.outputs.mode == 'docs' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: git diff --check "$BASE_SHA" HEAD
+
+      - name: Record verified prior validation
+        if: ${{ needs.scope.outputs.mode == 'reuse' }}
+        env:
+          PRIOR_RUN: ${{ needs.scope.outputs.reuse_run }}
+        run: |
+          set -eu
+          case "$PRIOR_RUN" in ''|*[!0-9]*) exit 1 ;; esac
+          printf 'Exact merged tree already passed PR run %s.\n' "$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check Persian and English release notes
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))) }}
         run: |
           version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
           revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
           sh build/release-notes.sh "v${version}-r${revision}" >/dev/null
 
       - name: Set up Go for the Amnezia importer
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: stable
           cache: false
 
       - name: Fuzz Amnezia configuration decoding
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && startsWith(github.ref, 'refs/tags/') }}
         working-directory: tools/amnezia
         run: go test -run='^$' -fuzz=FuzzDecodeLink -fuzztime=30s -parallel=2
 
       - name: Test the Amnezia importer
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           cd tools/amnezia && go test -race ./...
           cd ../..
@@ -97,6 +164,7 @@ jobs:
           node test/test-amnezia-ui.js
 
       - name: Resolve the official Xray release
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         id: xray-version
         run: |
           set -eu
@@ -104,12 +172,15 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Test automatic Xray version selection
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: python3 test/test-build-xray-version.py
 
       - name: Install parser, firewall and DNS test tools
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev haproxy apache2-utils gawk
 
       - name: Test security hardening
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           python3 test/test-crypto-hardening.py
           python3 test/test-server-wireguard.py
@@ -118,26 +189,33 @@ jobs:
           node test/test-wifi-mac-validation.js
 
       - name: Fuzz subscription parser
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && startsWith(github.ref, 'refs/tags/') }}
         run: python3 test/test-parser-fuzz.py
 
       - name: Check dependency installation outcomes
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: python3 test/test-deps-install.py
 
       - name: Check empty config choices
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: node test/test-ui.js
 
       - name: Check game traffic routing
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-game-routing" sh test/test-game-routing.sh
 
       - name: Check subscription import
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: node test/test-subs-ui.js
 
       - name: Check complete subscription remarks
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           node test/test-node-labels.js
           node test/test-nodes-ui.js
 
       - name: Check XDRIVE client routing
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         env:
           XRAY_VERSION: ${{ steps.xray-version.outputs.version }}
         run: |
@@ -150,6 +228,7 @@ jobs:
           RIG_XDRIVE_LIVE=1 node test/test-xdrive.js
 
       - name: Fetch a core to check against
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         env:
           XRAY_VERSION: ${{ steps.xray-version.outputs.version }}
         run: |
@@ -158,6 +237,7 @@ jobs:
           ./prebuilt/x86_64/xray version
 
       - name: Prepare native DNS translation checks
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           tools="$PWD/.test-tools"
@@ -179,6 +259,7 @@ jobs:
           "$tools/sing-box" version
 
       - name: Compile shipped ucode and inventory AWK diagnostics
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -186,7 +267,7 @@ jobs:
           mkdir -p "$report"
           python3 build/check-native-languages.py "$report"
       - name: Upload native language diagnostics
-        if: ${{ !cancelled() }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zirgozar-native-language-warnings
@@ -195,6 +276,7 @@ jobs:
           retention-days: 30
 
       - name: Test live WireGuard server
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           sudo env RIG_SINGBOX="$PWD/.test-tools/sing-box" RIG_WIREGUARD_LIVE=1 \
             RIG_WIREGUARD_TARGET=192.168.249.1 unshare -n sh -ec '
@@ -206,6 +288,7 @@ jobs:
             python3 test/test-server-wireguard.py'
 
       - name: Fetch the routing data the split needs
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           # Full country lists are needed to validate Iran, Russia and China.
@@ -216,6 +299,7 @@ jobs:
           ls -l geo/
 
       - name: Test package
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -226,11 +310,13 @@ jobs:
             timeout -k 5 90 sh test/test-package.sh
 
       - name: Test package installation
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           sh test/test-package-install.sh
           python3 test/test-rpcd-reload.py
 
       - name: Test sing-box-lx options and schemas
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           for tag in 1.14.4-lx.33 1.14.4-lx.35 1.14.7-lx.50 1.15.0-lx.1-rc.1; do
@@ -246,6 +332,7 @@ jobs:
             RIG_LX_NEW="$PWD/.test-tools/lx-1.15.0-lx.1-rc.1/sing-box" python3 test/test-lx-config.py
 
       - name: Test patterniha extensions
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           mkdir -p .test-tools/patterniha
@@ -257,6 +344,7 @@ jobs:
             RIG_PATTERNIHA_XRAY="$PWD/.test-tools/patterniha/xray" sh test/test-patterniha.sh
 
       - name: Test OpenConnect measurement and DNS package replacement
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           RIG_ROOT="$RUNNER_TEMP/zirgozar-openconnect" sh test/test-openconnect.sh
           RIG_ROOT="$RUNNER_TEMP/zirgozar-native-bootstrap" sh test/test-native-bootstrap.sh
@@ -271,14 +359,17 @@ jobs:
           sh test/test-dns-bootstrap.sh
 
       - name: Test differential package downloads
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           python3 test/test-delta.py
           python3 test/test-unified-update.py
 
       - name: Test IKEv2 bootstrap and service readiness
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: sh test/test-ikev2.sh
 
       - name: Test direct domain and IP rules
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           node test/test-direct-rules-ui.js
           RIG_ROOT="$RUNNER_TEMP/zirgozar-direct-rules" sh test/test-direct-rules.sh
@@ -286,9 +377,11 @@ jobs:
           python3 test/test-transport-live.py "$PWD/.test-tools/patterniha/xray"
 
       - name: Test LED control
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: sh test/test-led.sh
 
       - name: Test sources
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -300,9 +393,11 @@ jobs:
           RIG_ROOT="$RUNNER_TEMP/zirgozar-profile-nodes" timeout -k 5 90 sh test/test-profile-nodes.sh
 
       - name: Test node list reload
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-nodes-reload" timeout -k 5 90 sh test/test-nodes-reload.sh
 
       - name: Test schedule
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -313,6 +408,7 @@ jobs:
             timeout -k 5 90 sh test/test-schedule.sh
 
       - name: Test backup
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -323,6 +419,7 @@ jobs:
             timeout -k 5 90 sh test/test-backup.sh
 
       - name: Test health
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -333,9 +430,11 @@ jobs:
             timeout -k 5 90 sh test/test-health.sh
 
       - name: Test WAN ISP identification
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-wan-isp" timeout -k 5 90 sh test/test-wan-isp.sh
 
       - name: Test dns
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -346,6 +445,7 @@ jobs:
             timeout -k 5 90 sh test/test-dns.sh
 
       - name: Test versions
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -356,6 +456,7 @@ jobs:
             timeout -k 5 90 sh test/test-versions.sh
 
       - name: Test stats
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -366,6 +467,7 @@ jobs:
             timeout -k 5 90 sh test/test-stats.sh
 
       - name: Test rules
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -376,9 +478,11 @@ jobs:
             timeout -k 5 90 sh test/test-rules.sh
 
       - name: Test cancellation while connecting
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-start-cancel" sh test/test-start-cancel.sh
 
       - name: Test independent L2TP access control and country bypass
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           export RIG_XRAY="$PWD/prebuilt/x86_64/xray"
@@ -388,6 +492,7 @@ jobs:
           RIG_ROOT="$RUNNER_TEMP/zirgozar-country-routing" sh test/test-country-routing.sh
 
       - name: Test acl
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -398,6 +503,7 @@ jobs:
             timeout -k 5 90 sh test/test-acl.sh
 
       - name: Test config
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -408,6 +514,7 @@ jobs:
             timeout -k 5 90 sh test/test-config.sh
 
       - name: Test encrypted-dns
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -418,6 +525,7 @@ jobs:
             timeout -k 5 90 sh test/test-encrypted-dns.sh
 
       - name: Test config-modes
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -434,6 +542,7 @@ jobs:
             timeout -k 5 90 sh test/test-balancing.sh
 
       - name: Test aether
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -444,6 +553,7 @@ jobs:
             timeout -k 5 90 sh test/test-aether.sh
 
       - name: Test l2tp
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -454,6 +564,7 @@ jobs:
             timeout -k 5 90 sh test/test-l2tp.sh
 
       - name: Test exit-cache
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -464,6 +575,7 @@ jobs:
             timeout -k 5 90 sh test/test-exit-cache.sh
 
       - name: Test probe
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -479,6 +591,7 @@ jobs:
       # world is actually publishing today rather than a fixture written
       # months ago - a subscription that changes shape shows up here first.
       - name: Read the live list (informational)
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -509,72 +622,16 @@ jobs:
             "$rej" "$(wc -l < live.tsv)" >> "$GITHUB_STEP_SUMMARY"
 
   build:
-    needs: [test, security]
+    name: build (${{ matrix.name }}, ${{ matrix.openwrt_arch }})
+    needs: [scope, test, security, parser-fuzzing]
+    # Tags retain the deterministic fuzz checks in test. Other runs use
+    # the dedicated fuzz workflow once, and must pass it before building.
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.test.result == 'success' && needs.security.result == 'success' && (needs.parser-fuzzing.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.parser-fuzzing.result == 'skipped')) && (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: arm_cortex-a7_neon-vfpv4    # ipq40xx, mvebu, most ARM routers
-            openwrt_arch: arm_cortex-a7_neon-vfpv4
-          - name: arm_cortex-a7
-            openwrt_arch: arm_cortex-a7
-          - name: arm_cortex-a7_vfpv4
-            openwrt_arch: arm_cortex-a7_vfpv4
-          - name: arm_cortex-a5_vfpv4
-            openwrt_arch: arm_cortex-a5_vfpv4
-          - name: arm_cortex-a8_vfpv3
-            openwrt_arch: arm_cortex-a8_vfpv3
-          - name: arm_cortex-a9    # mvebu, bcm53xx
-            openwrt_arch: arm_cortex-a9
-          - name: arm_cortex-a9_neon
-            openwrt_arch: arm_cortex-a9_neon
-          - name: arm_cortex-a9_vfpv3-d16
-            openwrt_arch: arm_cortex-a9_vfpv3-d16
-          - name: arm_cortex-a15_neon-vfpv4
-            openwrt_arch: arm_cortex-a15_neon-vfpv4
-          - name: arm_arm1176jzf-s_vfp    # Raspberry Pi 1 / Zero
-            openwrt_arch: arm_arm1176jzf-s_vfp
-          - name: arm_arm926ej-s
-            openwrt_arch: arm_arm926ej-s
-          - name: arm_xscale
-            openwrt_arch: arm_xscale
-          - name: aarch64_cortex-a53    # filogic, rockchip, newer ARM64 routers
-            openwrt_arch: aarch64_cortex-a53
-          - name: aarch64_cortex-a53_neon-vfpv4    # GL.iNet Flint 3 (QSDK)
-            openwrt_arch: aarch64_cortex-a53_neon-vfpv4
-          - name: aarch64_cortex-a72    # bcm27xx, Raspberry Pi 4
-            openwrt_arch: aarch64_cortex-a72
-          - name: aarch64_cortex-a76    # Raspberry Pi 5
-            openwrt_arch: aarch64_cortex-a76
-          - name: aarch64_generic    # armsr, and any other 64-bit ARM
-            openwrt_arch: aarch64_generic
-          - name: mipsel_24kc    # ramips mt7621 / mt7620 / mt76x8
-            openwrt_arch: mipsel_24kc
-          - name: mipsel_74kc
-            openwrt_arch: mipsel_74kc
-          - name: mipsel_mips32
-            openwrt_arch: mipsel_mips32
-          - name: mips_24kc    # ath79 (Atheros / Qualcomm)
-            openwrt_arch: mips_24kc
-          - name: mips_4kec
-            openwrt_arch: mips_4kec
-          - name: mips_mips32
-            openwrt_arch: mips_mips32
-          - name: mips64_octeonplus
-            openwrt_arch: mips64_octeonplus
-          - name: mips64_mips64r2
-            openwrt_arch: mips64_mips64r2
-          - name: mips64el_mips64r2
-            openwrt_arch: mips64el_mips64r2
-          - name: x86_64    # x86 builds and VMs
-            openwrt_arch: x86_64
-          - name: i386_pentium4
-            openwrt_arch: i386_pentium4
-          - name: riscv64_riscv64
-            openwrt_arch: riscv64_riscv64
-          - name: loongarch64_generic
-            openwrt_arch: loongarch64_generic
+        include: ${{ fromJSON(needs.scope.outputs.matrix) }}
 
     steps:
       - name: Check out the repository
@@ -816,7 +873,7 @@ jobs:
             dist/zirgozar-build.pem
 
   release:
-    needs: [build, package-feed]
+    needs: [scope, build, package-feed]
     permissions:
       contents: write
       id-token: write
@@ -829,11 +886,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Require full release scope
+        env:
+          SCOPE_MODE: ${{ needs.scope.outputs.mode }}
+        run: test "$SCOPE_MODE" = full
+
       - name: Collect every architecture
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
           pattern: zirgozar-packages-*
+
+      - name: Require every architecture artifact
+        run: |
+          set -euo pipefail
+          arch_list=$(python3 build/ci-scope.py --architectures)
+          while IFS= read -r arch; do
+            test -d "artifacts/zirgozar-packages-$arch"
+          done <<< "$arch_list"
 
       - name: Set up Go for the ARM soft-float build
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
