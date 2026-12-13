@@ -93,6 +93,10 @@ def build(args):
             raise ValueError("Signing keys must be outside the release directory")
     tools = [args.apk, args.usign, args.ipkg_index]
     apk, usign, ipkg_index = [p.resolve(strict=True) for p in tools]
+    mkhash = shutil.which("mkhash")
+    if mkhash is None:
+        raise ValueError("OpenWrt SDK mkhash must be on PATH")
+    mkhash = str(Path(mkhash).resolve(strict=True))
 
     with tempfile.TemporaryDirectory(prefix=".signed-feed-", dir=output.parent) as tmp:
         work = Path(tmp)
@@ -150,7 +154,8 @@ def build(args):
             ipk_dir = feed / "openwrt-24.10" / arch
             index = ipk_dir / "Packages"
             with index.open("wb") as stream:
-                run("sh", ipkg_index, ".", cwd=ipk_dir, stdout=stream)
+                run("env", f"MKHASH={mkhash}", "bash", ipkg_index, ".",
+                    cwd=ipk_dir, stdout=stream)
             check_ipk_index(index, ipk_dir, args.version, arch)
             # Match OpenWrt's usign SHA-512 padding workaround.
             if (64 + index.stat().st_size) % 128 in (110, 111):
