@@ -58,8 +58,15 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
           FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))) }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
           GH_TOKEN: ${{ github.token }}
         run: python3 build/ci-scope.py
+      # The Jobs API retains successful step names even if the run's
+      # optional pull_requests array is empty after a squash merge.
+      - name: ${{ steps.select.outputs.validation_marker || 'No reusable PR validation marker' }}
+        if: ${{ steps.select.outputs.validation_marker != '' }}
+        run: 'true'
 
   security:
     uses: ./.github/workflows/security.yml
