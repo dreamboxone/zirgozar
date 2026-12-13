@@ -67,8 +67,12 @@ always select the full scope. Unknown changes select the full scope.
 A non-release master push may reuse runtime and package validation only
 when the associated successful same-repository pull request has the
 matching base and source revisions, an identical merged Git tree and all
-expected successful jobs. If this evidence is missing, CI runs the normal
-checks instead. Source-security and CodeQL scans remain active on ordinary
+expected successful jobs. The scope job records a SHA256 marker of the
+PR number, base revision, source revision and actually checked-out merge
+tree in a successful step. Master verifies this marker through the Jobs
+API; it does not depend on the optional workflow run pull_requests array,
+which may be empty after merging. If the marker or any other evidence is
+missing or mismatched, CI runs the normal checks instead. Source-security and CodeQL scans remain active on ordinary
 PR and master runs. Required test, coverage and fuzz job names are
 preserved; their summaries explicitly record documentation-only or verified
 prior validation rather than claiming new runtime coverage.
