@@ -49,6 +49,30 @@ manifest's release-workflow attestation, package checksums, the APK key
 and package signatures, then builds an APK index for each architecture
 and a usign-authenticated IPK index. Existing output is not overwritten.
 
+## CI scope and release coverage
+
+The complete OpenWrt architecture list is maintained in
+`build/ci-architectures.json`. Release builds and signed feed publication
+use the same manifest. A release must have an artifact for every
+architecture; a partial build is not publishable.
+
+The CI scope job compares the actual Git trees with a NUL-delimited raw
+diff. Ordinary Markdown documentation changes do not rebuild packages.
+Changes limited to LuCI JavaScript, CSS or JSON resources run the full
+runtime tests and build representative x86_64, ARM32, ARM64 and MIPS
+packages. Other changes, including changes to CI or package construction,
+run the full architecture matrix. Manual dispatch and release triggers
+always select the full scope. Unknown changes select the full scope.
+
+A non-release master push may reuse runtime and package validation only
+when the associated successful same-repository pull request has the
+matching base and source revisions, an identical merged Git tree and all
+expected successful jobs. If this evidence is missing, CI runs the normal
+checks instead. Source-security and CodeQL scans remain active on ordinary
+PR and master runs. Required test, coverage and fuzz job names are
+preserved; their summaries explicitly record documentation-only or verified
+prior validation rather than claiming new runtime coverage.
+
 ## Native integration test (disposable keys)
 
 The unified Build and release packages workflow calls Package feed staging,
