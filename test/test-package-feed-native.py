@@ -111,10 +111,10 @@ def exercise_apk_upgrade(args, work, source, key, public_key, arch):
     directory = work / f"apk-upgrade-feed-{arch}"
     shutil.copytree(source, directory)
     index = directory / "packages.adb"
-    options = (args.apk, "--root", root, "--arch", arch, "--no-scripts",
+    options = (args.apk, "--root", root, "--arch", arch,
                "--no-network", "--repositories-file", "/dev/null",
                "--repository", index.as_uri())
-    BUILDER.run(*options, "add", "--initdb", "luci-app-zirgozar")
+    BUILDER.run(*options, "add", "--no-scripts", "--initdb", "luci-app-zirgozar")
     config = root / "etc/zirgozar-feed-fixture.conf"
     assert config.read_bytes() == f"default {VERSION}\n".encode()
     config.write_bytes(b"user configuration\n")
@@ -135,7 +135,7 @@ def exercise_apk_upgrade(args, work, source, key, public_key, arch):
                 "--pkgname-spec", "${name}-${version}.apk",
                 "--output", index, *sorted(directory.glob("*.apk")))
     BUILDER.run(*options, "update")
-    BUILDER.run(*options, "upgrade")
+    BUILDER.run(*options, "upgrade", "--no-scripts")
     installed = subprocess.check_output(
         [str(a) for a in (*options, "info", "-v")], text=True)
     for name in NAMES:
