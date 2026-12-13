@@ -102,7 +102,8 @@ jobs:
           printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$keys/apk.key"
           printf '%s\n' "$ZGZ_FEED_USIGN_KEY" > "$keys/ipk.key"
           unset ZGZ_RELEASE_APK_KEY ZGZ_FEED_USIGN_KEY
-          mapfile -t arches < <(sed -nE 's/^[[:space:]]+openwrt_arch: ([a-z0-9_-]+)[[:space:]]*$/\1/p' .github/workflows/release.yml)
+          arch_list=$(python3 build/ci-scope.py --architectures)
+          mapfile -t arches <<< "$arch_list"
           test "${#arches[@]}" -gt 0
           arch_args=()
           for arch in "${arches[@]}"; do arch_args+=(--arch "$arch"); done
