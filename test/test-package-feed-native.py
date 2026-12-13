@@ -63,18 +63,28 @@ def ipk(path, name, arch, version=VERSION):
     }))
 
 
-def apk(path, executable, key, work, name, arch):
-    payload = work / f"payload-{name}-{arch}"
+def apk(path, executable, key, work, name, arch, version=VERSION):
+    payload = work / f"payload-{name}-{arch}-{version}"
     target = payload / "usr/share" / name
     target.mkdir(parents=True)
     (target / "fixture").write_text("fixture\n")
+    if name == "zirgozar":
+        config = payload / "etc/zirgozar-feed-fixture.conf"
+        config.parent.mkdir()
+        config.write_text(f"default {version}\n")
+        metadata = payload / "lib/apk/packages"
+        metadata.mkdir(parents=True)
+        (metadata / "zirgozar.conffiles").write_text("/etc/zirgozar-feed-fixture.conf\n")
+        checksum = BUILDER.STAGING.digest(config)
+        (metadata / "zirgozar.conffiles_static").write_text(
+            f"/etc/zirgozar-feed-fixture.conf {checksum}\n")
     options = [
-        "--info", f"name:{name}", "--info", f"version:{VERSION}",
+        "--info", f"name:{name}", "--info", f"version:{version}",
         "--info", f"arch:{arch}", "--info", "description:Native feed fixture",
         "--info", "license:AGPL-3.0-or-later",
     ]
     if name != "zirgozar":
-        options += ["--info", f"depends:zirgozar={VERSION}"]
+        options += ["--info", f"depends:zirgozar={version}"]
     BUILDER.run(executable, "mkpkg", *options, "--files", payload,
                 "--sign-key", key, "--output", path)
 
@@ -85,6 +95,53 @@ def reject(*args):
     except subprocess.CalledProcessError:
         return
     raise AssertionError("Native verification unexpectedly accepted an invalid input")
+
+
+def exercise_apk_upgrade(args, work, source, key, public_key, arch):
+    """Upgrade from a second signed index while preserving a modified config."""
+    root = work / f"apk-upgrade-{arch}"
+    keyring = root / "etc/apk/keys"
+    keyring.mkdir(parents=True)
+    shutil.copyfile(public_key, keyring / "zirgozar.pem")
+    # OpenWrt protects configuration under /etc; use the corresponding
+    # explicit apk policy in this otherwise empty test root.
+    policy = root / "etc/apk/protected_paths.d"
+    policy.mkdir()
+    (policy / "fixture.list").write_text("+etc/zirgozar-feed-fixture.conf\n")
+    directory = work / f"apk-upgrade-feed-{arch}"
+    shutil.copytree(source, directory)
+    index = directory / "packages.adb"
+    options = (args.apk, "--root", root, "--arch", arch, "--no-scripts",
+               "--no-network", "--repositories-file", "/dev/null",
+               "--repository", index.as_uri())
+    BUILDER.run(*options, "add", "--initdb", "luci-app-zirgozar")
+    config = root / "etc/zirgozar-feed-fixture.conf"
+    assert config.read_bytes() == f"default {VERSION}\n".encode()
+    config.write_bytes(b"user configuration\n")
+
+    version = "1.0.1-r1"
+    for old in directory.glob("*.apk"):
+        old.unlink()
+    apk(directory / f"zirgozar-{version}.apk", args.apk, key,
+        work, "zirgozar", arch, version)
+    # The common package has a distinct fixture workdir for each upgrade
+    # repository but retains noarch package metadata.
+    common_work = work / f"common-upgrade-{arch}"
+    common_work.mkdir()
+    apk(directory / f"luci-app-zirgozar-{version}.apk", args.apk, key,
+        common_work, "luci-app-zirgozar", "noarch", version)
+    index.unlink()
+    BUILDER.run(args.apk, "--keys-dir", keyring, "mkndx", "--sign-key", key,
+                "--pkgname-spec", "${name}-${version}.apk",
+                "--output", index, *sorted(directory.glob("*.apk")))
+    BUILDER.run(*options, "update")
+    BUILDER.run(*options, "upgrade")
+    installed = subprocess.check_output(
+        [str(a) for a in (*options, "info", "-v")], text=True)
+    for name in NAMES:
+        assert f"{name}-{version}" in installed.splitlines()
+    assert config.read_bytes() == b"user configuration\n"
+    print(f"Native APK upgrade and configuration preservation passed: {arch}")
 
 
 def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
@@ -286,6 +343,7 @@ def exercise(args, work):
         altered_index.write_bytes(b"invalid" + index.read_bytes())
         install_from(altered_index, "altered", apk_pub, False, arch)
         altered_index.unlink()
+        exercise_apk_upgrade(args, work, apks, apk_key, apk_pub, arch)
     print("Native fixture feed generation, retrieval, APK installation and signature rejection passed.")
     if args.opkg_rootfs:
         exercise_opkg(args, work, settings.output / "openwrt-24.10/x86_64",
