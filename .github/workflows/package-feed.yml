@@ -31,3 +31,45 @@ jobs:
           python3 test/test-package-feed.py
           python3 test/test-package-feed-index.py
           python3 -m py_compile test/test-package-feed-native.py
+
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify fixed OpenWrt SDKs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/feed-sdks"
+          cd "$RUNNER_TEMP/feed-sdks"
+          fetch_sdk() {
+            local url="$1" digest="$2" name="$3"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 \
+              "$url" -o "$name.tar.zst"
+            printf '%s  %s\n' "$digest" "$name.tar.zst" | sha256sum --check
+            mkdir "$name"
+            tar --zstd -xf "$name.tar.zst" -C "$name" --strip-components=1
+            rm "$name.tar.zst"
+          }
+          # Digests from the official OpenWrt target download indexes.
+          fetch_sdk 'https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/openwrt-sdk-25.12.5-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst' \
+            '0c8df0151a1e88feb7c03d694d61f6a18d51872815b7c811d76e2b77504d5e9c' apk-sdk
+          fetch_sdk 'https://downloads.openwrt.org/releases/24.10.6/targets/x86/64/openwrt-sdk-24.10.6-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst' \
+            '9e398ea7efc098e4a986f97efff595e32d08c615fe356bcb3d885d7ad3a39ac0' ipk-sdk
+      - name: Exercise native package tools with disposable keys
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/feed-sdks"
+          host="$sdk/ipk-sdk/staging_dir/host/bin"
+          apk="$sdk/apk-sdk/staging_dir/host/bin/apk"
+          test -x "$apk"
+          test -x "$host/usign"
+          test -x "$host/mkhash"
+          "$apk" --version
+          sudo env "PATH=$host:$PATH" python3 test/test-package-feed-native.py \
+            --apk "$apk" \
+            --usign "$host/usign" \
+            --ipkg-index "$sdk/ipk-sdk/scripts/ipkg-make-index.sh"
