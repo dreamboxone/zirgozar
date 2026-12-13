@@ -146,7 +146,37 @@ def exercise(args, work):
         trusted.mkdir()
         (trusted / "zirgozar.pem").write_bytes(apk_pub.read_bytes())
         reject(args.apk, "--keys-dir", trusted, "verify", altered_apk)
-    print("Native fixture feed generation, retrieval and signature rejection passed.")
+
+        # A fresh native database must resolve the compatibility package
+        # and its dependency from the signed repository, without scripts.
+        def install_from(index, label, public_key, expected_success):
+            root = work / f"install-{arch}-{label}"
+            keys = root / "etc/apk/keys"
+            keys.mkdir(parents=True)
+            (keys / "zirgozar.pem").write_bytes(public_key.read_bytes())
+            command = (
+                args.apk, "--root", root, "--arch", arch, "--no-scripts",
+                "--no-network", "--repositories-file", "/dev/null",
+                "--repository", index.as_uri(), "--initdb", "add",
+                "luci-app-zirgozar",
+            )
+            if expected_success:
+                BUILDER.run(*command)
+                for name in NAMES:
+                    assert (root / "usr/share" / name / "fixture").read_bytes() == b"fixture\\n"
+            else:
+                reject(*command)
+                assert not any((root / "usr/share" / name / "fixture").exists()
+                               for name in NAMES)
+
+        index = apks / "packages.adb"
+        install_from(index, "trusted", apk_pub, True)
+        install_from(index, "wrong-key", wrong_apk_pub, False)
+        altered_index = apks / "altered.adb"
+        altered_index.write_bytes(b"invalid" + index.read_bytes())
+        install_from(altered_index, "altered", apk_pub, False)
+        altered_index.unlink()
+    print("Native fixture feed generation, retrieval, APK installation and signature rejection passed.")
 
 
 def main():
