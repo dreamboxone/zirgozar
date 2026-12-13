@@ -6,6 +6,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "build_package_feed",
@@ -69,6 +70,56 @@ class IndexTest(unittest.TestCase):
         self.index.write_text(self.valid.replace("Filename: ", "Filename: ../"))
         with self.assertRaises(ValueError):
             self.check()
+
+ 
+class ApkRetrievalTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.directory = self.work / "repository"
+        self.directory.mkdir()
+        self.index = self.directory / "packages.adb"
+        self.index.touch()
+        self.arch = "x86_64"
+        self.names = ("zirgozar-1.0.0-r1.apk", "luci-app-zirgozar-1.0.0-r1.apk")
+        for name in self.names:
+            (self.directory / name).write_bytes(name.encode())
+
+    def check(self, mode):
+        def fake_run(*args, **kwargs):
+            if "fetch" in args:
+                output = args[args.index("--output") + 1]
+                for name in self.names:
+                    if mode == "missing" and name == self.names[0]:
+                        continue
+                    data = (self.directory / name).read_bytes()
+                    (output / name).write_bytes(b"modified" if mode == "changed" else data)
+                if mode == "extra":
+                    (output / "unexpected.apk").touch()
+        with patch.object(MODULE, "run", side_effect=fake_run) as mock:
+            MODULE.check_apk_downloads(Path("/fixture/apk"), self.work / "root",
+                                       self.index, self.directory, self.work / "keys",
+                                       self.arch, self.work)
+            self.assertEqual(mock.call_count, 3)
+            self.assertIn("update", mock.call_args_list[0].args)
+            self.assertIn("fetch", mock.call_args_list[1].args)
+            self.assertIn("verify", mock.call_args_list[2].args)
+
+    def test_exact_files(self):
+        self.check("valid")
+
+    def test_missing_package(self):
+        with self.assertRaisesRegex(ValueError, "incorrect packages"):
+            self.check("missing")
+
+    def test_changed_package(self):
+        with self.assertRaisesRegex(ValueError, "incorrect packages"):
+            self.check("changed")
+
+    def test_unexpected_package(self):
+        with self.assertRaisesRegex(ValueError, "incorrect packages"):
+            self.check("extra")
 
 
 if __name__ == "__main__":
