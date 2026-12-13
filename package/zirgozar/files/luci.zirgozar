@@ -892,10 +892,12 @@ method_action() {
 			payload="$(printf '%s' "$row" | cut -f6-)"
 			reason="$(legacy_reason "$payload")" || { fail "Could not check the configuration."; return; }
 			if [ "$name" = legacy_approve ]; then
+				[ "$(crypto_policy)" != strict ] || { fail "Strict policy does not allow compatibility approvals."; return; }
 				legacy_approve "$payload" "$digest" "$remember" || { fail "The configuration changed. Review it again."; return; }
 			fi
 			json_init; json_add_boolean "ok" 1
 			json_add_string "reason" "$reason"
+			json_add_string "policy" "$(crypto_policy)"
 			json_add_string "digest" "$(legacy_digest "$reason" "$payload")"
 			if legacy_allowed "$payload"; then json_add_boolean "allowed" 1; else json_add_boolean "allowed" 0; fi
 			json_dump; return

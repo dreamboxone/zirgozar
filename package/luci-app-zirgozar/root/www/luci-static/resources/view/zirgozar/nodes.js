@@ -42,6 +42,14 @@ function legacyConsent(kind, ref) {
 	return callAction('legacy_status', kind + '|' + ref).then(function(r) {
 		if (!r || r.error) throw new Error(_(r && r.error || 'Could not check the configuration.'));
 		if (r.allowed) return true;
+		if (r.policy === 'strict') {
+			ui.showModal(_('Security warning'), [
+				E('p', {}, _(r.reason)),
+				E('p', {}, _('Strict policy does not allow compatibility approvals. Change the cryptography policy in Basic Settings to use this configuration.')),
+				E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); } }, _('Close')) ])
+			]);
+			return false;
+		}
 		return new Promise(function(resolve, reject) {
 			var remember = E('input', { type: 'checkbox' });
 			ui.showModal(_('Security warning'), [

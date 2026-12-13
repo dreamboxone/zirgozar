@@ -38,22 +38,30 @@ ZGZ_LEGACY_ETC="${ZGZ_LEGACY_ETC:-$ZGZ_ETC/legacy-consent}"
 ZGZ_LEGACY_RUN="${ZGZ_LEGACY_RUN:-$ZGZ_RUN/legacy-consent}"
 export ZGZ_LEGACY_ETC ZGZ_LEGACY_RUN
 
-legacy_reason() {
-	printf '%s\n' "$1" | LC_ALL=C awk -v LEGACY_CHECK=1 -f "$ZGZ_LIB/zgz-parse"
-}
+legacy_reason() (
+	reason="$(printf '%s\n' "$1" | LC_ALL=C awk -v LEGACY_CHECK=1 -f "$ZGZ_LIB/zgz-parse")" || return 1
+	if [ -n "$reason" ]; then printf '%s\n' "$reason"; return 0; fi
+	printf '%s\n' "$1" | ucode "$ZGZ_LIB/zgz-crypto-policy"
+)
+crypto_policy() (
+	policy="$(cfg crypto_policy review)"
+	case "$policy" in review|strict|compatibility) printf '%s\n' "$policy" ;; *) echo strict ;; esac
+)
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
-legacy_allowed() {
-	local reason digest
+legacy_allowed() (
+	policy="$(crypto_policy)"
+	[ "$policy" != compatibility ] || return 0
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 0
+	[ "$policy" != strict ] || return 1
 	digest="$(legacy_digest "$reason" "$1")" || return 1
 	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
 		return 0
 	fi
 	return 1
-}
+)
 legacy_require() {
 	legacy_allowed "$1" && return 0
 	say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
@@ -62,6 +70,7 @@ legacy_require() {
 legacy_approve() (
 	umask 077
 	local reason digest dir
+	[ "$(crypto_policy)" != strict ] || return 1
 	reason="$(legacy_reason "$1")" || return 1
 	[ -n "$reason" ] || return 1
 	digest="$(legacy_digest "$reason" "$1")"
@@ -75,6 +84,18 @@ legacy_approve() (
 )
 legacy_row_allowed() {
 	legacy_allowed "$(printf '%s' "$1" | cut -f6-)"
+}
+
+# Only generated routing adapters may skip the outbound policy. Never use
+# this function for imported nodes, ACL members, chains or shunt targets.
+crypto_selected_allowed() {
+	if [ -s "$ZGZ_ETC/bridge.json" ]; then
+		legacy_require "$(cat "$ZGZ_ETC/bridge.json")" || return 1
+		legacy_allowed "$(cat "$ZGZ_BEST")" && return 0
+		ucode "$ZGZ_LIB/zgz-crypto-policy" adapter "$(cfg bridge_port 10808)" < "$ZGZ_BEST"
+	else
+		legacy_require "$(cat "$ZGZ_BEST")"
+	fi
 }
 
 
@@ -2226,6 +2247,7 @@ chain_outbound() {
 	[ -n "$_co" ] || return 1
 	_co="$(printf '%s\n' "$_co" | warp_natives)"
 	[ -n "$_co" ] || return 1
+	legacy_row_allowed "$_co" || return 1
 	case "$(printf '%s' "$_co" | cut -f3)" in
 		# A pre-proxy Xray cannot speak cannot be dialled through by Xray.
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|l2tp|pptp|sstp|ikev2|aether|balancing|shunt|xray-profile) return 1 ;;
@@ -2325,6 +2347,9 @@ amnezia_resolve() {
 	fi
 	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
 	proxy="$(cfg amnezia_proxy '')"
+	if [ "$(crypto_policy)" = compatibility ]; then
+		set -- -allow-provider-envelope "$@"
+	fi
 	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
 }
 

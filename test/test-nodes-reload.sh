@@ -134,6 +134,7 @@ check "$(cfg node '')" manual 'Use while off saves the node'
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'Use still leaves a disabled tunnel off'
 # Selection must refuse an unapproved legacy record before changing UCI or
 # queuing a reload. Keep the actual classifier and approval store in this test.
+rig_set crypto_policy review
 rpc_error=''
 fail() { rpc_error="$*"; }
 rpc_action=pick rpc_arg=legacy method_action </dev/null
