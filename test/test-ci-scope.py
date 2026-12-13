@@ -13,7 +13,7 @@ source = Path(__file__).resolve().parents[1] / "build/ci-scope.py"
 spec = importlib.util.spec_from_file_location("ci_scope", source)
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
-BASE, HEAD, SOURCE = "a" * 40, "b" * 40, "c" * 40
+BASE, HEAD, SOURCE, TREE = "a" * 40, "b" * 40, "c" * 40, "d" * 40
 REPO = "dreamboxone/zirgozar"
 ARCHES = sorted(ci.SMOKE_ARCHES | {"riscv64_riscv64"})
 UI = b"package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js"
@@ -85,28 +85,49 @@ class ScopeTests(unittest.TestCase):
         with patch.object(ci, "git", side_effect=[b"", entry(UI)]), patch.object(ci, "reusable_run", side_effect=OSError):
             self.assertEqual(ci.select(ARCHES, BASE, HEAD, False, "push", "refs/heads/master", REPO), ("ui", sorted(ci.SMOKE_ARCHES), None))
 
+    def test_pr_validation_marker(self):
+        marker = ci.validation_marker(1, BASE, SOURCE, TREE)
+        self.assertNotEqual(marker, ci.validation_marker(2, BASE, SOURCE, TREE))
+        self.assertNotEqual(marker, ci.validation_marker(1, HEAD, SOURCE, TREE))
+        self.assertNotEqual(marker, ci.validation_marker(1, BASE, HEAD, TREE))
+        self.assertNotEqual(marker, ci.validation_marker(1, BASE, SOURCE, HEAD))
+        with patch.object(ci, "git", return_value=f"{BASE}\n{SOURCE}\n{TREE}\n".encode()):
+            self.assertEqual(ci.pr_validation_marker("1", BASE, SOURCE), marker)
+            self.assertEqual(ci.pr_validation_marker("1", HEAD, SOURCE), "")
+            self.assertEqual(ci.pr_validation_marker("1", BASE, HEAD), "")
+        with patch.object(ci, "git", side_effect=subprocess.CalledProcessError(1, "git")):
+            self.assertEqual(ci.pr_validation_marker("1", BASE, SOURCE), "")
+
     def test_reuse_requires_exact_success(self):
         pr = {"number": 1, "head": {"sha": SOURCE, "repo": {"full_name": REPO}},
               "base": {"ref": "master"}, "merged_at": "2026-01-01", "merge_commit_sha": HEAD}
         run = {"id": 123, "status": "completed", "conclusion": "success", "event": "pull_request",
-               "head_sha": SOURCE, "head_repository": {"full_name": REPO},
-               "pull_requests": [{"number": 1, "head": {"sha": SOURCE}, "base": {"sha": BASE}}]}
+               "head_sha": SOURCE, "head_repository": {"full_name": REPO}, "pull_requests": []}
+        marker = ci.validation_marker(1, BASE, SOURCE, TREE)
         names = ["scope", "test", "security / source-security", "coverage / coverage", "parser-fuzzing / fuzz",
                  "parser-fuzzing / clusterfuzzlite", "package-feed / staging", "package-feed / native",
                  "codeql / analyze (actions)", "codeql / analyze (python)", "codeql / analyze (javascript-typescript)"]
         names += [f"build ({a}, {a})" for a in ARCHES]
         jobs = [{"name": n, "status": "completed", "conclusion": "success"} for n in names]
-        self.assertTrue(ci.matches_run(run, pr, BASE, REPO))
-        self.assertFalse(ci.matches_run(run, pr, HEAD, REPO))
-        self.assertFalse(ci.matches_run(dict(run, conclusion="failure"), pr, BASE, REPO))
-        self.assertTrue(ci.complete_jobs(jobs, ARCHES))
-        self.assertFalse(ci.complete_jobs(jobs[:-1], ARCHES))
-        self.assertFalse(ci.complete_jobs([dict(j, conclusion="skipped") if j["name"] == "test" else j for j in jobs], ARCHES))
+        evidence = {"name": marker, "status": "completed", "conclusion": "success"}
+        jobs[0]["steps"] = [evidence]
+        self.assertTrue(ci.matches_run(run, pr, REPO))
+        self.assertFalse(ci.matches_run(dict(run, head_sha=HEAD), pr, REPO))
+        self.assertFalse(ci.matches_run(dict(run, conclusion="failure"), pr, REPO))
+        self.assertFalse(ci.matches_run(dict(run, head_repository={"full_name": "other/repo"}), pr, REPO))
+        self.assertTrue(ci.complete_jobs(jobs, ARCHES, marker))
+        self.assertFalse(ci.complete_jobs(jobs[:-1], ARCHES, marker))
+        self.assertFalse(ci.complete_jobs(jobs, ARCHES, ci.validation_marker(1, BASE, SOURCE, HEAD)))
+        self.assertFalse(ci.complete_jobs([dict(j, conclusion="skipped") if j["name"] == "test" else j for j in jobs], ARCHES, marker))
         responses = [[{"number": 1}], pr, {"workflow_runs": [run]}, {"jobs": jobs}]
-        with patch.object(ci, "api", side_effect=responses), patch.object(ci, "git", side_effect=[b"", b"", b"tree", b"tree"]):
+        with patch.object(ci, "api", side_effect=responses), patch.object(ci, "git", return_value=TREE.encode()):
             self.assertEqual(ci.reusable_run(BASE, HEAD, REPO, ARCHES), 123)
-        with patch.object(ci, "api", side_effect=responses[:2]), patch.object(ci, "git", side_effect=[b"", b"", b"tree", b"other"]):
+        with patch.object(ci, "api", side_effect=responses), patch.object(ci, "git", return_value=HEAD.encode()):
             self.assertIsNone(ci.reusable_run(BASE, HEAD, REPO, ARCHES))
+        jobs[0]["steps"] = []
+        self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
+        jobs[0]["steps"] = [dict(evidence, conclusion="skipped")]
+        self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
 
 
 if __name__ == "__main__":
