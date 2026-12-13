@@ -30,7 +30,7 @@ def classify(raw):
     if len(fields) % 2:
         return "full"
     categories = set()
-    for meta, path in zip(fields[::2], fields[1::2]):
+    for meta, path in zip(fields[::2], fields[1::2], strict=True):
         parts = meta.split()
         if len(parts) != 5 or parts[0] not in (b":100644", b":000000"):
             return "full"
