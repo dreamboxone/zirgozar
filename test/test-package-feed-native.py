@@ -9,6 +9,7 @@ import argparse
 import gzip
 import importlib.util
 import io
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -36,15 +37,20 @@ def archive(files):
     return stream.getvalue()
 
 
-def ipk(path, name, arch):
-    control = (f"Package: {name}\nVersion: {VERSION}\nArchitecture: {arch}\n"
+def ipk(path, name, arch, version=VERSION):
+    control = (f"Package: {name}\nVersion: {version}\nArchitecture: {arch}\n"
                "Maintainer: Test fixture\nDescription: Native feed fixture\n")
     if name != "zirgozar":
-        control += f"Depends: zirgozar (= {VERSION})\n"
+        control += f"Depends: zirgozar (= {version})\n"
+    metadata = {"./control": control.encode()}
+    payload = {f"./usr/share/{name}/fixture": b"fixture\n"}
+    if name == "zirgozar":
+        metadata["./conffiles"] = b"/etc/zirgozar-feed-fixture.conf\n"
+        payload["./etc/zirgozar-feed-fixture.conf"] = f"default {version}\n".encode()
     path.write_bytes(archive({
         "./debian-binary": b"2.0\n",
-        "./control.tar.gz": archive({"./control": control.encode()}),
-        "./data.tar.gz": archive({f"./usr/share/{name}/fixture": b"fixture\n"}),
+        "./control.tar.gz": archive(metadata),
+        "./data.tar.gz": archive(payload),
     }))
 
 
@@ -70,6 +76,101 @@ def reject(*args):
     except subprocess.CalledProcessError:
         return
     raise AssertionError("Native verification unexpectedly accepted an invalid input")
+
+
+def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
+    """Use the verified x86/64 OpenWrt rootfs, not the host opkg database."""
+    fingerprint = subprocess.check_output(
+        [str(args.usign), "-F", "-p", str(ipk_pub)], text=True).strip()
+    wrong_fingerprint = subprocess.check_output(
+        [str(args.usign), "-F", "-p", str(wrong_pub)], text=True).strip()
+    for value in (fingerprint, wrong_fingerprint):
+        assert len(value) == 16 and all(ch in "0123456789abcdef" for ch in value)
+
+    def prepare(label, key, key_name):
+        root = work / f"opkg-{label}"
+        root.mkdir()
+        BUILDER.run("tar", "-xzf", args.opkg_rootfs, "-C", root)
+        config = root / "etc/opkg"
+        config.mkdir(exist_ok=True)
+        for old in config.glob("*.conf"):
+            old.unlink()
+        keyring = config / "keys"
+        if keyring.exists():
+            shutil.rmtree(keyring)
+        keyring.mkdir()
+        shutil.copyfile(key, keyring / key_name)
+        (root / "tmp/lock").mkdir(parents=True, exist_ok=True)
+        (root / "tmp/opkg-lists").mkdir(exist_ok=True)
+        (root / "etc/opkg.conf").write_text(
+            "dest root /\n"
+            "lists_dir ext /tmp/opkg-lists\n"
+            "arch all 1\narch x86_64 100\n"
+            "option check_signature 1\n"
+            "src/gz zirgozar_test file:///feed\n")
+        shutil.copytree(source, root / "feed")
+        return root
+
+    def command(root, *options):
+        return ("chroot", root, "/bin/opkg", "-f", "/etc/opkg.conf", *options)
+
+    root = prepare("trusted", ipk_pub, fingerprint)
+    BUILDER.run(*command(root, "update"))
+    BUILDER.run(*command(root, "install", "luci-app-zirgozar"))
+    for name in NAMES:
+        assert (root / "usr/share" / name / "fixture").read_bytes() == b"fixture\n"
+    config = root / "etc/zirgozar-feed-fixture.conf"
+    assert config.read_bytes() == f"default {VERSION}\n".encode()
+    config.write_bytes(b"user configuration\n")
+
+    # Publish a newer fixture into this disposable local repository.
+    version = "1.0.1-r1"
+    directory = root / "feed"
+    for old in directory.glob("*.ipk"):
+        old.unlink()
+    ipk(directory / f"zirgozar_{version}_x86_64.ipk", "zirgozar", "x86_64", version)
+    ipk(directory / f"luci-app-zirgozar_{version}_all.ipk",
+        "luci-app-zirgozar", "all", version)
+    index = directory / "Packages"
+    mkhash = shutil.which("mkhash")
+    assert mkhash
+    with index.open("wb") as stream:
+        BUILDER.run("env", f"MKHASH={mkhash}", "bash", args.ipkg_index, ".",
+                    cwd=directory, stdout=stream)
+    BUILDER.check_ipk_index(index, directory, version, "x86_64")
+    if (64 + index.stat().st_size) % 128 in (110, 111):
+        with index.open("ab") as stream:
+            stream.write(b"\n\n")
+    (directory / "Packages.gz").write_bytes(gzip.compress(index.read_bytes(), mtime=0))
+    BUILDER.run(args.usign, "-S", "-m", index, "-s", ipk_key,
+                "-x", directory / "Packages.sig")
+    BUILDER.run(*command(root, "update"))
+    BUILDER.run(*command(root, "upgrade", "zirgozar", "luci-app-zirgozar"))
+    status = subprocess.check_output(
+        [str(a) for a in command(root, "status", "zirgozar")], text=True)
+    assert f"Version: {version}" in status
+    assert config.read_bytes() == b"user configuration\n"
+
+    for label, key, key_name in (("wrong-key", wrong_pub, wrong_fingerprint),
+                                 ("altered-index", ipk_pub, fingerprint)):
+        root = prepare(label, key, key_name)
+        if label == "altered-index":
+            index = root / "feed/Packages.gz"
+            index.write_bytes(gzip.compress(gzip.decompress(index.read_bytes()) + b"\n"))
+        # Even if update reports a warning rather than a failure, the
+        # rejected index must not permit installation in this fresh root.
+        subprocess.run([str(a) for a in command(root, "update")], check=False)
+        reject(*command(root, "install", "luci-app-zirgozar"))
+        assert not (root / "usr/share/zirgozar/fixture").exists()
+
+    root = prepare("altered-package", ipk_pub, fingerprint)
+    BUILDER.run(*command(root, "update"))
+    package = root / "feed" / f"zirgozar_{VERSION}_x86_64.ipk"
+    with package.open("ab") as stream:
+        stream.write(b"altered")
+    reject(*command(root, "install", "zirgozar"))
+    assert not (root / "usr/share/zirgozar/fixture").exists()
+    print("Native opkg installation, upgrade, conffile preservation and rejection passed.")
 
 
 def exercise(args, work):
@@ -177,6 +278,9 @@ def exercise(args, work):
         install_from(altered_index, "altered", apk_pub, False, arch)
         altered_index.unlink()
     print("Native fixture feed generation, retrieval, APK installation and signature rejection passed.")
+    if args.opkg_rootfs:
+        exercise_opkg(args, work, settings.output / "openwrt-24.10/x86_64",
+                      ipk_key, ipk_pub, wrong_pub)
 
 
 def main():
@@ -184,6 +288,7 @@ def main():
     for name in ("apk", "usign", "ipkg-index"):
         parser.add_argument("--" + name, type=lambda s: Path(s).resolve(strict=True),
                             required=True)
+    parser.add_argument("--opkg-rootfs", type=lambda s: Path(s).resolve(strict=True))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="zirgozar-native-fixture-") as temp:
         exercise(args, Path(temp))
