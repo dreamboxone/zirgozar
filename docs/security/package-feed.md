@@ -48,6 +48,12 @@ and a usign-authenticated IPK index. Existing output is not overwritten.
 
 ## Native integration test (disposable keys)
 
+The Package feed staging workflow includes a native integration job on an
+isolated runner, downloading the OpenWrt 25.12.5 and 24.10.6 x86/64 SDKs
+from the official target directories and checking fixed SHA256 digests
+before extraction. It uses disposable signing keys and requires no production
+secrets. A passing job is required before advancing to deployment.
+
 On an isolated Linux build host with the authenticated SDKs available, put
 the OpenWrt 24.10 SDK host tools (including mkhash) on PATH and run:
 
@@ -61,11 +67,12 @@ python3 test/test-package-feed-native.py \
 The test builds harmless fixture packages for x86_64 and
 arm_cortex-a7_neon-vfpv4 with temporary keys, generates both native index
 formats, retrieves APK files from the local repository, compares their
-bytes with the originals, and checks rejection of an incorrect signing
-key and altered data. Only the external GitHub attestation request is
+bytes with the originals, installs the harmless APK fixtures and their
+dependency into isolated roots, and checks rejection of incorrect signing
+keys, altered packages and invalid APK repository indexes. Only the external GitHub attestation request is
 substituted inside the fixture test; production verification is unchanged.
-Do not pass production key files to this test. It is not a router
-installation or upgrade test. Record the SDK versions and actual command
+Do not pass production key files to this test. It is not a physical router installation or upgrade test, nor does it test
+native opkg installation. Record the SDK versions and actual command
 results before treating it as passed.
 
 Do not deploy until the native tools have been tested with fixture keys,
