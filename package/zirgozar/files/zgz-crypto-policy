@@ -20,7 +20,7 @@ function reviewed(o) {
 		if (!fields(t, ['network', 'sockopt']) || (t.network != null && t.network != 'tcp') ||
 		    (t.sockopt != null && !fields(t.sockopt, ['mark', 'interface', 'domainStrategy', 'dialerProxy']))) return false;
 	}
-	let s = o.settings;
+	let s = o.settings ?? {};
 	// These are routing actions, with no cryptographic security claim.
 	if (o.protocol == 'blackhole') return fields(s, ['response']);
 	if (o.protocol == 'freedom') return fields(s, ['domainStrategy']);

@@ -6,6 +6,7 @@ rig_setup
 # Remove the fixture compatibility setting to exercise the shipped default.
 : > "$ZGZ_TEST_UCI"
 check "$(crypto_policy)" review 'unset policy uses per-configuration review'
+legacy_allowed '{"protocol":"freedom"}' && ok 'direct routing without optional settings makes no cryptographic claim' || bad 'valid direct routing blocked'
 private=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
 public=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=
 wg="{\"protocol\":\"wireguard\",\"settings\":{\"secretKey\":\"$private\",\"address\":[\"10.7.0.2/32\"],\"peers\":[{\"publicKey\":\"$public\",\"endpoint\":\"192.0.2.1:51820\"}]}}"
