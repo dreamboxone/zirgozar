@@ -55,7 +55,12 @@ def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work):
     options = (apk, "--root", apk_root, "--arch", arch,
                "--repositories-file", "/dev/null", "--repository",
                index.as_uri(), "--no-network")
-    run(*options, "--initdb", "update")
+    # --initdb belongs to apk add, not apk update. Create an empty
+    # isolated database without installing packages before fetching the index.
+    run(apk, "--root", apk_root, "--arch", arch,
+        "--repositories-file", "/dev/null", "--no-network",
+        "--no-scripts", "add", "--initdb")
+    run(*options, "update")
     downloaded = work / f"apk-download-{arch}"
     downloaded.mkdir()
     run(*options, "fetch", "--output", downloaded,
