@@ -26,6 +26,14 @@ import (
 	"time"
 )
 
+func TestProviderEnvelopeRequiresExplicitApproval(t *testing.T) {
+	g := gateway{key: gatewayKey}
+	_, err := g.post(context.Background(), "test", object{}, "amnezia-free", "ir")
+	if err == nil || !strings.Contains(err.Error(), "explicit compatibility approval") {
+		t.Fatalf("unapproved provider envelope was not rejected: %v", err)
+	}
+}
+
 func vpn(m object, compressed bool) string {
 	b, _ := json.Marshal(m)
 	if compressed {
@@ -125,7 +133,7 @@ func TestCaptchaWhenSelectingSavedLink(t *testing.T) {
 	s, key := fakeGateway(t, func(p object) (int, object) {
 		return 402, object{"http_status": 402, "captcha_id": "challenge-1", "captcha_image": "aW1hZ2U="}
 	})
-	g := gateway{client: s.Client(), key: key, endpoint: s.URL}
+	g := gateway{allowEnvelope: true, client: s.Client(), key: key, endpoint: s.URL}
 	_, err := resolve(context.Background(), "amnezia://free?country=ir", t.TempDir(), false, g)
 	if err == nil || !strings.Contains(err.Error(), "Import the same link again from Configs") {
 		t.Fatalf("expected renewal instructions outside the import dialog: %v", err)
@@ -149,7 +157,7 @@ func TestCaptchaAccountAndCache(t *testing.T) {
 		m["api_config"] = object{"service_type": "amnezia-free", "public_key": object{"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
 		return 201, object{"http_status": 201, "config": vpn(m, true)}
 	})
-	g := gateway{client: s.Client(), key: key, endpoint: s.URL}
+	g := gateway{allowEnvelope: true, client: s.Client(), key: key, endpoint: s.URL}
 	cache := t.TempDir()
 	challenge := filepath.Join(t.TempDir(), "challenge.json")
 	t.Setenv("ZGZ_AMNEZIA_CHALLENGE", challenge)
@@ -189,7 +197,7 @@ func TestCaptchaAccountAndCache(t *testing.T) {
 
 func TestEncryptedAPIError(t *testing.T) {
 	s, key := fakeGateway(t, func(object) (int, object) { return 402, object{"http_status": 402, "message": "subscription expired"} })
-	g := gateway{client: s.Client(), key: key, endpoint: s.URL}
+	g := gateway{allowEnvelope: true, client: s.Client(), key: key, endpoint: s.URL}
 	r, e := g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir")
 	if e != nil || r["http_status"] != float64(402) {
 		t.Fatalf("encrypted HTTP error lost: %v", e)
@@ -207,7 +215,7 @@ func TestFallbackStorageAndRelay(t *testing.T) {
 		w.Write([]byte(base64.StdEncoding.EncodeToString(encrypted)))
 	}))
 	defer storage.Close()
-	g := gateway{client: server.Client(), key: key, endpoint: direct.URL, stores: []string{storage.URL + "/"}}
+	g := gateway{allowEnvelope: true, client: server.Client(), key: key, endpoint: direct.URL, stores: []string{storage.URL + "/"}}
 	r, e := g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir")
 	if e != nil || r["http_status"] != float64(200) {
 		t.Fatalf("fallback failed: %v", e)

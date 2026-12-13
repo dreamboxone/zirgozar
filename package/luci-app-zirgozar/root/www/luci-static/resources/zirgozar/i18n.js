@@ -45,6 +45,15 @@ var LANGUAGES = { en: 'English', fa: 'فارسی', zh: '简体中文', ru: 'Ру
 var CATALOGS = { zh: zh.strings, ru: ru.strings };
 
 var FA = {
+	'Strict policy does not allow compatibility approvals.': 'سیاست سخت‌گیرانه تایید سازگاری نمی‌پذیرد.',
+	'Strict policy does not allow compatibility approvals. Change the cryptography policy in Basic Settings to use this configuration.': 'سیاست سخت‌گیرانه تایید سازگاری نمی‌پذیرد. برای استفاده از این کانفیگ، سیاست رمزنگاری را در تنظیمات اصلی تغییر دهید.',
+	'Cryptography policy': 'سیاست رمزنگاری',
+	'Review each unverified configuration (default)': 'بررسی هر کانفیگ تاییدنشده (پیش‌فرض)',
+	'Strict: reviewed cryptography only': 'سخت‌گیرانه: فقط رمزنگاری بررسی‌شده',
+	'I accept the risks: allow all configurations permanently': 'خطرها را می‌پذیرم: اجازه همیشگی به همه کانفیگ‌ها',
+	'Compatibility accepts responsibility for unverified protocols, weak cryptography and certificate bypass for all configurations. It permits automatic connections without individual warnings and stays enabled after restart or power loss. Review requires approval for each unverified configuration. Strict ignores all approvals.': 'حالت سازگاری به معنی پذیرش مسوولیت پروتکل‌های تاییدنشده، رمزنگاری ضعیف و نادیده گرفتن گواهی برای همه کانفیگ‌ها است. اتصال خودکار بدون هشدار جداگانه مجاز می‌شود و بعد از ری‌استارت یا قطع برق فعال می‌ماند. حالت بررسی برای هر کانفیگ تایید می‌خواهد. حالت سخت‌گیرانه همه تاییدها را نادیده می‌گیرد.',
+	'This configuration has not been verified to use only reviewed protocols, adequate key sizes and modern cryptography. Explicit compatibility approval is required.': 'استفاده این کانفیگ از پروتکل‌های بررسی‌شده، طول کلید کافی و رمزنگاری جدید تایید نشده است. تایید صریح سازگاری لازم است.',
+	'Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.': 'دریافت کانفیگ از سرویس امنزیا به پذیرش صریح سازگاری در تنظیمات اصلی نیاز دارد. فایل خروجی کانفیگ را می‌توان بدون تماس با سرویس وارد کرد.',
 	'Security warning': 'هشدار امنیتی',
 	'PPTP uses obsolete authentication and encryption.': 'پروتکل PPTP از احراز هویت و رمزنگاری قدیمی و ناامن استفاده می‌کند.',
 	'ShadowsocksR can use legacy ciphers and authentication.': 'ShadowsocksR می‌تواند از روش‌های قدیمی رمزنگاری و احراز هویت استفاده کند.',

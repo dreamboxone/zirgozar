@@ -169,7 +169,7 @@ start_service() {
 		fi
 		return 0
 	fi
-	if [ -s "$ZGZ_ETC/bridge.json" ] && ! legacy_require "$(cat "$ZGZ_ETC/bridge.json")"; then
+	if ! crypto_selected_allowed; then
 		say_status failed; return 1
 	fi
 	log_step "Node: $(sed -n 's/^label=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) [$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) $(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1):$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)]"
@@ -396,6 +396,7 @@ start_service() {
 	else
 		: > "$ZGZ_RUN/acl-tunnels.applied"
 	fi
+	crypto_policy > "$ZGZ_RUN/crypto-policy.applied"
 	touch "$STARTED_FLAG"
 	return 0
 }
@@ -717,6 +718,13 @@ reload_service() {
 		stop
 		"$ZGZ_LIB/zgz-router" reset >/dev/null 2>&1 || true
 		start
+		return
+	fi
+	# Revoking global compatibility must replace the running instances even
+	# when validation of their replacement fails or their JSON is unchanged.
+	if [ "$(cfg_bool enabled 0)" = 1 ] && [ -f "$STARTED_FLAG" ] &&
+	   [ "$(crypto_policy)" != "$(cat "$ZGZ_RUN/crypto-policy.applied" 2>/dev/null)" ]; then
+		restart
 		return
 	fi
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then

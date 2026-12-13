@@ -14,6 +14,8 @@ To propose a code change:
 
 The automated tests live in [test/](test/) and [tools/amnezia/](tools/amnezia/). The [build workflow](.github/workflows/release.yml) records the full CI commands. Examples: `sh test/test-package.sh`, `node test/test-ui.js`, and `cd tools/amnezia && go test ./...`. Some integration tests require Linux, OpenWrt-compatible tools or additional dependencies; use the workflow as the reference environment. The build and security workflows must pass before publishing a release. Preserve license notices and contribute only material you are authorized to distribute under the applicable license.
 
+Transport fixtures explicitly use Compatibility to exercise all supported protocols. Run `sh test/test-crypto-policy.sh` and `sh test/test-legacy-consent.sh` to verify the shipped Review default and Strict enforcement. Changes to outbound execution must preserve checks on cached selections, routing members and provisioning. See the [persistent cryptography policy](docs/security/cryptography.md#persistent-cryptography-policy).
+
 ## فارسی
 
 گزارش خطا و پیشنهاد قابلیت جدید را در بخش [Issues](https://github.com/dreamboxone/zirgozar/issues) ثبت کنید. گزارش فارسی و انگلیسی پذیرفته می‌شود. مسائل امنیتی را مطابق [سیاست امنیتی](SECURITY.md) گزارش کنید و اطلاعات محرمانه را عمومی نکنید.

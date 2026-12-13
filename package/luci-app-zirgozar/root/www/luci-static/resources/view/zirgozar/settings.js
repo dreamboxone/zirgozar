@@ -512,6 +512,14 @@ return view.extend({
 			if (status.mainSwitchChanged) status.mainSwitchChanged(value);
 		};
 
+		o = s.taboption('main', form.ListValue, 'crypto_policy', _('Cryptography policy'),
+			_('Compatibility accepts responsibility for unverified protocols, weak cryptography and certificate bypass for all configurations. It permits automatic connections without individual warnings and stays enabled after restart or power loss. Review requires approval for each unverified configuration. Strict ignores all approvals.'));
+		o.value('review', _('Review each unverified configuration (default)'));
+		o.value('strict', _('Strict: reviewed cryptography only'));
+		o.value('compatibility', _('I accept the risks: allow all configurations permanently'));
+		o.default = 'review';
+		o.rmempty = false;
+
 		o = s.taboption('main', form.Button, '_legacy_revoke', _('Clear legacy security approvals'),
 			_('Revokes all remembered and temporary approvals. An enabled tunnel is restarted; unapproved legacy configurations cannot connect.'));
 		o.inputtitle = _('Clear approvals');

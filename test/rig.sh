@@ -25,7 +25,10 @@ rig_setup() {
 	done
 	chmod +x "$RIG"/lib/* 2>/dev/null || true
 
-	: > "$RIG/uci.conf"
+	# Transport fixtures deliberately exercise compatibility protocols. The
+	# cryptography policy suite separately tests the shipped review default.
+	printf 'crypto_policy=compatibility\n' > "$RIG/uci.conf"
+	printf 'compatibility\n' > "$RIG/run/crypto-policy.applied"
 
 	cat > "$RIG/bin/uci" <<'UCI'
 #!/bin/sh
@@ -86,7 +89,7 @@ rig_set() {
 	printf '%s=%s\n' "$1" "$2" >> "$RIG/uci.conf"
 }
 
-rig_clear() { : > "$RIG/uci.conf"; }
+rig_clear() { printf 'crypto_policy=compatibility\n' > "$RIG/uci.conf"; }
 
 PASS=0
 FAIL=0

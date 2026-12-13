@@ -192,7 +192,6 @@ jobs:
           python3 test/test-crypto-hardening.py
           python3 test/test-server-wireguard.py
           RIG_HAPROXY_LIVE=1 python3 test/test-haproxy-console.py
-          RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
           node test/test-wifi-mac-validation.js
 
       - name: Fuzz subscription parser
@@ -273,6 +272,12 @@ jobs:
           report="$RUNNER_TEMP/zirgozar-native-language-warnings"
           mkdir -p "$report"
           python3 build/check-native-languages.py "$report"
+      - name: Test persistent cryptography policy and legacy consent
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        run: |
+          set -eu
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-crypto-policy" sh test/test-crypto-policy.sh
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
       - name: Upload native language diagnostics
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -665,6 +670,25 @@ jobs:
           ensure_xray "$PWD" x86_64
           ls -l prebuilt/${{ matrix.openwrt_arch }}/xray
           file prebuilt/${{ matrix.openwrt_arch }}/xray
+
+      - name: Install ucode for the native smoke test
+        if: matrix.name == 'x86_64'
+        run: |
+          set -euo pipefail
+          sudo -E sh build/ci-install-apt.sh cmake pkg-config libjson-c-dev
+          tools="$RUNNER_TEMP/zirgozar-smoke-tools"
+          mkdir -p "$tools"
+          git clone --quiet https://github.com/jow-/ucode.git "$tools/ucode-src"
+          git -C "$tools/ucode-src" checkout --quiet 20eb2ca94a87ffdcc1515aa9b3a974d349addc6a
+          cmake -S "$tools/ucode-src" -B "$tools/ucode-build" \
+            -DCMAKE_INSTALL_PREFIX="$tools/ucode" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_INSTALL_RPATH="$tools/ucode/lib" \
+            -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF -DNL80211_SUPPORT=OFF \
+            -DRTNL_SUPPORT=OFF -DRESOLV_SUPPORT=OFF -DULOOP_SUPPORT=OFF \
+            -DSOCKET_SUPPORT=ON -DLOG_SUPPORT=OFF -DZLIB_SUPPORT=OFF
+          cmake --build "$tools/ucode-build" --parallel 2
+          cmake --install "$tools/ucode-build"
+          echo "$tools/ucode/bin" >> "$GITHUB_PATH"
 
       - name: Start it for real
         if: matrix.name == 'x86_64'
