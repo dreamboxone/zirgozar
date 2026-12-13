@@ -101,10 +101,13 @@ class ApkRetrievalTest(unittest.TestCase):
             MODULE.check_apk_downloads(Path("/fixture/apk"), self.work / "root",
                                        self.index, self.directory, self.work / "keys",
                                        self.arch, self.work)
-            self.assertEqual(mock.call_count, 3)
-            self.assertIn("update", mock.call_args_list[0].args)
-            self.assertIn("fetch", mock.call_args_list[1].args)
-            self.assertIn("verify", mock.call_args_list[2].args)
+            self.assertEqual(mock.call_count, 4)
+            self.assertIn("add", mock.call_args_list[0].args)
+            self.assertIn("--initdb", mock.call_args_list[0].args)
+            self.assertIn("update", mock.call_args_list[1].args)
+            self.assertNotIn("--initdb", mock.call_args_list[1].args)
+            self.assertIn("fetch", mock.call_args_list[2].args)
+            self.assertIn("verify", mock.call_args_list[3].args)
 
     def test_exact_files(self):
         self.check("valid")
