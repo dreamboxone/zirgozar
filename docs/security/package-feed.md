@@ -71,15 +71,61 @@ bytes with the originals, installs the harmless APK fixtures and their
 dependency into isolated roots, and checks rejection of incorrect signing
 keys, altered packages and invalid APK repository indexes. Only the external GitHub attestation request is
 substituted inside the fixture test; production verification is unchanged.
-Do not pass production key files to this test. It is not a physical router installation or upgrade test, nor does it test
-native opkg installation. Record the SDK versions and actual command
-results before treating it as passed.
+Do not pass production key files to this test. The CI job also passes an
+authenticated OpenWrt 24.10.6 x86/64 rootfs using --opkg-rootfs. It verifies
+native opkg install, upgrade, conffile preservation and rejection of an
+untrusted index or altered package in isolated chroots. The fixture tests
+passed in [run 49109177829](https://github.com/dreamboxone/zirgozar/actions/runs/49109177829).
+These tests do not establish physical-router compatibility or an APK upgrade
+with existing production configuration.
 
 Do not deploy until the native tools have been tested with fixture keys,
 including wrong-key and tampered-index rejection. Confirm clean installs
 and configuration-preserving upgrades using both OpenWrt release families.
 The hosting and atomic deployment mechanism must be reviewed separately.
 No public feed URL or router installation command is claimed at this stage.
+
+## Protected publication workflow
+
+The `Prepare and publish signed package feed` workflow is manually invoked
+from master. It is not part of the existing release workflow and does not
+create a release or change the version. Before enabling it, the repository
+administrator must:
+
+1. Generate and back up the persistent usign key on a trusted host. Review
+   and commit only its public key as `build/keys/zirgozar-usign.pub`.
+2. Create the `package-feed-signing` environment. Restrict its deployment
+   branch to master and require an independent reviewer where available.
+   Store the private usign key in the environment secret
+   `ZGZ_FEED_USIGN_KEY`. Preserve the existing `ZGZ_RELEASE_APK_KEY`.
+3. Check that the repository's Pages site is dedicated to the feed and
+   will not overwrite another site. In Settings > Pages, select GitHub
+   Actions as the publishing source. Protect the `github-pages`
+   environment with the master-only deployment policy and approval.
+4. First run the workflow with `publish=false` (the default). Verify the
+   artifact against the authenticated release, confirm key fingerprints,
+   review the size, and test installation and upgrade on isolated routers.
+   Only then explicitly run with `publish=true`.
+
+The workflow selects the latest stable release, verifies the manifest
+attestation against the release's source commit and approved release
+workflow, checks the complete architecture matrix, builds signed indexes
+and packages in a new directory, and enforces a 900 MB snapshot budget.
+It serializes builds and checks the latest release again before a Pages
+deployment. A failed validation does not deploy an incomplete snapshot.
+The Pages artifact is a complete replacement site, not an incremental
+upload. An older cached index can temporarily reference a package no
+longer present after an update; refresh the index and retry, never disable
+signature checks. Pages has a 1 GB site limit and a soft 100 GB monthly
+bandwidth limit. Monitor real traffic; move the same signed layout to an
+appropriate HTTPS package host if needed.
+
+No public feed is claimed until an actual deployment is successful.
+A valid package-manager signature authenticates the index, but does not
+by itself prove freshness. Do not manually deploy older snapshots or
+downgrade installed packages. Keep the existing release download and
+in-app update paths available. Record production key fingerprints and
+test a revocation/rotation procedure before replacing either trusted key.
 
 ## راهنمای فارسی
 
@@ -88,6 +134,13 @@ No public feed URL or router installation command is claimed at this stage.
 برای IPK باید یک کلید مستقل usign در محیط مطمئن ایجاد شود. کلید خصوصی
 نباید در سورس، فایل ریلیز یا گزارش‌ها منتشر شود. فقط کلید عمومی و اثر
 انگشت تاییدشده آن منتشر خواهد شد.
+
+برای انتشار، مدیر مخزن باید Environment محدود به شاخه master با نام
+package-feed-signing و کلید محرمانه ZGZ_FEED_USIGN_KEY را ایجاد کند.
+کلید عمومی usign پس از بازبینی در build/keys/zirgozar-usign.pub قرار می‌گیرد.
+اجرای اول Workflow باید با publish=false باشد تا فقط فایل آزمایشی ساخته شود.
+انتشار واقعی نیازمند بررسی ظرفیت GitHub Pages، اختصاصی بودن سایت، حفاظت
+محیط github-pages و تایید جداگانه است.
 
 قبل از انتشار عمومی، آزمون نصب و ارتقا با ابزارهای واقعی OpenWrt،
 رد کلید نامعتبر، رد بسته و فهرست دستکاری‌شده و حفظ تنظیمات کاربران
