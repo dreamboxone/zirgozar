@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
@@ -29,6 +29,15 @@ NAMES = ["zirgozar", "luci-app-zirgozar"]
 def archive(files):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as tar:
+        # opkg expects explicit directory entries before their contents.
+        directories = {parent for name in files
+                       for parent in PurePosixPath(name).parents
+                       if parent != PurePosixPath(".")}
+        for directory in sorted(directories, key=lambda p: (len(p.parts), str(p))):
+            entry = tarfile.TarInfo(f"./{directory}")
+            entry.type = tarfile.DIRTYPE
+            entry.mode = 0o755
+            tar.addfile(entry)
         for name, data in files.items():
             entry = tarfile.TarInfo(name)
             entry.size = len(data)
