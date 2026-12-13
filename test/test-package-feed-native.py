@@ -149,7 +149,7 @@ def exercise(args, work):
 
         # A fresh native database must resolve the compatibility package
         # and its dependency from the signed repository, without scripts.
-        def install_from(index, label, public_key, expected_success):
+        def install_from(index, label, public_key, expected_success, arch):
             root = work / f"install-{arch}-{label}"
             keys = root / "etc/apk/keys"
             keys.mkdir(parents=True)
@@ -157,24 +157,24 @@ def exercise(args, work):
             command = (
                 args.apk, "--root", root, "--arch", arch, "--no-scripts",
                 "--no-network", "--repositories-file", "/dev/null",
-                "--repository", index.as_uri(), "--initdb", "add",
+                "--repository", index.as_uri(), "add", "--initdb",
                 "luci-app-zirgozar",
             )
             if expected_success:
                 BUILDER.run(*command)
                 for name in NAMES:
-                    assert (root / "usr/share" / name / "fixture").read_bytes() == b"fixture\\n"
+                    assert (root / "usr/share" / name / "fixture").read_bytes() == b"fixture\n"
             else:
                 reject(*command)
                 assert not any((root / "usr/share" / name / "fixture").exists()
                                for name in NAMES)
 
         index = apks / "packages.adb"
-        install_from(index, "trusted", apk_pub, True)
-        install_from(index, "wrong-key", wrong_apk_pub, False)
+        install_from(index, "trusted", apk_pub, True, arch)
+        install_from(index, "wrong-key", wrong_apk_pub, False, arch)
         altered_index = apks / "altered.adb"
         altered_index.write_bytes(b"invalid" + index.read_bytes())
-        install_from(altered_index, "altered", apk_pub, False)
+        install_from(altered_index, "altered", apk_pub, False, arch)
         altered_index.unlink()
     print("Native fixture feed generation, retrieval, APK installation and signature rejection passed.")
 
