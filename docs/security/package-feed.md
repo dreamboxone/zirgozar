@@ -2,8 +2,11 @@
 
 ## Status
 
-The package feed builder is under development. The public feed is not yet
-available. Existing release downloads and in-app updates remain unchanged.
+The package feed builder has produced a signed candidate for v5.9.21-r3.
+Clean installation and upgrade of the actual release packages have been
+validated on isolated x86_64 OpenWrt virtual machines. The public feed is
+not yet available. Existing release downloads and in-app updates remain
+unchanged.
 
 ## Maintainer prerequisites
 
@@ -84,14 +87,68 @@ passed in [run 49109177829](https://github.com/dreamboxone/zirgozar/actions/runs
 APK fixture upgrades also preserve a locally modified configuration on
 x86_64 and arm_cortex-a7_neon-vfpv4, as verified in
 [run 49111923211](https://github.com/dreamboxone/zirgozar/actions/runs/49111923211).
-These tests do not establish physical-router compatibility or an APK upgrade
-with existing production configuration.
+These fixture tests alone do not establish physical-router compatibility or
+an APK upgrade with existing production configuration.
 
 Do not deploy until the native tools have been tested with fixture keys,
 including wrong-key and tampered-index rejection. Confirm clean installs
 and configuration-preserving upgrades using both OpenWrt release families.
 The hosting and atomic deployment mechanism must be reviewed separately.
 No public feed URL or router installation command is claimed at this stage.
+
+## Actual release validation (2026-12-13)
+
+The protected publication workflow completed a candidate build with
+`publish=false` in [run 49117459265](https://github.com/dreamboxone/zirgozar/actions/runs/49117459265).
+No Pages deployment was performed. The signed-package-feed archive (artifact
+16678015952, 236829947 bytes) was downloaded and checked against its
+SHA256 digest:
+
+```text
+e1e85f31ac99d3351a82a9dc8b0452bdfdb272137906ee9281724fe2afac294a
+```
+
+The maintainer's QEMU validation used this candidate and the actual release
+packages (not the disposable fixture packages). The APK public key matched
+the checked-in release key at v5.9.21-r3. The IPK public key matched the
+independently retained key and its usign fingerprint, `993e47c0a35d38ee`.
+Both package managers accepted the signed local feed with signature
+verification enabled.
+
+| OpenWrt (x86_64) | Operation | Observed result |
+| --- | --- | --- |
+| 25.12.6 | APK clean install of 5.9.21-r3 | Both package signatures verified; dependency simulation and real installation succeeded; RPC health and integrity checks passed; LuCI and DNS services running. |
+| 25.12.6 | APK upgrade from 5.9.19-r2 to 5.9.21-r3 | Signed feed accepted; installed version and RPC checks passed. UCI comparison preserved existing settings except the intentional retirement of the legacy plaintext console_password option. |
+| 24.10.6 | IPK clean install of 5.9.21-r3 | Signed index accepted; DNS prerequisite installed; original DHCP file checksum unchanged after the prerequisite replacement; package installation and RPC checks passed; LuCI and DNS services running. |
+| 24.10.6 | IPK upgrade from 5.9.21-r2 to 5.9.21-r3 | Previous release packages independently verified using GitHub build attestations (source commit bfce56447935b32ed02abc93f5ac183f790335fa); upgrade from signed feed succeeded; checksums of zirgozar, zirgozar_server and zirgozar_clients configuration files unchanged; test setting and disabled main switch preserved; RPC, LuCI and DNS checks passed. |
+
+### Installation prerequisites and observations
+
+- On a fresh IPK system, stock dnsmasq and dnsmasq-full conflict.
+  Prepare dnsmasq-full before installing Zirgozar from the feed. Use the
+  existing [installation procedure](../../README.en.md) and its DNS/DHCP
+  backup and offline rollback mechanism: download the authenticated
+  replacement, dependencies and rollback package before removing the old
+  provider, preserve /etc/config/dhcp, and restore the old provider if
+  replacement fails. Do not bypass package signature checks or overwrite
+  conflicting files. APK resolved the provider replacement in a single
+  transaction in the clean-install test.
+- Keep existing OpenWrt repositories and trusted keys; add only the
+  independently verified Zirgozar public key. Select the directory for
+  the installed OpenWrt release family and architecture. The IPK index
+  uses Packages.gz and Packages.sig; the APK index uses packages.adb.
+- A modified conffile may result in a separate -opkg or .apk-new file.
+  Review the proposed defaults rather than overwriting the user's active
+  configuration. During the IPK upgrade preparation, a transient opkg
+  lock cleared without removing the lock file or killing a process.
+- The clean APK VM required a WAN interface and a DNS service restart
+  before accessing official dependency repositories. Both were laboratory
+  network issues preceding installation.
+- These results establish package-manager installation, upgrade and
+  observed service health on x86_64 virtual machines, not physical-router
+  compatibility, all protocol behavior, or a working live VPN tunnel.
+  No live tunnel or leak test was performed during this matrix.
+  A separate runtime test and the final deployment review remain open.
 
 ## Protected publication workflow
 
@@ -137,7 +194,9 @@ test a revocation/rotation procedure before replacing either trusted key.
 
 ## راهنمای فارسی
 
-مخزن عمومی هنوز فعال نیست. روش نصب فعلی و به‌روزرسانی داخلی زیرگذر
+مخزن عمومی هنوز فعال نیست. نسخه آزمایشی امضاشده 5.9.21-r3 ساخته شده و نصب تمیز و ارتقای واقعی هر دو قالب APK و IPK روی ماشین مجازی x86_64 با موفقیت انجام شده است. در آزمون ارتقای APK فقط گزینه قدیمی رمز عبور متنی کنسول طبق سازوکار مهاجرت حذف شد. در ارتقای IPK اثر انگشت SHA256 هر سه فایل تنظیمات یکسان ماند. آزمون تونل فعال و سازگاری روتر فیزیکی هنوز انجام نشده است.
+
+در نصب تمیز IPK ابتدا باید dnsmasq-full با حفظ تنظیمات DHCP و آماده‌سازی بسته بازگشت جایگزین dnsmasq شود. در آزمون APK این جایگزینی در یک تراکنش انجام شد. روش نصب فعلی و به‌روزرسانی داخلی زیرگذر
 بدون تغییر باقی می‌ماند. برای APK از کلید معتبر فعلی استفاده می‌شود.
 برای IPK باید یک کلید مستقل usign در محیط مطمئن ایجاد شود. کلید خصوصی
 نباید در سورس، فایل ریلیز یا گزارش‌ها منتشر شود. فقط کلید عمومی و اثر
