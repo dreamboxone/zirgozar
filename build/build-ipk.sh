@@ -38,6 +38,16 @@ echo ">>> version : $PKGVER"
 rm -rf "$WORK"
 mkdir -p "$WORK" "$DIST"
 
+# Stable archive metadata with GNU tar and gzip. A caller may supply the
+# source revision timestamp; zero is the stable default for exported sources.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
+case "$SOURCE_DATE_EPOCH" in ''|*[!0-9]*) echo "Invalid SOURCE_DATE_EPOCH" >&2; exit 1 ;; esac
+export LC_ALL=C
+archive() {
+	tar --sort=name --format=gnu --mtime="@$SOURCE_DATE_EPOCH" \
+		--numeric-owner --owner=0 --group=0 -I 'gzip -n' "$@"
+}
+
 # finalize <name> <arch> <depends> <description>
 finalize() {
 	name="$1"; arch="$2"; deps="$3"; desc="$4"
@@ -47,6 +57,10 @@ finalize() {
 
 	find "$idir" -type d -exec chmod 0755 {} +
 	find "$idir" -type f -exec chmod 0644 {} +
+	# Keep the server credential configuration private after mode normalization.
+	if [ "$name" = zirgozar ]; then
+		chmod 0600 "$idir/etc/config/zirgozar_server"
+	fi
 	for d in usr/bin usr/sbin etc/init.d etc/hotplug.d/firewall usr/libexec usr/libexec/rpcd usr/libexec/zirgozar; do
 		if [ -d "$idir/$d" ]; then
 			find "$idir/$d" -maxdepth 1 -type f -exec chmod 0755 {} +
@@ -110,12 +124,12 @@ finalize() {
 	asm="$WORK/asm-$name"
 	rm -rf "$asm"; mkdir -p "$asm"
 	echo "2.0" > "$asm/debian-binary"
-	tar -C "$idir" -czf "$asm/data.tar.gz" --owner=0 --group=0 .
-	tar -C "$cdir" -czf "$asm/control.tar.gz" --owner=0 --group=0 .
+	archive -C "$idir" -cf "$asm/data.tar.gz" .
+	archive -C "$cdir" -cf "$asm/control.tar.gz" .
 
 	out="$DIST/${name}_${PKGVER}_${arch}.ipk"
 	rm -f "$out"
-	tar -C "$asm" -czf "$out" --owner=0 --group=0 \
+	archive -C "$asm" -cf "$out" \
 		./debian-binary ./data.tar.gz ./control.tar.gz
 
 	echo ">>> built $(basename "$out") ($(du -h "$out" | cut -f1))"

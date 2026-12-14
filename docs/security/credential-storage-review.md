@@ -5,7 +5,7 @@ The Silver credential agility requirement concerns separate credential/key files
 ## Confirmed storage paths requiring review
 
 - The Amnezia Go helper stores account JSON in /etc/zirgozar/amnezia by default. Its account includes the private key, provider configuration, profile, expiry and installation identity. saveAccount uses a temporary file with mode 0600 and rename; the file still mixes secrets and metadata.
-- The main package stages /etc/config/zirgozar, /etc/config/zirgozar_clients and /etc/config/zirgozar_server. The server config is initially installed with restricted permissions in the shared staging function. Review the actual APK/IPK permission normalization and deployed configuration after install and upgrade.
+- The main package stages /etc/config/zirgozar, /etc/config/zirgozar_clients and /etc/config/zirgozar_server. The server config is initially installed with restricted permissions in the shared staging function. The APK/IPK finalizers previously reset its mode to 0644; preserve the intended 0600 after mode normalization and test fresh APK installation and the IPK archive. Deployed existing configurations and other credentials still require review.
 - The existing [cryptography documentation](cryptography.md) identifies outbound credentials, server keys, HAProxy password verifiers and backups as sensitive. The [package builder](../../build/packages.inc.sh) preserves configurations across upgrades; any migration must preserve its recovery behavior.
 
 ## Proposed acceptance conditions

@@ -8,11 +8,15 @@ Run locally from the repository root with the supported Go toolchain:
 
 The coverage workflow exercises the test on changes requiring runtime validation. A passing result is evidence about the Go helper only.
 
+## IPK archive repeatability
+
+The IPK builder normalizes tar ordering, timestamps, owner/group metadata and gzip headers, using SOURCE_DATE_EPOCH (zero by default). The independent IPK comparison test builds x86_64 and ARM packages twice from separate source and cache directories, using identical synthetic Psiphon input, and compares the final normalized IPKs. Run `sudo -E sh test/test-repeatable-ipk.sh` in the supported Linux build environment. The test uses the same host toolchain and filesystem and is not independent-party verification. Installed-Size may depend on the underlying filesystem. Confirm CI results before claiming success.
+
 ## Remaining release inputs
 
 Complete package repeatability has not yet been established. Review the following before claiming it:
 
-- IPK tar and gzip member metadata, timestamps, order and generated maintainer scripts.
+- Confirm IPK repeatability across different build hosts, real authenticated data inputs, and all supported architectures.
 - APK metadata, compression and signatures; distinguish a repeatable unsigned payload from an exact signed artifact.
 - Exact Go and OpenWrt SDK versions and verified download inputs, rather than mutable version selection.
 - Downloaded Psiphon server entries: retain an authenticated, identified input for both comparison builds.

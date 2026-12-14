@@ -78,6 +78,10 @@ finalize() {
 
 	find "$idir" -type d -exec chmod 0755 {} +
 	find "$idir" -type f -exec chmod 0644 {} +
+	# Keep the server credential configuration private after mode normalization.
+	if [ "$name" = zirgozar ]; then
+		chmod 0600 "$idir/etc/config/zirgozar_server"
+	fi
 	# derive what must be executable from where it lives, so a helper added
 	# later cannot be shipped non-executable by accident
 	for d in usr/bin usr/sbin etc/init.d etc/hotplug.d/firewall usr/libexec usr/libexec/rpcd usr/libexec/zirgozar; do
