@@ -6,6 +6,25 @@ import subprocess
 import tempfile
 
 source = Path(__file__).resolve().parents[1] / 'package/zirgozar/files/zgz-deps'
+
+# Node cache security requires GNU stat on minimal installations.
+project_root = source.parents[3]
+native_deps = re.search(
+    r'^\s*DEPENDS:=([^\n]+)',
+    (project_root / 'package/zirgozar/Makefile').read_text(),
+    re.M,
+).group(1).split()
+
+release_deps = re.search(
+    r'^ZGZ_DEPS="([^"]+)"',
+    (project_root / 'build/packages.inc.sh').read_text(),
+    re.M,
+).group(1).split()
+
+assert '+coreutils-stat' in native_deps
+assert 'coreutils-stat' in release_deps
+print('Node cache security dependency declared in both package definitions')
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     (root / 'zgz-common.sh').write_text('''
