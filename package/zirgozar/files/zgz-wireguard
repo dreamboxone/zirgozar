@@ -74,7 +74,12 @@ a.streamSettings={sockopt:{interface:"zgzwg",mark:255,domainStrategy:"UseIP"}};
 printf("%J\n",c);
 ' "$ZGZ_CONFIG_JSON" "$work" > "$work/native.json"
 command -v wg >/dev/null
-core_accepts "$2" "$work/native.json" xray
+if [ "$2" = standalone ]; then
+	# Validate the converted outbound before creating the kernel device.
+	[ "$(ZGZ_CONFIG_JSON="$work/native.json" prepare_forwarder xray '' zgzwg)" = hev-socks5-tproxy ] || exit 1
+else
+	core_accepts "$2" "$work/native.json" xray
+fi
 ip link add dev "$dev" type wireguard
 trap 'down; rm -rf "$work"' EXIT
 : > "$state"

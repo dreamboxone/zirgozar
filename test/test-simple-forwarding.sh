@@ -36,3 +36,24 @@ value=1
 nft_probe() { [ "$1" = socket ]; }
 [ "$(prepare_forwarder xray client)" = sslocal ]
 echo 'Native forwarding with kernel counters passed'
+export ZGZ_OWN_DIR="$tmp"
+printf '%s\n' '#!/bin/sh' 'test "$1" = dns-forward && test "$2" = check' > "$tmp/zgz-amnezia"
+chmod +x "$tmp/zgz-amnezia"
+cfg() {
+	case "$1" in
+		remote_dns_protocol) echo "$transport" ;;
+		remote_dns) echo "$resolver" ;;
+		*) echo "$2" ;;
+	esac
+}
+transport=tcp
+resolver='192.0.2.1#5353'
+[ "$(simple_dns_target)" = 192.0.2.1:5353 ]
+for resolver in 127.0.0.1 192.0.2.300 example.org 192.0.2.1:65536 192.0.2.1:0; do
+	if simple_dns_target; then exit 1; fi
+done
+resolver=192.0.2.1
+for transport in tls https quic udp; do
+	if simple_dns_target; then exit 1; fi
+done
+echo 'Tunnel DNS selection passed'

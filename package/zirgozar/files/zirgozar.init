@@ -90,6 +90,67 @@ start_acl_tunnels() {
 	fi
 }
 
+select_routing_core() {
+	# Prefer a core the router already has; fall back to our own copy. The
+	# candidate has to accept this exact configuration to be chosen, which is
+	# a question no version number can answer.
+	if [ "$ENGINE" = "xray" ]; then
+		rm -f "$ZGZ_RUN/config-check.err"
+		PROG="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_CONFIG_JSON")" || PROG=""
+	fi
+
+	# Refused by every core on the router. When the configuration named a geo
+	# category, that is the likeliest reason and it is worth one more try
+	# without: geoip.dat and geosite.dat found on a router are not necessarily
+	# the pair this expects - another front-end's copy carries different
+	# categories, and asking for one it has not got makes the core refuse the
+	# whole file. Connected without the split beats not connected, as long as
+	# the page says which of the two happened.
+	if [ "$ENGINE" = "xray" ] && [ -z "$PROG" ] && grep -qE 'geoip:(ir|ru|cn)|geosite:(ir|cn|category-ru|category-ads-all)' "$ZGZ_CONFIG_JSON" 2>/dev/null; then
+		# Xray infers the configuration format from the final extension.
+		_nogeo_cfg="${ZGZ_CONFIG_JSON%.json}.nogeo.json"
+		if (umask 077; "$MKCONFIG" nogeo > "$_nogeo_cfg" 2>/dev/null) &&
+		   PROG="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$_nogeo_cfg")"; then
+			mv -f "$_nogeo_cfg" "$ZGZ_CONFIG_JSON"
+			chmod 600 "$ZGZ_CONFIG_JSON"
+			log "the core would not read the routing data - connected with country bypass and routing-data blocking off"
+			say_message "The routing data does not contain the required domain or country lists. Connected with country bypass and routing-data blocking off. Download the full routing files on the App Update page."
+		else
+			rm -f "$_nogeo_cfg"
+			PROG=""
+		fi
+	fi
+
+	if [ "$ENGINE" = xray ] && [ -z "$PROG" ]; then
+		try_compatible_singbox || true
+	fi
+
+	if [ -z "$PROG" ]; then
+		log "no $ENGINE on this router can run the generated configuration"
+		_reason="$(grep -v '^[[:space:]]*$' "$ZGZ_RUN/config-check.err" 2>/dev/null | tail -1)"
+		if [ -s "$ZGZ_RUN/config-check.err" ]; then
+			tail -8 "$ZGZ_RUN/config-check.err" | while IFS= read -r _reason; do
+				[ -z "$_reason" ] || warn "core rejected configuration: $_reason"
+			done
+		else
+			warn "Install Xray or sing-box on the App Update page, then choose the active core in Basic Settings."
+		fi
+		say_message "${_reason:-پیکربندی تونل توسط هسته پذیرفته نشد.}"
+		say_status failed
+		start_failed
+		return 1
+	fi
+	if [ "$ENGINE" = xray ] && [ "$(cfg_bool wireguard_native 0)" = 1 ] &&
+	   grep -q '^protocol=wireguard$' "$ZGZ_BEST_META"; then
+		if "$ZGZ_LIB/zgz-wireguard" up "$PROG" 2>/dev/null; then
+			log_step "WireGuard Native: proxy bound to zgzwg"
+		else
+			log "WireGuard Native unavailable or incompatible with this profile. Keeping Xray WireGuard."
+		fi
+	fi
+	return 0
+}
+
 start_service() {
 	# Asked for and not carried out - a reboot came first, say.
 	if [ "$(cfg_bool factory_reset 0)" = "1" ]; then
@@ -126,8 +187,6 @@ start_service() {
 		log "Main switch is off - not starting"
 		return 0
 	fi
-
-	require_client_xray || return 1
 
 	mkdir -p "$ZGZ_RUN" /var/etc "$ZGZ_ETC"
 	# DNS isolation and the Iranian direct path are available before a node
@@ -212,68 +271,24 @@ start_service() {
 	chmod 600 "$ZGZ_CONFIG_JSON"
 	"$RULES" ks apply >/dev/null 2>&1 || true
 
-	# Prefer a core the router already has; fall back to our own copy. The
-	# candidate has to accept this exact configuration to be chosen, which is
-	# a question no version number can answer.
-	if [ "$ENGINE" = "xray" ]; then
-		rm -f "$ZGZ_RUN/config-check.err"
-		PROG="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$ZGZ_CONFIG_JSON")" || PROG=""
-	fi
-
-	# Refused by every core on the router. When the configuration named a geo
-	# category, that is the likeliest reason and it is worth one more try
-	# without: geoip.dat and geosite.dat found on a router are not necessarily
-	# the pair this expects - another front-end's copy carries different
-	# categories, and asking for one it has not got makes the core refuse the
-	# whole file. Connected without the split beats not connected, as long as
-	# the page says which of the two happened.
-	if [ "$ENGINE" = "xray" ] && [ -z "$PROG" ] && grep -qE 'geoip:(ir|ru|cn)|geosite:(ir|cn|category-ru|category-ads-all)' "$ZGZ_CONFIG_JSON" 2>/dev/null; then
-		# Xray infers the configuration format from the final extension.
-		_nogeo_cfg="${ZGZ_CONFIG_JSON%.json}.nogeo.json"
-		if (umask 077; "$MKCONFIG" nogeo > "$_nogeo_cfg" 2>/dev/null) &&
-		   PROG="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/config-check.err" find_xray "$_nogeo_cfg")"; then
-			mv -f "$_nogeo_cfg" "$ZGZ_CONFIG_JSON"
-			chmod 600 "$ZGZ_CONFIG_JSON"
-			log "the core would not read the routing data - connected with country bypass and routing-data blocking off"
-			say_message "The routing data does not contain the required domain or country lists. Connected with country bypass and routing-data blocking off. Download the full routing files on the App Update page."
-		else
-			rm -f "$_nogeo_cfg"
-			PROG=""
-		fi
-	fi
-
-	if [ "$ENGINE" = xray ] && [ -z "$PROG" ]; then
-		try_compatible_singbox || true
-	fi
-
-	if [ -z "$PROG" ]; then
-		log "no $ENGINE on this router can run the generated configuration"
-		_reason="$(grep -v '^[[:space:]]*$' "$ZGZ_RUN/config-check.err" 2>/dev/null | tail -1)"
-		if [ -s "$ZGZ_RUN/config-check.err" ]; then
-			tail -8 "$ZGZ_RUN/config-check.err" | while IFS= read -r _reason; do
-				[ -z "$_reason" ] || warn "core rejected configuration: $_reason"
-			done
-		else
-			warn "Install Xray or sing-box on the App Update page, then choose the active core in Basic Settings."
-		fi
-		say_message "${_reason:-پیکربندی تونل توسط هسته پذیرفته نشد.}"
-		say_status failed
-		start_failed
-		return 1
-	fi
+	rm -f "$ZGZ_RUN/hev.yml" "$ZGZ_RUN/ssnative.json"
+	forwarder=""
 	if [ "$ENGINE" = xray ] && [ "$(cfg_bool wireguard_native 0)" = 1 ] &&
 	   grep -q '^protocol=wireguard$' "$ZGZ_BEST_META"; then
-		if "$ZGZ_LIB/zgz-wireguard" up "$PROG" 2>/dev/null; then
-			log_step "WireGuard Native: proxy bound to zgzwg"
+		if "$ZGZ_LIB/zgz-wireguard" up standalone 2>/dev/null; then
+			forwarder=hev-socks5-tproxy
 		else
-			log "WireGuard Native unavailable or incompatible with this profile. Keeping Xray WireGuard."
+			rm -f "$ZGZ_RUN/hev.yml"
 		fi
+	elif bridge_wanted "$ENGINE"; then
+		forwarder="$(prepare_forwarder "$ENGINE" "$(sslocal_path)")" || forwarder=""
+	fi
+	if [ -z "$forwarder" ]; then
+		select_routing_core || return 1
 	fi
 	# Which core, and which version of it, written down once here for the
 	# status page - which asks every few seconds, and starting a core just to
 	# ask it its version is not something to do every few seconds.
-	rm -f "$ZGZ_RUN/hev.yml" "$ZGZ_RUN/ssnative.json"
-	forwarder=""
 	: > "$ZGZ_RUN/core.info"
 	_gp="$(global_preproxy)" && log_step "Pre-proxy: $(uci -q get "zirgozar.$_gp.name" 2>/dev/null || echo "$_gp")"
 	[ "$(cfg_bool fragment 0)" = "1" ] && log_step "Fragment: $(cfg fragment_packets tlshello), length $(cfg fragment_lengths '3-5,6-8,10-20'), delay $(cfg fragment_delays '10-20')"
@@ -288,7 +303,6 @@ start_service() {
 	# zgz-sbconfig dials them directly, with no second program in between.
 	# WARP is warp-plus's under either engine.
 	if bridge_wanted "$ENGINE"; then
-		forwarder="$(prepare_forwarder "$ENGINE" "$(sslocal_path)")" || forwarder=""
 		if BRIDGE_CMD="$(ZGZ_FORWARDER="$forwarder" "$BRIDGE" command 2>/dev/null)"; then
 			_bbin="${BRIDGE_CMD%% *}"
 			if [ "$forwarder" = sslocal ]; then
@@ -336,6 +350,25 @@ start_service() {
 	fi
 
 	start_acl_tunnels
+
+	if [ "$forwarder" = hev-socks5-tproxy ] && _device="$(forwarding_device)"; then
+		procd_open_instance device_socks
+		procd_set_param command "$ZGZ_OWN_DIR/zgz-amnezia" device-socks "127.0.0.1:$(forwarding_socks_port)" "$_device" "127.0.0.1:$(cfg dnsmasq_port 1054)"
+		procd_set_param respawn 3600 5 0
+		procd_set_param stderr 1
+		procd_close_instance
+	fi
+
+	if [ -n "$forwarder" ] && [ "$(cfg dns_mode dnsmasq)" = dnsmasq ]; then
+		_remote="$(simple_dns_target)" || return 1
+		_dns_socks="$(cfg bridge_port 10808)"
+		[ "$forwarder" != hev-socks5-tproxy ] || _dns_socks="$(forwarding_socks_port)"
+		procd_open_instance dns_forward
+		procd_set_param command "$ZGZ_OWN_DIR/zgz-amnezia" dns-forward "127.0.0.1:$(cfg dns_port 1053)" "127.0.0.1:$_dns_socks" "$_remote"
+		procd_set_param respawn 3600 5 0
+		procd_set_param stderr 1
+		procd_close_instance
+	fi
 
 	case "$forwarder" in
 		sslocal) _program="$_bbin" ;;
@@ -596,6 +629,23 @@ service_started() {
 			else
 				say_message "The helper for this node's protocol would not start."
 			fi
+			start_failed
+			return 1
+		fi
+	fi
+
+	if [ -f "$ZGZ_RUN/hev.yml" ] && forwarding_device >/dev/null; then
+		if ! wait_for_port "$(forwarding_socks_port)" 15; then
+			say_message "The VPN socket listener could not start."
+			say_status failed
+			start_failed
+			return 1
+		fi
+	fi
+	if simple_forwarding && [ "$(cfg dns_mode dnsmasq)" = dnsmasq ]; then
+		if ! wait_for_port "$(cfg dns_port 1053)" 15; then
+			say_message "The tunnel DNS listener could not start."
+			say_status failed
 			start_failed
 			return 1
 		fi

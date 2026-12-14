@@ -585,6 +585,26 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "dns-forward":
+			if len(os.Args) == 3 && os.Args[2] == "check" {
+				return
+			}
+			if len(os.Args) != 5 || runDNS(os.Args[2], os.Args[3], os.Args[4]) != nil {
+				fmt.Fprintln(os.Stderr, "DNS forwarder failed")
+				os.Exit(1)
+			}
+			return
+		case "device-socks":
+			if len(os.Args) != 5 || runDevice(os.Args[2], os.Args[3], os.Args[4]) != nil {
+				fmt.Fprintln(os.Stderr, "VPN device listener failed")
+				os.Exit(1)
+			}
+			return
+		}
+	}
+
 	allowEnvelope := flag.Bool("allow-provider-envelope", false, "accept the provider RSA/AES envelope compatibility risks")
 	cache := flag.String("cache", "/etc/zirgozar/amnezia", "account directory")
 	offline := flag.Bool("offline", false, "use an existing configuration only")

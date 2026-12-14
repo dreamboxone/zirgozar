@@ -1771,16 +1771,73 @@ route_key() {
 
 # -------------------------------------------------------------------- misc
 
-# Only an unadorned local SOCKS bridge can replace the transparent listener.
-# DNS, statistics, routing and additional listeners still need the full core.
+# Only TCP through the tunnel with the isolated resolver is eligible.
+simple_dns_target() (
+	[ "$(cfg dns_mode dnsmasq)" = dnsmasq ] || return 1
+	[ "$(cfg remote_dns_protocol tcp)" = tcp ] || return 1
+	[ "$(cfg remote_dns_detour remote)" = remote ] || return 1
+	[ "$(cfg remote_dns_query_strategy UseIPv4)" = UseIPv4 ] || return 1
+	[ -z "$(cfg remote_dns_client_ip '')$(cfg dns_hosts '')$(cfg node_dns '')" ] || return 1
+	"$ZGZ_OWN_DIR/zgz-amnezia" dns-forward check </dev/null >/dev/null 2>&1 || return 1
+	target="$(cfg remote_dns 1.1.1.1)"
+	case "$target" in *[!0-9.#:]*) return 1 ;; esac
+	printf '%s\n' "$target" | awk '
+		{ sub(/#/,":"); if (!index($0,":")) $0=$0 ":53" }
+		!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+$/ { exit 1 }
+		{ split($0,v,/[.:]/); for (i=1;i<=5;i++) if (v[i] ~ /^0[0-9]/ || v[i]+0 > (i==5?65535:255)) exit 1 }
+		v[5] == 0 || v[1] == 0 || v[1] == 127 || v[1] >= 224 { exit 1 }
+		{ print }'
+)
+
+simple_forwarding() {
+	[ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]
+}
+
+forwarding_device() {
+	if [ -f "$ZGZ_RUN/native-wg" ]; then
+		echo zgzwg
+	elif bridge_is_ovpn; then
+		ovpn_via >/dev/null && return 1
+		echo "$ZGZ_OVPN_DEV"
+	else
+		ppp_dev "$(bridge_type)"
+	fi
+}
+
 prepare_forwarder() (
 	[ "$1" = xray ] || return 1
 	[ "$(cfg ipv6 off)" != proxy ] || return 1
-	case "$(bridge_type)" in
-		ssrust|ssr|mieru|shadowquic|trusttunnel|warp|xray-profile) ;;
-		*) return 1 ;;
-	esac
-	[ "$(cfg dns_mode dnsmasq)" = off ] || return 1
+	device="$(forwarding_device)" || device=""
+	[ "$#" -lt 3 ] || device="$3"
+	if [ -n "$device" ]; then
+		[ "$(cfg dns_mode dnsmasq)" = dnsmasq ] || return 1
+		[ "$(cfg_bool dns_hijack 1)" = 1 ] || return 1
+		[ "$(cfg_bool localhost_proxy 1)" = 1 ] || return 1
+		ucode -e '
+			import { readfile } from "fs";
+			let cfg = json(readfile(ARGV[0]));
+			let main = filter(cfg.outbounds, (o) => o.tag == "proxy");
+			if (length(main) != 1 || main[0].protocol != "freedom" ||
+			    main[0].streamSettings?.sockopt?.interface != ARGV[1] ||
+			    main[0].streamSettings?.sockopt?.dialerProxy || main[0].proxySettings) exit(1);
+		' "$ZGZ_CONFIG_JSON" "$device" || return 1
+	else
+		device=""
+		case "$(bridge_type)" in
+			ssrust|ssr|mieru|shadowquic|trusttunnel|warp|xray-profile) ;;
+			*) return 1 ;;
+		esac
+	fi
+	if [ "$(cfg dns_mode dnsmasq)" = off ]; then
+		[ "$(cfg_bool dns_hijack 1)" = 0 ] || return 1
+	else
+		simple_dns_target >/dev/null || return 1
+		for listener in "$(cfg dns_port 1053)" "$(cfg dnsmasq_port 1054)"; do
+			[ "$listener" != "$(cfg node_socks_port 1070)" ] || return 1
+			[ "$listener" != "$(cfg bridge_port 10808)" ] || return 1
+			[ "$listener" != "$(cfg tproxy_port 1082)" ] || return 1
+		done
+	fi
 	[ "$(cfg tcp_proxy_way redirect)" = tproxy ] || return 1
 	node="$(cfg node_socks_port 1070)"
 	if [ "$node" != 0 ]; then
@@ -1789,7 +1846,6 @@ prepare_forwarder() (
 	if [ "$(cfg_bool stats_enabled 1)" = 1 ]; then
 		[ "$(firewall_backend)" = nft ] && nft_probe socket || return 1
 	fi
-	[ "$(cfg_bool dns_hijack 1)" = 0 ] || return 1
 	[ "$(cfg encrypted_dns_policy proxy)" = proxy ] || return 1
 	for flag in route_ir route_cn route_ru route_games acl_enable socks_enabled block_ads block_porn block_torrent preproxy_enabled fragment noise mux sniffing_override_dest shunt_fakedns remote_fakedns; do
 		[ "$(cfg_bool "$flag" 0)" = 0 ] || return 1
@@ -1807,10 +1863,12 @@ prepare_forwarder() (
 	done
 	[ "$port" != 0 ] && [ "$server" != 0 ] && [ "$port" != "$server" ] || return 1
 	[ "$node" != "$port" ] && [ "$node" != "$server" ] || return 1
-	grep -Fq "\"protocol\":\"socks\",\"settings\":{\"address\":\"127.0.0.1\",\"port\":$server}" "$ZGZ_BEST" || return 1
-	if [ "$(bridge_type)" = ssrust ] && "$2" --help 2>&1 | grep -q -- '--tcp-redir'; then
-		echo sslocal
-		return 0
+	if [ -z "$device" ]; then
+		grep -Fq "\"protocol\":\"socks\",\"settings\":{\"address\":\"127.0.0.1\",\"port\":$server}" "$ZGZ_BEST" || return 1
+		if [ "$(bridge_type)" = ssrust ] && "$2" --help 2>&1 | grep -q -- '--tcp-redir'; then
+			echo sslocal
+			return 0
+		fi
 	fi
 	[ -x /usr/bin/hev-socks5-tproxy ] || return 1
 	if [ "$node" != 0 ]; then

@@ -163,6 +163,7 @@ method_state() {
 	# seconds to learn its version number. Before any has run, the one that
 	# would be.
 	cpath="$(xray_executable)" || xray_missing=1
+	if [ "$running" = 1 ] && simple_forwarding; then xray_missing=0; fi
 	if [ -s "$ZGZ_RUN/core.info" ] && grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null; then
 		pgrep -f "$ZGZ_BRIDGE_JSON" >/dev/null 2>&1 && bridge_on=1
 		# Vwarp is given its options on the command line, not that file.
