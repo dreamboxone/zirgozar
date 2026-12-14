@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
+version=2.15.0
 arch=$1
 case "$arch" in
 	arm_cortex-*) cpu=arm32v7 ;;
@@ -31,7 +32,10 @@ case "$cpu" in
 	loong64) digest=8beb69492a314105eaf8763f343be9b1a7b8fa56ceaee232812eef1b182e1460 ;;
 esac
 out=$2
-if [ "$out" = --mapping ]; then echo "$cpu $digest"; exit 0; fi
+case "$out" in
+	--mapping) printf '%s %s\n' "$cpu" "$digest"; exit 0 ;;
+	--metadata) printf '%s %s %s\n' "$version" "$cpu" "$digest"; exit 0 ;;
+esac
 valid() {
 	printf '%s  %s\n' "$digest" "$1" | sha256sum -c - >/dev/null
 }
@@ -39,7 +43,7 @@ if [ -s "$out" ] && valid "$out"; then exit 0; fi
 tmp="$(mktemp "$out.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
-	-o "$tmp" "https://github.com/heiher/hev-socks5-tproxy/releases/download/2.15.0/hev-socks5-tproxy-linux-$cpu"
+	-o "$tmp" "https://github.com/heiher/hev-socks5-tproxy/releases/download/$version/hev-socks5-tproxy-linux-$cpu"
 valid "$tmp"
 chmod 0755 "$tmp"
 mv -f "$tmp" "$out"

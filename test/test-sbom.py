@@ -42,6 +42,8 @@ class InventoryTests(unittest.TestCase):
         self.directory = Path(self.temp.name)
         self.payload = {
             sbom.AMNEZIA: b"binary",
+            sbom.HEV: b"hev binary",
+            sbom.HEV_NOTICE: b"MIT notices",
             "usr/share/zirgozar/client-manager/NOTICE": b"Upstream revision " + b"b" * 40,
             sbom.UI + "toml.js": b"/* smol-toml 1.9.1: upstream */",
             sbom.UI + "fonts/Vazirmatn.woff2": b"font1",
@@ -61,6 +63,10 @@ class InventoryTests(unittest.TestCase):
         self.go = patch.object(sbom, "go_build_info", return_value=("go1.26.10", []))
         self.go.start()
         self.addCleanup(self.go.stop)
+        self.hev = patch.object(sbom, "hev_release", return_value=(
+            "2.15.0", "hev-socks5-tproxy-linux-x86_64", sbom.digest(b"hev binary")))
+        self.hev.start()
+        self.addCleanup(self.hev.stop)
 
     def build(self, cores=()):
         return sbom.build_bom(self.directory, VERSION, [ARCH], self.requirements,
@@ -82,7 +88,26 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("version", by_name["Vazirmatn"])
         self.assertEqual(by_name["zirgozar/amnezia"]["components"][0]["version"], "1.26.10")
         self.assertEqual(by_name["zirgozar/amnezia"]["hashes"], sbom.hashes(sbom.digest(b"binary")))
+        hev = by_name["hev-socks5-tproxy"]
+        self.assertEqual(hev["version"], "2.15.0")
+        self.assertEqual(hev["hashes"], sbom.hashes(sbom.digest(b"hev binary")))
+        self.assertEqual(hev["licenses"], [{"license": {"id": "MIT"}}])
+        self.assertIn(sbom.prop("licenseNoticeSHA256", sbom.digest(b"MIT notices")), hev["properties"])
+        self.assertTrue(hev["externalReferences"][1]["url"].endswith(
+            "/releases/download/2.15.0/hev-socks5-tproxy-linux-x86_64"))
         self.assertEqual(len(bom["dependencies"]), 4)
+
+    def test_invalid_hev_binary_or_missing_notice(self):
+        for file in (sbom.HEV, sbom.HEV_NOTICE):
+            payload = dict(self.payload)
+            if file == sbom.HEV:
+                payload[file] = b"modified binary"
+            else:
+                del payload[file]
+            self.main_ipk.write_bytes(ipk("zirgozar", ARCH, self.requirements, payload))
+            expected = "HEV binary digest mismatch" if file == sbom.HEV else "archive member"
+            with self.subTest(file=file), self.assertRaisesRegex(ValueError, expected):
+                self.build()
 
     def test_missing_and_unexpected_artifacts(self):
         self.main_apk.unlink()
