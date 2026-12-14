@@ -54,6 +54,13 @@ pkg_network() {
 
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 fetch() { wget -4 -T 90 -O "$1" "$2"; }
+fetch_asset() {
+    asset_name=$2
+    asset_url=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$asset_name\"].url")
+    [ -n "$asset_url" ] || die "Asset $asset_name was not found in release $tag."
+    case "$asset_url" in https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/[0-9]*) ;; *) die 'Invalid asset URL.' ;; esac
+    wget -4 -T 90 --header='Accept: application/octet-stream' -O "$1" "$asset_url"
+}
 
 [ "$(id -u)" -eq 0 ] || die 'Run this script as root on the router.'
 [ -r /etc/openwrt_release ] || die 'Only OpenWrt firmware is supported.'
@@ -89,10 +96,7 @@ if [ "$manager" = apk ]; then
 else
     package="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
 fi
-asset_url=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$package\"].url")
-[ -n "$asset_url" ] || die "Package $package was not found in release $tag."
-case "$asset_url" in https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/[0-9]*) ;; *) die 'Invalid package URL.' ;; esac
-wget -4 -T 90 --header='Accept: application/octet-stream' -O "$work/$package" "$asset_url"
+fetch_asset "$work/$package" "$package"
 
 if [ "$manager" = opkg ]; then
     digest=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$package\"].digest")
@@ -103,7 +107,7 @@ fi
 if [ "$manager" = apk ]; then
     key_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow -- SHA-256 of the public APK signing key
     if ! printf '%s  %s\n' "$key_hash" /etc/apk/keys/zirgozar.pem | sha256sum -c - >/dev/null 2>&1; then
-        fetch "$work/zirgozar.pem" "https://github.com/dreamboxone/zirgozar/releases/download/$tag/zirgozar.pem"
+        fetch_asset "$work/zirgozar.pem" zirgozar.pem
         printf '%s  %s\n' "$key_hash" "$work/zirgozar.pem" | sha256sum -c - || die 'APK signing key checksum mismatch.'
         chmod 0644 "$work/zirgozar.pem"
         mkdir -p /etc/apk/keys
