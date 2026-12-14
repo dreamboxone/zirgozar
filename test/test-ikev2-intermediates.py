@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as directory:
 
     # Exercise the staging function shared by APK and IPK releases.
     work = Path(directory) / 'stage'
-    command('sh', '-c', '. "$1/build/packages.inc.sh"; stage_zgz "$2" "$1" /bin/true',
+    command('sh', '-c', '. "$1/build/packages.inc.sh"; stage_zgz "$2" "$1" /bin/true /bin/true',
             'stage', str(ROOT), str(work))
     installed = work / 'zirgozar/usr/share/zirgozar/ikev2-intermediates'
     assert {p.name for p in installed.glob('*.pem')} == set(manifest)

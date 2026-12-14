@@ -68,8 +68,31 @@ api_port="$(cfg api_port 10853)"
 
 # ------------------------------------------------------------------ reading
 
+# The simple forwarding path has no core API. Keep the existing counter
+# names so daily totals survive switching between sources.
+forwarder_counters() (
+	up="$(nft list chain inet zirgozar usage_up)" || return 1
+	down="$(nft list chain inet zirgozar usage_down)" || return 1
+	printf '%s\n' "$up" "$down" | awk '
+		$1 == "chain" { chain = $2 }
+		/counter packets/ {
+			for (i = 1; i < NF; i++) if ($i == "bytes") {
+				total[chain] += $(i + 1)
+			}
+		}
+		END {
+			if (!("usage_up" in total) || !("usage_down" in total)) exit 1
+			printf "outbound>>>proxy>>>traffic>>>uplink\t%.0f\n", total["usage_up"]
+			printf "outbound>>>proxy>>>traffic>>>downlink\t%.0f\n", total["usage_down"]
+		}'
+)
+
 # name<TAB>bytes for every outbound counter the core is keeping.
 read_counters() {
+	if [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; then
+		forwarder_counters
+		return $?
+	fi
 	# A tunnel run by sing-box has no counters of its own to ask: a small
 	# process beside it adds up what each connection carried and keeps the
 	# totals in a file, in the names Xray's come in.
@@ -198,7 +221,7 @@ cmd_sample() {
 		19*|200*|201[0-9]*) log "clock is not set yet - not recording traffic"; return 0 ;;
 	esac
 
-	_counters="$(read_counters)" || { warn "the core is not answering its stats interface"; return 1; }
+	_counters="$(read_counters)" || { warn "traffic counters are unavailable"; return 1; }
 	[ -n "$_counters" ] || return 0
 
 	_cpu="$(num "$(printf '%s\n' "$_counters" | awk -F'\t' '$1 == "outbound>>>proxy>>>traffic>>>uplink"   { print $2 }')")"
@@ -216,7 +239,9 @@ cmd_sample() {
 	# counter going backwards says the same, but not when the new one has
 	# already passed the old one's last reading. Under sing-box the counting
 	# is zgz-sbstats', which can outlive a core that respawns.
-	if [ "$(active_engine)" = "singbox" ]; then
+	if [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; then
+		_core="nft-$(cat "$ZGZ_RUN/usage.generation")"
+	elif [ "$(active_engine)" = "singbox" ]; then
 		_core="$(pgrep -f "zgz-sbstats" 2>/dev/null | head -1)" || _core=""
 	else
 		_core="$(pgrep -f "run -c(onfig)? $ZGZ_CONFIG_JSON" 2>/dev/null | head -1)" || _core=""

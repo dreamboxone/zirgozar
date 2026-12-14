@@ -425,11 +425,12 @@ function coreCard() {
 	]);
 }
 
-function coreTile(name, version, running, tunnel) {
+function coreTile(name, version, running, tunnel, split) {
 	var details = byId('pwp-core-details'), v = byId('pwp-core-v'), box = byId('pwp-core');
 	if (details) {
 		details.textContent = '';
-		details.appendChild(coreDetails(_('Traffic routing core'), name, version));
+		if (split !== false && name !== 'sslocal' && name !== 'hev-socks5-tproxy')
+			details.appendChild(coreDetails(_('Traffic routing core'), name, version));
 		details.appendChild(coreDetails(_('VPN core'), tunnel ? coreName(tunnel.bridge) : (running ? name : '-'),
 			tunnel ? tunnel.bridge_version : (running ? version : '')));
 	}
@@ -489,7 +490,7 @@ function renderState(st) {
 		: _('Everything goes through the tunnel'));
 
 	coreTile(st.stale ? '-' : coreName(st.core_name, st.core_running ? st.core_path : ''),
-		st.stale ? '' : st.core_version, st.stale ? null : st.core_running, !st.stale && st.bridge ? st : null);
+		st.stale ? '' : st.core_version, st.stale ? null : st.core_running, !st.stale && st.bridge ? st : null, st.country_split);
 
 	/* Anything the user has to act on - and only that. The cross puts it away:
 	   a stored message is cleared, and one worked out fresh each time is

@@ -168,6 +168,9 @@ cmd_config() {
 	printf 'no-resolv\nno-poll\nbind-dynamic\ninterface=lo\ncache-size=150\n'
 	for dev in $(lan_devices); do printf 'interface=%s\n' "$dev"; done
 	printf 'server=127.0.0.1#%s\naddn-hosts=%s/resolver.hosts\n' "$core" "$ZGZ_RUN"
+	if simple_forwarding; then
+		printf 'filter-AAAA\nbogus-nxdomain=%s\n' "$ZGZ_POISON_V4"
+	fi
 	if _ir_target="$(ir_dns_target)" && [ -n "$(ir_dns_uid)" ]; then
 		IFS=' ' read -r _ _ir_addr _ir_port <<EOF
 $_ir_target

@@ -52,6 +52,7 @@ fi
 }
 
 sh "$ROOT/build/build-amnezia.sh" "$ARCH"
+sh "$ROOT/build/fetch-hev.sh" "$ARCH" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
 
 echo ">>> apk tool : $APK"
 echo ">>> arch     : $ARCH"
@@ -175,7 +176,7 @@ finalize() {
 	echo ">>> built $(basename "$out") ($(du -h "$out" | cut -f1))"
 }
 
-stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia"
+stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
 stage_luci_assets "$WORK" "$ROOT"
 install -D -m 0644 "$ROOT/build/keys/zirgozar.pem" "$WORK/zirgozar/etc/apk/keys/zirgozar.pem"
 finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"

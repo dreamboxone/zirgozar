@@ -24,7 +24,7 @@ install_dnsmasq_full() { bounded 180 opkg install dnsmasq-full; }
 ''')
     common = source.with_name('zgz-common.sh').read_text()
     helpers = '\n'.join(re.search(r'^' + name + r'\(\) \{[\s\S]*?^\}', common, re.M).group(0)
-                        for name in ['pkg_lock', 'pkg_unlock', 'pkg_failure', 'pkg_refresh'])
+                        for name in ['pkg_lock', 'pkg_unlock', 'pkg_failure', 'pkg_exec', 'pkg_network', 'pkg_refresh'])
     with (root / 'zgz-common.sh').open('a') as stream:
         stream.write('\n' + helpers + '\n')
     (root / 'uci').write_text('#!/bin/sh\nexit 0\n')
@@ -134,3 +134,52 @@ cmd_install
     assert (root / 'deps-result').read_text().strip() == 'ok'
     assert not (root / 'message').exists(), 'Successful installation must clear the earlier feed error'
     print('Dependency install: failed kernel feed does not block available signed packages or leave a stale error')
+
+    project = source.parents[3]
+    def network_body(path):
+        return re.search(r'^pkg_network\(\) \{[\s\S]*?^\}', path.read_text(), re.M).group()
+    body = network_body(source.with_name('zgz-common.sh'))
+    assert body == network_body(project / 'install.sh')
+    for pm in ('apk', 'opkg'):
+        feeds = root / ('apk-feeds' if pm == 'apk' else 'opkg-feeds')
+        feeds.mkdir()
+        conf = root / 'opkg.conf'
+        conf.write_text('option check_signature\n')
+        dist = feeds / ('distfeeds.list' if pm == 'apk' else 'distfeeds.conf')
+        prefix = '' if pm == 'apk' else 'src/gz openwrt_base '
+        path = '/releases/25.12.6/packages/x86_64/base'
+        original = prefix + 'https://downloads.openwrt.org' + path + '\nhttps://third-party.invalid/releases/x\n'
+        dist.write_text(original)
+        script = body.replace('/etc/apk/repositories.d', str(feeds)).replace('/etc/opkg', str(root / 'opkg-feeds')).replace(str(feeds)+'.conf', str(conf))
+        script += """
+pkg_exec() {
+    echo "$*" >>"$TEST_ROOT/calls"
+    case "$2" in
+        -f|--repositories-file) cat "$3" >"$TEST_ROOT/seen"; return 0 ;;
+        *) echo "$FAILURE"; return 1 ;;
+    esac
+}
+ZGZ_FEED_STATE="$TEST_ROOT/marker"
+pkg_network "$PM" update && pkg_network "$PM" install example
+"""
+        for failure in ('connection refused', 'signature invalid: connection refused',
+                        'TLS certificate timeout', 'checksum mismatch: failed to download', 'no space left'):
+            for item in ('seen', 'marker', 'calls'):
+                (root / item).unlink(missing_ok=True)
+            result = subprocess.run(['sh', '-ec', script], env=dict(env, PM=pm, FAILURE=failure), capture_output=True)
+            retry = failure == 'connection refused'
+            assert (result.returncode == 0) == retry, (pm, result)
+            assert (root / 'seen').exists() == retry
+            assert dist.read_text() == original
+            if retry:
+                seen = (root / 'seen').read_text()
+                assert prefix + 'https://mirror-03.infra.openwrt.org' + path in seen
+                assert 'third-party' not in seen
+                assert len((root / 'calls').read_text().splitlines()) == 3
+                if pm == 'opkg':
+                    assert 'option check_signature' in seen
+    print('Mirror fallback preserves paths, requires transport failure and leaves router feeds untouched')
+    for arch in json.loads((project / 'build/ci-architectures.json').read_text()):
+        mapping = subprocess.check_output(['sh', project / 'build/fetch-hev.sh', arch, '--mapping'], text=True)
+        assert re.fullmatch(r'\w+ [a-f0-9]{64}\n', mapping)
+    print('All release architectures have pinned HEV assets')
