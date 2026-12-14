@@ -2,6 +2,7 @@
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 import base64
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -128,3 +129,74 @@ with tempfile.TemporaryDirectory() as directory:
     assert not any(r['command'] == 'load-cert' for r in requests(account))
 
 print('IKEv2 offline issuer loading, root constraints, PSK and cleanup checks passed')
+
+# Exercise the real credential resolution path, substituting only the
+# protected fixture root and fixture owner; VICI remains the recording stub.
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    roots = root / 'roots.pem'
+    roots.write_text(pem('U1lTVEVN'))
+    secrets = root / 'secrets'
+    secrets.mkdir(mode=0o700)
+    account_dir = secrets / 'ikev2-office'
+    account_dir.mkdir(mode=0o700)
+    secrets.chmod(0o700)
+    account_dir.chmod(0o700)
+    binding = account_dir / 'identity.json'
+    password = account_dir / 'password'
+    binding.write_text(json.dumps(dict(server='vpn.example.com', port=500,
+                                      username='test', remote_id='vpn.example.com')))
+    binding.chmod(0o600)
+    password.write_text('fixture-password\n')
+    password.chmod(0o600)
+    script = root / 'load.uc'
+    script.write_text(production.replace('/etc/ssl/certs/ca-certificates.crt', str(roots))
+                      .replace('/usr/share/zirgozar/ikev2-intermediates/*.pem', str(root / '*.issuer'))
+                      .replace('/etc/zirgozar/secrets', str(secrets))
+                      .replace('info.uid != 0', 'info.uid != ' + str(os.geteuid())))
+    nodefile = root / 'node.json'
+    account = dict(type='ikev2', server='vpn.example.com', port=500, mtu=1400,
+                   username='test', password='', credential_ref='office',
+                   remote_id='vpn.example.com')
+
+    def attempt(node, mode='load'):
+        nodefile.write_text(json.dumps(node))
+        return subprocess.run(['ucode', str(script), mode, str(nodefile),
+                               'zgzikev2t', '192.0.2.1', '192.0.2.2'],
+                              text=True, capture_output=True)
+
+    def eap_value():
+        result = attempt(account)
+        assert result.returncode == 0, result.stderr
+        requests = [json.loads(line) for line in result.stdout.splitlines()]
+        return next(r['data']['data'] for r in requests if r['command'] == 'load-shared')
+
+    assert eap_value() == 'fixture-password'
+    password.write_text('rotated-fixture\n')
+    assert eap_value() == 'rotated-fixture'
+    for changed in (
+        {'server': 'different.example.com'}, {'port': 4500}, {'username': 'different'},
+        {'remote_id': '%any'}, {'remote_id': 'different.example.com'},
+        {'credential_ref': '../office'}, {'credential_ref': 'missing'},
+        {'password': 'inline'}, {'psk': 'inline'}, {'local_id': 'different'},
+        {'ca': 'ZGlmZmVyZW50'}
+    ):
+        rejected = attempt(account | changed)
+        assert rejected.returncode != 0 and 'load-shared' not in rejected.stdout, changed
+        assert 'rotated-fixture' not in rejected.stderr
+    password.chmod(0o644)
+    assert attempt(account).returncode != 0
+    password.chmod(0o600)
+    sentinel = root / 'sentinel'
+    password.rename(sentinel)
+    password.symlink_to(sentinel)
+    assert attempt(account).returncode != 0
+    password.unlink()
+    os.link(sentinel, password)
+    assert attempt(account).returncode != 0
+    password.unlink()
+    assert attempt(account).returncode != 0
+    assert attempt(account, 'stop').returncode == 0
+    assert sentinel.read_text() == 'rotated-fixture\n'
+
+print('IKEv2 separate EAP password, target binding, rotation and unsafe reference rejection passed')

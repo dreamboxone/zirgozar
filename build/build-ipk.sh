@@ -68,7 +68,9 @@ finalize() {
 	done
 	chown -R 0:0 "$idir"
 
-	size=$(du -sb "$idir" 2>/dev/null | cut -f1 || echo 0)
+	# Logical file size is stable across filesystems; directory allocation
+	# sizes reported by du vary with filesystem and staging order.
+	size=$(find "$idir" \( -type f -o -type l \) -printf '%s\n' | awk '{n+=$1} END {printf "%.0f\n", n}')
 
 	{
 		echo "Package: $name"

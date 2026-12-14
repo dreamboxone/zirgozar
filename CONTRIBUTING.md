@@ -9,7 +9,7 @@ Download supported releases from [Releases](https://github.com/dreamboxone/zirgo
 To propose a code change:
 
 1. Fork the repository, create a topic branch from master, and keep the change focused.
-2. Follow the surrounding POSIX shell, AWK, JavaScript, Python and Go conventions. Keep OpenWrt and BusyBox compatibility and preserve user settings during upgrades.
+2. Follow the [coding standards and development instructions](docs/development.md): POSIX shell and AWK, the selected ESLint and Ruff rules, and gofmt. Keep OpenWrt and BusyBox compatibility and preserve user settings during upgrades.
 3. Contributions adding major new functionality must add tests to the automated test suite. Add regression tests for bug fixes. Use synthetic data, not real VPN credentials.
 4. Open a pull request against master, describe the reason and impact, link related issues, and report tests run. Changes are eligible for merge only after relevant checks pass; review by others is welcome. Fix new ShellCheck warnings and review any retained warning touching your change; do not introduce blanket lint exclusions. See [warning policy](docs/security/verification.md#warning-policy).
 5. For security fixes, coordinate disclosure through the security reporting process.

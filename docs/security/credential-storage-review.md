@@ -16,4 +16,31 @@ Introduce separately stored credentials with restricted ownership and permission
 
 Test upgrade from existing releases, missing or malformed credential files, credential rotation without recompilation, backup and restore, rollback, concurrent service operations and accidental disclosure. Avoid printing secrets in CI; use synthetic fixtures. No automatic deletion of legacy credentials until migration has been verified and a recovery path exists.
 
-No runtime migration is introduced by this document. The crypto_credential_agility criterion remains unverified until the implementation and supported workflows satisfy the requirement.
+## Optional separate WireGuard server key
+
+The server supports an explicit local administrator-managed key file at `/etc/zirgozar/secrets/server-wireguard.key` when `zirgozar_server.global.key_source=file`. The directory must be owned by the service user with mode 0700 and the single-link regular file by the same user with mode 0600. The value is a canonical, nonzero 32-byte WireGuard key encoded in Base64, optionally followed by a newline. A missing, unsafe or malformed selected file prevents startup, without falling back to an inline value. The LuCI server page does not load the file or offer key generation in this mode. The server public key must match the private key.
+
+To switch an existing server, first make an encrypted recovery backup of its current key and settings. Using the local root shell and a private editor, create the secrets directory and write the existing key into the file with the permissions above; do not enter the key as a shell argument. Set the source with `uci set zirgozar_server.global.key_source=file` and commit. Check the server configuration with `/usr/libexec/zgz-server config >/dev/null` while the server is enabled. Restart and confirm a peer can connect before deleting the legacy inline option with `uci -q delete zirgozar_server.global.private_key; uci commit zirgozar_server`. If validation fails, restore the original settings before restarting. No automatic migration or rotation is performed.
+
+For rotation, stage a new matching key pair, replace the private file atomically with mode 0600, update the public key in UCI, distribute the new public key to the peers and restart the server. Coordinate the cutover through a separate management connection. No code rebuild is needed.
+
+## Optional separate IKEv2 EAP password
+
+A root administrator may provision a local reference for an EAP account, with an explicit server certificate identity. The reference is an identifier (1–64 letters, digits, underscore or hyphen), not a filesystem path. For example, a test reference named office uses these paths:
+
+    /etc/zirgozar/secrets/ikev2-office/identity.json
+    /etc/zirgozar/secrets/ikev2-office/password
+
+Create both directories with mode 0700 and the files with mode 0600, owned by root. The identity file contains only public binding data:
+
+    {"server":"vpn.example.com","port":500,"username":"example","remote_id":"vpn.example.com","ca":""}
+
+Use the actual server, port, user, explicit certificate identity and exact encoded CA field from the parsed configuration. An empty CA means the usual system roots; never use a wildcard identity for this mode. The password file contains only the password, with an optional final newline. Use a private local editor, not a command-line argument, shared link or environment variable. In LuCI select IKEv2, Username and local credential file, enter the reference and exact certificate identity, or use the equivalent public test link:
+
+    ikev2://example:@vpn.example.com?id=vpn.example.com&credential_ref=office
+
+The parser refuses mixed inline/file credentials, path traversal and wildcard identities. The IKEv2 helper checks the directory and file type, owner, modes, link count and size; it compares the local identity binding before reading the password, then supplies the password only to the existing strongSwan VICI connection setup. The administrator-controlled parent path must remain trusted. The existing certificate validation and cryptography consent policy still apply. The actual password is not embedded into the exported link or selected node record. For rotation replace the password atomically under mode 0600 and reconnect; no rebuild is needed. A missing, changed or invalid binding stops the connection. Inline EAP and PSK accounts remain supported unchanged.
+
+## Recovery and limitations
+
+Zirgozar configuration backup includes the public settings but deliberately does not include these separate secret files. Retain the key, password and binding in a separate encrypted recovery backup and restore them before enabling file mode on a replacement router. Old inline configurations and their backups remain supported; generated third-party core configuration may necessarily contain the selected key and is private. These are scoped opt-in improvements, not complete credential agility: WireGuard client profiles, IKEv2 PSK, other outbound node links and Amnezia metadata still require separate storage and migration work. No existing account is automatically converted or deleted.

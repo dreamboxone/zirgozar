@@ -18,6 +18,30 @@ valid_key() {
 		printf '%s\n' "$1" | LC_ALL=C grep -Eq '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
 }
 
+# File mode is an explicit local-administrator choice. Never accept an
+# arbitrary filename from imported configurations, or fall back to an old
+# inline key when the selected file is missing or unsafe.
+server_private_key() (
+	case "$(s_get global key_source)" in
+		''|inline) s_get global private_key ;;
+		file)
+			dir="$ZGZ_ETC/secrets"
+			key="$dir/server-wireguard.key"
+			owner="$(id -u)" || exit 1
+			[ ! -L "$dir" ] && [ -d "$dir" ] || exit 1
+			[ "$(stat -c '%u:%a' "$dir")" = "$owner:700" ] || exit 1
+			[ ! -L "$key" ] && [ -f "$key" ] || exit 1
+			[ "$(stat -c '%u:%a:%h' "$key")" = "$owner:600:1" ] || exit 1
+			size="$(wc -c < "$key")" || exit 1
+			case "$size" in 44|45) : ;; *) exit 1 ;; esac
+			value="$(cat "$key")" || exit 1
+			valid_key "$value" || exit 1
+			printf '%s\n' "$value"
+			;;
+		*) exit 1 ;;
+	esac
+)
+
 server_port() {
 	local port
 	port="$(s_get global port)"
@@ -65,7 +89,7 @@ config_singbox() {
 	address="$(s_get global address)"
 	address="${address:-10.7.0.1/24}"
 	valid_address "$address" "" || return 1
-	private="$(s_get global private_key)"
+	private="$(server_private_key)" || return 1
 	public="$(s_get global public_key)"
 	valid_key "$private" && valid_key "$public" || return 1
 	peers=""; seen_ips=" "; seen_keys=" $public "
@@ -158,7 +182,7 @@ config_is_current() {
 		if (!n) exit 1
 		if (key=="global.schema" && value=="\047wireguard\047") schema=1
 		if (key=="global" && value=="global") next
-		if (key ~ /^global\.(schema|enable|port|address|endpoint|accept_lan|loglevel|private_key|public_key)$/) next
+		if (key ~ /^global\.(schema|enable|port|address|endpoint|accept_lan|loglevel|key_source|private_key|public_key)$/) next
 		if (key ~ /^[A-Za-z0-9_]+$/ && value=="peer") { peers[key]=1; next }
 		split(key,parts,".")
 		if (parts[1] in peers && parts[2] ~ /^(name|enable|address|public_key)$/ &&

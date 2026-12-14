@@ -367,7 +367,9 @@ function parseLink(link) {
 		}
 		f.ikev2_psk = take('psk');
 		if (!f.ikev2_psk && !f.user) return null;
-		f.ikev2_auth = f.ikev2_psk ? 'psk' : 'eap';
+		f.ikev2_credential_ref = take('credential_ref');
+		if (f.ikev2_credential_ref && (f.ikev2_psk || f.password || !/^[A-Za-z0-9_-]{1,64}$/.test(f.ikev2_credential_ref))) return null;
+		f.ikev2_auth = f.ikev2_psk ? 'psk' : (f.ikev2_credential_ref ? 'file' : 'eap');
 		f.ikev2_id = take('id'); f.ikev2_local_id = take('local_id');
 		var ca = take('ca').replace(/ /g, '+');
 		f.ikev2_ca = ca ? (b64dec(ca) || '') : '';
@@ -626,14 +628,16 @@ function buildLink(f, name) {
 	}
 	if (p == 'ikev2') {
 		var psk = f.ikev2_auth == 'psk';
+		var fileAuth = f.ikev2_auth == 'file';
 		q.psk = psk ? f.ikev2_psk : '';
+		q.credential_ref = fileAuth ? f.ikev2_credential_ref : '';
 		q.id = f.ikev2_id;
 		q.local_id = psk ? f.ikev2_local_id : '';
 		/* URL-safe, so that a + in it is not read back as a space. */
 		q.ca = !psk && String(f.ikev2_ca || '').trim()
 			? b64enc(String(f.ikev2_ca).trim() + '\n').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
 		q.mtu = f.l2tp_mtu || '1400';
-		return 'ikev2://' + (psk ? '' : enc(f.user || '') + ':' + enc(f.password || '') + '@') +
+		return 'ikev2://' + (psk ? '' : enc(f.user || '') + ':' + enc(fileAuth ? '' : (f.password || '')) + '@') +
 			joinHostPort(f.address, f.port || PPP_PORT[p]) + '?' + buildQuery(q) + frag;
 	}
 	if (p == 'socks' || p == 'http') {
@@ -1545,16 +1549,28 @@ return view.extend({
 			   certificate, or a shared key alone. Carried by zgz-ikev2. */
 			o = field(form.ListValue, 'ikev2_auth', _('Authentication method'));
 			o.value('eap', _('Username and password'));
+			o.value('file', _('Username and local credential file'));
 			o.value('psk', _('Shared key (PSK)'));
 			o.widget = 'select';
 			o.default = 'eap';
-			o.cfgvalue = function() { return f.ikev2_auth == 'psk' ? 'psk' : 'eap'; };
+			o.cfgvalue = function() { return f.ikev2_auth == 'psk' ? 'psk' : (f.ikev2_auth == 'file' ? 'file' : 'eap'); };
 			o.depends('_proto', 'ikev2');
+			o = field(form.Value, 'ikev2_credential_ref', _('Local credential reference'),
+				_('Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.'));
+			o.rmempty = false;
+			o.validate = function(section_id, value) {
+				return /^[A-Za-z0-9_-]{1,64}$/.test(value) ? true : _('Enter a valid local credential reference.');
+			};
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
 			o = field(form.Value, 'ikev2_psk', _('Shared key (PSK)'));
 			o.password = true; o.rmempty = false;
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'psk' });
 			o = field(form.Value, 'ikev2_id', _('Server identity'),
 				_('Optional. With an IP address, leave empty to accept the identity from the verified server certificate. Enter the provider’s identity to require an exact match. With a domain address, the domain is used by default.'));
+			o.validate = function(section_id, value) {
+				return this.section.formvalue(section_id, '_ikev2_auth') != 'file' ||
+					/^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/.test(value || '') ? true : _('Enter an exact server certificate identity.');
+			};
 			o.depends('_proto', 'ikev2');
 			o = field(form.Value, 'ikev2_local_id', _('Local identity'),
 				_('Optional. Only when the provider gives one for this router.'));
@@ -1568,6 +1584,7 @@ return view.extend({
 				return !value || /^\s*-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----\s*$/.test(value) ? true : _('Paste the whole certificate, from BEGIN CERTIFICATE to END CERTIFICATE.');
 			};
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'eap' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
 			o = s.option(form.DummyValue, '_ikev2_help', _('IKEv2 tests'));
 			o.depends('_proto', 'ikev2');
 			o.cfgvalue = function() { return _('IKEv2 uses UDP ports 500 and 4500, and strongSwan on the router. The server certificate is checked. Ping measures the server address. TCPing measures a TCP connection through the tunnel to the test URL; URL Test measures the full request.'); };
@@ -1729,6 +1746,7 @@ return view.extend({
 			};
 			[ 'socks', 'http', 'l2tp', 'pptp', 'sstp', 'naive', 'openconnect', 'ssh', 'mieru', 'shadowquic' ].forEach(function(p) { o.depends('_proto', p); });
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'eap' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
 
 			o = field(form.Value, 'password', _('Password'));
 			o.password = true;

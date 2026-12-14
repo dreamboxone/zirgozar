@@ -185,6 +185,55 @@ elif action == "set":
     assert endpoint["peers"] == [{"public_key": client["PublicKey"], "allowed_ips": ["10.7.0.2/32"]}]
     assert wireguard["route"]["rules"][-1]["action"] == "reject"
     assert run(config, "ports").stdout.strip() == "51939"
+
+    # Explicit file mode separates the router key from ordinary UCI settings.
+    file_config = {k: v for k, v in config.items() if k != "global.private_key"}
+    file_config["global.key_source"] = "file"
+    secrets = directory / "secrets"
+    secrets.mkdir(mode=0o700)
+    secrets.chmod(0o700)
+    keyfile = secrets / "server-wireguard.key"
+
+    def write_key(value):
+        keyfile.write_text(value + "\n")
+        keyfile.chmod(0o600)
+
+    # A missing selected file must not fall back to an old inline secret.
+    assert run(file_config | {"global.private_key": server["PrivateKey"]}, "config").returncode != 0
+    write_key(server["PrivateKey"])
+    result = run(file_config, "config")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["endpoints"][0]["private_key"] == server["PrivateKey"]
+    assert run(file_config, "check-backup", work).returncode == 0
+    assert server["PrivateKey"] not in data.read_text()
+
+    rotated = generated_pair() if CORE else {"PrivateKey": key(21), "PublicKey": key(22)}
+    write_key(rotated["PrivateKey"])
+    result = run(file_config | {"global.public_key": rotated["PublicKey"]}, "config")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["endpoints"][0]["private_key"] == rotated["PrivateKey"]
+    keyfile.chmod(0o644)
+    assert run(file_config, "config").returncode != 0
+    keyfile.chmod(0o600)
+    secrets.chmod(0o755)
+    assert run(file_config, "config").returncode != 0
+    secrets.chmod(0o700)
+    write_key("invalid")
+    assert run(file_config, "config").returncode != 0
+    write_key(server["PrivateKey"])
+    target = directory / "unrelated-key"
+    keyfile.rename(target)
+    keyfile.symlink_to(target)
+    assert run(file_config, "config").returncode != 0
+    keyfile.unlink()
+    os.link(target, keyfile)
+    assert run(file_config, "config").returncode != 0
+    keyfile.unlink()
+    assert target.read_text().strip() == server["PrivateKey"]
+    target.unlink()
+    secrets.rmdir()
+    assert run(config | {"global.key_source": "unknown"}, "config").returncode != 0
+    print("Separate WireGuard key file, replacement and fail-closed validation passed")
     assert run(config, "check-backup", work).returncode == 0
     assert run(config | legacy, "check-backup", work).returncode != 0
     assert run(config | {"client.password": "obsolete-password"}, "check-backup", work).returncode != 0

@@ -916,9 +916,8 @@ jobs:
           sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
           /usr/bin/python3 build/generate-sbom.py "$smoke" --smoke-arch x86_64 --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
 
-      - name: Compare independent signed APK builds
-        if: matrix.name == 'x86_64'
-        run: sudo -E sh test/test-repeatable-apk.sh "$APK_BIN"
+      - name: Compare independent signed APK and IPK builds
+        run: sudo -E sh test/test-repeatable-packages.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

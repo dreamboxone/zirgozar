@@ -28,7 +28,7 @@ jobs:
           cache: false
       - name: Install coverage test tools
         if: ${{ !inputs.skip_runtime }}
-        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static
+        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static python3-coverage
       - name: Measure Go statement coverage
         if: ${{ !inputs.skip_runtime }}
         shell: bash
@@ -42,12 +42,27 @@ jobs:
           printf '## Amnezia Go statement coverage\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt" >> "$GITHUB_STEP_SUMMARY"
           printf '```\n' >> "$GITHUB_STEP_SUMMARY"
-      - name: Compare independent Go helper builds
+      - name: Check caller-controlled Go debug flags
         if: ${{ !inputs.skip_runtime }}
-        run: sh test/test-repeatable-amnezia.sh
-      - name: Compare independent normalized IPK builds
+        run: |
+          set -eu
+          GOFLAGS=-trimpath sh build/build-amnezia.sh x86_64
+          go tool nm prebuilt/x86_64/zgz-amnezia > "$RUNNER_TEMP/zirgozar-coverage/amnezia-symbols.txt"
+          grep -q ' T main.main$' "$RUNNER_TEMP/zirgozar-coverage/amnezia-symbols.txt"
+          ZGZ_GO_LDFLAGS='' sh build/build-amnezia.sh x86_64
+          go tool nm prebuilt/x86_64/zgz-amnezia > "$RUNNER_TEMP/zirgozar-coverage/amnezia-explicit-debug.txt"
+          grep -q ' T main.main$' "$RUNNER_TEMP/zirgozar-coverage/amnezia-explicit-debug.txt"
+      - name: Measure scoped Python build-tool coverage
         if: ${{ !inputs.skip_runtime }}
-        run: sudo -E sh test/test-repeatable-ipk.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          export COVERAGE_FILE="$RUNNER_TEMP/zirgozar-coverage/python.data"
+          for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py test/test-package-feed-index.py; do
+            /usr/bin/python3 -m coverage run --append --source=build --branch "$test"
+          done
+          /usr/bin/python3 -m coverage report -m | tee "$RUNNER_TEMP/zirgozar-coverage/python.txt"
+          /usr/bin/python3 -m coverage json -o "$RUNNER_TEMP/zirgozar-coverage/python.json"
       - name: Measure AWK parser function coverage
         if: ${{ !inputs.skip_runtime }}
         run: python3 test/coverage-parser.py "$RUNNER_TEMP/zirgozar-coverage"
@@ -57,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/zirgozar-v8"
-          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js; do
+          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js; do
             NODE_V8_COVERAGE="$RUNNER_TEMP/zirgozar-v8" node --require ./test/coverage-luci.cjs "$test"
           done
           python3 test/coverage-luci.py "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-coverage"

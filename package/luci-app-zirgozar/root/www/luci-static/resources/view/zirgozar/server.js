@@ -98,28 +98,36 @@ return view.extend({
 		o = s.option(form.Flag, 'accept_lan', _('Allow access to private networks'));
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'private_key', _('Private Key'));
-		o.password = true;
-		o.validate = keyValid;
+		var fileKey = uci.get(CONF, 'global', 'key_source') === 'file';
+		if (fileKey) {
+			o = s.option(form.DummyValue, '_key_file', _('Private Key'));
+			o.cfgvalue = function() { return _('Stored in a separate administrator-managed file: /etc/zirgozar/secrets/server-wireguard.key'); };
+		} else {
+			o = s.option(form.Value, 'private_key', _('Private Key'));
+			o.password = true;
+			o.validate = keyValid;
+		}
 
 		o = s.option(form.Value, 'public_key', _('Public Key'));
 		o.validate = keyValid;
 
-		o = s.option(form.Button, '_generate', _('Router key'));
-		o.inputtitle = _('Generate');
-		o.inputstyle = 'apply';
-		o.onclick = function(e, section) {
-			var button = e.currentTarget;
-			return callAction('server_keys', 'wg').then(function(result) {
-				if (!result || !result.ok) {
-					pui.note(button, _('Install sing-box to run the WireGuard server.'), 'error');
-					return;
-				}
-				s.getUIElement(section, 'private_key').setValue(result.private);
-				s.getUIElement(section, 'public_key').setValue(result.public);
-				pui.note(button, _('A new key pair. Save & Apply to use it.'), 'ok');
-			});
-		};
+		if (!fileKey) {
+			o = s.option(form.Button, '_generate', _('Router key'));
+			o.inputtitle = _('Generate');
+			o.inputstyle = 'apply';
+			o.onclick = function(e, section) {
+				var button = e.currentTarget;
+				return callAction('server_keys', 'wg').then(function(result) {
+					if (!result || !result.ok) {
+						pui.note(button, _('Install sing-box to run the WireGuard server.'), 'error');
+						return;
+					}
+					s.getUIElement(section, 'private_key').setValue(result.private);
+					s.getUIElement(section, 'public_key').setValue(result.public);
+					pui.note(button, _('A new key pair. Save & Apply to use it.'), 'ok');
+				});
+			};
+		}
 
 		var peers = m.section(form.GridSection, 'peer', _('Users Manager'),
 			_('Generate the key pair on the client and enter only its public key here.'));
@@ -147,6 +155,7 @@ return view.extend({
 			return E('button', {
 				'class': 'btn cbi-button',
 				'type': 'button',
+				'aria-label': _('Client configuration') + ': ' + (uci.get(CONF, section, 'name') || uci.get(CONF, section, 'address') || section),
 				'click': function() {
 					ui.showModal(_('Client configuration'), [
 						E('p', _('Replace the private key placeholder on the client. Keep that key on the client.')),

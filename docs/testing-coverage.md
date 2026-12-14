@@ -6,7 +6,8 @@ The [Test coverage workflow](../../actions/workflows/coverage.yml) measures sepa
 | --- | --- | --- |
 | Amnezia Go importer | Statement coverage | Go's native race-enabled coverage profile; per-function text and HTML reports |
 | AWK configuration parser | User-defined functions entered at least once | GNU awk profiles of the real parser under the configuration and deterministic fuzz suites; denominator includes all declared parser functions |
-| LuCI JavaScript | V8-observed function records | Exact full-source evaluations through the existing Node test harness, with uncovered observed functions and unmeasured modules listed |
+| LuCI JavaScript | V8-observed function records | Expanded full-source evaluation across existing Node harnesses including server view, with uncovered observed functions and unmeasured modules listed |
+| Python build tools | Statement and branch coverage | coverage.py over the build directory using SBOM, CI scope, warning-policy and package-feed-index tests; other modules remain in the denominator |
 | Shell, ucode, firewall and routing integration | Behavioral checks | Existing release and security workflows; no numerical source coverage is claimed |
 
 The metrics have different denominators and must not be averaged into a single project percentage. Go statement coverage is not branch coverage. Parser function entry does not prove that every branch was exercised. The parser coverage run has no external cores; the ordinary release workflow retains its actual core checks. LuCI tests that evaluate extracted source fragments cannot be attributed reliably by this collector; even for full-source evaluations V8 may omit nested functions that were never compiled or reached. Browser rendering and actual OpenWrt hardware paths remain distinct.
@@ -39,3 +40,5 @@ python3 test/coverage-luci.py "$out/v8" "$out"
 ```
 
 گزارش Go درصد پوشش دستورها را نشان می‌دهد. گزارش AWK تعداد تابع‌های اجراشده و گزارش LuCI تابع‌های مشاهده‌شده در ارزیابی کامل فایل‌ها را مشخص می‌کند. این اعداد قابل جمع یا میانگین‌گیری به عنوان پوشش کل زیرگذر نیستند. آزمون‌های واقعی هسته‌ها و روتر جداگانه بررسی می‌شوند.
+
+The integrated revision adds a separate Python coverage artifact and expands the LuCI harness list. These new metrics are pending CI; none changes the whole-project coverage claim. Shell and ucode behavioral checks do not constitute statement coverage.

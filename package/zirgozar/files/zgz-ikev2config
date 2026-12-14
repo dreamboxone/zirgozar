@@ -12,7 +12,7 @@
 // Only this connection and its own secrets are loaded and unloaded, by name:
 // swanctl --load-all would also unload whatever else strongSwan is running.
 
-import { readfile, glob } from 'fs';
+import { readfile, glob, lstat } from 'fs';
 import * as socket from 'socket';
 
 let mode = ARGV[0], file = ARGV[1], dev = ARGV[2];
@@ -27,6 +27,54 @@ let name = 'zirgozar-' + dev;
 let member = match(dev, /^zgzb([1-9][0-9]{0,3})$/);
 if (member && int(member[1]) > 1000) fail('Invalid IKEv2 device.');
 let ifid = member ? '' + (20000 + int(member[1])) : (dev == 'zgzikev2t' ? '19017' : '19016');
+// File references are local administrator opt-ins, not filenames supplied
+// by subscriptions. Bind the reference to the complete authentication
+// target before reading a password. Require explicit server certificate
+// identity, never the existing permissive numeric-address identity mode.
+function private_ikev2_file(path, limit) {
+	let info = lstat(path);
+	if (!info || info.type != 'file' || info.uid != 0 || info.mode != 384 ||
+	    info.nlink != 1 || info.size < 1 || info.size > limit)
+		fail('IKEv2 local credential file is missing or unsafe.');
+	let data = readfile(path, limit + 1);
+	if (type(data) != 'string' || length(data) > limit)
+		fail('IKEv2 local credential file is unreadable.');
+	return data;
+}
+function private_ikev2_directory(path) {
+	let info = lstat(path);
+	if (!info || info.type != 'directory' || info.uid != 0 || info.mode != 448)
+		fail('IKEv2 local credential directory is missing or unsafe.');
+}
+function resolve_eap_password() {
+	let ref = node.credential_ref;
+	if (type(ref) != 'string' || !match(ref, /^[A-Za-z0-9_-]{1,64}$/) ||
+	    node.password || node.psk || node.local_id || !node.username ||
+	    !match(node.remote_id ?? '', /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/))
+		fail('Invalid IKEv2 local credential reference or server identity.');
+	let root = '/etc/zirgozar/secrets';
+	let dir = root + '/ikev2-' + ref;
+	private_ikev2_directory(root);
+	private_ikev2_directory(dir);
+	let binding;
+	try {
+		binding = json(private_ikev2_file(dir + '/identity.json', 262144));
+	} catch (e) {
+		fail('Invalid IKEv2 local credential identity binding.');
+	}
+	if (type(binding) != 'object' ||
+	    binding.server !== node.server || binding.port !== node.port ||
+	    binding.username !== node.username || binding.remote_id !== node.remote_id ||
+	    (binding.ca ?? '') !== (node.ca ?? ''))
+		fail('IKEv2 local credential does not match the configured server identity.');
+	let password = private_ikev2_file(dir + '/password', 256);
+	if (substr(password, -1) == '\n') password = substr(password, 0, length(password) - 1);
+	if (!password || !plain(password))
+		fail('Invalid IKEv2 local credential value.');
+	node.password = password;
+}
+if (mode != 'stop' && node.credential_ref != null) resolve_eap_password();
+
 let psk = node.psk ?? '';
 if (mode != 'stop' && (node.type != 'ikev2' || !match(node.server ?? '', /^[A-Za-z0-9_.-]+$/) ||
 	int(node.port) < 1 || int(node.port) > 65535 || int(node.mtu) < 576 || int(node.mtu) > 1460 ||

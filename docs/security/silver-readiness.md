@@ -1,30 +1,67 @@
-# OpenSSF Silver readiness
+# OpenSSF Silver readiness: criterion-by-criterion evidence
 
-This checklist tracks remaining evidence against the [official Silver criteria](https://www.bestpractices.dev/en/criteria/1). It does not replace the assessment form or assert a badge score. Review each criterion against the current default branch and actual operational evidence.
+Assessment reference: [official Silver criteria](https://www.bestpractices.dev/en/criteria/1). This table is an engineering checklist for the integrated PR, not the official form or a new score. The source definitions distinguish MUST, SHOULD and SUGGESTED. Passing-level and Gold-level entries must not be mistaken for additional Silver criteria. A candidate means evidence exists or is proposed, not that the assessor has marked it Met. Review the current default branch and published artifacts before updating the assessment.
 
-| Criterion IDs | Evidence / next action |
+| Silver criterion | Evidence and remaining work |
 | --- | --- |
-| governance, roles_responsibilities, code_of_conduct | Review and adopt [governance](../../GOVERNANCE.md) and [code of conduct](../../CODE_OF_CONDUCT.md). |
-| documentation_roadmap | Adopt and maintain the [roadmap](../../ROADMAP.md). |
-| access_continuity, bus_factor | Designate a consenting successor and rehearse recovery and release within one week; not established by documentation alone. |
-| documentation_architecture, documentation_security, assurance_case | Review the threat model, architecture and assurance case in this integration and verify their implementation claims. |
-| external_dependencies, dependency_monitoring, updateable_reused_components | Review release SBOM output after publication; inventory runtime downloads and vendored components, monitor known vulnerabilities and record dispositions. |
-| test_statement_coverage80 | [Existing coverage evidence](../testing-coverage.md) uses different metrics. Go statement coverage reached 83.5% in PR #83 before integration; neither AWK function entry nor JavaScript function metrics establish statement coverage. Obtain current scoped reports and expand real tests without manipulating denominators. |
-| regression_tests_added50 | Audit bug fixes in the previous six months against regression tests and record the numerator and denominator. |
-| build_repeatable | The scoped x86_64/ARM helper, IPK and signed APK comparisons passed in PR #83. Repeat on the integrated revision and evaluate remaining release inputs and architectures. Do not claim reproducibility from source checksums alone. |
-| build_standard_variables, build_preserve_debug, installation_standard_variables, build_non_recursive | Review actual builders and package installation semantics; test applicable variables, dependency ordering and debug flags. |
-| installation_development_quick, coding_standards, coding_standards_enforced, warnings_strict | Verify onboarding commands and language-specific style enforcement; review retained warning inventory and document practical limitations. |
-| crypto_credential_agility | Account/cache/backup permissions are hardened; main UCI and imported links still contain credentials. Separate secret storage and demonstrate rotation without recompilation before claiming compliance. |
-| crypto_weaknesses, crypto_used_network, crypto_certificate_verification, crypto_verification_private, crypto_tls12, crypto_algorithm_agility | Review actual default and optional policies against [cryptography documentation](cryptography.md), transport negotiation and regression evidence. Do not assume compatibility consent resolves every criterion. |
-| input_validation, implement_secure_design, hardening, static_analysis_common_vulnerabilities, dynamic_analysis_unsafe | Review actual source and runtime behavior; automated security checks and assurance documents support but do not by themselves establish full compliance. |
-| signed_releases, version_tags_signed | Verify published artifact signatures and provenance, private key custody and tag signature status independently. |
-| dco | Assess whether the project should adopt a legal contribution attestation; do not add sign-offs to historical commits without contributor authorization. |
-| vulnerability_report_credit, vulnerability_response_process | Review resolved reports from the past year, credit reporters unless anonymity was requested, and verify response records against the security policy. |
-| accessibility_best_practices, internationalization | Review accessible interaction, language switching and right-to-left rendering with actual tests. |
-| remaining documentation, reporting and integration criteria | Verify current README, issue tracker, installation and upgrade guides, achievement links, automated test policy and project-site authentication applicability. |
+| achieve_passing | Previously recorded Passing badge at 100%; verify live badge before submission. |
+| contribution_requirements | CONTRIBUTING and development standards; candidate after adoption. |
+| dco | Legal attestation requires real contributor authorization; no retroactive sign-off fabricated. |
+| governance | GOVERNANCE.md; maintainer must adopt. |
+| code_of_conduct | CODE_OF_CONDUCT.md; maintainer must adopt. |
+| roles_responsibilities | GOVERNANCE.md identifies roles; verify actual assignments. |
+| access_continuity | Outstanding: recovery arrangements with an authorized successor or equivalent documented legal/technical plan. |
+| bus_factor | Outstanding: actual independent capability, not a document alone. |
+| documentation_roadmap | ROADMAP.md; confirm one-year commitments. |
+| documentation_architecture | architecture.md; review against implementation. |
+| documentation_security | threat-model.md, cryptography.md, SECURITY.md; verify requirements and limits. |
+| documentation_quick_start | README first-connection instructions; rehearse fresh install. |
+| documentation_current | Verify current release behavior and track known documentation defects. |
+| documentation_achievements | Verify front-page links and timing of actual awards. |
+| accessibility_best_practices | Server status semantics and UI regression; actual keyboard, assistive technology and RTL assessment outstanding. |
+| internationalization | English/Persian i18n dictionaries and tests; verify remaining strings and localization. |
+| sites_password_security | Determine whether any project-operated site stores external-user passwords; do not assume N/A from application password handling. |
+| maintenance_or_update | Upgrade and backup regression suites; verify supported upgrade paths and published instructions. |
+| report_tracker | GitHub Issues; verify enabled public reporting. |
+| vulnerability_report_credit | Review actual resolved reports from preceding 12 months; N/A only if none qualify. |
+| vulnerability_response_process | SECURITY.md; verify documented procedure is current. |
+| coding_standards | CONTRIBUTING and development guide; candidate after adoption. |
+| coding_standards_enforced | ShellCheck, ESLint, Ruff and proposed gofmt gate; AWK style enforcement and retained findings need review. |
+| build_standard_variables | Go builder respects caller GOFLAGS and explicit linker override; C/C++ flags do not apply to CGO-disabled helper. Review supplemental builds. |
+| build_preserve_debug | Proposed symbol regression for caller flags; verify actual packages when debug flags requested. |
+| build_non_recursive | Review actual cross-dependencies and supplemental builders. |
+| build_repeatable | Earlier x86_64/ARM tests passed. Integrated matrix comparison with authenticated public data and disposable key is proposed; cross-host, toolchain and supplemental inputs remain open. |
+| installation_common | apk and opkg installation/uninstallation; package migration evidence. |
+| installation_standard_variables | SDK install staging and package-manager roots; verify conventions. |
+| installation_development_quick | Development guide and smoke commands; complete clean environment rehearsal outstanding. |
+| external_dependencies | SBOM generation and actual package smoke; published release inventory and optional downloaded core transitive dependencies still need review. |
+| dependency_monitoring | Dependabot, Trivy and existing security scans; audit coverage of runtime/downloaded/vendored components and vulnerability dispositions. |
+| updateable_reused_components | Core updater and build inputs; review vendored component update paths. |
+| interfaces_current | Review obsolete API inventory; preserve necessary interoperability with justification. |
+| automated_integration_testing | Existing CI scope and exact-tree reuse gate; verify current runs. |
+| regression_tests_added50 | Audit bug fixes in the last six months with a numerator/denominator and tests linked. |
+| test_statement_coverage80 | Go reached 83.5% in an earlier PR; scoped Python and wider LuCI instrumentation proposed. Project-wide statement coverage not established. |
+| test_policy_mandated | CONTRIBUTING requires tests for major functionality. |
+| tests_documented_added | CONTRIBUTING change instructions require accompanying tests. |
+| warnings_strict | No-new-warning policy; historical warnings remain inventoried and must be reviewed, not declared safe. |
+| implement_secure_design | Threat model, assurance case and actual controls; verify all relevant boundaries. |
+| crypto_weaknesses | Silver concerns default behavior; Review default and explicit compatibility options do not by themselves prove compliance. Audit default negotiation, EAP-MSCHAPv2 and provider-controlled Amnezia envelope; do not silently remove interoperability. |
+| crypto_algorithm_agility | Multiple protocols and upstream algorithms are available; review actual ability to switch algorithms safely. |
+| crypto_credential_agility | Proposed separate WireGuard server key and IKEv2 EAP password paths, with local-only binding and rotation tests. Other outbound credentials, Amnezia and PSK profiles remain open; no project-wide Met claim. |
+| crypto_used_network | Review default network transports and explicitly enabled legacy routes. |
+| crypto_tls12 | Review actual TLS support and upstream engines, not transport names alone. |
+| crypto_certificate_verification | Audit all default TLS verification paths including third-party engines and redirects. |
+| crypto_verification_private | Verify authentication headers are sent only after certificate verification, including fallback paths. |
+| signed_releases | Published native APK signing and signed provenance verification; confirm private key custody and all intended artifacts. |
+| version_tags_signed | Suggested; inspect actual signature status of important tags. |
+| input_validation | Parser and credential-reference regression tests; review remaining untrusted input paths. |
+| hardening | Private storage, fail-closed checks, runtime mitigations; review applicable hardening options. |
+| assurance_case | assurance-case.md, threat-model.md and architecture.md; review actual evidence. |
+| static_analysis_common_vulnerabilities | CodeQL, ShellCheck, go vet and language checks; verify current reports. |
+| dynamic_analysis_unsafe | Determine applicability to project-produced memory-unsafe code versus third-party binaries; document rather than assume N/A. |
 
-No score or status should be changed solely because this checklist exists. Record the evidence URL, exact revision and test outcome for each criterion; mark unmet or unknown where evidence is incomplete.
+## Validation and decisions
 
-## Integrated validation
+PR #86 integrates the tested PRs #81–#85; integrated run #1025 passed before the additional changes. The next revision requires its own CI result. Maintain one review path and retain branch protection. The public assessment must not be updated solely because candidate documentation exists. Do not claim a criterion without evidence at the reviewed revision, deployed settings or actual project process. No new release or version bump is implied.
 
-This change integrates the separately tested work from PRs #81–#85 without changing the release number. Individual CI successes are not proof that the combined revision passes. Validate the integrated revision through the existing release workflow; verify all package, security, migration, coverage and SBOM steps before merging. Existing review requirements remain in force. The official Silver assessment remains separate; access continuity and legal attestations require genuine maintainer decisions, and the credential-separation, cryptographic-default and project-wide coverage requirements cannot be claimed solely from this integration.
+See [credential review](credential-storage-review.md), [repeatable builds](repeatable-builds.md), [testing coverage](../testing-coverage.md), and [development guide](../development.md).
