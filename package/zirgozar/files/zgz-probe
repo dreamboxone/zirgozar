@@ -632,10 +632,9 @@ cmd_use() {
 	select_row "$_row" "$(tcp_ms "$(printf '%s' "$_row" | cut -f4)" "$(printf '%s' "$_row" | cut -f5)")" "$1"
 }
 
-select_row() {
+select_row() (
 	_row="$1"
 	_ms="${2:-0}"
-	local _selected_section _tmp _local_credential
 	_local_credential=0
 	_selected_section="${3:-}"
 	case "$_selected_section" in ''|*[!A-Za-z0-9_]*) _selected_section='' ;; esac
@@ -733,7 +732,7 @@ select_row() {
 		rm -f "$ZGZ_LOCAL_WG_MARK" || return 1
 	fi
 	return 0
-}
+)
 
 # Take the next server down the ranked list. This is what healing does when
 # the server we picked has stopped working: the measurement is minutes old
