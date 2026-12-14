@@ -310,7 +310,8 @@ DEFAULT_CONFIG=/usr/share/zirgozar/zirgozar.config
 # A temporary file beside the destination keeps rename on the same filesystem.
 private_config_replace() (
 	umask 077
-	local src="$1" dst="$2" tmp
+	src="$1"
+	dst="$2"
 	[ -f "$src" ] && [ ! -L "$src" ] || exit 1
 	tmp="$(mktemp "${dst}.new.XXXXXX")" || exit 1
 	trap 'rm -f "$tmp"' EXIT

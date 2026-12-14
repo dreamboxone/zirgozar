@@ -52,23 +52,23 @@ SUB_UA_DEFAULT="v2rayN/9.99"
 # Protect old cache directories as well as newly created files. Their parents
 # are administrator-controlled; never follow a linked cache directory.
 umask 077
-private_cache_directory() {
-	local dir="$1" mode
-	[ ! -L "$dir" ] || return 1
-	[ -e "$dir" ] || return 0
-	[ -d "$dir" ] || return 1
-	mode="$(stat -c '%a' "$dir")" || return 1
+private_cache_directory() (
+	dir="$1"
+	[ ! -L "$dir" ] || exit 1
+	[ -e "$dir" ] || exit 0
+	[ -d "$dir" ] || exit 1
+	mode="$(stat -c '%a' "$dir")" || exit 1
 	[ "$mode" = 700 ] || chmod 0700 "$dir"
-}
-private_cache_file() {
-	local file="$1" mode
-	[ ! -L "$file" ] || return 1
-	[ -e "$file" ] || return 0
-	[ -f "$file" ] || return 1
-	[ "$(stat -c '%h' "$file")" = 1 ] || return 1
-	mode="$(stat -c '%a' "$file")" || return 1
+)
+private_cache_file() (
+	file="$1"
+	[ ! -L "$file" ] || exit 1
+	[ -e "$file" ] || exit 0
+	[ -f "$file" ] || exit 1
+	[ "$(stat -c '%h' "$file")" = 1 ] || exit 1
+	mode="$(stat -c '%a' "$file")" || exit 1
 	[ "$mode" = 600 ] || chmod 0600 "$file"
-}
+)
 for cache_dir in "$SUBS_DIR" "$SUBS_KEEP" "$ZGZ_ETC/profile-edits"; do
 	private_cache_directory "$cache_dir" || { echo 'Unsafe node cache directory.' >&2; exit 1; }
 done
