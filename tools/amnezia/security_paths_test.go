@@ -193,7 +193,7 @@ func TestCBCParameterRejection(t *testing.T) {
 
 func TestProviderErrorDoesNotReturnProfile(t *testing.T) {
 	for _, tc := range []struct {
-		result object
+		result  object
 		message string
 	}{
 		{object{"http_status": 403}, "status 403"},

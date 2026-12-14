@@ -12,7 +12,7 @@ async function check(fileMode) {
         client: { address: '10.7.0.2', name: 'Test client' }
     };
     const uci = {
-        get: (_pkg, section, key) => values[section]?.[key],
+        get: (pkg, section, key) => pkg === 'zirgozar_server' ? values[section]?.[key] : undefined,
         load: () => Promise.resolve()
     };
     const rpc = { declare: () => () => Promise.resolve({}) };
@@ -20,7 +20,7 @@ async function check(fileMode) {
     const form = {
         Map: class {
             section() {
-                return { option: (_type, key) => fields[key] = {} };
+                return { option: (...args) => fields[args[1]] = {} };
             }
             render() {
                 return Promise.resolve({ querySelector: () => ({}) });
@@ -53,6 +53,7 @@ async function check(fileMode) {
     const button = fields._client.textvalue('client');
     assert.equal(button.tag, 'button');
     assert.equal(button.attrs.type, 'button');
+    assert.equal(button.attrs['aria-label'], 'Client configuration: Test client');
 }
 check(false).then(() => check(true)).then(() => {
     console.log('WireGuard server UI: private file mode, legacy key editing and accessible status passed');

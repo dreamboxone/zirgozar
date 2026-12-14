@@ -1558,8 +1558,8 @@ return view.extend({
 			o = field(form.Value, 'ikev2_credential_ref', _('Local credential reference'),
 				_('Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.'));
 			o.rmempty = false;
-			o.validate = function(section_id, value) {
-				return /^[A-Za-z0-9_-]{1,64}$/.test(value) ? true : _('Enter a valid local credential reference.');
+			o.validate = function(...args) {
+				return /^[A-Za-z0-9_-]{1,64}$/.test(args[1]) ? true : _('Enter a valid local credential reference.');
 			};
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
 			o = field(form.Value, 'ikev2_psk', _('Shared key (PSK)'));
