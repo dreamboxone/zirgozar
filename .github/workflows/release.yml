@@ -6,9 +6,9 @@
 # them.
 #
 # Run CI once per pull request update, master push or explicit dispatch.
-# Publish packages only on the existing trusted release triggers:
+# To publish packages, push the tag matching VERSION and RELEASE in build/packages.inc.sh:
 #
-#     git tag v1.0.0 && git push origin v1.0.0
+#     git tag v1.0.0-r1 && git push origin v1.0.0-r1
 
 name: Build and release packages
 
@@ -24,9 +24,10 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # A release must never be cancelled by an ordinary master push.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))) && github.run_id || 'ci' }}
-  cancel-in-progress: true
+  # Serialize runs for each tag and cancel superseded branch CI.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 
 env:
   OPENWRT_RELEASE: '25.12.5'
@@ -57,7 +58,7 @@ jobs:
         id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))) }}
+          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
           GH_TOKEN: ${{ github.token }}
@@ -143,11 +144,16 @@ jobs:
           printf 'Exact merged tree already passed PR run %s.\n' "$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check Persian and English release notes
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))) }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && startsWith(github.ref, 'refs/tags/v') }}
         run: |
           version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
           revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
-          sh build/release-notes.sh "v${version}-r${revision}" >/dev/null
+          expected="v${version}-r${revision}"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::Release tag must be $expected"
+            exit 1
+          fi
+          sh build/release-notes.sh "$expected" >/dev/null
 
       - name: Set up Go for the Amnezia importer
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
@@ -760,7 +766,7 @@ jobs:
       - name: Build and sign APK packages for ${{ matrix.openwrt_arch }}
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
-          RELEASE_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release ')) }}
+          RELEASE_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
           ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
         run: |
           set -euo pipefail
@@ -910,11 +916,12 @@ jobs:
       id-token: write
       attestations: write
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release '))
+    if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Require full release scope
@@ -999,24 +1006,16 @@ jobs:
           done
           cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
 
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare release notes
         run: |
-          set -euo pipefail
-          version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
-          revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
-          expected="v${version}-r${revision}"
-          case "$GITHUB_REF" in
-            refs/tags/v*) tag="$GITHUB_REF_NAME" ;;
-            refs/heads/master) tag="$expected" ;;
-            *) exit 1 ;;
-          esac
-          test "$tag" = "$expected"
+          printf '\n/artifacts/\n/release/\n' >> .git/info/exclude
+          sh build/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/zirgozar-release-notes.md"
 
-          sh build/release-notes.sh "$tag" > notes.md
-
-          gh release create "$tag" release/* \
-            --target "$GITHUB_SHA" \
-            --title "$tag" \
-            --notes-file notes.md
+      - name: Publish the release
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean --config .github/goreleaser.yml --release-notes "${{ runner.temp }}/zirgozar-release-notes.md"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
