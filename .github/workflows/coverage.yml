@@ -42,6 +42,9 @@ jobs:
           printf '## Amnezia Go statement coverage\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt" >> "$GITHUB_STEP_SUMMARY"
           printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare independent Go helper builds
+        if: ${{ !inputs.skip_runtime }}
+        run: sh test/test-repeatable-amnezia.sh
       - name: Measure AWK parser function coverage
         if: ${{ !inputs.skip_runtime }}
         run: python3 test/coverage-parser.py "$RUNNER_TEMP/zirgozar-coverage"

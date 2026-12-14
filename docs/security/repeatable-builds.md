@@ -1,0 +1,22 @@
+# Repeatable build evidence
+
+The [repeatability test](../../test/test-repeatable-amnezia.sh) copies the same Go importer source and build script into two independent directories, disables network module resolution, uses separate Go build caches and compares the resulting x86_64 and ARM helper binaries byte for byte. It records the actual Go version and SHA-256 values. The test uses the same installed toolchain for both builds; it is not an independent-party reproduction or a test of every architecture.
+
+Run locally from the repository root with the supported Go toolchain:
+
+    sh test/test-repeatable-amnezia.sh
+
+The coverage workflow exercises the test on changes requiring runtime validation. A passing result is evidence about the Go helper only.
+
+## Remaining release inputs
+
+Complete package repeatability has not yet been established. Review the following before claiming it:
+
+- IPK tar and gzip member metadata, timestamps, order and generated maintainer scripts.
+- APK metadata, compression and signatures; distinguish a repeatable unsigned payload from an exact signed artifact.
+- Exact Go and OpenWrt SDK versions and verified download inputs, rather than mutable version selection.
+- Downloaded Psiphon server entries: retain an authenticated, identified input for both comparison builds.
+- Supplemental core source revisions, submodules, toolchains, dependency resolution, archives and timestamps.
+- Build provenance and release metadata: attestations intentionally contain run-specific information.
+
+The next acceptance test must build the same complete package inputs twice in clean environments, preserve existing verification and upgrade checks, compare artifacts by digest and document every difference. Do not remove signature checks or pin an obsolete security dependency merely to make bytes equal. Do not mark the Silver build_repeatable criterion Met based on this helper test alone.
