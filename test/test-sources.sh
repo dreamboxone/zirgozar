@@ -49,6 +49,76 @@ build_check() {
 	check "$(cut -f4 "$RIG/run/candidates.tsv" | paste -sd, -)" "$2" "$4: candidates"
 }
 
+# Local file references resolve only for administrator-configured nodes.
+(
+	. "$RIG/lib/zgz-common.sh"
+	umask 077
+	dir="$ZGZ_ETC/secrets/wireguard-office"
+	mkdir -p "$dir"
+	profile='wireguard+file://office@vpn.example:51820?address=10.0.0.2%2F32&publickey=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI%3D&psk_file=1'
+	private='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='
+	psk='AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM='
+	printf '%s\n' "$profile" > "$dir/identity"
+	printf '%s\n' "$private" > "$dir/private.key"
+	printf '%s\n' "$psk" > "$dir/preshared.key"
+	rig_set localwg.link "$profile#Office"
+	rig_set node localwg
+	[ -z "$(printf '%s\n' "$profile" | LC_ALL=C awk -f "$RIG/lib/zgz-parse")" ] || exit 1
+	record="$(node_records localwg 1 0 1)" || exit 1
+	if node_records localwg 1 >/dev/null; then exit 1; fi
+	if node_records localwg 1 1 1 >/dev/null; then exit 1; fi
+	if section_links localwg >/dev/null; then exit 1; fi
+	[ "$(printf '%s\n' "$record" | cut -f3,4,5)" = "$(printf 'wireguard\tvpn.example\t51820')" ] || exit 1
+	printf '%s\n' "$record" | grep -qF "\"secretKey\":\"$private\"" || exit 1
+	printf '%s\n' "$record" | grep -qF "\"preSharedKey\":\"$psk\"" || exit 1
+	sh "$RIG/lib/zgz-probe" use localwg >/dev/null 2>&1 || exit 1
+	[ "$(cat "$ZGZ_LOCAL_WG_MARK")" = localwg ] || exit 1
+	wireguard_local_selected_valid || exit 1
+	printf '%s\n' "$psk" > "$dir/rotated"
+	mv "$dir/rotated" "$dir/private.key"
+	if wireguard_local_selected_valid; then exit 1; fi
+	sh "$RIG/lib/zgz-probe" use localwg >/dev/null 2>&1 || exit 1
+	wireguard_local_selected_valid || exit 1
+	record="$(node_records localwg 1 0 1)" || exit 1
+	printf '%s\n' "$record" | grep -qF "\"secretKey\":\"$psk\"" || exit 1
+	for invalid in "$profile&psk_file=1" "$profile&presharedkey=unsafe" \
+		"$(printf '%s' "$profile" | sed 's/vpn\.example/other.example/')" \
+		"$(printf '%s' "$profile" | sed 's/:51820/:65536/')" \
+		"$(printf '%s' "$profile" | sed 's/office@/..%2Foffice@/')"; do
+		if wireguard_local_link "$invalid" >/dev/null; then exit 1; fi
+	done
+	chmod 0644 "$dir/private.key"
+	if node_records localwg 1 0 1 >/dev/null; then exit 1; fi
+	chmod 0600 "$dir/private.key"
+	printf '%s\000' "$psk" > "$dir/private.key"
+	if node_records localwg 1 0 1 >/dev/null; then exit 1; fi
+	printf '%s\n' "$psk" > "$dir/private.key"
+	mv "$dir/private.key" "$dir/saved"
+	ln -s "$dir/saved" "$dir/private.key"
+	if node_records localwg 1 0 1 >/dev/null; then exit 1; fi
+	rm "$dir/private.key"
+	ln "$dir/saved" "$dir/private.key"
+	if node_records localwg 1 0 1 >/dev/null; then exit 1; fi
+	rm "$dir/saved"
+	mv "$dir/preshared.key" "$dir/preshared.saved"
+	if node_records localwg 1 0 1 >/dev/null; then exit 1; fi
+	if wireguard_local_selected_valid; then exit 1; fi
+	sh "$RIG/lib/zgz-probe" use localwg >/dev/null 2>&1
+	[ "$?" = 2 ] || exit 1
+	mv "$dir/preshared.saved" "$dir/preshared.key"
+	rig_set sources own
+	printf 'localwg\tnode\nlocalwg\t.link\t%s\nlocalwg\t.enabled\t1\n' "$profile#Office" > "$ZGZ_TEST_SECTIONS"
+	# Fixed-only credentials are never included in the automatic pool.
+	sh "$RIG/lib/zgz-nodes" build > "$RIG/localwg.log" 2>&1 || true
+	[ ! -s "$ZGZ_CANDIDATES" ] || exit 1
+	rig_clear
+	if wireguard_local_selected_valid; then exit 1; fi
+	if crypto_selected_allowed; then exit 1; fi
+	rm -f "$ZGZ_BEST" "$ZGZ_BEST_META" "$ZGZ_LOCAL_WG_MARK"
+	rm -rf "$dir"
+)
+check "$?" 0 'local WireGuard keys, rotation, identity binding and fixed-only cache validation'
+
 sections 1 1
 printf '%s\n' "$subscription" > "$RIG/run/subs/s.links"
 build_check own manual.example 0 'manual only'

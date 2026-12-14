@@ -53,6 +53,22 @@ Choose the local-file PSK authentication option in LuCI or import a reference-on
 
 The local resolver refuses mixed inline credentials, missing or wildcard identities, mismatched binding and weakly formatted PSKs. Both file-based IKEv2 modes exclude SHA-1 from their IKE and ESP proposal lists and require DH for CHILD_SA rekey. Some existing providers will require the legacy inline compatibility mode; no existing inline account changes. EAP-MSCHAPv2 remains a separate limitation. Rotating the PSK requires coordinating both endpoints, replacing the private file and reconnecting; no rebuild is needed.
 
+## Optional separate WireGuard client credentials
+
+A standalone, manually configured WireGuard client may use a local reference instead of embedding private keys in the UCI link. In the WireGuard form choose Authentication method / Local credential reference. Select that node explicitly in Basic Settings, not Auto. File-reference nodes are deliberately excluded from automatic measurement, subscription import, balancing, chains, shunt targets and full-profile export. Existing inline accounts continue to work. Use a standard WireGuard peer (not warp-plus).
+
+The reference is 1–64 ASCII letters, digits, underscores or hyphens. For the reference `office`, provision a root-owned 0700 secrets directory and its root-owned 0700 `wireguard-office` child, with root-owned, single-link regular files of mode 0600:
+
+    /etc/zirgozar/secrets/wireguard-office/identity
+    /etc/zirgozar/secrets/wireguard-office/private.key
+    /etc/zirgozar/secrets/wireguard-office/preshared.key
+
+The last file is required only if Shared key from local credential file is enabled. Use a private local editor; never pass private key values as command-line arguments. Each key must be canonical nonzero Base64 for 32 bytes, with at most one final newline. The identity file contains the exact public reference link saved in UCI, excluding its #name fragment. Its endpoint, query spelling, order, and values must match exactly. For example, with a synthetic peer key:
+
+    wireguard+file://office@vpn.example:51820?address=10.0.0.2%2F32&publickey=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI%3D&psk_file=1
+
+The local resolver refuses mixed inline credentials, duplicate or unsupported query fields, invalid paths, mismatched public configuration, missing keys, insecure permissions, and symbolic or multiply linked files. The secrets are not resolved by the subscription parser or ordinary node-record export. Only the fixed-selection and cached-selection validation paths request resolution. The selected engine configuration and private best.json still necessarily contain the actual key; this is not encrypted storage. The cache is marked and revalidated against the local files before a subsequent start, and a switch to Auto discards the marked selection. To rotate credentials, coordinate with the peer, atomically replace the private file with mode 0600, and restart or reapply the selection. An already-running connection is not revoked merely by changing or deleting a file; explicitly stop/restart it as part of key revocation. No existing inline key is automatically migrated or deleted.
+
 ## Recovery and limitations
 
-Zirgozar configuration backup includes the public settings but deliberately does not include these separate secret files. Retain the key, password and binding in a separate encrypted recovery backup and restore them before enabling file mode on a replacement router. Old inline configurations and their backups remain supported; generated third-party core configuration may necessarily contain the selected key and is private. These are scoped opt-in improvements, not complete credential agility: WireGuard client profiles, other outbound node links and Amnezia metadata still require separate storage and migration work. No existing account is automatically converted or deleted.
+Zirgozar configuration backup includes the public settings but deliberately does not include these separate secret files. Retain the key, password and binding in a separate encrypted recovery backup and restore them before enabling file mode on a replacement router. Old inline configurations and their backups remain supported; generated third-party core configuration may necessarily contain the selected key and is private. These are scoped opt-in improvements, not complete credential agility: Automatic and chained WireGuard profiles, other outbound node links and Amnezia metadata still require separate storage and migration work. No existing account is automatically converted or deleted.

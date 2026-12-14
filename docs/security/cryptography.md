@@ -145,3 +145,5 @@ These results describe the tested development branch,
 not an independent audit or a verified public release.
 
 The Amnezia helper also stages its verification challenge through the same private atomic file writer as account documents. The parent must be administrator-controlled. This avoids overwriting a link target or retaining a previous readable file mode; it is not separation of all provider credentials from account metadata.
+
+The optional fixed-only WireGuard client reference keeps its private and optional preshared keys outside the UCI link and checks exact public configuration binding before resolving them. Automatic probing and ordinary export do not resolve this reference. A private runtime/selected configuration still contains the actual key; explicit stop/restart and coordinated peer updates are required for rotation and revocation. See [credential storage and limitations](credential-storage-review.md#optional-separate-wireguard-client-credentials).

@@ -28,6 +28,7 @@ ZGZ_MESSAGE="$ZGZ_RUN/message"
 ZGZ_PROGRESS="$ZGZ_RUN/progress"
 ZGZ_BEST="$ZGZ_ETC/best.json"
 ZGZ_BEST_META="$ZGZ_ETC/best.meta"
+ZGZ_LOCAL_WG_MARK="$ZGZ_ETC/best.local-wireguard"
 ZGZ_NODE_CACHE="$ZGZ_ETC/nodes.cache"
 ZGZ_CONFIG_JSON="${ZGZ_CONFIG_JSON:-/var/etc/zirgozar.json}"
 ZGZ_BRIDGE_JSON="${ZGZ_BRIDGE_JSON:-/var/etc/zirgozar-bridge.json}"
@@ -88,7 +89,40 @@ legacy_row_allowed() {
 
 # Only generated routing adapters may skip the outbound policy. Never use
 # this function for imported nodes, ACL members, chains or shunt targets.
+wireguard_local_cached() {
+	[ -e "$ZGZ_LOCAL_WG_MARK" ] || [ -L "$ZGZ_LOCAL_WG_MARK" ]
+}
+
+wireguard_local_selected_valid() (
+	[ ! -L "$ZGZ_LOCAL_WG_MARK" ] && [ -f "$ZGZ_LOCAL_WG_MARK" ] || exit 1
+	owner="$(id -u)" || exit 1
+	[ "$(stat -c '%u:%a:%h' "$ZGZ_LOCAL_WG_MARK")" = "$owner:600:1" ] || exit 1
+	[ "$(wc -c < "$ZGZ_LOCAL_WG_MARK")" -le 128 ] || exit 1
+	section="$(cat "$ZGZ_LOCAL_WG_MARK")" || exit 1
+	case "$section" in ''|*[!A-Za-z0-9_]*) exit 1 ;; esac
+	[ "$(cfg node '')" = "$section" ] || exit 1
+	case "$(uci -q get "zirgozar.$section.link" 2>/dev/null)" in wireguard+file://*) ;; *) exit 1 ;; esac
+	row="$(node_records "$section" 1 0 1 2>/dev/null | head -1)"
+	[ "$(printf '%s\n' "$row" | cut -f3)" = wireguard ] || exit 1
+	[ ! -s "$ZGZ_ETC/bridge.json" ] || exit 1
+	[ ! -L "$ZGZ_BEST" ] && [ -f "$ZGZ_BEST" ] || exit 1
+	[ "$(stat -c '%u:%a:%h' "$ZGZ_BEST")" = "$owner:600:1" ] || exit 1
+	printf '%s\n' "$row" | cut -f6- | cmp -s - "$ZGZ_BEST"
+)
+
 crypto_selected_allowed() {
+	# A persistent selection can contain a resolved key from an earlier boot.
+	# Never authorize that cache after a local credential is changed or lost.
+	if wireguard_local_cached || {
+		case "$(uci -q get "zirgozar.$(cfg node '').link" 2>/dev/null)" in
+			wireguard+file://*) true ;; *) false ;;
+		esac
+	}; then
+		wireguard_local_selected_valid || {
+			say_message 'The node chosen in Basic Settings cannot be read. Choose another there, or set it back to Auto.'
+			return 1
+		}
+	fi
 	if [ -s "$ZGZ_ETC/bridge.json" ]; then
 		legacy_require "$(cat "$ZGZ_ETC/bridge.json")" || return 1
 		legacy_allowed "$(cat "$ZGZ_BEST")" && return 0
@@ -2368,10 +2402,109 @@ amnezia_resolve() {
 	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
 }
 
+# Local-only WireGuard credentials. The public link binds the key to one
+# administrator-approved peer and configuration; subscriptions never invoke
+# this resolver. The containing directories are controlled by the local root.
+wireguard_local_key() (
+	file="$1"
+	owner="$(id -u)" || exit 1
+	[ ! -L "$file" ] && [ -f "$file" ] || exit 1
+	[ "$(stat -c '%u:%a:%h' "$file")" = "$owner:600:1" ] || exit 1
+	size="$(wc -c < "$file")" || exit 1
+	case "$size" in 44|45) ;; *) exit 1 ;; esac
+	value="$(cat "$file")" || exit 1
+	[ "${#value}" = 44 ] || exit 1
+	# Match the original bytes as well: command substitution can discard
+	# trailing newlines or NULs, neither of which may hide other contents.
+	case "$size" in
+		44) printf '%s' "$value" | cmp -s - "$file" || exit 1 ;;
+		45) printf '%s\n' "$value" | cmp -s - "$file" || exit 1 ;;
+	esac
+	printf '%s\n' "$value" | LC_ALL=C grep -Eq '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$' || exit 1
+	[ "$value" != AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= ] || exit 1
+	# No key bytes in an external process argument.
+	printf '%s' "$value" | sed -e 's/+/%2B/g' -e 's|/|%2F|g' -e 's/=/%3D/g'
+)
+
+wireguard_local_link() (
+	umask 077
+	link="$1"
+	case "$link" in *'
+'*) exit 1 ;; esac
+	profile="${link%%#*}"
+	[ "${#profile}" -le 4096 ] || exit 1
+	printf '%s\n' "$profile" | LC_ALL=C grep -Eq '^wireguard[+]file://[A-Za-z0-9_-]{1,64}@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):[0-9]{1,5}\?[A-Za-z0-9_%,.:=+&/-]+$' || exit 1
+	ref="${profile#wireguard+file://}"
+	ref="${ref%%@*}"
+	target="${profile#*@}"
+	endpoint="${target%%\?*}"
+	port="${endpoint##*:}"
+	[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || exit 1
+	query="${target#*\?}"
+	# Reject duplicate fields, inline PSKs and ambiguous aliases before
+	# opening any credential file.
+	pub="$(printf '%s\n' "$query" | LC_ALL=C awk -F '&' '
+		{
+			for (i=1; i<=NF; i++) {
+				p=index($i,"="); if (p<2) exit 1
+				k=substr($i,1,p-1); v=substr($i,p+1)
+				if (k !~ /^(address|publickey|public-key|mtu|reserved|keepalive|psk_file)$/ || v=="" || seen[k]++) exit 1
+				if (k=="psk_file" && v!="1") exit 1
+				if (k=="publickey" || k=="public-key") pub=v
+			}
+			if (!seen["address"] || seen["publickey"]+seen["public-key"]!=1) exit 1
+			print pub
+		}')" || exit 1
+	pub="$(printf '%s' "$pub" | sed -e 's/%2[Bb]/+/g' -e 's|%2[Ff]|/|g' -e 's/%3[Dd]/=/g')"
+	printf '%s\n' "$pub" | LC_ALL=C grep -Eq '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$' || exit 1
+	[ "$pub" != AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= ] || exit 1
+	root="$ZGZ_ETC/secrets"
+	dir="$root/wireguard-$ref"
+	owner="$(id -u)" || exit 1
+	for item in "$root" "$dir"; do
+		[ ! -L "$item" ] && [ -d "$item" ] || exit 1
+		[ "$(stat -c '%u:%a' "$item")" = "$owner:700" ] || exit 1
+	done
+	binding="$dir/identity"
+	[ ! -L "$binding" ] && [ -f "$binding" ] || exit 1
+	[ "$(stat -c '%u:%a:%h' "$binding")" = "$owner:600:1" ] || exit 1
+	size="$(wc -c < "$binding")" || exit 1
+	[ "$size" -le 4097 ] || exit 1
+	[ "$(cat "$binding")" = "$profile" ] || exit 1
+	private="$(wireguard_local_key "$dir/private.key")" || exit 1
+	case "&$query&" in
+		*'&psk_file=1&'*)
+			psk="$(wireguard_local_key "$dir/preshared.key")" || exit 1
+			target="$target&presharedkey=$psk"
+			;;
+	esac
+	case "$link" in
+		*'#'*) printf 'wireguard://%s@%s#%s\n' "$private" "$target" "${link#*#}" ;;
+		*) printf 'wireguard://%s@%s\n' "$private" "$target" ;;
+	esac
+)
+
 section_links() {
 	_sl_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || return 1
 	[ -n "$_sl_link" ] || return 1
 	_sl_name="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _sl_name=""
+	case "$_sl_link" in
+		wireguard+file://*)
+			# This mode is deliberately limited to an explicitly selected,
+			# standalone peer. It must not be cached in automatic probes.
+			[ "${2:-0}" = 1 ] || return 1
+			[ "$(cfg node '')" = "$1" ] || return 1
+			case "$(uci -q get "zirgozar.$1.chain_proxy" 2>/dev/null)" in ''|0) ;; *) return 1 ;; esac
+			[ "$(uci -q get "zirgozar.$1.warpplus" 2>/dev/null)" != 1 ] || return 1
+			_sl_link="$(wireguard_local_link "$_sl_link")" || return 1
+			node_extras "$1"
+			case "$_sl_link" in
+				*'#'*) printf '%s\n' "$_sl_link" ;;
+				*) printf '%s#%s\n' "$_sl_link" "$(printf '%s' "$_sl_name" | tr '\r\n\t' '   ')" ;;
+			esac
+			return 0
+			;;
+	esac
 	case "$_sl_link" in
 		vpn://*|amnezia://*)
 			_sl_link="$(printf '%s\n' "$_sl_link" | amnezia_resolve)" || return 1
@@ -2449,11 +2582,18 @@ balancing_members() {
 node_records() {
 	local stored_record
 	stored_record="$(uci -q get "zirgozar.$1.record" 2>/dev/null)" || stored_record=''
+	_nd_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _nd_link=""
+	case "$_nd_link" in
+		wireguard+file://*)
+			[ "${3:-0}" != 1 ] && [ "${4:-0}" = 1 ] || return 1
+			[ -z "$stored_record" ] || return 1
+			[ "$(uci -q get "zirgozar.$1.xray_full_profile" 2>/dev/null)" != 1 ] || return 1
+			;;
+	esac
 	if [ -n "$stored_record" ]; then
 		printf '%s\n' "$stored_record" | awk -F'\t' -v label="$(uci -q get "zirgozar.$1.name")" 'BEGIN {OFS="\t"} {if (label!="") $2=label; print}'
 		return 0
 	fi
-	_nd_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _nd_link=""
 	_nd_label="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _nd_label="$1"
 	if [ "$(uci -q get "zirgozar.$1.xray_full_profile" 2>/dev/null)" = 1 ]; then
 		[ "${3:-0}" != 1 ] || return 1
@@ -2535,7 +2675,7 @@ EOF
 			return 0
 			;;
 	esac
-	_nd_recs="$(section_links "$1" | LC_ALL=C awk -v LIMIT="${2:-300}" -f "$ZGZ_LIB/zgz-parse" 2>/dev/null)"
+	_nd_recs="$(section_links "$1" "${4:-0}" | LC_ALL=C awk -v LIMIT="${2:-300}" -f "$ZGZ_LIB/zgz-parse" 2>/dev/null)"
 	[ -n "$_nd_recs" ] || return 1
 	_nd_mode="$(uci -q get "zirgozar.$1.chain_proxy" 2>/dev/null)" || _nd_mode=""
 	case "$_nd_mode" in

@@ -97,3 +97,70 @@ with tempfile.TemporaryDirectory() as work:
         else:
             raise AssertionError("invalid warning baseline accepted")
 print("Warning report generation and historical Git comparison passed")
+
+
+# Verify native-language report plumbing without replacing the real compiler
+# checks in the security workflow. These fixtures exercise tracked-file
+# selection, strict-mode preservation, compiler and AWK failure reporting.
+native_path = Path(__file__).resolve().parents[1] / "build/check-native-languages.py"
+native_spec = importlib.util.spec_from_file_location("native_languages", native_path)
+native = importlib.util.module_from_spec(native_spec)
+native_spec.loader.exec_module(native)
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)
+    plain = root / "plain.uc"
+    strict = root / "strict.uc"
+    plain.write_text("#!/usr/bin/ucode\nprint('fixture');\n")
+    strict.write_text("#!/usr/bin/ucode -S\nprint('fixture');\n")
+    (root / "shell.sh").write_text("#!/bin/sh\n")
+    (root / "linked.uc").symlink_to(plain)
+    (root / "directory").mkdir()
+    tracked = b"plain.uc\0strict.uc\0shell.sh\0linked.uc\0directory\0missing.uc\0"
+    out = root / "report"
+
+    def tracked_output(args, **kwargs):
+        if args == ["git", "ls-files", "-z"]:
+            assert kwargs["cwd"] == root
+            return tracked
+        assert args == ["gawk", "--version"]
+        return "gawk fixture\n"
+
+    def run_native(compiler_failure, awk_failure):
+        calls = []
+
+        def fixture_run(args, **kwargs):
+            calls.append(args)
+            if args[0] == "ucode" and "-c" in args:
+                code = int(compiler_failure and args[-1].endswith("strict.uc"))
+                return subprocess.CompletedProcess(args, code, "", "compiler fixture\n" if code else "")
+            if args[0] == "gawk":
+                assert kwargs["env"]["LC_ALL"] == "C"
+                assert "invalid-test-input" in kwargs["input"]
+                return subprocess.CompletedProcess(args, int(awk_failure), "", "awk fixture\n")
+            assert args == ["ucode", "-h"]
+            return subprocess.CompletedProcess(args, 0, "ucode fixture\n", "")
+
+        with patch.object(native, "ROOT", root), \
+                patch.object(native.subprocess, "check_output", side_effect=tracked_output), \
+                patch.object(native.subprocess, "run", side_effect=fixture_run):
+            assert native.main(out) == int(compiler_failure or awk_failure)
+        assert len(calls) == 4
+        assert calls[0][:2] == ["ucode", "-c"]
+        assert calls[1][:3] == ["ucode", "-S", "-c"]
+        report = json.loads((out / "ucode-compile.json").read_text())
+        assert [item["path"] for item in report] == ["plain.uc", "strict.uc"]
+        assert report[1]["returncode"] == int(compiler_failure)
+        assert (out / "awk-lint.txt").read_text() == "awk fixture\n"
+        assert "ucode fixture" in (out / "versions.txt").read_text()
+
+    for compiler_failure, awk_failure in ((False, False), (True, False), (False, True)):
+        run_native(compiler_failure, awk_failure)
+    with patch.object(native, "ROOT", root), \
+            patch.object(native.subprocess, "check_output", return_value=b"shell.sh\0"):
+        try:
+            native.main(out)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("an empty native-language scan was accepted")
+print("Native-language compiler selection, strict flags and failure reports passed")

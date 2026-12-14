@@ -153,6 +153,11 @@ start_service() {
 		}
 	fi
 
+	# Returning to Auto must never reuse the last resolved local key.
+	if [ -z "$_fixed" ] && wireguard_local_cached; then
+		rm -f "$ZGZ_BEST" "$ZGZ_BEST_META" "$ZGZ_ETC/bridge.json" "$ZGZ_LOCAL_WG_MARK" || { say_status failed; return 1; }
+	fi
+
 	# Choosing a server is seconds of timed requests and must not happen here:
 	# procd would be held for the whole measurement, and the service would be
 	# neither started nor failed while it waited. zgz-connect does the
@@ -743,6 +748,10 @@ reload_service() {
 	# node that needs warp-plus running beside Xray.
 	"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
 	_fixed="$(cfg node '')"
+	if [ -z "$_fixed" ] && wireguard_local_cached; then
+		restart
+		return
+	fi
 	if [ -n "$_fixed" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
 		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 || {
 			_use_status=$?

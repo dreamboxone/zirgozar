@@ -329,7 +329,7 @@ cmd_reset() {
 	log "Back to the settings the program was installed with"
 	rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN"
 	private_config_replace "$DEFAULT_CONFIG" /etc/config/zirgozar || return 1
-	rm -rf "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" \
+	rm -rf "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_LOCAL_WG_MARK" \
 	       "$ZGZ_ETC/nodes.cache" "$ZGZ_ETC/subs" "$ZGZ_ETC/warp"
 	if [ -n "$ZGZ_RUN" ] && [ -d "$ZGZ_RUN" ]; then
 		rm -rf "$ZGZ_RUN"/*.tsv "$ZGZ_RUN/tests" "$ZGZ_RUN/message" \
@@ -683,7 +683,7 @@ cmd_restore() {
 	rm -rf "$_d"
 	if uci -q delete zirgozar.config.factory_reset; then uci -q commit zirgozar || true; fi
 	# The node in use and what was measured belong to the old settings.
-	rm -f "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_ETC/nodes.cache"
+	rm -f "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_ETC/nodes.cache" "$ZGZ_LOCAL_WG_MARK"
 	if [ -n "$ZGZ_RUN" ] && [ -d "$ZGZ_RUN" ]; then
 		rm -rf "$ZGZ_RUN"/*.tsv "$ZGZ_RUN/tests" "$ZGZ_RUN/message" \
 		       "$ZGZ_RUN/attempts" "$ZGZ_RUN/rejected" "$ZGZ_RUN/progress"

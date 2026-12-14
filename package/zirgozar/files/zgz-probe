@@ -587,6 +587,15 @@ cmd_use() {
 		*)
 			link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || link=''
 			case "$link" in
+				wireguard+file://*)
+					_row="$(node_records "$1" 1 0 1 2>/dev/null | head -1)"
+					if [ "$(printf '%s\n' "$_row" | cut -f3)" != wireguard ]; then
+						say_message 'The node chosen in Basic Settings cannot be read. Choose another there, or set it back to Auto.'
+						return 2
+					fi
+					select_row "$_row" 0 "$1" || return 2
+					return 0
+					;;
 				vpn://*|amnezia://*)
 					diagnostic="$(mktemp "$ZGZ_RUN/amnezia-use.XXXXXX")" || return 1
 					_row="$(node_records "$1" 1 2>"$diagnostic" | head -1)"
@@ -626,7 +635,8 @@ cmd_use() {
 select_row() {
 	_row="$1"
 	_ms="${2:-0}"
-	local _selected_section _tmp
+	local _selected_section _tmp _local_credential
+	_local_credential=0
 	_selected_section="${3:-}"
 	case "$_selected_section" in ''|*[!A-Za-z0-9_]*) _selected_section='' ;; esac
 	# WARP over MASQUE with no noize, on a router whose Xray speaks MASQUE:
@@ -646,6 +656,17 @@ select_row() {
 	[ -n "$_payload" ] || { warn "The selected node did not produce an outbound."; return 1; }
 	legacy_require "$_payload" || return 2
 	mkdir -p "$ZGZ_ETC" || return 1
+	if [ -n "$_selected_section" ]; then
+		case "$(uci -q get "zirgozar.$_selected_section.link" 2>/dev/null)" in
+			wireguard+file://*)
+				[ "$_proto" = wireguard ] && [ "$(cfg node '')" = "$_selected_section" ] || return 2
+				# Mark the cache before writing any resolved secret. A failed
+				# replacement therefore cannot make it a normal cached node.
+				private_generate "$ZGZ_LOCAL_WG_MARK" printf '%s\n' "$_selected_section" || return 2
+				_local_credential=1
+				;;
+		esac
+	fi
 	_tmp="$(mktemp "$ZGZ_BEST.XXXXXX")" || return 1
 	case "$_proto" in
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|warp|aether|l2tp|pptp|sstp|ikev2|xray-profile)
@@ -708,6 +729,9 @@ select_row() {
 	printf 'section=%s\n' "$_selected_section" >> "$ZGZ_RUN/meta.new"
 	write_if_changed "$ZGZ_RUN/meta.new" "$ZGZ_BEST_META" || true
 	rm -f "$ZGZ_RUN/meta.new"
+	if [ "$_local_credential" = 0 ] && wireguard_local_cached; then
+		rm -f "$ZGZ_LOCAL_WG_MARK" || return 1
+	fi
 	return 0
 }
 
