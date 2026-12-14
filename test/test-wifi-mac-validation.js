@@ -20,7 +20,10 @@ async function testView() {
   const mac = 'AA:BB:CC:DD:EE:FF';
   const ids = {}, notifications = [], changes = [];
   let apply;
-  const ui = { addNotification: (_target, message, level) => notifications.push([message.children[0], level]) };
+  const ui = { addNotification: (target, message, level) => {
+    assert.equal(target, null);
+    notifications.push([message.children[0], level]);
+  } };
   const element = (tag, attrs = {}, contents = []) => {
     const node = {
       attrs, children: Array.isArray(contents) ? contents : [contents], events: {},
@@ -44,7 +47,7 @@ async function testView() {
   };
   const view = new Function('clientUI', 'rpc', 'ui', 'E', 'window', source)(
     { tr: text => ({ format: value => text.replace('%s', value), toString: () => text }),
-      view: (_name, page) => page, checkResult: value => value, showError: assert.fail },
+      view: (name, page) => { assert.equal(name, 'wifi'); return page; }, checkResult: value => value, showError: assert.fail },
     { declare: ({method}) => async (...args) => {
       if (method === 'getClients') return [{name: 'Fixture', mac}];
       if (method === 'getWifiInterfaces') return [
