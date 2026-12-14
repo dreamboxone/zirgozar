@@ -127,6 +127,10 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     command(*fresh, '--initdb', 'add', dependency, main_apk)
     assert (fresh_root / 'etc/apk/keys/zirgozar.pem').read_bytes() == release_key
     assert (work / 'apk-fresh' / ui).exists()
+    hev = fresh_root / 'usr/libexec/zirgozar/hev-socks5-tproxy'
+    assert hev.stat().st_mode & 0o111
+    assert (fresh_root / 'usr/share/zirgozar/hev.LICENSE').read_bytes() == (
+        ROOT / 'package/zirgozar/files/hev.LICENSE').read_bytes()
     for config in ('zirgozar', 'zirgozar_server', 'zirgozar_clients'):
         assert (fresh_root / 'etc/config' / config).stat().st_mode & 0o777 == 0o600
     for filename in optional_core_files:
@@ -141,6 +145,11 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
             for config in ('zirgozar', 'zirgozar_server', 'zirgozar_clients'):
                 assert payload.getmember('./etc/config/' + config).mode == 0o600
             assert optional_core_files.isdisjoint(name.removeprefix('./') for name in payload.getnames())
+            name = './usr/libexec/zirgozar/hev-socks5-tproxy'
+            assert payload.getmember(name).mode & 0o111
+            assert payload.extractfile(name).read() == hev.read_bytes()
+            assert payload.extractfile('./usr/share/zirgozar/hev.LICENSE').read() == (
+                fresh_root / 'usr/share/zirgozar/hev.LICENSE').read_bytes()
     print('PASS: IPK contains complete UI and replacement metadata, without bundled cores')
     if args.opkg:
         opkg_root = work / 'opkg-root'

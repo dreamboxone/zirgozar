@@ -201,6 +201,8 @@ Run this command as `root` on the router. The [installer](install.sh) runs with 
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
 
+During scripted installation or upgrade, a network failure at the primary OpenWrt server triggers a retry at the official mirror for the same release and architecture. Signature verification remains required. After installation, Zirgozar automatically prepares missing dependencies for enabled features.
+
 Requires OpenWrt, working internet, `wget`, `jsonfilter` and `sha256sum`. On opkg systems, basic dnsmasq is replaced with dnsmasq-full when necessary, preserving DNS/DHCP settings and downloading rollback packages before removal. Backups remain in `/tmp/zirgozar-dnsmasq-backup` until reboot; inspect errors and backups before retrying. Refresh LuCI with **Ctrl+F5** after installation.
 
 ### Install package files from `/tmp`

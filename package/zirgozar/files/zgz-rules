@@ -253,6 +253,29 @@ tproxy_guard() {
 	}'
 }
 
+# Count the client side once, before the bridge encrypts the payload.
+# Both chains observe packets without changing their verdict or marks.
+forwarder_usage_rules() (
+	[ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ] || return 0
+	[ "$(cfg_bool stats_enabled 1)" = 1 ] || return 0
+	port="$(cfg node_socks_port 1070)"
+	# HEV also uses the SOCKS socket for every transparent flow.
+	# Counting that loopback leg would add the same traffic twice.
+	[ ! -f "$ZGZ_RUN/hev.yml" ] || port=0
+	cat <<NFT
+	chain usage_up {
+		type filter hook input priority filter; policy accept;
+		meta nfproto ipv4 meta mark $MARK ct direction original counter
+$([ "$port" = 0 ] || printf '\t\tiifname "lo" ip daddr 127.0.0.1 tcp dport %s ct direction original counter\n' "$port")
+	}
+	chain usage_down {
+		type filter hook output priority filter; policy accept;
+		meta nfproto ipv4 ct direction reply socket transparent 1 counter
+$([ "$port" = 0 ] || printf '\t\toifname "lo" ip saddr 127.0.0.1 tcp sport %s ct direction reply counter\n' "$port")
+	}
+NFT
+)
+
 nft_ruleset() {
 	_devs="$1"
 	_iflist=""
@@ -304,7 +327,12 @@ nft_ruleset() {
 	# returns, which would otherwise send them straight out, and only when
 	# the LAN goes through the tunnel at all.
 	_poison=""
-	if [ "$client_proxy" = "1" ]; then
+	# A plain forwarder cannot recover a hostname from a poisoned answer.
+	# Drop it before the private address exemption, even without a listener.
+	if [ "$client_proxy" = 1 ] && { [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; }; then
+		_poison="		ip daddr $ZGZ_POISON_V4 meta l4proto { tcp, udp } counter drop
+"
+	elif [ "$client_proxy" = "1" ]; then
 		_pp="$(poison_port)"
 		if [ "$block_quic" = "1" ]; then
 			_poison="		ip daddr $ZGZ_POISON_V4 udp dport 443 counter drop
@@ -524,8 +552,12 @@ $_aclnat"
 			_natrules="$_natrules		iifname != { $_iflist } return
 		meta mark & 0xff == $BYPASS return
 		ip6 daddr @reserved6 return
-		ip6 daddr @iran6 return
-		meta l4proto ipv6-icmp icmpv6 type echo-request counter redirect
+"
+			if [ -n "$(direct_countries)" ]; then
+				_natrules="$_natrules		ip6 daddr @iran6 return
+"
+			fi
+			_natrules="$_natrules		meta l4proto ipv6-icmp icmpv6 type echo-request counter redirect
 "
 		fi
 	fi
@@ -566,6 +598,7 @@ $_aclfwd$_v6
 
 	cat <<NFT | tproxy_guard
 table inet $TABLE {
+$(forwarder_usage_rules)
 	set reserved {
 		type ipv4_addr
 		flags interval
@@ -660,8 +693,11 @@ NFT
 }
 
 nft_up() {
-	nft_ruleset "$1" | nft -f -
-	return $?
+	nft_ruleset "$1" | nft -f - || return 1
+	if [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; then
+		cat /proc/sys/kernel/random/uuid > "$ZGZ_RUN/usage.generation"
+	fi
+	return 0
 }
 
 nft_down() {
@@ -731,7 +767,11 @@ ipt_up() {
 	ipt -t mangle -A ZGZ_PRE -p tcp --dport 53 -j RETURN
 	ipt -t mangle -A ZGZ_PRE -p udp --dport 53 -j RETURN
 	# The filtering addresses - see the nftables side.
-	if [ "$client_proxy" = "1" ]; then
+	if [ "$client_proxy" = 1 ] && { [ -f "$ZGZ_RUN/hev.yml" ] || [ -f "$ZGZ_RUN/ssnative.json" ]; }; then
+		for proto in tcp udp; do
+			ipt_must -t mangle -A ZGZ_PRE -d "$ZGZ_POISON_V4" -p "$proto" -j DROP || return 1
+		done
+	elif [ "$client_proxy" = "1" ]; then
 		if [ "$block_quic" = "1" ]; then
 			ipt -t mangle -A ZGZ_PRE -d "$ZGZ_POISON_V4" -p udp --dport 443 -j DROP
 		fi
@@ -1145,7 +1185,7 @@ ks_ir_refresh() {
 	return 0
 }
 
-# Empty sets keep updates atomic even when the split is switched off. Shunt
+# Empty sets allow atomic refresh while country splitting is enabled. Shunt
 # rules can select a different outbound for country destinations, so defer to
 # the core whenever any are configured. Access Control runs before this path.
 ir_cidrs() {
@@ -1157,6 +1197,7 @@ ir_cidrs() {
 }
 
 ir_nft_set() {
+	[ -n "$(direct_countries)" ] || return 0
 	local ranges family elements
 	ranges="$(ir_cidrs)"
 	for family in 4 6; do
@@ -1172,6 +1213,7 @@ ir_nft_elements() {
 }
 
 ir_nft_return() {
+	[ -n "$(direct_countries)" ] || return 0
 	# Keep DNS redirection and encrypted DNS policies in force. The explicit
 	# strict ports must continue through the core even on Iranian addresses.
 	_ir_ports=53,853

@@ -435,7 +435,7 @@ check_ruleset 'Iran bypass preserves strict DNS ports'
 if grep -q 'th dport != { 53,853,1853,5353 }' "$WORK/rules.nft"; then ok 'protected DNS ports excluded from Iran bypass'; else bad 'protected DNS ports bypassed'; fi
 rig_set route_ir 0
 check_ruleset 'Iran bypass disabled with the Iran split'
-if sed -n '/set iran4 {/,/}/p' "$WORK/rules.nft" | grep -q elements; then bad 'disabled split retains Iran ranges'; else ok 'disabled split has an empty Iran set'; fi
+if grep -Eq 'set iran[46]|@iran[46]' "$WORK/rules.nft"; then bad 'disabled split retains country sets or rules'; else ok 'disabled split has no country sets or rules'; fi
 rig_set route_ir 1
 rig_set route_ir_pre 0
 check_ruleset 'core-only Iran split remains available'

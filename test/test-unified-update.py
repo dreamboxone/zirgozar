@@ -10,6 +10,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'package/zirgozar/files/zgz-cores').read_text()
+common = (ROOT / 'package/zirgozar/files/zgz-common.sh').read_text()
+network = common[common.index('pkg_network() {'):common.index('pkg_refresh() {')]
 functions = 'self_fail() {' + source.split('self_fail() {', 1)[1].split('\ncmd_remove() {', 1)[0]
 
 with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
@@ -51,6 +53,7 @@ latest_tag() { echo v5.8.5-r2; }
 zgz_version() { cat "$ZGZ_ETC/version"; }
 free_bytes() { echo 999999999; }
 space_for() { return 0; }
+pkg_exec() { "$@"; }
 download_checked() { cp "$RELEASE/${1##*/}" "$2"; }
 curl() {
   destination=''
@@ -82,7 +85,7 @@ transaction() {
             # No real services or persistent cache paths are touched by tests.
             safe = functions.replace('/etc/init.d/zirgozar', '/bin/true').replace(
                 '/usr/libexec/zirgozar/.update-cache/', str(work / 'cache') + '/')
-            script.write_text(prelude + safe + '\nself_seed_package() { cat "$ZGZ_RUN/self-update-phase" >> "$WORK/cache-phase"; }\ninstall_self\n')
+            script.write_text(prelude + network + safe + '\nself_seed_package() { cat "$ZGZ_RUN/self-update-phase" >> "$WORK/cache-phase"; }\ninstall_self\n')
             env = dict(os.environ, WORK=str(work), RELEASE=str(release), SELF_DIR=str(work / 'download'), SCENARIO=layout,
                        SELF_REPO='test/repo', SELF_RESULT=str(run / 'result'), ZGZ_RUN=str(run),
                        ZGZ_ETC=str(etc), ZGZ_VERSION_FILE=str(etc / 'version'), ZGZ_LIB=str(work / 'no-delta'))

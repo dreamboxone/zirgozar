@@ -406,7 +406,7 @@ cmd_current() {
 }
 
 cmd_live() {
-	_sp="$(cfg node_socks_port 1070)"
+	_sp="$(forwarding_socks_port)"
 	[ "$_sp" != 0 ] || { cmd_current; return $?; }
 	case "$_sp" in ''|*[!0-9]*) echo 0; return 1 ;; esac
 	[ "$_sp" -ge 1 ] && [ "$_sp" -le 65535 ] || { echo 0; return 1; }
@@ -437,7 +437,7 @@ cmd_connectivity() {
 	lock="$ZGZ_RUN/connectivity.lock"
 	[ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
 	mkdir "$lock" 2>/dev/null || return 0
-	port="$(cfg node_socks_port 1070)"
+	port="$(forwarding_socks_port)"
 	result=0
 	case "$port" in
 		''|0|*[!0-9]*) : ;;
@@ -507,7 +507,7 @@ cmd_exit() {
 	# A lock left by a run that was killed is not one anybody holds.
 	[ -z "$(find "$EXIT.lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || rmdir "$EXIT.lock" 2>/dev/null || true
 	mkdir "$EXIT.lock" 2>/dev/null || return 0
-	_sp="$(cfg node_socks_port 1070)"
+	_sp="$(forwarding_socks_port)"
 	_tr=""
 	case "$_sp" in
 		''|*[!0-9]*) : ;;

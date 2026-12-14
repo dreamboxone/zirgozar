@@ -16,21 +16,7 @@ down() {
 }
 
 case "$1" in
-	install)
-		# Let the package transaction that launched this worker release its lock.
-		trap '' HUP
-		for delay in 8 25 60; do
-			sleep "$delay"
-			if command -v wg >/dev/null && { [ -d /sys/module/wireguard ] || modprobe wireguard; }; then exit 0; fi
-			if command -v apk >/dev/null; then
-				bounded 120 apk add kmod-wireguard wireguard-tools && exit 0
-			elif command -v opkg >/dev/null; then
-				bounded 120 opkg install kmod-wireguard wireguard-tools && exit 0
-			else break
-			fi
-		done
-		log "Optional WireGuard packages unavailable. Using the configured core."
-		exit 0 ;;
+	install) exec "${ZGZ_LIB:-/usr/libexec}/zgz-deps" auto wireguard ;;
 	down) down; exit 0 ;;
 	up) ;;
 	*) exit 1 ;;
@@ -76,7 +62,12 @@ a.streamSettings={sockopt:{interface:"zgzwg",mark:255,domainStrategy:"UseIP"}};
 printf("%J\n",c);
 ' "$ZGZ_CONFIG_JSON" "$work" > "$work/native.json"
 command -v wg >/dev/null
-core_accepts "$2" "$work/native.json" xray
+if [ "$2" = standalone ]; then
+	# Validate the converted outbound before creating the kernel device.
+	[ "$(ZGZ_CONFIG_JSON="$work/native.json" prepare_forwarder xray '' zgzwg)" = hev-socks5-tproxy ] || exit 1
+else
+	core_accepts "$2" "$work/native.json" xray
+fi
 ip link add dev "$dev" type wireguard
 trap 'down; rm -rf "$work"' EXIT
 : > "$state"

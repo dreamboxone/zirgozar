@@ -42,10 +42,12 @@ define Package/zirgozar/conffiles
 endef
 
 define Build/Compile
+	sh ./files/../../../build/fetch-hev.sh "$(ARCH_PACKAGES)" ./files/../../../prebuilt/$(ARCH_PACKAGES)/hev-socks5-tproxy
 endef
 
 define Package/zirgozar/install
 	$(INSTALL_DIR) $(1)/usr/libexec/zirgozar
+	$(INSTALL_BIN) ./files/../../../prebuilt/$(ARCH_PACKAGES)/hev-socks5-tproxy $(1)/usr/libexec/zirgozar/hev-socks5-tproxy
 	$(INSTALL_BIN) ./files/../../../prebuilt/$(ARCH_PACKAGES)/zgz-amnezia $(1)/usr/libexec/zirgozar/zgz-amnezia
 
 	$(INSTALL_DIR) $(1)/etc/config
@@ -54,6 +56,7 @@ define Package/zirgozar/install
 	$(INSTALL_DATA) ./files/zirgozar_server.config $(1)/etc/config/zirgozar_server
 	chmod 0600 $(1)/etc/config/zirgozar $(1)/etc/config/zirgozar_server $(1)/etc/config/zirgozar_clients
 	$(INSTALL_DIR) $(1)/usr/share/zirgozar
+	$(INSTALL_DATA) ./files/hev.LICENSE $(1)/usr/share/zirgozar/hev.LICENSE
 	$(INSTALL_DATA) ./files/zirgozar.config $(1)/usr/share/zirgozar/zirgozar.config
 	$(INSTALL_DATA) ./files/rebind-domains $(1)/usr/share/zirgozar/rebind-domains
 	if [ -s ./files/psiphon-server-entries ]; then \
@@ -296,7 +299,7 @@ bounded 15 /usr/libexec/zgz-router schedule sync >/dev/null 2>&1 || true
 # The package manager's remove step took it down for the upgrade; the setting
 # says whether it comes back.
 /usr/libexec/zgz-rules ks apply >/dev/null 2>&1
-/usr/libexec/zgz-wireguard install </dev/null >/dev/null 2>&1 &
+/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
 rm -f /tmp/luci-indexcache* 2>/dev/null
 rm -rf /tmp/luci-modulecache 2>/dev/null
 # Static LuCI assets and caches do not require restarting the web server.

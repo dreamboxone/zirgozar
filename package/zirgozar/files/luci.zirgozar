@@ -135,7 +135,7 @@ method_state() {
 	local ci ct cr age now identity connectivity=unknown
 	identity="$(connectivity_identity)" || identity=""
 	if [ "$running" = 1 ] && [ "$active" = 1 ] && [ -s "$ZGZ_BEST" ] && [ -n "$identity" ]; then
-		read -r ci ct cr < "$ZGZ_RUN/connectivity" 2>/dev/null || true
+		read -r ci ct cr 2>/dev/null < "$ZGZ_RUN/connectivity" || true
 		now="$(date +%s)"
 		case "$ct" in ''|*[!0-9]*) age=999 ;; *) age=$((now - ct)) ;; esac
 		connectivity=checking
@@ -163,9 +163,11 @@ method_state() {
 	# seconds to learn its version number. Before any has run, the one that
 	# would be.
 	cpath="$(xray_executable)" || xray_missing=1
+	if [ "$running" = 1 ] && simple_forwarding; then xray_missing=0; fi
 	if [ -s "$ZGZ_RUN/core.info" ] && grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null; then
 		pgrep -f "$ZGZ_BRIDGE_JSON" >/dev/null 2>&1 && bridge_on=1
 		# Vwarp is given its options on the command line, not that file.
+		[ -f "$ZGZ_RUN/ssnative.json" ] && bridge_on="$running"
 		if [ "$bridge_on" = "0" ]; then
 			_bb="$(sed -n 's/^bridge=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
 			[ -n "$_bb" ] && pgrep -f "^$_bb --bind" >/dev/null 2>&1 && bridge_on=1
@@ -216,7 +218,7 @@ method_state() {
 
 	uci -q show zirgozar.config 2>/dev/null | LC_ALL=C ZGZ_STATE_WAN_ISP="$wan_isp" awk \
 		-v exitf="$_ex" -v uistamp="$_ui" \
-		-v running="$running" -v connected="$connected" -v connectivity="$connectivity" -v autostart="$autostart" \
+		-v native_wg="$([ -f "$ZGZ_RUN/native-wg" ] && echo 1 || echo 0)" -v running="$running" -v connected="$connected" -v connectivity="$connectivity" -v autostart="$autostart" \
 		-v xray_missing="$xray_missing" -v backend="$backend" -v geo="$geo" -v pw="$pw" -v bridge_on="$bridge_on" -v cpath="$cpath" \
 		-v vfile="$ZGZ_VERSION_FILE" -v sfile="$ZGZ_STATUS" -v mfile="$ZGZ_MESSAGE" -v jfile="$JOB" \
 		-v meta="$ZGZ_BEST_META" -v prog="$ZGZ_PROGRESS" -v cinfo="$ZGZ_RUN/core.info" -v members="$ZGZ_RUN/balancing.applied" '
@@ -259,6 +261,8 @@ method_state() {
 			se = ("stats_enabled" in cfg) ? cfg["stats_enabled"] : "1"
 			se = (se == "1" || se == "on" || se == "true" || se == "yes" || se == "enabled") ? "1" : "0"
 			bb = C["bridge"]; sub(/.*\//, "", bb)
+			if (native_wg == "1" && running == "1") { bb = "WireGuard (kernel)"; bridge_on = "1" }
+			split_on = (ri == "1" || cfg["route_cn"] ~ /^(1|on|true|yes|enabled)$/ || cfg["route_ru"] ~ /^(1|on|true|yes|enabled)$/)
 			"date +%s" | getline now; close("date +%s")
 			printf "{\"version\":\"%s\"", esc(ver)
 			getline uptime < "/proc/uptime"; close("/proc/uptime"); int_("uptime", int(uptime + 0))
@@ -275,7 +279,7 @@ method_state() {
 			str("core_name", (C["name"] != "") ? C["name"] : "xray")
 			str("core_version", C["version"]); bool("core_running", running)
 			str("bridge", bb); str("bridge_version", C["bridge_version"]); bool("bridge_running", bridge_on)
-			str("backend", backend); bool("route_ir", ri); bool("stats_enabled", se)
+			str("backend", backend); bool("route_ir", ri); bool("country_split", split_on ? "1" : "0"); bool("stats_enabled", se)
 			bool("geo_ready", geo); bool("passwall", pw); int_("now", now)
 			printf ",\"balancing_members\":["
 			n = 0

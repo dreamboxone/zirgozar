@@ -84,14 +84,28 @@ link_wanted() {
 	return 0
 }
 
+wireguard_wanted() {
+	command -v wg >/dev/null 2>&1 || echo wireguard-tools
+	[ -d /sys/module/wireguard ] || echo kmod-wireguard
+}
+
 # What is needed, given how this router does firewalling.
 wanted() {
 	# A connection may be tested before it has been saved in UCI. Install
 	# only that protocol's prerequisites when explicitly requested by it.
-	if [ "${DEPS_PROTOCOL:-}" = ikev2 ]; then
-		printf 'ikev2://required\n' | link_wanted
-		return 0
-	fi
+	case "${DEPS_PROTOCOL:-}" in
+		ikev2|pptp|sstp|l2tp|l2tp+ipsec)
+			printf '%s://required\n' "$DEPS_PROTOCOL" | link_wanted
+			return 0 ;;
+		openvpn)
+			command -v openvpn >/dev/null 2>&1 || echo openvpn-openssl
+			if has_legacy_cipher; then echo libopenssl-legacy; fi
+			return 0 ;;
+		haproxy) command -v haproxy >/dev/null 2>&1 || echo haproxy; return 0 ;;
+		wireguard) wireguard_wanted; return 0 ;;
+	esac
+	if [ "$(cfg_bool wireguard_native 0 2>/dev/null || echo 0)" = 1 ]; then wireguard_wanted; fi
+	if [ "$(cfg_bool balancing_enable 0 2>/dev/null || echo 0)" = 1 ] && ! command -v haproxy >/dev/null 2>&1; then echo haproxy; fi
 	echo "dnsmasq-full curl ca-bundle ip-full"
 	case "$(firewall_backend)" in
 		nft) echo "kmod-nft-tproxy kmod-nft-socket" ;;
@@ -257,8 +271,8 @@ cmd_install() {
 			cp -p /etc/ppp/chap-secrets "$ZGZ_RUN/chap-secrets.keep" 2>/dev/null || true
 		fi
 		case "$_m" in
-			apk)  bounded 180 apk add $_force "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
-			opkg) bounded 180 opkg install $_force "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
+			apk)  pkg_network apk add $_force "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
+			opkg) pkg_network opkg install $_force "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
 		esac
 		if [ -n "$_force" ] && [ -f "$ZGZ_RUN/chap-secrets.keep" ]; then
 			cp -p "$ZGZ_RUN/chap-secrets.keep" /etc/ppp/chap-secrets 2>/dev/null || true
@@ -307,12 +321,29 @@ cmd_for() {
 	return 0
 }
 
+# Post-install runs while the package database is locked. Recheck after
+# release, including on upgrade. Keep service messages separate.
+if [ "${ZGZ_DEPS_BACKGROUND:-0}" = 1 ]; then ZGZ_MESSAGE="$ZGZ_RUN/deps-message"; fi
 case "${1:-check}" in
+	auto)
+		trap '' HUP
+		for delay in 8 25 60; do
+			sleep "$delay"
+			if ZGZ_DEPS_BACKGROUND=1 "$0" install "${2:-}"; then
+				if [ -z "${2:-}" ]; then
+					prepare_cores "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
+				fi
+				exit 0
+			fi
+			[ -d "$ZGZ_RUN/package.lock" ] || grep -qiE 'locked|could not lock|resource busy' "$ZGZ_RUN/deps-install.log" || break
+		done
+		warn "Automatic dependency installation incomplete. See deps-install.log."
+		exit 1 ;;
 	check)   cmd_check ;;
 	install)
 		DEPS_PROTOCOL="${2:-}"
-		case "$DEPS_PROTOCOL" in ''|ikev2) cmd_install ;; *) exit 1 ;; esac
+		case "$DEPS_PROTOCOL" in ''|ikev2|pptp|sstp|l2tp|l2tp+ipsec|openvpn|wireguard|haproxy) cmd_install ;; *) exit 1 ;; esac
 		;;
 	for)     cmd_for ;;
-	*) echo "usage: $0 check|install|for" >&2; exit 1 ;;
+	*) echo "usage: $0 check|install|auto|for" >&2; exit 1 ;;
 esac
