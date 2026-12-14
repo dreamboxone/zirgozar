@@ -14,6 +14,12 @@ The metrics have different denominators and must not be averaged into a single p
 
 The coverage workflow writes `luci-statements.json` using Istanbul and its locked dependencies in `.github/ci-coverage`. The V8 and Istanbul runs are separate so instrumentation does not change the V8 source offsets. Source fragments evaluated by some harnesses receive no statement credit.
 
+## Linux evidence for PR #93
+
+The [first Linux run](https://github.com/dreamboxone/zirgozar/actions/runs/49358008862) passed all 41 applicable jobs. Its coverage artifact reports 58.3% Go statement coverage and 898 of 1,146 Python build-tool statements (78.4%).
+
+The [expanded Linux coverage job](https://github.com/dreamboxone/zirgozar/actions/runs/49360774656/job/151907079304) reports 80.4% Go statement coverage, 937 of 1,146 Python build-tool statements (81.8%), and 1,739 of 9,436 LuCI statements (18.42%). The subsequent full-source updater and profile-link tests bring the local Linux LuCI result to 2,111 of 9,436 (22.37%). The LuCI statement denominator includes files with zero observed execution. AWK is still reported using function entry.
+
 ## Functionality evidence
 
 | Functionality | Existing automated checks (examples) |

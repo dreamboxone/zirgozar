@@ -66,7 +66,7 @@ function descendants(el) {
 	return el.children.filter(child => child instanceof Element).flatMap(child => [child, ...descendants(child)]);
 }
 
-function mockPage(language = 'en') {
+function mockPage(language = 'en', complete = false) {
 	const E = (tag, attrs, content) => new Element(tag, attrs, content);
 	const app = E('div', {}), cores = E('div', {});
 	const calls = [], timers = [];
@@ -77,21 +77,40 @@ function mockPage(language = 'en') {
 		querySelectorAll: selector => [...descendants(app), ...descendants(cores)].filter(el =>
 			selector === '.pwp-vsel' ? el.tag === 'select' : el.tag === 'button')
 	};
-	const i18n = { tr: key => key, get: () => language, dir: () => language === 'fa' ? 'rtl' : 'ltr' };
+	const i18n = { tr: key => key, get: () => language, dir: () => language === 'fa' ? 'rtl' : 'ltr',
+		setLang: value => assert.equal(value, language) };
 	const pui = {
 		btn: (label, tone, click, icon) => E('button', {class:'mk-btn ' + tone, click}, [
 			E('i', {class:'mk-ico', icon}), E('span', {}, label)
 		]),
-		bytes: String
+		bytes: String,
+		card: (title, icon, color, body) => E('section', {title, icon, color}, body),
+		detailsToggle: () => E('button', {}),
+		page: content => E('main', {}, content)
 	};
-	const rpc = { declare: def => (...args) => { calls.push([def.method, ...args]); return Promise.resolve({}); } };
-	const updater = new Function('E','i18n','pui','rpc','window','document','L',
+	let state, refresh;
+	const rpc = { declare: def => (...args) => {
+		calls.push([def.method, ...args]);
+		return Promise.resolve(def.method === 'system' ? state : {});
+	} };
+	const L = {url: () => '/log'};
+	const updater = complete ? new Function('E', 'i18n', 'pui', 'rpc', 'window', 'document', 'L',
+		'view', 'form', 'uci', 'poll', source)(E, i18n, pui, rpc, window, document, L,
+		{extend: definition => definition}, {
+			Map: class {
+				section() { return {option: () => ({})}; }
+				render() { return Promise.resolve(E('form', {})); }
+			}
+		}, {get: () => language, load: async () => 'zirgozar'},
+		{add: (callback, interval) => { assert.equal(interval, 10); refresh = callback; }})
+		: new Function('E','i18n','pui','rpc','window','document','L',
 		source.slice(0, source.indexOf('return view.extend(')) +
 		'return {render, latestLxVersions, latestXrayVersions, finishCheck: () => { checkAsked = 0; }};'
-	)(E, i18n, pui, rpc, window, document, {url: () => '/log'});
+		)(E, i18n, pui, rpc, window, document, L);
 	const row = (key) => key === 'app' ? app.firstChild : cores.querySelector('[data-note="' + key + '"]').parent;
 	const button = (key, icon) => descendants(row(key)).find(el => el.tag === 'button' && el.dataset.icon === icon);
-	return { ...updater, row, button, app, cores, calls, timers };
+	return { ...updater, row, button, app, cores, calls, timers,
+		refresh: next => { state = next; return refresh(); } };
 }
 
 const latestPre = {tag:'v1.14.3-lx.25-rc.2',pre:true};
@@ -115,6 +134,15 @@ const notes = (page, key) => page.row(key).querySelector('[data-note="' + key + 
 const label = button => button.lastElementChild.textContent;
 
 async function test() {
+	const complete = mockPage('en', true);
+	assert.equal(await complete.load(), 'zirgozar');
+	await complete.render();
+	await complete.refresh(data());
+	assert.equal(label(complete.button('core:openvpn', 'download')), 'Update');
+	await complete.refresh(data({job:'Installing openvpn', progress:30}));
+	assert.equal(label(complete.button('core:openvpn', 'download')), '30%');
+	assert.ok(complete.button('core:openvpn', 'download').disabled);
+
 	const page = mockPage();
 	page.render(data());
 	assert.match(page.cores.children.at(-1).textContent, /Storage used by Zirgozar3072\.0 MB/);
