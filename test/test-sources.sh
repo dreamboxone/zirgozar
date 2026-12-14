@@ -24,6 +24,26 @@ build_check() {
 sections 1 1
 printf '%s\n' "$subscription" > "$RIG/run/subs/s.links"
 build_check own manual.example 0 'manual only'
+mkdir -p "$ZGZ_ETC/subs" "$ZGZ_ETC/profile-edits"
+chmod 0755 "$ZGZ_ETC/subs" "$ZGZ_ETC/profile-edits" "$ZGZ_RUN/subs"
+printf '%s\n' "$subscription" > "$ZGZ_ETC/nodes.cache"
+chmod 0644 "$ZGZ_ETC/nodes.cache"
+sh "$RIG/lib/zgz-nodes" status >/dev/null 2>&1
+check "$?" 0 'existing caches can still be read'
+for dir in "$ZGZ_ETC/subs" "$ZGZ_ETC/profile-edits" "$ZGZ_RUN/subs"; do
+	check "$(stat -c %a "$dir")" 700 'cache directory mode repaired'
+done
+check "$(stat -c %a "$ZGZ_ETC/nodes.cache")" 600 'persistent node cache mode repaired'
+rm -f "$ZGZ_ETC/nodes.cache"
+mv "$ZGZ_ETC/subs" "$ZGZ_ETC/subs.saved"
+mkdir "$RIG/unrelated"
+chmod 0755 "$RIG/unrelated"
+ln -s "$RIG/unrelated" "$ZGZ_ETC/subs"
+sh "$RIG/lib/zgz-nodes" status >/dev/null 2>&1
+check "$?" 1 'linked persistent cache directory refused'
+check "$(stat -c %a "$RIG/unrelated")" 755 'unrelated directory mode unchanged'
+rm "$ZGZ_ETC/subs"
+mv "$ZGZ_ETC/subs.saved" "$ZGZ_ETC/subs"
 build_check both manual.example,sub.example 0 'all sources'
 build_check subs sub.example 0 'usable subscription excludes manual nodes'
 sections 0 1

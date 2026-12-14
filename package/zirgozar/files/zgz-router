@@ -306,6 +306,18 @@ cmd_schedule() {
 # settings, and fetching twenty-five megabytes again helps nobody.
 DEFAULT_CONFIG=/usr/share/zirgozar/zirgozar.config
 
+# Replace a secret-bearing UCI file only after the complete copy succeeds.
+# A temporary file beside the destination keeps rename on the same filesystem.
+private_config_replace() (
+	umask 077
+	local src="$1" dst="$2" tmp
+	[ -f "$src" ] && [ ! -L "$src" ] || exit 1
+	tmp="$(mktemp "${dst}.new.XXXXXX")" || exit 1
+	trap 'rm -f "$tmp"' EXIT
+	trap 'exit 1' HUP INT TERM
+	cat "$src" > "$tmp" && chmod 0600 "$tmp" && mv -fT "$tmp" "$dst"
+)
+
 cmd_reset() {
 	if [ ! -s "$DEFAULT_CONFIG" ]; then
 		warn "reset: the settings the package was installed with are not on this router"
@@ -315,7 +327,7 @@ cmd_reset() {
 	fi
 	log "Back to the settings the program was installed with"
 	rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN"
-	cp -f "$DEFAULT_CONFIG" /etc/config/zirgozar
+	private_config_replace "$DEFAULT_CONFIG" /etc/config/zirgozar || return 1
 	rm -rf "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" \
 	       "$ZGZ_ETC/nodes.cache" "$ZGZ_ETC/subs" "$ZGZ_ETC/warp"
 	if [ -n "$ZGZ_RUN" ] && [ -d "$ZGZ_RUN" ]; then
@@ -506,7 +518,11 @@ cmd_backup() {
 	for _f in zirgozar zirgozar_server; do
 		if [ -f "$UCI_DIR/$_f" ]; then
 			[ "$_f" != zirgozar_server ] || "$ZGZ_LIB/zgz-server" check-backup "$UCI_DIR" || continue
-			cp -p "$UCI_DIR/$_f" "$_d/etc/config/$_f"
+			if ! private_config_replace "$UCI_DIR/$_f" "$_d/etc/config/$_f"; then
+				rm -rf "$_d"
+				echo "The backup file could not be made."
+				return 1
+			fi
 		fi
 	done
 	if ! "$ZGZ_LIB/zgz-lb" retire-console-password "$_d/etc/config"; then
@@ -627,7 +643,11 @@ cmd_restore() {
 			return 1
 		fi
 	fi
-	cp -f "$_d/etc/config/zirgozar" "$UCI_DIR/zirgozar"
+	if ! private_config_replace "$_d/etc/config/zirgozar" "$UCI_DIR/zirgozar"; then
+		rm -rf "$_d"
+		echo "Could not restore the main settings."
+		return 1
+	fi
 	if [ -d "$_d/etc/zirgozar/warp" ]; then
 		rm -rf "$ZGZ_ETC/warp"
 		cp -pR "$_d/etc/zirgozar/warp" "$ZGZ_ETC/warp"
