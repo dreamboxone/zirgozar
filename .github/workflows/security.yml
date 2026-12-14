@@ -99,6 +99,16 @@ jobs:
         with:
           go-version: stable
           cache: false
+      - name: Go formatting
+        working-directory: tools/amnezia
+        run: |
+          set -eu
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files"
+            echo 'Run gofmt on these files.'
+            exit 1
+          fi
       - name: Go static analysis
         working-directory: tools/amnezia
         run: go vet ./...

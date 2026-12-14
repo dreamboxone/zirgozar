@@ -32,7 +32,7 @@ const input = { style: { setProperty: (key, value, priority) => { styles[key] = 
 const widget = { matches: () => false, querySelector: () => input };
 const option = { renderWidget: () => widget };
 new Function('i18n', 'o', 'uci', source.slice(intervalStart, intervalEnd))(
-	{ get: () => 'fa' }, option, { get: () => stored || '1m', set: (config, section, key, value) => { stored = value; } });
+	{ get: () => 'fa' }, option, { get: () => stored || '1m', set: (...args) => { stored = args[3]; } });
 assert.equal(option.cfgvalue('node'), '۱ دقیقه');
 assert.equal(option.renderWidget('node', 0, '۱ دقیقه'), widget);
 assert.equal(input.dir, 'rtl');

@@ -3,8 +3,10 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -31,11 +33,43 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(ci.classify(docs + entry(UI)), "ui")
         self.assertEqual(ci.classify(entry(UI)), "ui")
 
+    def test_checks_integration_and_package_boundaries(self):
+        checks = entry(b".github/workflows/coverage.yml") + entry(b"test/test-language-warnings.py")
+        runtime = entry(b"package/zirgozar/files/zgz-dns")
+        init = entry(b"package/zirgozar/files/zirgozar.init", b"100755", b"100755")
+        self.assertEqual(ci.classify(checks), "checks")
+        self.assertEqual(ci.classify(checks + entry(UI)), "ui")
+        self.assertEqual(ci.classify(checks + runtime), "integration")
+        self.assertEqual(ci.classify(init), "integration")
+        self.assertEqual(ci.classify(entry(b"package/zirgozar/files/luci.zirgozar")), "integration")
+        for name in (b"zirgozar-server.init", b"luci.zirgozar_clients"):
+            self.assertEqual(ci.classify(entry(b"package/zirgozar/files/" + name, b"100755", b"100755")), "integration")
+        for name in (b"zirgozarXinit", b"luciXzirgozar", b"zirgozar.init.bak", b"luci.zirgozar_extra"):
+            self.assertEqual(ci.classify(entry(b"package/zirgozar/files/" + name)), "full")
+        self.assertEqual(ci.classify(entry(b"test/test-repeatable-packages.sh")), "full")
+        self.assertEqual(ci.classify(entry(b"test/test-unified-packages.py")), "full")
+        self.assertEqual(ci.classify(entry(b"build/ci-scope.py")), "full")
+        self.assertEqual(ci.classify(entry(b"build/ci-architectures.json")), "full")
+        self.assertEqual(ci.classify(entry(UI, new=b"100755")), "full")
+        self.assertEqual(ci.classify(entry(b"test/test-ui.js", new=b"120000")), "full")
+        with patch.object(ci, "git", side_effect=[b"", checks]):
+            self.assertEqual(ci.select(ARCHES, BASE, HEAD, False, "pull_request", "refs/pull/1/merge", REPO), ("checks", [], None))
+        with patch.object(ci, "git", side_effect=[b"", runtime]):
+            self.assertEqual(ci.select(ARCHES, BASE, HEAD, False, "pull_request", "refs/pull/1/merge", REPO), ("integration", sorted(ci.SMOKE_ARCHES), None))
+        with patch.object(ci, "git", side_effect=[b"", runtime]), patch.object(ci, "reusable_run", return_value=None):
+            self.assertEqual(ci.select(ARCHES, BASE, HEAD, False, "push", "refs/heads/master", REPO), ("full", ARCHES, None))
+        with patch.object(ci, "git", side_effect=[b"", entry(b"README.md")]):
+            self.assertEqual(ci.select(ARCHES, BASE, HEAD, False, "pull_request", "refs/pull/1/merge", REPO), ("docs", [], None))
+        with patch.object(ci, "git") as git:
+            self.assertEqual(ci.select(ARCHES, BASE, HEAD, True, "push", "refs/tags/v1", REPO), ("full", ARCHES, None))
+            self.assertEqual(ci.select(ARCHES, BASE, HEAD, True, "workflow_dispatch", "refs/heads/master", REPO), ("full", ARCHES, None))
+            git.assert_not_called()
+
     def test_unknown_changes_fail_full(self):
         for raw in (b"", b"broken", entry(b"docs/link.md", new=b"120000"),
                     entry(b"README.md", new=b"100755"), entry(b"docs/tool.sh"),
                     entry(b".github/workflows/release.yml"), entry(b"build/build-apk.sh"),
-                    entry(b"package/zirgozar/files/zgz-dns"),
+                    entry(b"package/zirgozar/files/zirgozar.config"),
                     entry(b"README.md", status=b"R100"),
                     entry(b"docs/a.md") + entry(b"tools/amnezia/main.go"),
                     entry(UI) + entry(b"package/luci-app-zirgozar/Makefile")):
@@ -98,6 +132,39 @@ class ScopeTests(unittest.TestCase):
         with patch.object(ci, "git", side_effect=subprocess.CalledProcessError(1, "git")):
             self.assertEqual(ci.pr_validation_marker("1", BASE, SOURCE), "")
 
+    def test_prior_full_package_evidence(self):
+        previous = "e" * 40
+        old_tree = "f" * 40
+        cumulative = entry(b"build/build-apk.sh")
+        delta = entry(b"test/test-ui.js")
+        run = {"id": 123, "status": "completed", "conclusion": "success",
+               "event": "pull_request", "head_sha": previous,
+               "head_repository": {"full_name": REPO}}
+        marker = ci.validation_marker(1, BASE, previous, old_tree)
+        names = ["scope", "test", "security / source-security", "coverage / coverage",
+                 "parser-fuzzing / fuzz", "parser-fuzzing / clusterfuzzlite",
+                 "package-feed / staging", "package-feed / native",
+                 "codeql / analyze (actions)", "codeql / analyze (python)",
+                 "codeql / analyze (javascript-typescript)"]
+        names += [f"build ({a}, {a})" for a in ARCHES]
+        jobs = [{"name": n, "status": "completed", "conclusion": "success"} for n in names]
+        jobs[0]["steps"] = [{"name": marker, "status": "completed", "conclusion": "success"}]
+        def selection(change, recorded_jobs, recorded_run=run, checked_base=BASE):
+            responses = [b"", cumulative, f"{checked_base}\n{SOURCE}\n{TREE}\n".encode(),
+                         b"", old_tree.encode(), change]
+            with patch.object(ci, "git", side_effect=responses), patch.object(
+                    ci, "api", side_effect=[{"workflow_runs": [recorded_run]}, {"jobs": recorded_jobs}]):
+                return ci.select(ARCHES, BASE, HEAD, False, "pull_request", "refs/pull/1/merge",
+                                 REPO, "1", SOURCE, previous)
+        self.assertEqual(selection(delta, jobs), ("checks", [], 123))
+        self.assertEqual(selection(delta, jobs[:-1]), ("full", ARCHES, None))
+        self.assertEqual(selection(entry(UI), jobs), ("full", ARCHES, None))
+        self.assertEqual(selection(entry(b"build/build-apk.sh"), jobs), ("full", ARCHES, None))
+        self.assertEqual(selection(delta, jobs, dict(run, conclusion="failure")), ("full", ARCHES, None))
+        self.assertEqual(selection(delta, jobs, checked_base=HEAD), ("full", ARCHES, None))
+        jobs[0]["steps"][0]["name"] = ci.validation_marker(2, BASE, previous, old_tree)
+        self.assertEqual(selection(delta, jobs), ("full", ARCHES, None))
+
     def test_reuse_requires_exact_success(self):
         pr = {"number": 1, "head": {"sha": SOURCE, "repo": {"full_name": REPO}},
               "base": {"ref": "master"}, "merged_at": "2026-01-01", "merge_commit_sha": HEAD}
@@ -128,6 +195,45 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
         jobs[0]["steps"] = [dict(evidence, conclusion="skipped")]
         self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
+
+
+    def test_scope_output_contract(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "build").mkdir()
+            (root / "build/ci-architectures.json").write_text(json.dumps(ARCHES))
+            output, summary = root / "output", root / "summary"
+            env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
+                   "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "1",
+                   "BASE_SHA": BASE, "GITHUB_SHA": HEAD, "PR_HEAD_SHA": SOURCE}
+            marker = ci.validation_marker(1, BASE, SOURCE, TREE)
+            with patch.object(ci, "ROOT", root), \
+                    patch.object(sys, "argv", ["ci-scope.py"]), \
+                    patch.dict(os.environ, env, clear=True), \
+                    patch.object(ci, "pr_validation_marker", return_value=marker):
+                for mode, selected, reused in (("full", ARCHES, None),
+                                                ("integration", sorted(ci.SMOKE_ARCHES), None),
+                                                ("checks", [], 123),
+                                                ("checks", [], None),
+                                                ("docs", [], None),
+                                                ("reuse", ARCHES, 123)):
+                    with self.subTest(mode=mode, reused=reused):
+                        output.write_text("")
+                        summary.write_text("")
+                        with patch.object(ci, "select", return_value=(mode, selected, reused)):
+                            ci.main()
+                        fields = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                        self.assertEqual(fields["mode"], mode)
+                        self.assertEqual(json.loads(fields["matrix"]),
+                                         [{"name": a, "openwrt_arch": a} for a in selected])
+                        self.assertEqual(fields["reuse_run"], "123" if mode == "reuse" else "")
+                        self.assertEqual(fields["validation_marker"],
+                                         marker if mode in ("full", "integration") else "")
+                        self.assertIn(f"CI scope: {mode}", summary.read_text())
+                        if mode == "checks":
+                            self.assertIn("package builds: 0", summary.read_text())
+                            if reused:
+                                self.assertIn("PR run 123", summary.read_text())
 
 
 if __name__ == "__main__":

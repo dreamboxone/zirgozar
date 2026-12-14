@@ -52,6 +52,7 @@ var SCHEMES = {
 	wireguard: 'wireguard', wg: 'wireguard'
 };
 
+SCHEMES['wireguard+file'] = 'wireguard';
 SCHEMES.balancing = '_balancing';
 SCHEMES.shunt = '_shunt';
 SCHEMES.interface = '_iface';
@@ -366,8 +367,12 @@ function parseLink(link) {
 			f.user = dec(cred.slice(0, ii)); f.password = dec(cred.slice(ii + 1));
 		}
 		f.ikev2_psk = take('psk');
-		if (!f.ikev2_psk && !f.user) return null;
-		f.ikev2_auth = f.ikev2_psk ? 'psk' : 'eap';
+		f.ikev2_credential_ref = take('credential_ref');
+		var kind = take('credential_kind');
+		if (kind && (kind != 'psk' || !f.ikev2_credential_ref || f.user)) return null;
+		if (!f.ikev2_psk && !f.user && kind != 'psk') return null;
+		if (f.ikev2_credential_ref && (f.ikev2_psk || f.password || !/^[A-Za-z0-9_-]{1,64}$/.test(f.ikev2_credential_ref))) return null;
+		f.ikev2_auth = f.ikev2_psk ? 'psk' : (kind == 'psk' ? 'file_psk' : (f.ikev2_credential_ref ? 'file' : 'eap'));
 		f.ikev2_id = take('id'); f.ikev2_local_id = take('local_id');
 		var ca = take('ca').replace(/ /g, '+');
 		f.ikev2_ca = ca ? (b64dec(ca) || '') : '';
@@ -463,10 +468,17 @@ function parseLink(link) {
 	} else if (proto == 'wireguard') {
 		/* wireguard://PRIVATE-KEY@endpoint?address=…&publickey=… - see
 		   do_wireguard in zgz-parse. */
-		f.wg_secret = dec(cred);
+		f.wg_auth = m[1].toLowerCase() == 'wireguard+file' ? 'file' : 'inline';
+		f.wg_credential_ref = f.wg_auth == 'file' ? dec(cred) : '';
+		f.wg_secret = f.wg_auth == 'file' ? '' : dec(cred);
 		f.wg_address = take('address');
 		f.wg_pubkey = take('publickey') || take('public-key');
 		f.wg_psk = take('presharedkey'); f.wg_reserved = take('reserved');
+		var filePsk = take('psk_file');
+		if (f.wg_auth == 'file' && (!/^[A-Za-z0-9_-]{1,64}$/.test(f.wg_credential_ref) ||
+		    f.wg_psk || (filePsk && filePsk != '1'))) return null;
+		if (f.wg_auth != 'file' && filePsk) return null;
+		f.wg_psk_file = filePsk == '1' ? '1' : '0';
 		f.wg_mtu = take('mtu'); f.wg_keepalive = take('keepalive');
 	}
 	f.rest = q;
@@ -625,15 +637,19 @@ function buildLink(f, name) {
 		return p + '://' + enc(f.user || '') + ':' + enc(f.password || '') + '@' + joinHostPort(f.address, f.port || PPP_PORT[p]) + '?' + buildQuery(q) + frag;
 	}
 	if (p == 'ikev2') {
-		var psk = f.ikev2_auth == 'psk';
-		q.psk = psk ? f.ikev2_psk : '';
+		var filePsk = f.ikev2_auth == 'file_psk';
+		var psk = f.ikev2_auth == 'psk' || filePsk;
+		var fileAuth = f.ikev2_auth == 'file' || filePsk;
+		q.psk = psk && !filePsk ? f.ikev2_psk : '';
+		q.credential_ref = fileAuth ? f.ikev2_credential_ref : '';
+		q.credential_kind = filePsk ? 'psk' : '';
 		q.id = f.ikev2_id;
 		q.local_id = psk ? f.ikev2_local_id : '';
 		/* URL-safe, so that a + in it is not read back as a space. */
 		q.ca = !psk && String(f.ikev2_ca || '').trim()
 			? b64enc(String(f.ikev2_ca).trim() + '\n').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
 		q.mtu = f.l2tp_mtu || '1400';
-		return 'ikev2://' + (psk ? '' : enc(f.user || '') + ':' + enc(f.password || '') + '@') +
+		return 'ikev2://' + (psk ? '' : enc(f.user || '') + ':' + enc(fileAuth ? '' : (f.password || '')) + '@') +
 			joinHostPort(f.address, f.port || PPP_PORT[p]) + '?' + buildQuery(q) + frag;
 	}
 	if (p == 'socks' || p == 'http') {
@@ -702,10 +718,13 @@ function buildLink(f, name) {
 		return 'openconnect://' + oa + joinHostPort(f.address, f.port || '443') + opath + '?' + buildQuery(q) + frag;
 	}
 	if (p == 'wireguard') {
-		q.address = f.wg_address; q.publickey = f.wg_pubkey; q.presharedkey = f.wg_psk;
+		var localKey = f.wg_auth == 'file';
+		q.address = f.wg_address; q.publickey = f.wg_pubkey; q.presharedkey = localKey ? '' : f.wg_psk;
+		q.psk_file = localKey && f.wg_psk_file == '1' ? '1' : '';
 		q.reserved = f.wg_reserved; q.mtu = f.wg_mtu; q.keepalive = f.wg_keepalive;
 		var qs6 = buildQuery(q);
-		return 'wireguard://' + enc(f.wg_secret) + '@' + hp + (qs6 ? '?' + qs6 : '') + frag;
+		return (localKey ? 'wireguard+file://' + enc(f.wg_credential_ref) : 'wireguard://' + enc(f.wg_secret)) +
+			'@' + hp + (qs6 ? '?' + qs6 : '') + frag;
 	}
 	return '';
 }
@@ -1545,20 +1564,39 @@ return view.extend({
 			   certificate, or a shared key alone. Carried by zgz-ikev2. */
 			o = field(form.ListValue, 'ikev2_auth', _('Authentication method'));
 			o.value('eap', _('Username and password'));
+			o.value('file', _('Username and local credential file'));
+			o.value('file_psk', _('Shared key from local credential file'));
 			o.value('psk', _('Shared key (PSK)'));
 			o.widget = 'select';
 			o.default = 'eap';
-			o.cfgvalue = function() { return f.ikev2_auth == 'psk' ? 'psk' : 'eap'; };
+			o.cfgvalue = function() { return ['psk', 'file', 'file_psk'].indexOf(f.ikev2_auth) >= 0 ? f.ikev2_auth : 'eap'; };
 			o.depends('_proto', 'ikev2');
+			o = field(form.Value, 'ikev2_credential_ref', _('Local credential reference'),
+				_('Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.'));
+			o.rmempty = false;
+			o.validate = function(...args) {
+				return /^[A-Za-z0-9_-]{1,64}$/.test(args[1]) ? true : _('Enter a valid local credential reference.');
+			};
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file_psk' });
 			o = field(form.Value, 'ikev2_psk', _('Shared key (PSK)'));
 			o.password = true; o.rmempty = false;
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'psk' });
 			o = field(form.Value, 'ikev2_id', _('Server identity'),
 				_('Optional. With an IP address, leave empty to accept the identity from the verified server certificate. Enter the provider’s identity to require an exact match. With a domain address, the domain is used by default.'));
+			o.validate = function(section_id, value) {
+				return ['file', 'file_psk'].indexOf(this.section.formvalue(section_id, '_ikev2_auth')) < 0 ||
+					/^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/.test(value || '') ? true : _('Enter an exact server certificate identity.');
+			};
 			o.depends('_proto', 'ikev2');
 			o = field(form.Value, 'ikev2_local_id', _('Local identity'),
 				_('Optional. Only when the provider gives one for this router.'));
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'psk' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file_psk' });
+			o.validate = function(section_id, value) {
+				return this.section.formvalue(section_id, '_ikev2_auth') != 'file_psk' ||
+					/^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/.test(value || '') ? true : _('Enter an exact local identity.');
+			};
 			o = field(form.TextValue, 'ikev2_ca', _('Certificate authority'),
 				_('Optional. The CA certificate the provider supplies, in PEM form. Left empty, the server certificate must be from a public authority, such as Let’s Encrypt.'));
 			o.rows = 5;
@@ -1568,6 +1606,7 @@ return view.extend({
 				return !value || /^\s*-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----\s*$/.test(value) ? true : _('Paste the whole certificate, from BEGIN CERTIFICATE to END CERTIFICATE.');
 			};
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'eap' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
 			o = s.option(form.DummyValue, '_ikev2_help', _('IKEv2 tests'));
 			o.depends('_proto', 'ikev2');
 			o.cfgvalue = function() { return _('IKEv2 uses UDP ports 500 and 4500, and strongSwan on the router. The server certificate is checked. Ping measures the server address. TCPing measures a TCP connection through the tunnel to the test URL; URL Test measures the full request.'); };
@@ -1603,10 +1642,22 @@ return view.extend({
 			/* ------------------------------------------------- WireGuard
 			   The fields of a [Interface] and [Peer] pair, entered by hand.
 			   A whole .conf is given with Add file instead. */
+			o = field(form.ListValue, 'wg_auth', _('Authentication method'));
+			o.value('inline', _('Private Key'));
+			o.value('file', _('Local credential reference'));
+			o.default = 'inline';
+			o.cfgvalue = function() { return f.wg_auth == 'file' ? 'file' : 'inline'; };
+			o.depends('_proto', 'wireguard');
+			o = field(form.Value, 'wg_credential_ref', _('Local credential reference'));
+			o.rmempty = false;
+			o.validate = function(...args) {
+				return /^[A-Za-z0-9_-]{1,64}$/.test(args[1]) ? true : _('Enter a valid local credential reference.');
+			};
+			o.depends({ '_proto': 'wireguard', '_wg_auth': 'file' });
 			o = field(form.Value, 'wg_secret', _('Private Key'));
 			o.password = true;
 			o.rmempty = false;
-			o.depends('_proto', 'wireguard');
+			o.depends({ '_proto': 'wireguard', '_wg_auth': 'inline' });
 			o = field(form.Value, 'wg_address', _('Local Address'),
 				_('This side’s address in the tunnel, as the server gave it: 10.0.0.2/32, and an IPv6 one after a comma if there is one.'));
 			o.rmempty = false;
@@ -1617,7 +1668,10 @@ return view.extend({
 			o.depends('_proto', 'wireguard');
 			o = field(form.Value, 'wg_psk', _('Pre-shared Key'), _('Only if the server gave one.'));
 			o.password = true;
-			o.depends('_proto', 'wireguard');
+			o.depends({ '_proto': 'wireguard', '_wg_auth': 'inline' });
+			o = field(form.Flag, 'wg_psk_file', _('Shared key from local credential file'));
+			o.default = '0';
+			o.depends({ '_proto': 'wireguard', '_wg_auth': 'file' });
 			o = field(form.Value, 'wg_reserved', _('Reserved'),
 				_('Three numbers, such as 12,34,56. Empty unless you were told otherwise.'));
 			o.depends('_proto', 'wireguard');
@@ -1729,6 +1783,7 @@ return view.extend({
 			};
 			[ 'socks', 'http', 'l2tp', 'pptp', 'sstp', 'naive', 'openconnect', 'ssh', 'mieru', 'shadowquic' ].forEach(function(p) { o.depends('_proto', p); });
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'eap' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
 
 			o = field(form.Value, 'password', _('Password'));
 			o.password = true;

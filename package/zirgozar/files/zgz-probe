@@ -587,6 +587,15 @@ cmd_use() {
 		*)
 			link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || link=''
 			case "$link" in
+				wireguard+file://*)
+					_row="$(node_records "$1" 1 0 1 2>/dev/null | head -1)"
+					if [ "$(printf '%s\n' "$_row" | cut -f3)" != wireguard ]; then
+						say_message 'The node chosen in Basic Settings cannot be read. Choose another there, or set it back to Auto.'
+						return 2
+					fi
+					select_row "$_row" 0 "$1" || return 2
+					return 0
+					;;
 				vpn://*|amnezia://*)
 					diagnostic="$(mktemp "$ZGZ_RUN/amnezia-use.XXXXXX")" || return 1
 					_row="$(node_records "$1" 1 2>"$diagnostic" | head -1)"
@@ -623,10 +632,10 @@ cmd_use() {
 	select_row "$_row" "$(tcp_ms "$(printf '%s' "$_row" | cut -f4)" "$(printf '%s' "$_row" | cut -f5)")" "$1"
 }
 
-select_row() {
+select_row() (
 	_row="$1"
 	_ms="${2:-0}"
-	local _selected_section _tmp
+	_local_credential=0
 	_selected_section="${3:-}"
 	case "$_selected_section" in ''|*[!A-Za-z0-9_]*) _selected_section='' ;; esac
 	# WARP over MASQUE with no noize, on a router whose Xray speaks MASQUE:
@@ -646,6 +655,17 @@ select_row() {
 	[ -n "$_payload" ] || { warn "The selected node did not produce an outbound."; return 1; }
 	legacy_require "$_payload" || return 2
 	mkdir -p "$ZGZ_ETC" || return 1
+	if [ -n "$_selected_section" ]; then
+		case "$(uci -q get "zirgozar.$_selected_section.link" 2>/dev/null)" in
+			wireguard+file://*)
+				[ "$_proto" = wireguard ] && [ "$(cfg node '')" = "$_selected_section" ] || return 2
+				# Mark the cache before writing any resolved secret. A failed
+				# replacement therefore cannot make it a normal cached node.
+				private_generate "$ZGZ_LOCAL_WG_MARK" printf '%s\n' "$_selected_section" || return 2
+				_local_credential=1
+				;;
+		esac
+	fi
 	_tmp="$(mktemp "$ZGZ_BEST.XXXXXX")" || return 1
 	case "$_proto" in
 		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|warp|aether|l2tp|pptp|sstp|ikev2|xray-profile)
@@ -654,11 +674,18 @@ select_row() {
 			# up holding is an ordinary socks outbound and nothing else in the
 			# program has to know the difference.
 			_bport="$(cfg bridge_port 10808)"
-			printf '%s\n' "$_payload" > "$ZGZ_RUN/bridge.new"
-			chmod 600 "$ZGZ_RUN/bridge.new" 2>/dev/null || true
-			write_if_changed "$ZGZ_RUN/bridge.new" "$ZGZ_ETC/bridge.json" || true
-			chmod 600 "$ZGZ_ETC/bridge.json" 2>/dev/null || true
-			rm -f "$ZGZ_RUN/bridge.new"
+			# Avoid a readable temporary copy and preserve the flash-wear
+			# optimization when the private payload is already unchanged.
+			if [ -L "$ZGZ_ETC/bridge.json" ] ||
+			   [ ! -f "$ZGZ_ETC/bridge.json" ] ||
+			   [ "$(stat -c '%a:%h' "$ZGZ_ETC/bridge.json")" != 600:1 ] ||
+			   ! printf '%s\n' "$_payload" | cmp -s - "$ZGZ_ETC/bridge.json"; then
+				if ! private_generate "$ZGZ_ETC/bridge.json" printf '%s\n' "$_payload"; then
+					rm -f "$_tmp"
+					warn "Could not save the selected bridge configuration."
+					return 1
+				fi
+			fi
 			if [ "$_proto" = "openvpn" ] || ppp_dev "$_proto" >/dev/null; then
 				_dev="$(ppp_dev "$_proto")" || _dev="$ZGZ_OVPN_DEV"
 				# OpenVPN is a tunnel device, not a port: the way out is
@@ -677,7 +704,11 @@ select_row() {
 			;;
 	esac
 
-	if [ ! -s "$_tmp" ] || { ! cmp -s "$_tmp" "$ZGZ_BEST" && ! mv -f "$_tmp" "$ZGZ_BEST"; }; then
+	if [ ! -s "$_tmp" ] || {
+		{ [ -L "$ZGZ_BEST" ] || [ ! -f "$ZGZ_BEST" ] ||
+		  [ "$(stat -c '%a:%h' "$ZGZ_BEST")" != 600:1 ] ||
+		  ! cmp -s "$_tmp" "$ZGZ_BEST"; } &&
+		! mv -fT "$_tmp" "$ZGZ_BEST"; }; then
 		rm -f "$_tmp"
 		warn "Could not save the selected outbound."
 		return 1
@@ -697,8 +728,11 @@ select_row() {
 	printf 'section=%s\n' "$_selected_section" >> "$ZGZ_RUN/meta.new"
 	write_if_changed "$ZGZ_RUN/meta.new" "$ZGZ_BEST_META" || true
 	rm -f "$ZGZ_RUN/meta.new"
+	if [ "$_local_credential" = 0 ] && wireguard_local_cached; then
+		rm -f "$ZGZ_LOCAL_WG_MARK" || return 1
+	fi
 	return 0
-}
+)
 
 # Take the next server down the ranked list. This is what healing does when
 # the server we picked has stopped working: the measurement is minutes old

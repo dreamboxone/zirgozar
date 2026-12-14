@@ -48,6 +48,32 @@ CHAINS="$ZGZ_RUN/chains.tsv"
 # a client they do not recognise with a page instead of the list.
 SUB_UA_DEFAULT="v2rayN/9.99"
 
+# Subscription responses and parsed node records may include credentials.
+# Protect old cache directories as well as newly created files. Their parents
+# are administrator-controlled; never follow a linked cache directory.
+umask 077
+private_cache_directory() (
+	dir="$1"
+	[ ! -L "$dir" ] || exit 1
+	[ -e "$dir" ] || exit 0
+	[ -d "$dir" ] || exit 1
+	mode="$(stat -c '%a' "$dir")" || exit 1
+	[ "$mode" = 700 ] || chmod 0700 "$dir"
+)
+private_cache_file() (
+	file="$1"
+	[ ! -L "$file" ] || exit 1
+	[ -e "$file" ] || exit 0
+	[ -f "$file" ] || exit 1
+	[ "$(stat -c '%h' "$file")" = 1 ] || exit 1
+	mode="$(stat -c '%a' "$file")" || exit 1
+	[ "$mode" = 600 ] || chmod 0600 "$file"
+)
+for cache_dir in "$SUBS_DIR" "$SUBS_KEEP" "$ZGZ_ETC/profile-edits"; do
+	private_cache_directory "$cache_dir" || { echo 'Unsafe node cache directory.' >&2; exit 1; }
+done
+private_cache_file "$ZGZ_NODE_CACHE" || { echo 'Unsafe node cache file.' >&2; exit 1; }
+
 _fl_add() {
 	FL_OUT="${FL_OUT}$1
 "
@@ -647,6 +673,9 @@ add_node() {
 	config_get name "$_sec" name ""
 	config_get_bool enabled "$_sec" enabled 1
 	[ "$enabled" = "1" ] || return 0
+	# Local credential references are selectable from the manual-node
+	# list, but never enter the automatic candidate/measurement cache.
+	case "$link" in wireguard+file://*) return 0 ;; esac
 	if [ -n "$(uci -q get "zirgozar.$_sec.record" 2>/dev/null)" ]; then
 		node_records "$_sec" >> "$CHAIN_TSV"
 		return 0
@@ -1551,6 +1580,7 @@ save_record() {
 		manual)
 			sid="$(cmd_origin "$tag")"
 			is_node "$sid" || return 1
+			case "$(uci -q get "zirgozar.$sid.link" 2>/dev/null)" in wireguard+file://*) return 1 ;; esac
 			uci -q set "zirgozar.$sid.record=$replacement"
 			uci -q set "zirgozar.$sid.name=$(printf '%s' "$replacement" | cut -f2)"
 			uci -q commit zirgozar

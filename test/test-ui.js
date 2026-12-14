@@ -275,3 +275,217 @@ require('./test-dns-form.js');
 require('./test-info-cache.js');
 
 require('./test-navigation.js');
+
+
+async function checkAdditionalModules(read, assert) {
+	const languages = [], notifications = [];
+	const translate = { tr: value => value, setLang: value => languages.push(value) };
+	const element = (tag, attrs, children) => ({ tag, attrs, children });
+	const extend = { extend: value => value };
+	const clients = new Function('view', 'baseclass', 'uci', 'ui', 'i18n', 'frame', 'L', 'E', read('zirgozar/clients.js'))(
+		extend, extend, { load: pkg => { assert.equal(pkg, 'zirgozar'); return Promise.resolve(); },
+			get: (pkg, section, key) => { assert.equal(pkg + '/' + section + '/' + key, 'zirgozar/config/lang'); return 'fa'; } },
+		{ addNotification: (...args) => notifications.push(args) }, translate, { page: value => value },
+		{ url: (...parts) => '/' + parts.join('/') }, element
+	);
+	assert.equal(clients.url('dashboard'), '/admin/services/zirgozar/users');
+	for (const section of ['dashboard', 'details', 'wifi', 'firewall', 'bandwidth']) {
+		const handlers = { load() { assert.equal(this, handlers); return 'loaded'; },
+			render(data) { assert.equal(this, handlers); return data; } };
+		const page = clients.view(section, handlers);
+		assert.equal(await page.load(), 'loaded');
+		const [nav, content] = page.render('loaded');
+		assert.equal(nav.tag, 'nav');
+		assert.equal(nav.attrs['aria-label'], 'User Management');
+		const active = nav.children.filter(link => link.attrs['aria-current'] === 'page');
+		assert.equal(active.length, 1);
+		assert.equal(active[0].attrs.href, clients.url(section === 'details' ? 'dashboard' : section));
+		assert.equal(content.children, 'loaded');
+	}
+	assert.deepEqual(languages, ['fa', 'fa', 'fa', 'fa', 'fa']);
+	const table = element('table', {}, []);
+	const scroll = clients.scrollTable(table, 'Devices');
+	assert.equal(scroll.attrs.role, 'region');
+	assert.equal(scroll.attrs.tabindex, '0');
+	assert.equal(scroll.attrs['aria-label'], 'Devices');
+	assert.equal(scroll.children, table);
+	const result = { success: true };
+	assert.equal(clients.checkResult(result), result);
+	for (const [response, firewall] of [[null, false], [{success: 1}, false],
+		[{error: 'Disable firewall flow offloading before applying client policies.'}, true],
+		[{error: 'Disable hardware flow offloading before applying client policies.'}, true]]) {
+		let caught;
+		try { clients.checkResult(response); } catch (error) { caught = error; }
+		assert.ok(caught instanceof Error);
+		assert.equal(caught.firewallSettings, firewall);
+		clients.showError(caught);
+		const notice = notifications[notifications.length - 1];
+		assert.equal(notice[2], 'danger');
+		assert.equal(notice[1].children.length, firewall ? 3 : 1);
+		if (firewall) assert.equal(notice[1].children[2].attrs.href, '/admin/network/firewall');
+	}
+	const qr = new Function('baseclass', 'document', read('zirgozar/qr.js'))(extend, {
+		createElementNS(ns, tag) {
+			assert.equal(ns, 'http://www.w3.org/2000/svg');
+			assert.equal(tag, 'svg');
+			return { attrs: {}, setAttribute(key, value) { this.attrs[key] = value; } };
+		}
+	});
+	const small = qr.encode('hello');
+	assert.equal(small.length, 21);
+	assert.ok(small.every(row => row.length === 21 && row.every(bit => typeof bit === 'boolean')));
+	assert.deepEqual(qr.encode('hello'), small);
+	assert.notDeepEqual(qr.encode('world'), small);
+	for (const [ox, oy] of [[0, 0], [14, 0], [0, 14]]) {
+		for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+			const border = x === 0 || x === 6 || y === 0 || y === 6;
+			const center = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+			assert.equal(small[oy + y][ox + x], border || center);
+		}
+	}
+	assert.ok(qr.encode('آزمون فارسی').length >= 21);
+	assert.ok(qr.encode('x'.repeat(2800)).length > 100);
+	assert.equal(qr.encode('x'.repeat(4000)), null);
+	assert.equal(qr.svg('x'.repeat(4000)), null);
+	const svg = qr.svg('hello', 160);
+	assert.equal(svg.attrs.viewBox, '0 0 29 29');
+	assert.equal(svg.attrs.width, 160);
+	assert.equal(svg.attrs.height, 160);
+	assert.equal(svg.attrs['shape-rendering'], 'crispEdges');
+	assert.ok(svg.innerHTML.includes('<rect width="29" height="29" fill="#fff"/>'));
+	assert.equal((svg.innerHTML.match(/h1v1h-1z/g) || []).length, small.flat().filter(Boolean).length);
+	assert.ok(qr.svg('<script>alert(1)</script>').innerHTML.indexOf('<script>') < 0);
+	const nodeSource = read('view/zirgozar/node.js');
+	async function load(search, uci, calls) {
+		const rpc = { declare: spec => (...args) => {
+			calls.push([spec.method, ...args]);
+			if (spec.method === 'nodes') return Promise.resolve({ nodes: [{tag:'manual'}, {tag:'profile', sources:['file:saved']}] });
+			if (spec.method === 'nodeorigins') return Promise.resolve({ origins: {manual:'manual'} });
+			return Promise.resolve({});
+		}};
+		const view = new Function('view', 'rpc', 'i18n', 'window', 'uci', 'pui', 'URLSearchParams', nodeSource)(
+			extend, rpc, translate, {location:{search}}, uci, {loadInfo: (key, fn) => { assert.ok(key); return fn(); }, infoRevision: () => ''}, URLSearchParams
+		);
+		return view.load();
+	}
+	let calls = [];
+	let data = await load('?new=file', {load: () => Promise.resolve('config')}, calls);
+	assert.equal(data[0], 'config');
+	assert.deepEqual(calls, []);
+	data = await load('?new=file', {load: () => Promise.reject(new Error('offline'))}, calls);
+	assert.equal(data[0], null);
+	assert.deepEqual(calls, []);
+	data = await load('?sid=profile', {load: () => Promise.resolve('config'), get: () => '{"outbounds":[]}'}, calls);
+	assert.deepEqual(calls, []);
+	assert.equal(data[0], 'config');
+	calls = [];
+	data = await load('?new=1', {load: () => Promise.resolve('config')}, calls);
+	assert.deepEqual(data[3], {profile:'saved', manual:'manual'});
+	assert.ok(calls.some(call => call[0] === 'nodeorigins' && call[1] === 'manual'));
+	assert.ok(calls.some(call => call[0] === 'balancingnodes'));
+}
+
+checkAdditionalModules(name => fs.readFileSync(path.join(resources, name), 'utf8'), assert)
+	.then(() => console.log('Client navigation, accessible tables, failure handling, offline QR and complete node loading passed'))
+	.catch(error => { console.error(error); process.exitCode = 1; });
+
+
+async function checkLogAndAcl(read, assert) {
+	const translate = { tr: value => value, get: () => language, setLang: value => { language = value; } };
+	let language = 'en', logEnabled = '1', logData = {text:'first\n<script>literal</script>\n', core:'core first\ncore last\n'};
+	const timers = [], polls = [], boxes = [], deletes = [], copies = [], requests = [];
+	const element = (tag, attrs, children) => {
+		const item = {tag, attrs, children, textContent:'', scrollTop:0};
+		if (tag === 'pre') boxes.push(item);
+		return item;
+	};
+	const extend = {extend: value => value};
+	const log = new Function('view','rpc','poll','uci','i18n','pui','logfa','window','E',read('view/zirgozar/log.js'))(
+		extend, {declare: spec => (...args) => {
+			requests.push([spec.method, ...args]);
+			if (spec.method === 'log') return Promise.resolve(logData);
+			logData = {};
+			return Promise.resolve({});
+		}}, {add: (fn, delay) => { assert.equal(delay, 5); polls.push(fn); }},
+		{load: () => Promise.resolve('config'), get: (pkg, section, key) => {
+			assert.equal(pkg, 'zirgozar'); assert.equal(section, 'config');
+			return key === 'lang' ? language : logEnabled;
+		}},
+		translate, {page: value => value, card: (...args) => args[3],
+			copyBtn: fn => { copies.push(fn); return element('button'); },
+			btn: (label, style, fn) => { assert.equal(label,'Delete'); assert.equal(style,'danger mk-small'); deletes.push(fn); return element('button'); }},
+		{text: () => { throw new Error('translation unavailable'); }, core: value => value},
+		{setTimeout: fn => timers.push(fn)}, element);
+	assert.deepEqual(await log.load(), [{}, 'config']);
+	log.render();
+	assert.equal(boxes.length, 2);
+	assert.equal(boxes[0].attrs.dir, 'ltr');
+	boxes[0].scrollTop = 42;
+	await polls[0]();
+	assert.equal(boxes[0].textContent, '<script>literal</script>\nfirst');
+	assert.equal(boxes[0].scrollTop, 42);
+	assert.equal(copies[1](), 'core last\ncore first');
+	await deletes[0]();
+	assert.ok(requests.some(r => r[0] === 'action' && r[1] === 'clear_log'));
+	assert.equal(boxes[0].textContent, 'Nothing has been logged yet.');
+	logEnabled = '0';
+	await deletes[1]();
+	assert.ok(requests.some(r => r[0] === 'action' && r[1] === 'clear_core_log'));
+	assert.equal(boxes[1].textContent, 'The node log is switched off in Settings → Log.');
+	language = 'fa';
+	logData = {text:'untranslated',core:'core'};
+	log.render();
+	await polls[1]();
+	assert.equal(boxes[2].attrs.dir, 'rtl');
+	assert.equal(boxes[2].textContent, 'untranslated');
+	assert.equal(timers.length, 2);
+	assert.equal(log.handleSave, null);
+
+	const options = new Map(), sorted = [];
+	function makeOption(key) {
+		const option = {keylist: [], value(value) { this.keylist.push(value); }, depends() {}};
+		options.set(key, option);
+		return option;
+	}
+	const form = {Map: class {
+		constructor(pkg) { assert.equal(pkg, 'zirgozar'); }
+		section() { return {tab() {}, option: (...args) => makeOption(args[1]),
+			taboption: (...args) => {
+				assert.ok(['main', 'proxy'].includes(args[0]));
+				return makeOption(args[2]);
+			}}; }
+		render() { return Promise.resolve('map'); }
+	}};
+	const acl = new Function('view','form','rpc','uci','i18n','pui','E',read('view/zirgozar/acl.js'))(
+		extend, form, {declare: spec => () => spec.method === 'lan' ?
+			Promise.resolve({interfaces:[{dev:'br-lan',net:'lan'}]}) : Promise.reject(new Error('offline'))},
+		{load: () => Promise.resolve('config'), get: () => 'en',
+			sections: (pkg,type) => {
+				assert.equal(pkg, 'zirgozar');
+				assert.ok(['acl_rule', 'node'].includes(type));
+				return type === 'acl_rule' ? [{interface:'old-lan'}] : [{'.name':'office',name:'Office'}];
+			}},
+		translate, {loadInfo: (key, fn) => {assert.ok(key);return fn();},
+			sortable: (...args) => sorted.push(args), page: value => value}, element);
+	const data = await acl.load();
+	assert.deepEqual(data, [{interfaces:[{dev:'br-lan',net:'lan'}]}, {}, 'config']);
+	assert.deepEqual(await acl.render(data), ['map']);
+	assert.deepEqual(sorted, [['map','zirgozar']]);
+	assert.deepEqual(options.get('interface').keylist, ['', 'br-lan', 'old-lan']);
+	assert.deepEqual(options.get('node').keylist, ['office']);
+	const validateSource = options.get('sources').validate;
+	for (const value of ['','192.0.2.4','192.0.2.0/24','192.0.2.1-192.0.2.9','02:00:00:00:00:01','ipset:lanlist'])
+		assert.equal(validateSource('rule', value), true);
+	for (const value of ['192.0.2.256','192.0.2.0/33','192.0.2.1/24-192.0.2.9','bad-mac','ipset:','192.0.2.1;other'])
+		assert.notEqual(validateSource('rule', value), true);
+	for (const key of ['tcp_no_redir_ports','udp_no_redir_ports','tcp_redir_ports','udp_redir_ports']) {
+		const validate = options.get(key).validate;
+		assert.equal(validate('rule','80, 443, 1000:2000'),true);
+		assert.notEqual(validate('rule','80;443'),true);
+		assert.notEqual(validate('rule','invalid'),true);
+	}
+}
+
+checkLogAndAcl(name => fs.readFileSync(path.join(resources, name), 'utf8'), assert)
+	.then(() => console.log('Complete log rendering and ACL form validation passed'))
+	.catch(error => { console.error(error); process.exitCode = 1; });

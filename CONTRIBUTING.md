@@ -2,13 +2,15 @@
 
 ## English
 
+See the [governance model](GOVERNANCE.md), [code of conduct](CODE_OF_CONDUCT.md) and [roadmap](ROADMAP.md).
+
 Download supported releases from [Releases](https://github.com/dreamboxone/zirgozar/releases). Use [GitHub Issues](https://github.com/dreamboxone/zirgozar/issues) to report bugs or propose enhancements. English and Persian reports are welcome. For security-sensitive reports, follow [SECURITY.md](SECURITY.md); never disclose credentials in public.
 
 To propose a code change:
 
 1. Fork the repository, create a topic branch from master, and keep the change focused.
-2. Follow the surrounding POSIX shell, AWK, JavaScript, Python and Go conventions. Keep OpenWrt and BusyBox compatibility and preserve user settings during upgrades.
-3. Add regression tests for bug fixes and tests for major new functionality. Use synthetic data, not real VPN credentials.
+2. Follow the [coding standards and development instructions](docs/development.md): POSIX shell and AWK, the selected ESLint and Ruff rules, and gofmt. Keep OpenWrt and BusyBox compatibility and preserve user settings during upgrades.
+3. Contributions adding major new functionality must add tests to the automated test suite. Add regression tests for bug fixes. Use synthetic data, not real VPN credentials.
 4. Open a pull request against master, describe the reason and impact, link related issues, and report tests run. Changes are eligible for merge only after relevant checks pass; review by others is welcome. Fix new ShellCheck warnings and review any retained warning touching your change; do not introduce blanket lint exclusions. See [warning policy](docs/security/verification.md#warning-policy).
 5. For security fixes, coordinate disclosure through the security reporting process.
 
@@ -17,6 +19,8 @@ The automated tests live in [test/](test/) and [tools/amnezia/](tools/amnezia/).
 Transport fixtures explicitly use Compatibility to exercise all supported protocols. Run `sh test/test-crypto-policy.sh` and `sh test/test-legacy-consent.sh` to verify the shipped Review default and Strict enforcement. Changes to outbound execution must preserve checks on cached selections, routing members and provisioning. See the [persistent cryptography policy](docs/security/cryptography.md#persistent-cryptography-policy).
 
 ## فارسی
+
+[مدل حاکمیت پروژه](GOVERNANCE.md)، [آیین رفتار](CODE_OF_CONDUCT.md) و [نقشه راه](ROADMAP.md) را مطالعه کنید.
 
 گزارش خطا و پیشنهاد قابلیت جدید را در بخش [Issues](https://github.com/dreamboxone/zirgozar/issues) ثبت کنید. گزارش فارسی و انگلیسی پذیرفته می‌شود. مسائل امنیتی را مطابق [سیاست امنیتی](SECURITY.md) گزارش کنید و اطلاعات محرمانه را عمومی نکنید.
 

@@ -8,8 +8,8 @@ const start = source.indexOf("o = s.option(form.DynamicList, 'direct_ip'");
 const end = source.indexOf('return m.render()', start);
 const options = {}, saved = {};
 new Function('s', 'form', 'E', '_', 'uci', 'hostname', 'var o;\n' + source.slice(start, end))(
- {option(type, name) { return options[name] = {option: name}; }}, {DynamicList: {}}, () => ({}), s => s,
- {set(pkg, section, key, value) { saved[key] = value; }}, value => /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(value)
+ {option(...args) { const name = args[1]; return options[name] = {option: name}; }}, {DynamicList: {}}, () => ({}), s => s,
+ {set(...args) { saved[args[2]] = args[3]; }}, value => /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(value)
 );
 for (const value of ['regexp:.*\\.ir$', 'regexp:.*\\.xn--mgba3a4f16a$', 'ext:geosite_IR.dat:ir', 'ext:geoip_IR.dat:ir', 'geosite:google-play ', 'geoip:ir', 'example.com'])
  assert.equal(options.direct_domain.validate('config', value), true, value);

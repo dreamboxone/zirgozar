@@ -383,7 +383,17 @@ func saveAccount(path string, a account) error {
 	if e != nil {
 		return e
 	}
-	f, e := os.CreateTemp(filepath.Dir(path), ".account-")
+	if len(b) > maxAccountDocument {
+		return errors.New("Amnezia account is too large.")
+	}
+	return writePrivateDocument(path, b)
+}
+
+// The parent directory must be controlled by the local administrator.
+// Rename a private inode instead of truncating an existing (possibly linked
+// or overly permissive) destination. Never modify the destination's target.
+func writePrivateDocument(path string, b []byte) error {
+	f, e := os.CreateTemp(filepath.Dir(path), ".private-")
 	if e != nil {
 		return e
 	}
@@ -433,31 +443,23 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	if service != "amnezia-free" && text(obj(m["auth_data"]), "api_key") == "" {
 		return "", errors.New("Amnezia subscription credentials are missing.")
 	}
-	if e = os.MkdirAll(cache, 0700); e != nil {
-		return "", e
+	if e = privateAccountDirectory(cache); e != nil {
+		return "", errors.New("Amnezia account directory is not private or accessible.")
 	}
 	id := sha256.Sum256([]byte(link))
 	path := filepath.Join(cache, hex.EncodeToString(id[:])+".json")
-	lock, e := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	lock, e := openPrivateAccountFile(path+".lock", syscall.O_CREAT|syscall.O_RDWR)
 	if e != nil {
-		return "", e
+		return "", errors.New("Amnezia account lock is not private or accessible.")
 	}
 	defer lock.Close()
-	for syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		select {
-		case <-ctx.Done():
-			return "", errors.New("Amnezia configuration is busy.")
-		case <-time.After(100 * time.Millisecond):
-		}
+	if e = lockAccount(ctx, lock); e != nil {
+		return "", e
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	var a account
-	loaded := false
-	if b, err := os.ReadFile(path); err == nil {
-		if json.Unmarshal(b, &a) != nil {
-			return "", errors.New("Stored Amnezia account is damaged.")
-		}
-		loaded = true
+	a, loaded, e := loadAccount(path)
+	if e != nil {
+		return "", e
 	}
 	if !loaded && nativeError == nil {
 		a.Config = m
@@ -534,8 +536,8 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 		}
 		if target := os.Getenv("ZGZ_AMNEZIA_CHALLENGE"); target != "" {
 			challenge, _ := json.Marshal(object{"image": image})
-			if e = os.WriteFile(target, challenge, 0600); e != nil {
-				return "", e
+			if e = writePrivateDocument(target, challenge); e != nil {
+				return "", errors.New("Could not save the Amnezia verification challenge.")
 			}
 			return "", errors.New("Enter the Amnezia verification code shown below.")
 		}

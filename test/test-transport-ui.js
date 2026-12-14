@@ -13,7 +13,7 @@ const nodes = [
 ];
 const read = (id, key) => nodes.find(n => n['.name'] === id)?.[key];
 const transport = new Function('baseclass','form','uci','i18n',source)(
- {extend:x=>x}, {Value:'value',ListValue:'list'}, {sections:()=>nodes,get:(pkg,id,key)=>read(id,key)}, {tr:x=>x}
+ {extend:x=>x}, {Value:'value',ListValue:'list'}, {sections:()=>nodes,get:(...args)=>read(args[1],args[2])}, {tr:x=>x}
 );
 assert.equal(transport.validateFallback(nodes,'a','b',read),true);
 assert.equal(transport.validateFallback(nodes,'a','a',read), 'Fallback and proxy chains must not contain loops or missing configs.');

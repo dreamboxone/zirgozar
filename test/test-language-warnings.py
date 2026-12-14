@@ -2,9 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Verify the comparison policy and exercise the real linters when supplied."""
 import importlib.util
+import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1] / "build/check-language-warnings.py"
 spec = importlib.util.spec_from_file_location("language_warnings", path)
@@ -74,3 +78,112 @@ if len(sys.argv) > 1:
             assert any(item["fatal"] for item in by_path[name]), by_path[name]
         assert any(item["code"] == "F821" for item in by_path["undefined.py"])
     print("Real lint fixtures: LuCI and CommonJS returns accepted; genuine syntax and undefined-name errors detected")
+
+
+# Exercise complete historical/current report generation with real Git
+# objects. Linter subprocess output is simulated here; the earlier CI
+# fixtures separately run the actual ESLint and Ruff binaries.
+with tempfile.TemporaryDirectory(prefix="zgz-language-history-") as work:
+    root = Path(work)
+
+    def run_git(*args):
+        return subprocess.check_output(["git", *args], cwd=root).strip()
+
+    run_git("init", "-q")
+    run_git("config", "user.name", "Warning fixture")
+    run_git("config", "user.email", "fixture@example.invalid")
+    js_path = root / "file.js"
+    py_path = root / "sample.py"
+    js_path.write_text("const unused = 1;\n")
+    py_path.write_text("print(1)\n")
+    (root / "linked.js").symlink_to(js_path)
+    run_git("add", ".")
+    run_git("commit", "-qm", "base")
+    base = run_git("rev-parse", "HEAD").decode()
+    review = {"reviewed_base": base, "reasons": {"p": "fixture"},
+              "findings": [{"path": "file.js", "line": 1, "column": 7,
+                            "name": "unused", "category": "p"}]}
+    (root / "build").mkdir()
+    (root / "build/reviewed-js-warnings.json").write_text(json.dumps(review))
+    output = root / "report"
+    summary = root / "summary.txt"
+    genuine_check_output = subprocess.check_output
+
+    def version_output(args, **kwargs):
+        if args in (["eslint-fixture", "--version"], ["ruff-fixture", "--version"]):
+            return "fixture version\n"
+        return genuine_check_output(args, **kwargs)
+
+    def diagnostics(command, cwd):
+        names = command[command.index("--") + 1:]
+        if command[0] == "eslint-fixture":
+            assert "--no-inline-config" in command
+            records = []
+            for name in names:
+                code = (cwd / name).read_text().strip()
+                binding = code.split()[1]
+                records.append({"filePath": str(cwd / name),
+                                "messages": [{"ruleId": "no-unused-vars", "line": 1,
+                                              "column": 7, "message":
+                                              f"'{binding}' is defined but never used."}]})
+            return records
+        assert command[0] == "ruff-fixture" and "--ignore-noqa" in command
+        records = []
+        for name in names:
+            if (cwd / name).read_text() == "def broken(:\n":
+                records.append({"filename": str(cwd / name), "code": "invalid-syntax",
+                                "message": "fixture syntax error",
+                                "location": {"row": 1, "column": 1}})
+        return records
+
+    with patch.object(policy, "ROOT", root), \
+            patch.object(policy, "invoke", side_effect=diagnostics), \
+            patch.object(policy.subprocess, "check_output", side_effect=version_output), \
+            patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+        assert policy.main(base, output, "eslint-fixture", "ruff-fixture") == 0
+        data = json.loads((output / "warnings.json").read_text())
+        assert sorted(data["files"]) == ["file.js", "sample.py"]
+        assert data["baseline"] == base and data["head"] == base
+        assert len(data["retained_findings"]) == len(data["reviewed_findings"]) == 1
+        assert not data["new_findings"] and not data["unreviewed_findings"]
+        js_path.write_text("const changed = 1;\n")
+        assert policy.main(base, output, "eslint-fixture", "ruff-fixture") == 1
+        data = json.loads((output / "warnings.json").read_text())
+        assert len(data["new_findings"]) == len(data["unreviewed_findings"]) == 1
+        assert not data["retained_findings"] and not data["reviewed_findings"]
+        js_path.write_text("const unused = 1;\n")
+        py_path.write_text("def broken(:\n")
+        assert policy.main(base, output, "eslint-fixture", "ruff-fixture") == 1
+        data = json.loads((output / "warnings.json").read_text())
+        assert data["new_findings"][0]["fatal"]
+        assert data["new_findings"][0]["code"] == "invalid-syntax"
+        assert "unreviewed: **1**" in summary.read_text()
+        for bad in (dict(review, reviewed_base="not-a-commit"),
+                    dict(review, findings=review["findings"] * 2),
+                    dict(review, findings=[dict(review["findings"][0], name="incorrect")]),
+                    dict(review, findings=[dict(review["findings"][0], category="unknown")])):
+            try:
+                policy.load_reviewed_findings(bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid warning inventory accepted")
+        try:
+            policy.main("invalid", output, "eslint-fixture", "ruff-fixture")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid baseline accepted")
+    for code in (0, 1, 2):
+        result = subprocess.CompletedProcess(["fixture"], code, "[]", "fixture stderr")
+        with patch.object(policy.subprocess, "run", return_value=result):
+            if code < 2:
+                assert policy.invoke(["fixture"], root) == []
+            else:
+                try:
+                    policy.invoke(["fixture"], root)
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("lint subprocess failure accepted")
+print("Language warning reports, historical review binding and tool failures passed")
