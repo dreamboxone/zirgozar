@@ -1,26 +1,29 @@
-# Software bill of materials: scope and implementation plan
+# Release software bill of materials (SBOM)
 
-Status: planned; no claim that a complete release SBOM is currently published.
+The release workflow generates a CycloneDX 1.6 JSON inventory, named **zirgozar.cdx.json**, from the final release files before calculating SHA256SUMS and generating signed build provenance. The existing release publication step includes it alongside the APK and IPK assets. It is not retroactive.
 
-A release inventory must distinguish the software shipped inside each APK/IPK from OpenWrt packages resolved at install time, optional external engines downloaded after installation, and build-only tools.
+## Inventory scope and evidence
 
-## Inventory requirements
+- All expected main APK/IPK packages (one of each format for every architecture in the CI manifest), both architecture-independent compatibility packages, and the separately published ARM soft-float core binary and source archives are recorded with SHA-256 digests of the final artifacts.
+- IPK identity and declared runtime requirements are checked against the shared packaging manifest. APK identity is checked by the existing build verification; the inventory derives APK dependency declarations from the same packaging manifest, cross-checked against the corresponding IPK. This is not a separate APK metadata dependency scan.
+- The shipped Amnezia helper is inspected without executing the target binary: Go build information supplies its toolchain and linked module identities. The actual IPK payload provides hashes for the helper, embedded smol-toml parser, fonts, and Psiphon data. The adapted Client Manager revision and notices are recorded from the package. APK entries reference the corresponding IPK evidence; the build already checks both formats' file paths and shared UI files.
+- OpenWrt packages required at installation are recorded as unresolved requirements, not as bundled libraries with invented versions. Installed optional VPN engines, later downloads, router firmware, toolchain/build-only dependencies and full transitive inventories of supplemental cores are outside this first inventory. Unknown versions are not guessed. The CycloneDX composition is explicitly marked incomplete.
 
-- Identify each final release package by name, version, architecture, format and SHA-256 digest.
-- Include shipped components (including the Go importer, embedded or adapted third-party code, fonts, data and their available license and version evidence).
-- Record declared OpenWrt runtime package dependencies as requirements rather than inventing the resolved versions; actual versions depend on firmware and package repositories.
-- Record optional runtime download sources and version/integrity policy separately. They are not necessarily included in the release packages.
-- Distinguish build-only tools and their versions from shipped dependencies.
-- Produce machine-readable SPDX or CycloneDX output from build/package evidence. Mark incomplete inventories and unresolved versions explicitly; never infer that absent scanner results mean absent dependencies.
-- Validate the generated document against its schema and test package/dependency completeness. Generate before final SHA256SUMS and release provenance; include the inventory in both.
-- Publish with each new release; verify the inventory digest and provenance using [release verification](verification.md).
+## Validation
 
-## Current evidence sources
+The generator rejects missing or unexpected release packages and core archives, identity/dependency mismatches, missing recorded embedded files and unavailable Go metadata. The x86_64 build job exercises the generator and schema validation with actual normalized APK/IPK packages before a release. Unit tests cover the inventory and failure cases. The release job validates the complete release inventory against the upstream CycloneDX 1.6 JSON schemas, pinned to a Git commit with blob hashes checked before use. Schema reference resolution is local.
 
-[Shared packaging manifest](../../build/packages.inc.sh), [APK builder](../../build/build-apk.sh), [IPK builder](../../build/build-ipk.sh), [Go importer](../../tools/amnezia/go.mod), [release workflow](../../.github/workflows/release.yml), [client-manager notice](../../package/zirgozar/files/client-manager/NOTICE) and [cryptographic upstreams](cryptography.md).
+See [generate-sbom.py](../../build/generate-sbom.py), [schema retrieval](../../build/fetch-sbom-schema.sh), [tests](../../test/test-sbom.py) and [release CI](../../.github/workflows/release.yml).
 
-The build should not fetch additional untrusted code solely to produce an inventory. If a scanner cannot identify an embedded component, use reviewed package metadata and source notices, and document the limitation.
+## Verify a published inventory
 
-## Acceptance checks
+Download the inventory, SHA256SUMS and the corresponding signed provenance bundle from the same official release. Use the same trusted-repository procedure described in [release verification](verification.md).
 
-A release inventory is complete enough for publication only when its scope is explicit, every expected package is accounted for, declared dependencies match package metadata, unknown versions remain unknown, and the inventory is included in the release's authenticated evidence. A broader inventory of a running router is separate and must not collect VPN credentials, subscription URLs or private keys.
+    sha256sum --ignore-missing -c SHA256SUMS
+    gh attestation verify zirgozar.cdx.json --repo dreamboxone/zirgozar --bundle release-provenance.sigstore.json
+
+Ensure the inventory explicitly reports OK in the checksum check. A successful schema validation is not a security audit or proof of a complete dependency graph. Verify installed components and optional runtime downloads separately.
+
+## خلاصه فارسی
+
+فایل zirgozar.cdx.json برای نسخه‌های جدید همراه با بسته‌ها، هش و گواهی منشأ ساخت منتشر می‌شود. این فهرست بسته‌های انتشار و برخی اجزای داخل بسته را با شواهد واقعی ثبت می‌کند. نسخه وابستگی‌هایی که روی روتر نصب می‌شوند حدس زده نمی‌شود؛ فهرست وابستگی‌های گذرا و هسته‌های اختیاری هنوز کامل نیست. اعتبارسنجی قالب یا منشأ فایل جایگزین ممیزی امنیتی نیست.

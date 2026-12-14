@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+import importlib.util
+import io
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("sbom", ROOT / "build/generate-sbom.py")
+sbom = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sbom)
+VERSION = "5.0.1-r1"
+ARCH = "x86_64"
+REVISION = "a" * 40
+
+
+def archive(files):
+    result = io.BytesIO()
+    with tarfile.open(fileobj=result, mode="w:gz") as tar:
+        for name, data in files.items():
+            entry = tarfile.TarInfo("./" + name)
+            entry.size = len(data)
+            tar.addfile(entry, io.BytesIO(data))
+    return result.getvalue()
+
+
+def ipk(name, arch, dependencies, payload):
+    control = (f"Package: {name}\nVersion: {VERSION}\nArchitecture: {arch}\n"
+               f"Depends: {', '.join(dependencies)}\n").encode()
+    return archive({"debian-binary": b"2.0\n",
+                    "control.tar.gz": archive({"control": control}),
+                    "data.tar.gz": archive(payload)})
+
+
+class InventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+        self.payload = {
+            sbom.AMNEZIA: b"binary",
+            "usr/share/zirgozar/client-manager/NOTICE": b"Upstream revision " + b"b" * 40,
+            sbom.UI + "toml.js": b"/* smol-toml 1.9.1: upstream */",
+            sbom.UI + "fonts/Vazirmatn.woff2": b"font1",
+            sbom.UI + "fonts/OFL.txt": b"notice1",
+            sbom.UI + "fonts/TwemojiCountryFlags.woff2": b"font2",
+            sbom.UI + "fonts/TwemojiCountryFlags-LICENSE.md": b"notice2",
+            "usr/share/zirgozar/psiphon-server-entries": b"public data",
+        }
+        self.requirements = ["dnsmasq-full", "nftables"]
+        self.main_ipk = self.directory / f"zirgozar_{VERSION}_{ARCH}.ipk"
+        self.main_ipk.write_bytes(ipk("zirgozar", ARCH, self.requirements, self.payload))
+        (self.directory / f"luci-app-zirgozar_{VERSION}_all.ipk").write_bytes(
+            ipk("luci-app-zirgozar", "all", [f"zirgozar (>= {VERSION})"], {}))
+        self.main_apk = self.directory / f"zirgozar-{VERSION}.{ARCH}.apk"
+        self.main_apk.write_bytes(b"test apk")
+        (self.directory / f"luci-app-zirgozar-{VERSION}.apk").write_bytes(b"compat apk")
+        self.go = patch.object(sbom, "go_build_info", return_value=("go1.26.10", []))
+        self.go.start()
+        self.addCleanup(self.go.stop)
+
+    def build(self, cores=()):
+        return sbom.build_bom(self.directory, VERSION, [ARCH], self.requirements,
+                              "AGPL-3.0-or-later", REVISION, cores=cores, smoke=True)
+
+    def test_artifacts_dependencies_and_versions(self):
+        bom = self.build()
+        self.assertEqual(bom["specVersion"], "1.6")
+        self.assertEqual(bom["compositions"][0]["aggregate"], "incomplete")
+        components = {item["bom-ref"]: item for item in bom["components"]}
+        for filename, *_ in sbom.expected_packages(VERSION, [ARCH]):
+            item = components["artifact:" + filename]
+            self.assertEqual(item["hashes"], sbom.hashes(sbom.file_digest(self.directory / filename)))
+        for name in self.requirements:
+            self.assertNotIn("version", components["openwrt:requirement:" + name])
+        embedded = components["artifact:" + self.main_ipk.name]["components"]
+        by_name = {item["name"]: item for item in embedded}
+        self.assertEqual(by_name["smol-toml"]["version"], "1.9.1")
+        self.assertNotIn("version", by_name["Vazirmatn"])
+        self.assertEqual(by_name["zirgozar/amnezia"]["components"][0]["version"], "1.26.10")
+        self.assertEqual(by_name["zirgozar/amnezia"]["hashes"], sbom.hashes(sbom.digest(b"binary")))
+        self.assertEqual(len(bom["dependencies"]), 4)
+
+    def test_missing_and_unexpected_artifacts(self):
+        self.main_apk.unlink()
+        with self.assertRaisesRegex(ValueError, "missing="):
+            self.build()
+        self.main_apk.write_bytes(b"restored")
+        (self.directory / "extra.apk").write_bytes(b"unexpected")
+        with self.assertRaisesRegex(ValueError, "unexpected="):
+            self.build()
+
+    def test_dependency_mismatch(self):
+        self.main_ipk.write_bytes(ipk("zirgozar", ARCH, ["wrong"], self.payload))
+        with self.assertRaisesRegex(ValueError, "dependency mismatch"):
+            self.build()
+
+    def test_wrong_architecture(self):
+        self.main_ipk.write_bytes(ipk("zirgozar", "wrong", self.requirements, self.payload))
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            self.build()
+
+    def test_missing_bundled_component(self):
+        del self.payload[sbom.AMNEZIA]
+        self.main_ipk.write_bytes(ipk("zirgozar", ARCH, self.requirements, self.payload))
+        with self.assertRaisesRegex(ValueError, "archive member"):
+            self.build()
+
+    def test_optional_core_archives(self):
+        cores = [("core", "v1.0", "https://example.org/core", "core.zip", "core-source.tar.gz")]
+        (self.directory / "core.zip").write_bytes(b"core")
+        with self.assertRaisesRegex(ValueError, "missing="):
+            self.build(cores)
+        (self.directory / "core-source.tar.gz").write_bytes(b"source")
+        core = next(c for c in self.build(cores)["components"] if c["bom-ref"] == "core:core")
+        self.assertEqual(len(core["components"]), 2)
+        self.assertEqual(core["components"][0]["hashes"], sbom.hashes(sbom.digest(b"core")))
+
+
+if __name__ == "__main__":
+    unittest.main()
