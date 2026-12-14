@@ -49,3 +49,8 @@ python3 test/coverage-luci.py "$out/v8" "$out"
 ## Verified integrated run #1033
 
 [Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49274088227/job/151599667805): Go statement coverage 84.5%, Python build-tool statements 720/1133 (63.5%), combined statement/branch coverage 61%, AWK function entry 129/141 (91.49%), and 16 of 28 LuCI modules with attributable full-source evaluations. The next candidate adds full-source status and navigation evaluation, native-language report tests with simulated compiler outcomes, and fixed-only WireGuard key rotation and cache tests. These new fixtures require a successful CI result; no whole-project coverage percentage is asserted.
+
+
+## Verified integrated run #1035
+
+[Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49280502839/job/151621853168): Go statements 84.5%, Python build-tool statements 767/1133 (67.7%), combined statement/branch coverage 65%, AWK function entry 129/141 (91.49%), and 18 of 28 LuCI modules with attributable full-source evaluations. The next tests-only candidate exercises complete log rendering and ACL validation, historical JavaScript/Python warning reports and CI scope outputs. These additions do not change production code or packaging inputs. Their coverage improvement and the checks-only CI path require validation. These are scoped metrics, not whole-project statement coverage.

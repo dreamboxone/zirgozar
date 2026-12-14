@@ -3,8 +3,10 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -193,6 +195,45 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
         jobs[0]["steps"] = [dict(evidence, conclusion="skipped")]
         self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
+
+
+    def test_scope_output_contract(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "build").mkdir()
+            (root / "build/ci-architectures.json").write_text(json.dumps(ARCHES))
+            output, summary = root / "output", root / "summary"
+            env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
+                   "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "1",
+                   "BASE_SHA": BASE, "GITHUB_SHA": HEAD, "PR_HEAD_SHA": SOURCE}
+            marker = ci.validation_marker(1, BASE, SOURCE, TREE)
+            with patch.object(ci, "ROOT", root), \
+                    patch.object(sys, "argv", ["ci-scope.py"]), \
+                    patch.dict(os.environ, env, clear=True), \
+                    patch.object(ci, "pr_validation_marker", return_value=marker):
+                for mode, selected, reused in (("full", ARCHES, None),
+                                                ("integration", sorted(ci.SMOKE_ARCHES), None),
+                                                ("checks", [], 123),
+                                                ("checks", [], None),
+                                                ("docs", [], None),
+                                                ("reuse", ARCHES, 123)):
+                    with self.subTest(mode=mode, reused=reused):
+                        output.write_text("")
+                        summary.write_text("")
+                        with patch.object(ci, "select", return_value=(mode, selected, reused)):
+                            ci.main()
+                        fields = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                        self.assertEqual(fields["mode"], mode)
+                        self.assertEqual(json.loads(fields["matrix"]),
+                                         [{"name": a, "openwrt_arch": a} for a in selected])
+                        self.assertEqual(fields["reuse_run"], "123" if mode == "reuse" else "")
+                        self.assertEqual(fields["validation_marker"],
+                                         marker if mode in ("full", "integration") else "")
+                        self.assertIn(f"CI scope: {mode}", summary.read_text())
+                        if mode == "checks":
+                            self.assertIn("package builds: 0", summary.read_text())
+                            if reused:
+                                self.assertIn("PR run 123", summary.read_text())
 
 
 if __name__ == "__main__":
