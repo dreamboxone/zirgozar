@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/dreamboxone/zirgozar/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/dreamboxone/zirgozar?style=for-the-badge&color=0b3d91&label=release&cacheSeconds=300"></a>
+  <a href="https://www.bestpractices.dev/projects/17989"><img alt="OpenSSF Best Practices: passing" src="https://www.bestpractices.dev/projects/17989/badge"></a>
   <a href="https://github.com/dreamboxone/zirgozar/releases"><img alt="downloads" src="https://raw.githubusercontent.com/dreamboxone/zirgozar/download-stats/downloads.svg"></a>
   <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%2025.12-00B5E2?style=for-the-badge&logo=openwrt&logoColor=white">
   <img alt="Xray" src="https://img.shields.io/badge/core-Xray-7c3aed?style=for-the-badge">
@@ -163,6 +164,12 @@ On GL.iNet Flint 3 (GL-BE9300) with stock QSDK firmware based on OpenWrt 23.05,
 check `opkg print-architecture` and choose the IPK for
 `aarch64_cortex-a53_neon-vfpv4`.
 
+### Official signed package feed
+
+The [public Zirgozar feed](https://dreamboxone.github.io/zirgozar/) is available for native OpenWrt package managers. It provides APK packages for the 25.12 family and IPK packages for the 24.10 family; select the architecture matching `DISTRIB_ARCH`. See [repository URLs, public keys and verification](docs/security/package-feed.md#public-feed).
+
+The existing automatic installer and in-app update path remain available. Retain the official OpenWrt feeds and do not disable signature verification.
+
 ### Trust the APK signing key on OpenWrt 25.12 and later
 
 Before installing a signed Zirgozar APK for the first time, run this once over SSH so the package manager can verify its signature.
@@ -186,49 +193,15 @@ In LuCI go to **System → Software** and press **Upload Package…**. Upload an
 install the `zirgozar` package, then press
 **Ctrl+F5** once so the new page appears.
 
-### Install directly from GitHub over SSH
+### Automatic installation over SSH
 
-SSH into the router and run the command below to download and install or upgrade
-the latest published release for its architecture. The command discovers the
-release from GitHub automatically and uses OpenWrt's `jsonfilter` utility.
+Run this command as `root` on the router. The [installer](install.sh) runs with OpenWrt's default shell; Bash is not required. It detects the firmware version, package manager and architecture, then installs or upgrades the latest release. On APK systems it installs the signing key when needed after checking its pinned SHA-256 checksum. No separate key import is needed.
 
 ```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  install_dir="$(mktemp -d /tmp/zirgozar-install.XXXXXX)"
-  trap 'rm -f "$install_dir"/*; rmdir "$install_dir"' EXIT
-  wget -4 -O "$install_dir/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
-  tag="$(jsonfilter -i "$install_dir/release.json" -e '@.tag_name')"
-  case "$tag" in
-    v[0-9]*) ;;
-    *) echo 'Could not determine the latest release.' >&2; exit 1 ;;
-  esac
-  version="${tag#v}"
-  if command -v apk >/dev/null 2>&1; then
-    main="zirgozar-$version.$DISTRIB_ARCH.apk"
-    if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-      echo "Package $main was not found in release $tag." >&2
-      exit 1
-    fi
-    wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-    apk update || echo "Warning: Could not refresh all package feeds." >&2
-    apk add --upgrade "$install_dir/$main"
-  elif command -v opkg >/dev/null 2>&1; then
-    main="zirgozar_${version}_${DISTRIB_ARCH}.ipk"
-    if ! asset_url="$(jsonfilter -i "$install_dir/release.json" -e "@.assets[@.name=\"$main\"].url")" || [ -z "$asset_url" ]; then
-      echo "Package $main was not found in release $tag." >&2
-      exit 1
-    fi
-    wget -4 -T 90 --header="Accept: application/octet-stream" -O "$install_dir/$main" "$asset_url"
-    opkg update || echo "Warning: Could not refresh all package feeds." >&2
-    opkg install "$install_dir/$main"
-  else
-    echo 'apk or opkg was not found.' >&2
-    exit 1
-  fi
-)
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
+
+Requires OpenWrt, working internet, `wget`, `jsonfilter` and `sha256sum`. On opkg systems, basic dnsmasq is replaced with dnsmasq-full when necessary, preserving DNS/DHCP settings and downloading rollback packages before removal. Backups remain in `/tmp/zirgozar-dnsmasq-backup` until reboot; inspect errors and backups before retrying. Refresh LuCI with **Ctrl+F5** after installation.
 
 ### Install package files from `/tmp`
 

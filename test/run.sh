@@ -17,6 +17,7 @@
 cd "$(dirname "$0")/.." || exit 1
 
 rc=0
+sh test/test-crypto-policy.sh || rc=1
 sh test/test-start-cancel.sh || rc=1
 sh test/test-acl-l2tp.sh || rc=1
 sh test/test-country-routing.sh || rc=1

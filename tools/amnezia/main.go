@@ -259,10 +259,11 @@ var storages = []string{
 }
 
 type gateway struct {
-	client   *http.Client
-	key      []byte
-	endpoint string
-	stores   []string
+	allowEnvelope bool
+	client        *http.Client
+	key           []byte
+	endpoint      string
+	stores        []string
 }
 
 func (g gateway) post(ctx context.Context, path string, payload object, service, country string) (object, error) {
@@ -280,6 +281,9 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 	}
 	if pub.N.BitLen() < minRSAKeyBits {
 		return nil, errors.New("Amnezia gateway RSA key must be at least 2048 bits.")
+	}
+	if !g.allowEnvelope {
+		return nil, errors.New("Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.")
 	}
 	key := make([]byte, 32)
 	iv := make([]byte, 32)
@@ -581,6 +585,7 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 }
 
 func main() {
+	allowEnvelope := flag.Bool("allow-provider-envelope", false, "accept the provider RSA/AES envelope compatibility risks")
 	cache := flag.String("cache", "/etc/zirgozar/amnezia", "account directory")
 	offline := flag.Bool("offline", false, "use an existing configuration only")
 	flag.Parse()
@@ -591,7 +596,7 @@ func main() {
 		var client *http.Client
 		client, e = newHTTP(os.Getenv("ZGZ_AMNEZIA_PROXY"))
 		if e == nil {
-			g := gateway{client: client, key: gatewayKey, endpoint: "https://gw.amnezia.org/", stores: storages}
+			g := gateway{client: client, key: gatewayKey, endpoint: "https://gw.amnezia.org/", stores: storages, allowEnvelope: *allowEnvelope}
 			var s string
 			s, e = resolve(ctx, strings.TrimSpace(string(b)), *cache, *offline, g)
 			if e == nil {

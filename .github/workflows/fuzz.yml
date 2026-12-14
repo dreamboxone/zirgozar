@@ -1,9 +1,11 @@
 name: Parser fuzzing
 on:
-  push:
-    branches: [master, 'security/**']
-  pull_request:
-    branches: [master]
+  workflow_call:
+    inputs:
+      skip_runtime:
+        description: Runtime checks are unnecessary for documentation or an independently verified prior run
+        type: boolean
+        default: false
   schedule:
     - cron: '25 2 * * 2'
   workflow_dispatch:
@@ -14,18 +16,50 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Record unchanged or already validated runtime
+        if: ${{ inputs.skip_runtime }}
+        run: printf 'Runtime checks not repeated; scope job established documentation-only changes or exact prior validation.\n' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.skip_runtime }}
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: ${{ !inputs.skip_runtime }}
         with:
           go-version-file: tools/amnezia/go.mod
           cache: false
       - name: Install BusyBox
+        if: ${{ !inputs.skip_runtime }}
         run: sudo apt-get update -qq && sudo apt-get install -y busybox-static
       - name: Run subscription parser mutation tests
+        if: ${{ !inputs.skip_runtime }}
         run: python3 test/test-parser-fuzz.py
       - name: Run Amnezia coverage-guided fuzzing
-        if: ${{ !cancelled() }}
+        if: ${{ !inputs.skip_runtime && (!cancelled()) }}
         working-directory: tools/amnezia
         run: go test -run='^$' -fuzz=FuzzDecodeLink -fuzztime=30s -parallel=2
+
+  clusterfuzzlite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Record unchanged or already validated runtime
+        if: ${{ inputs.skip_runtime }}
+        run: printf 'Runtime checks not repeated; scope job established documentation-only changes or exact prior validation.\n' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.skip_runtime }}
+        with:
+          persist-credentials: false
+      - name: Build Amnezia fuzz target
+        if: ${{ !inputs.skip_runtime }}
+        uses: google/clusterfuzzlite/actions/build_fuzzers@52ecc61cb587ee99c26825a112a21abf19c7448c
+        with:
+          language: go
+      - name: Exercise the link decoder
+        if: ${{ !inputs.skip_runtime }}
+        uses: google/clusterfuzzlite/actions/run_fuzzers@52ecc61cb587ee99c26825a112a21abf19c7448c
+        with:
+          language: go
+          github-token: ${{ github.token }}
+          mode: code-change
+          fuzz-seconds: 90

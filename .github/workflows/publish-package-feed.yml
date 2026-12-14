@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Prepare and publish signed package feed
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Deploy the verified snapshot to the dedicated GitHub Pages site
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: zirgozar-package-feed-publication
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'dreamboxone/zirgozar' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: package-feed-signing
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require the reviewed signing keys
+        run: |
+          set -euo pipefail
+          test -s build/keys/zirgozar.pem
+          test -s build/keys/zirgozar-usign.pub || {
+            echo "::error::Add the reviewed persistent usign public key before signing the feed."
+            exit 1
+          }
+
+      - name: Fetch and authenticate the latest stable release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$ ]]
+          source_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          release="$RUNNER_TEMP/feed-release"
+          mkdir "$release"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$release" \
+            --pattern '*.apk' --pattern '*.ipk' --pattern SHA256SUMS \
+            --pattern zirgozar.pem
+          gh attestation verify "$release/SHA256SUMS" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-digest "$source_sha"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch checksum-pinned OpenWrt SDK tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/feed-sdks"
+          cd "$RUNNER_TEMP/feed-sdks"
+          fetch_sdk() {
+            local url="$1" digest="$2" name="$3"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 \
+              "$url" -o "$name.tar.zst"
+            printf '%s  %s\n' "$digest" "$name.tar.zst" | sha256sum --check
+            mkdir "$name"
+            tar --zstd -xf "$name.tar.zst" -C "$name" --strip-components=1
+            rm "$name.tar.zst"
+          }
+          fetch_sdk 'https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/openwrt-sdk-25.12.5-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst' \
+            '0c8df0151a1e88feb7c03d694d61f6a18d51872815b7c811d76e2b77504d5e9c' apk-sdk
+          fetch_sdk 'https://downloads.openwrt.org/releases/24.10.6/targets/x86/64/openwrt-sdk-24.10.6-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst' \
+            '9e398ea7efc098e4a986f97efff595e32d08c615fe356bcb3d885d7ad3a39ac0' ipk-sdk
+
+      - name: Build and verify the complete signed snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+          ZGZ_FEED_USIGN_KEY: ${{ secrets.ZGZ_FEED_USIGN_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$ ]]
+          test -n "$ZGZ_RELEASE_APK_KEY"
+          test -n "$ZGZ_FEED_USIGN_KEY"
+          sdk="$RUNNER_TEMP/feed-sdks"
+          host="$sdk/ipk-sdk/staging_dir/host/bin"
+          apk="$sdk/apk-sdk/staging_dir/host/bin/apk"
+          test -x "$apk"
+          test -x "$host/usign"
+          test -x "$host/mkhash"
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/feed-private.XXXXXX")
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$keys/apk.key"
+          printf '%s\n' "$ZGZ_FEED_USIGN_KEY" > "$keys/ipk.key"
+          unset ZGZ_RELEASE_APK_KEY ZGZ_FEED_USIGN_KEY
+          arch_list=$(python3 build/ci-scope.py --architectures)
+          mapfile -t arches <<< "$arch_list"
+          test "${#arches[@]}" -gt 0
+          arch_args=()
+          for arch in "${arches[@]}"; do arch_args+=(--arch "$arch"); done
+          sudo --preserve-env=GH_TOKEN env "PATH=$host:$PATH" python3 build/build-package-feed.py \
+            --release "$RUNNER_TEMP/feed-release" --output "$RUNNER_TEMP/feed-site" \
+            --version "${RELEASE_TAG#v}" "${arch_args[@]}" \
+            --apk "$apk" --usign "$host/usign" \
+            --ipkg-index "$sdk/ipk-sdk/scripts/ipkg-make-index.sh" \
+            --apk-key "$keys/apk.key" --apk-public-key build/keys/zirgozar.pem \
+            --ipk-key "$keys/ipk.key" --ipk-public-key build/keys/zirgozar-usign.pub
+          site="$RUNNER_TEMP/feed-site"
+          sudo chown -R "$(id -u):$(id -g)" "$site"
+          chmod -R u+rwX,go+rX "$site"
+          printf '%s\n' "$RELEASE_TAG" > "$site/release-tag.txt"
+          printf '<!doctype html><meta charset="utf-8"><title>Zirgozar package feed</title><h1>Zirgozar package feed</h1><p>Stable release: %s</p><p>Native signed feeds for OpenWrt 24.10 and 25.12.</p>\n' "$RELEASE_TAG" > "$site/index.html"
+          size=$(du -sb "$site" | cut -f1)
+          printf 'Feed snapshot size: %s bytes\n' "$size" >> "$GITHUB_STEP_SUMMARY"
+          test "$size" -lt 900000000 || {
+            echo "::error::Snapshot exceeds the conservative GitHub Pages size budget."
+            exit 1
+          }
+
+      - name: Upload the verified candidate
+        if: inputs.publish == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-package-feed
+          path: ${{ runner.temp }}/feed-site/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the complete Pages snapshot
+        if: inputs.publish
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: ${{ runner.temp }}/feed-site/
+
+  deploy:
+    if: inputs.publish && github.repository == 'dreamboxone/zirgozar' && github.ref == 'refs/heads/master'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Reject a superseded release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$latest" = "$RELEASE_TAG"
+      - name: Deploy the complete snapshot
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

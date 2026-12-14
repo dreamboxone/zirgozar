@@ -5,6 +5,15 @@
 'require baseclass';
 
 return baseclass.extend({ strings: {
+	"Strict policy does not allow compatibility approvals.": "严格策略不允许批准兼容配置。",
+	"Strict policy does not allow compatibility approvals. Change the cryptography policy in Basic Settings to use this configuration.": "严格策略不允许批准兼容配置。若要使用此配置，请在基本设置中更改加密策略。",
+	"Cryptography policy": "加密策略",
+	"Review each unverified configuration (default)": "逐一确认未经验证的配置（默认）",
+	"Strict: reviewed cryptography only": "严格模式：仅使用经过审查的加密",
+	"I accept the risks: allow all configurations permanently": "我接受风险：永久允许所有配置",
+	"Compatibility accepts responsibility for unverified protocols, weak cryptography and certificate bypass for all configurations. It permits automatic connections without individual warnings and stays enabled after restart or power loss. Review requires approval for each unverified configuration. Strict ignores all approvals.": "兼容模式表示接受所有配置中未经验证的协议、弱加密及跳过证书验证的风险。此模式允许自动连接，无需逐项警告，并在重启或断电后保持启用。审查模式要求逐一确认未经验证的配置。严格模式忽略所有批准。",
+	"This configuration has not been verified to use only reviewed protocols, adequate key sizes and modern cryptography. Explicit compatibility approval is required.": "尚未验证此配置是否仅使用经过审查的协议、足够长度的密钥和现代加密。需要明确批准兼容模式。",
+	"Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.": "获取 Amnezia 配置需要在基本设置中明确批准兼容模式。本地导出的配置文件无需访问服务即可导入。",
 	"Security warning": "安全警告",
 	"PPTP uses obsolete authentication and encryption.": "PPTP 使用已过时的身份验证和加密机制。",
 	"ShadowsocksR can use legacy ciphers and authentication.": "ShadowsocksR 可能使用过时的加密算法和身份验证方式。",
@@ -301,6 +310,10 @@ return baseclass.extend({ strings: {
 	"Statistics interval": "统计间隔",
 	"Reuse last working gateway": "复用上次可用网关",
 	"HTTP/2 endpoint": "HTTP/2 端点",
+	"HTTP/3 handshake via": "HTTP/3 握手代理",
+	"Gool NAT64": "Gool NAT64",
+	"HTTP/3 opener": "HTTP/3 初始包",
+	"Aether 2.5 accepts auto or comma-separated server names.": "Aether 2.5 支持 auto 或用英文逗号分隔的服务器名称。",
 	"QUIC v2 opener": "QUIC v2 起始数据包",
 	"Validate tunnel traffic": "验证隧道流量",
 	"Validation timeout": "验证超时",

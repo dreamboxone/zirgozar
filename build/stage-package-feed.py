@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Stage native feed inputs from an independently authenticated release.
+
+This tool does not sign, publish, or modify an existing feed. Before calling
+it, verify SHA256SUMS against the official GitHub build attestation.
+"""
+import argparse
+import hashlib
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def read_manifest(path):
+    records = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64}) [ *]([A-Za-z0-9_.+-]+)", line)
+        if not match or match[2] in records or match[2] in {".", ".."}:
+            raise ValueError("Invalid or duplicate checksum entry")
+        records[match[2]] = match[1]
+    return records
+
+
+def stage(release, output, version, arches):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+", version):
+        raise ValueError("Invalid package version")
+    if not arches or len(arches) != len(set(arches)):
+        raise ValueError("Expected a nonempty, unique architecture list")
+    if any(not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", a)
+           or a in {"all", "noarch"} for a in arches):
+        raise ValueError("Invalid architecture")
+    release = release.resolve(strict=True)
+    output = output.absolute()
+    if output.exists() or output.is_symlink():
+        raise ValueError("Output must not exist")
+    if release == output.resolve() or release in output.resolve().parents:
+        raise ValueError("Output must not be inside the release directory")
+    records = read_manifest(release / "SHA256SUMS")
+    common_apk = f"luci-app-zirgozar-{version}.apk"
+    common_ipk = f"luci-app-zirgozar_{version}_all.ipk"
+    expected = {common_apk, common_ipk, "zirgozar.pem"}
+    for arch in arches:
+        expected.update({f"zirgozar-{version}.{arch}.apk",
+                         f"zirgozar_{version}_{arch}.ipk"})
+    packages = {n for n in records if n.endswith((".apk", ".ipk"))}
+    if packages != expected - {"zirgozar.pem"}:
+        raise ValueError("Release packages do not match the expected matrix")
+    actual_packages = {p.name for p in release.iterdir()
+                       if p.name.endswith((".apk", ".ipk"))}
+    if actual_packages != packages:
+        raise ValueError("Unexpected or missing package files")
+
+    # Assemble in a sibling temporary directory. Never expose a partial tree.
+    with tempfile.TemporaryDirectory(prefix=".feed-", dir=output.parent) as tmp:
+        root = Path(tmp) / "feed"
+        root.mkdir()
+
+        def copy_checked(name, dest):
+            src = release / name
+            if src.is_symlink() or not src.is_file() or name not in records:
+                raise ValueError(f"Missing or invalid asset: {name}")
+            shutil.copyfile(src, dest)
+            if digest(dest) != records[name]:
+                raise ValueError(f"Checksum mismatch: {name}")
+
+        copy_checked("zirgozar.pem", root / "zirgozar.pem")
+        for arch in sorted(arches):
+            apk = root / "openwrt-25.12" / arch
+            ipk = root / "openwrt-24.10" / arch
+            apk.mkdir(parents=True)
+            ipk.mkdir(parents=True)
+            copy_checked(f"zirgozar-{version}.{arch}.apk",
+                         apk / f"zirgozar-{version}.apk")
+            copy_checked(common_apk, apk / common_apk)
+            copy_checked(f"zirgozar_{version}_{arch}.ipk",
+                         ipk / f"zirgozar_{version}_{arch}.ipk")
+            copy_checked(common_ipk, ipk / common_ipk)
+        if output.exists() or output.is_symlink():
+            raise ValueError("Output appeared while staging")
+        root.rename(output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--arch", required=True, action="append")
+    args = parser.parse_args()
+    try:
+        stage(args.release, args.output, args.version, args.arch)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Feed staging failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

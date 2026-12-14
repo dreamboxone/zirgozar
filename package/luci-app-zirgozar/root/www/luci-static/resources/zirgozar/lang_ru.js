@@ -5,6 +5,15 @@
 'require baseclass';
 
 return baseclass.extend({ strings: {
+	"Strict policy does not allow compatibility approvals.": "Строгая политика не допускает подтверждений совместимости.",
+	"Strict policy does not allow compatibility approvals. Change the cryptography policy in Basic Settings to use this configuration.": "Строгая политика не допускает подтверждений совместимости. Чтобы использовать эту конфигурацию, измените политику криптографии в основных настройках.",
+	"Cryptography policy": "Политика криптографии",
+	"Review each unverified configuration (default)": "Подтверждать каждую непроверенную конфигурацию (по умолчанию)",
+	"Strict: reviewed cryptography only": "Строгий режим: только проверенная криптография",
+	"I accept the risks: allow all configurations permanently": "Я принимаю риски: всегда разрешать все конфигурации",
+	"Compatibility accepts responsibility for unverified protocols, weak cryptography and certificate bypass for all configurations. It permits automatic connections without individual warnings and stays enabled after restart or power loss. Review requires approval for each unverified configuration. Strict ignores all approvals.": "Режим совместимости означает принятие ответственности за непроверенные протоколы, слабую криптографию и обход проверки сертификатов во всех конфигурациях. Он разрешает автоматические подключения без отдельных предупреждений и сохраняется после перезагрузки или отключения питания. В режиме проверки требуется подтверждение каждой непроверенной конфигурации. Строгий режим игнорирует все подтверждения.",
+	"This configuration has not been verified to use only reviewed protocols, adequate key sizes and modern cryptography. Explicit compatibility approval is required.": "Для этой конфигурации не подтверждено использование только проверенных протоколов, достаточной длины ключей и современной криптографии. Требуется явное согласие на совместимость.",
+	"Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.": "Получение конфигурации Amnezia требует явного согласия на совместимость в основных настройках. Локальные экспортированные профили можно импортировать без обращения к сервису.",
 	"Security warning": "Предупреждение безопасности",
 	"PPTP uses obsolete authentication and encryption.": "PPTP использует устаревшие механизмы аутентификации и шифрования.",
 	"ShadowsocksR can use legacy ciphers and authentication.": "ShadowsocksR может использовать устаревшие шифры и методы аутентификации.",
@@ -301,6 +310,10 @@ return baseclass.extend({ strings: {
 	"Statistics interval": "Интервал статистики",
 	"Reuse last working gateway": "Повторное подключение к последнему рабочему шлюзу",
 	"HTTP/2 endpoint": "Адрес HTTP/2",
+	"HTTP/3 handshake via": "Рукопожатие HTTP/3 через",
+	"Gool NAT64": "NAT64 для Gool",
+	"HTTP/3 opener": "Первый пакет HTTP/3",
+	"Aether 2.5 accepts auto or comma-separated server names.": "В Aether 2.5 укажите auto или имена серверов через запятую.",
 	"QUIC v2 opener": "Начальный пакет QUIC v2",
 	"Validate tunnel traffic": "Проверять передачу трафика через туннель",
 	"Validation timeout": "Тайм-аут проверки",

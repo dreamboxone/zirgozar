@@ -5,6 +5,7 @@
 - [Build and tests](https://github.com/dreamboxone/zirgozar/actions/workflows/release.yml): regression tests and package checks, including firewall, DNS, IPv6 transport and configuration behavior.
 - [Security checks](https://github.com/dreamboxone/zirgozar/actions/workflows/security.yml): ShellCheck errors, a no-new-warning gate and warning inventory, Go vet, JavaScript/Python syntax checks, Gitleaks secret detection, and Trivy critical known vulnerabilities for recognized dependencies. The release workflow calls these checks before building.
 - [CodeQL](https://github.com/dreamboxone/zirgozar/actions/workflows/codeql.yml): separate static analysis of supported languages; success means the analysis ran, not that alerts are absent. Review the [Security tab](https://github.com/dreamboxone/zirgozar/security).
+- [Parser fuzzing](../../.github/workflows/fuzz.yml) runs subscription mutation tests and exercises the Amnezia link decoder with Go fuzzing and ClusterFuzzLite.
 - [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/dreamboxone/zirgozar): assessment of repository practices, not a certification.
 - [AUDIT.md](../../AUDIT.md): historical internal testing, not an independent security audit.
 
@@ -21,10 +22,11 @@ Check that the exact file you intend to install reports OK. A checksum alone can
 For new releases that publish GitHub build provenance, use GitHub CLI on a computer:
 
 ```sh
+gh attestation verify SHA256SUMS --repo dreamboxone/zirgozar
 gh attestation verify ./PACKAGE --repo dreamboxone/zirgozar
 ```
 
-Replace PACKAGE with the actual downloaded file. For releases that include release-provenance.sigstore.json, download it from the same release and add the option `--bundle release-provenance.sigstore.json` to verify against that signed bundle. The release workflow verifies each APK and IPK against the bundle before publishing. Attestations are not retroactive and do not replace package-manager signatures. Verify the trusted APK public key separately. Never bypass package signature verification to resolve a trust error.
+Replace PACKAGE with the actual downloaded file. For releases that include release-provenance.sigstore.json, download it from the same release and add the option `--bundle release-provenance.sigstore.json` to verify against that signed bundle. The release workflow verifies every asset including SHA256SUMS, the APK public key and all packages against the bundle before publishing. Attestations are not retroactive and do not replace package-manager signatures. Verify the trusted APK public key separately. Never bypass package signature verification to resolve a trust error.
 
 ## Limits
 
