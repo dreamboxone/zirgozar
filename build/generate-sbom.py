@@ -18,6 +18,9 @@ REPO = "https://github.com/dreamboxone/zirgozar"
 SCHEMA_URL = "http://cyclonedx.org/schema/bom-1.6.schema.json"
 UI = "www/luci-static/resources/zirgozar/"
 AMNEZIA = "usr/libexec/zirgozar/zgz-amnezia"
+HEV = "usr/libexec/zirgozar/hev-socks5-tproxy"
+HEV_NOTICE = "usr/share/zirgozar/hev.LICENSE"
+HEV_SOURCE = "https://github.com/heiher/hev-socks5-tproxy"
 
 
 def digest(data):
@@ -141,6 +144,14 @@ def go_build_info(binary):
     return version, dependencies
 
 
+def hev_release(arch):
+    metadata = subprocess.check_output(
+        ["sh", str(ROOT / "build/fetch-hev.sh"), arch, "--metadata"],
+        text=True, timeout=10)
+    version, asset_arch, expected = metadata.split()
+    return version, f"hev-socks5-tproxy-linux-{asset_arch}", expected
+
+
 def embedded_components(payload, arch, version):
     prefix = "embedded:" + arch + ":"
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
@@ -165,6 +176,23 @@ def embedded_components(payload, arch, version):
             helper["components"].append(component(prefix + "go:" + path, path,
                                                   "library", version=mod_version,
                                                   properties=properties))
+        hev_version, hev_asset, expected = hev_release(arch)
+        hev_digest = digest(shipped(HEV))
+        if hev_digest != expected:
+            raise ValueError(f"HEV binary digest mismatch for {arch}")
+        hev = component(prefix + "hev-socks5-tproxy", "hev-socks5-tproxy",
+                        version=hev_version, sha256=hev_digest,
+                        license_id="MIT", source=HEV_SOURCE, properties=[
+                            prop("path", HEV),
+                            prop("architecture", arch),
+                            prop("licenseNotice", HEV_NOTICE),
+                            prop("licenseNoticeSHA256", digest(shipped(HEV_NOTICE))),
+                        ])
+        hev["externalReferences"].append({
+            "type": "distribution",
+            "url": f"{HEV_SOURCE}/releases/download/{hev_version}/{hev_asset}",
+            "hashes": hashes(expected),
+        })
         notice_path = "usr/share/zirgozar/client-manager/NOTICE"
         notice = shipped(notice_path)
         revision = re.search(rb"Upstream revision ([0-9a-f]{40})", notice)
@@ -209,7 +237,7 @@ def embedded_components(payload, arch, version):
                          sha256=digest(shipped(data_path)),
                          properties=[prop("path", data_path),
                                      prop("versionStatus", "not recorded")])
-    return [helper, clients, parser, *fonts, data]
+    return [helper, hev, clients, parser, *fonts, data]
 
 
 def core_specs(root):
