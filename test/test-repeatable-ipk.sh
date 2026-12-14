@@ -13,6 +13,7 @@ gzip --version | head -1
 for copy in first second; do
     mkdir -p "$work/$copy/tools" "$work/$copy/cache"
     cp -R "$root/build" "$root/package" "$work/$copy/"
+    cp "$root/LICENSE" "$work/$copy/LICENSE"
     cp -R "$root/tools/amnezia" "$work/$copy/tools/"
     # Synthetic data only. The release workflow separately authenticates the
     # actual Psiphon input; no live data is needed to test repeatability.
