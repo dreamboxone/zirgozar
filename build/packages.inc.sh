@@ -34,6 +34,7 @@ MAINTAINER="routekernel <https://t.me/routekernel1>"
 # would drag a second copy onto routers that do not need one, and refusing to
 # install alongside it would be worse still.
 ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat"
+export ZGZ_DEPS
 LUCI_DEPS="zirgozar"
 
 ZGZ_DESC="Transparent proxy client for OpenWrt built on Xray, for Iran. Reads its server list every quarter of an hour, sifts a hundred servers with one handshake each and then measures only the ones that answered, ten at a time, until it finds one fast enough. Optional Iran routing split, per-day traffic accounting, and both nftables and iptables."
