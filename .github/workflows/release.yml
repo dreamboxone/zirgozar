@@ -899,6 +899,10 @@ jobs:
             "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$package"
           done
 
+      - name: Compare independent signed APK builds
+        if: matrix.name == 'x86_64'
+        run: sudo -E sh test/test-repeatable-apk.sh "$APK_BIN"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

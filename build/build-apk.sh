@@ -60,6 +60,11 @@ echo ">>> version  : $PKGVER"
 rm -rf "$WORK"
 mkdir -p "$WORK" "$DIST"
 
+# Stable package metadata, using the same epoch convention as the IPK builder.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
+case "$SOURCE_DATE_EPOCH" in ''|*[!0-9]*) echo "Invalid SOURCE_DATE_EPOCH" >&2; exit 1 ;; esac
+export SOURCE_DATE_EPOCH LC_ALL=C
+
 sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum "$1" | cut -d' ' -f1
@@ -137,6 +142,10 @@ finalize() {
 	} > "$adir/pre-upgrade"
 
 	chmod 755 "$adir"/post-install "$adir"/post-upgrade "$adir"/pre-deinstall "$adir"/pre-upgrade
+
+	# apk records payload mtimes. Normalize only the staged copies, never the
+	# working tree or installed router files. Keep modes and ownership intact.
+	find "$idir" "$adir" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 
 	out="$DIST/$name-$PKGVER.apk"
 	rm -f "$out"
