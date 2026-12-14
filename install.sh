@@ -2,6 +2,56 @@
 # Install the latest Zirgozar release on OpenWrt (BusyBox ash or Bash).
 set -eu
 
+pkg_exec() { "$@"; }
+# Keep this function identical in install.sh and zgz-common.sh.
+pkg_network() {
+	(
+	umask 077
+	dir="$(mktemp -d /tmp/zgz-feed.XXXXXX)" || exit 1
+	trap 'rm -f "$dir/log" "$dir/feeds"; rmdir "$dir"' EXIT
+	rc=0
+	if [ -n "${ZGZ_FEED_STATE:-}" ] && [ -f "$ZGZ_FEED_STATE" ]; then
+		echo 'Previous connection failed' >"$dir/log"
+		rc=1
+	else
+		pkg_exec "$@" >"$dir/log" 2>&1 || rc=$?
+	fi
+	cat "$dir/log"
+	if grep -qiE 'signature (check )?failed|untrusted signature|certificate verification failed|checksum mismatch|hash mismatch' "$dir/log"; then exit 1; fi
+	[ "$rc" != 0 ] || exit 0
+	# Never retry an authenticity failure or replay a partially applied transaction.
+	grep -qiE 'signature|certificate|untrusted|checksum|hash mismatch|BAD archive|BAD data|SSL|TLS|conflict|no space|incompatible|^Configuring |^\( *[0-9]+/[0-9]+\) (Installing|Upgrading|Removing)' "$dir/log" && exit "$rc"
+	grep -qiE 'timed? out|timeout|connection (failed|refused|reset)|temporary error|name resolution|resolve|network unreachable|network is unreachable|HTTP[^0-9]*(404|5[0-9][0-9])|failed to download' "$dir/log" || exit "$rc"
+	pm=$1
+	shift
+	case "$pm" in
+		apk)
+			for list in /etc/apk/repositories.d/distfeeds.list /etc/apk/repositories.d/zirgozar-kmods.list; do
+				[ -r "$list" ] || continue
+				sed -nE 's#^https?://downloads\.openwrt\.org/((releases/|snapshots/)[A-Za-z0-9_./+~-]+)$#https://mirror-03.infra.openwrt.org/\1#p' "$list"
+			done >"$dir/feeds"
+			set -- --repositories-file "$dir/feeds" "$@"
+			;;
+		opkg)
+			grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || exit "$rc"
+			if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then exit "$rc"; fi
+			export OPKG_CONF_DIR="$dir"
+			grep -E '^(dest|lists_dir|arch|option)[[:space:]]' /etc/opkg.conf >"$dir/feeds" || exit "$rc"
+			sed -nE 's#^(src/gz[[:space:]]+[^[:space:]]+[[:space:]]+)https?://downloads\.openwrt\.org/((releases/|snapshots/)[A-Za-z0-9_./+~-]+)$#\1https://mirror-03.infra.openwrt.org/\2#p' /etc/opkg/distfeeds.conf >>"$dir/feeds" || exit "$rc"
+			set -- -f "$dir/feeds" "$@"
+			;;
+		*) exit "$rc" ;;
+	esac
+	grep -q 'https://mirror-03.infra.openwrt.org/' "$dir/feeds" || exit "$rc"
+	echo "Retrying with the OpenWrt infrastructure mirror" >&2
+	if [ "$3" != update ] && [ ! -f "${ZGZ_FEED_STATE:-}" ]; then
+		pkg_exec "$pm" "$1" "$2" update || exit 1
+	fi
+	pkg_exec "$pm" "$@" || exit $?
+	if [ -n "${ZGZ_FEED_STATE:-}" ]; then : > "$ZGZ_FEED_STATE"; fi
+	)
+}
+
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 fetch() { wget -4 -T 90 -O "$1" "$2"; }
 
@@ -26,6 +76,7 @@ fi
 printf 'OpenWrt %s, architecture %s, package manager %s\n' "$DISTRIB_RELEASE" "$DISTRIB_ARCH" "$manager"
 
 work=$(mktemp -d /tmp/zirgozar-install.XXXXXX)
+ZGZ_FEED_STATE="$work/mirror"
 trap 'rm -f "$work"/*; rmdir "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 fetch "$work/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
@@ -43,6 +94,12 @@ asset_url=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$package\"]
 case "$asset_url" in https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/[0-9]*) ;; *) die 'Invalid package URL.' ;; esac
 wget -4 -T 90 --header='Accept: application/octet-stream' -O "$work/$package" "$asset_url"
 
+if [ "$manager" = opkg ]; then
+    digest=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$package\"].digest")
+    actual=$(sha256sum "$work/$package" | awk '{print $1}')
+    [ "${#actual}" = 64 ] && [ "$digest" = "sha256:$actual" ] || die 'IPK release checksum mismatch.'
+fi
+
 if [ "$manager" = apk ]; then
     key_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow -- SHA-256 of the public APK signing key
     if ! printf '%s  %s\n' "$key_hash" /etc/apk/keys/zirgozar.pem | sha256sum -c - >/dev/null 2>&1; then
@@ -52,10 +109,10 @@ if [ "$manager" = apk ]; then
         mkdir -p /etc/apk/keys
         mv "$work/zirgozar.pem" /etc/apk/keys/zirgozar.pem
     fi
-    apk update
-    apk add --upgrade "$work/$package"
+    pkg_network apk update
+    pkg_network apk add --upgrade "$work/$package"
 else
-    opkg update
+    pkg_network opkg update
     # Download the replacement and rollback packages before touching DNS.
     if opkg status dnsmasq | grep -q '^Status: .* installed$' &&
         ! opkg status dnsmasq-full | grep -q '^Status: .* installed$'; then
@@ -63,12 +120,12 @@ else
         [ ! -e "$backup" ] || die "Backup already exists: $backup; check it before retrying."
         mkdir "$backup"
         cp -p /etc/config/dhcp "$backup/dhcp.keep"
-        opkg --cache "$backup" install --download-only dnsmasq-full
-        (cd "$backup" && opkg download dnsmasq)
+        pkg_network opkg --cache "$backup" install --download-only dnsmasq-full
+        (cd "$backup" && pkg_network opkg download dnsmasq)
         set -- "$backup"/dnsmasq_*.ipk
         [ "$#" -eq 1 ] && [ -s "$1" ] || die "DNS rollback package missing; backup: $backup"
         opkg --force-depends remove dnsmasq
-        if ! opkg --cache "$backup" install dnsmasq-full; then
+        if ! pkg_network opkg --cache "$backup" install dnsmasq-full; then
             opkg install "$1" || die "DNS rollback failed; restore packages and dhcp.keep from $backup"
             cp -p "$backup/dhcp.keep" /etc/config/dhcp
             /etc/init.d/dnsmasq restart
@@ -78,6 +135,6 @@ else
         /etc/init.d/dnsmasq restart
         printf 'DNS/DHCP backup saved in %s\n' "$backup"
     fi
-    opkg install "$work/$package"
+    pkg_network opkg install "$work/$package"
 fi
 printf 'Zirgozar %s installed. Open Services > Zirgozar in LuCI and refresh with Ctrl+F5.\n' "$version"

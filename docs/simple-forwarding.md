@@ -7,15 +7,15 @@ nodes and sing-box keep their existing paths.
 
 * A Shadowsocks-Rust client advertising transparent redirection can serve
   IPv4 TCP and UDP TPROXY and loopback SOCKS in one process.
-* Other eligible SOCKS bridges can use an installed
-  `/usr/bin/hev-socks5-tproxy`. The service does not download the binary.
+* Other eligible SOCKS bridges can use the bundled HEV 2.15.0 adapter.
+  Release builds verify its architecture-specific SHA-256 before packaging.
+  It lives under `/usr/libexec/zirgozar` and leaves system copies alone.
   The adapter uses the loopback node SOCKS port or the private bridge port
   when the node listener is disabled.
 * Kernel WireGuard, OpenVPN and PPP devices can use the installed HEV
   adapter with a local SOCKS endpoint. The bundled helper binds outgoing
   IPv4 connections to the selected device. It also binds the UDP sockets
-  used for SOCKS5 UDP associations. The adapter requires an existing
-  /usr/bin/hev-socks5-tproxy executable.
+  used for SOCKS5 UDP associations.
 * Missing support or a configuration requiring the full engine selects the
   existing path before startup. A listener failure is a startup error.
 
@@ -64,3 +64,25 @@ Check a transparent HTTP request, UDP echo, local SOCKS request, firewall
 counters, and the reported process. Enable country routing and restart.
 Verify that Xray returns, the previous forwarder is gone and both transports
 still work. Do not change DNS protection on a production router for this test.
+
+## Installation and upgrades
+
+Both package formats declare the base OpenWrt dependencies. After the
+transaction, a background job checks for missing packages required by saved
+profiles and enabled features. It also checks the configured engine and the
+last selected transport. Starting a selected node checks its transport again.
+Third-party engines use their own release sources and checksum checks.
+They need free storage and connectivity to the upstream release service.
+
+The standalone installer and in-app package operations can retry network
+failures against `https://mirror-03.infra.openwrt.org`. The temporary feed
+list includes only OpenWrt distribution paths, preserving the release,
+architecture and kernel ABI. The router's feed settings stay in place.
+An invalid signature, certificate or digest cannot trigger mirror fallback.
+The mirror cannot repair an incompatible kernel or supply missing storage.
+
+For a new installation use `install.sh` to get this fallback before the
+package is unpacked. A direct installation from LuCI or the firmware's
+package manager must resolve the initial dependencies before the
+post-install worker can run. Check `/var/run/zirgozar/deps-install.log`
+and `/var/run/zirgozar/deps-result` for package failures.

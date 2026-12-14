@@ -69,6 +69,9 @@ stage_zgz() {
 
 	install -d "$i/usr/libexec/zirgozar" "$i/etc/config" "$i/etc/init.d" \
 	           "$i/usr/libexec/rpcd" "$i/etc/zirgozar" "$i/etc/zirgozar/geo"
+	hev="$(dirname "$amnezia")/hev-socks5-tproxy"
+	sh "$root/build/fetch-hev.sh" "$ARCH" "$hev" || return 1
+	install -m 0755 "$hev" "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
 	install -m 0755 "$amnezia" "$i/usr/libexec/zirgozar/zgz-amnezia"
 	install -m 0644 "$f/zirgozar.config"   "$i/etc/config/zirgozar"
 	install -m 0644 "$f/zirgozar_clients.config" "$i/etc/config/zirgozar_clients"
@@ -77,6 +80,7 @@ stage_zgz() {
 	# /etc/config is the reader's from the first save on.
 	install -d "$i/usr/share/zirgozar"
 	install -m 0644 "$f/zirgozar.config"   "$i/usr/share/zirgozar/zirgozar.config"
+	install -m 0644 "$f/hev.LICENSE" "$i/usr/share/zirgozar/hev.LICENSE"
 	install -m 0644 "$f/rebind-domains"    "$i/usr/share/zirgozar/rebind-domains"
 	if [ -s "$f/psiphon-server-entries" ]; then
 		install -m 0644 "$f/psiphon-server-entries" "$i/usr/share/zirgozar/psiphon-server-entries"
@@ -224,7 +228,7 @@ postinst_step 15 /etc/init.d/zirgozar-killswitch enable
 # The package manager's remove step took it down for the upgrade; the setting
 # says whether it comes back.
 postinst_step 15 /usr/libexec/zgz-rules ks apply
-/usr/libexec/zgz-wireguard install </dev/null >/dev/null 2>&1 &
+/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
 exit 0
 EOF
 

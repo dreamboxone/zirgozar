@@ -222,6 +222,8 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
 
+اگر سرور اصلی OpenWrt در دسترس نباشد، اسکریپت نصب و ارتقا دریافت بسته‌ها را از میرور رسمی برای همان نسخه و معماری دوباره امتحان می‌کند. بررسی امضا همچنان الزامی است. زیرگذر پس از نصب، وابستگی‌های کمبودِ قابلیت‌های فعال را خودکار آماده می‌کند.
+
 </div>
 
 روتر باید به اینترنت دسترسی داشته باشد و ابزارهای استاندارد `wget`، `jsonfilter` و `sha256sum` موجود باشند. اسکریپت مخصوص فریمور OpenWrt است. در نصب‌های `opkg`، در صورت نیاز `dnsmasq-full` با حفظ تنظیمات DNS/DHCP و دریافت بستهٔ بازگشت پیش از حذف `dnsmasq` نصب می‌شود. پشتیبان در `/tmp/zirgozar-dnsmasq-backup` نگه داشته می‌شود؛ در صورت شکست، پیام خطا و مسیر پشتیبان را بررسی کنید. `/tmp` پس از راه‌اندازی دوباره پاک می‌شود.

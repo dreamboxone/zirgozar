@@ -231,6 +231,20 @@ start_service() {
 	if ! crypto_selected_allowed; then
 		say_status failed; return 1
 	fi
+	_dep_proto="$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" | tail -1)"
+	if [ "$(cfg_bool balancing_enable 0)" = 1 ] && ! command -v haproxy >/dev/null 2>&1; then
+		ZGZ_DEPS_BACKGROUND=1 "$ZGZ_LIB/zgz-deps" install haproxy || warn "Could not prepare HAProxy"
+	fi
+	prepare_cores "$_dep_proto"
+	if [ "$_dep_proto" = l2tp ] && grep -q '"ipsec":true' "$ZGZ_ETC/bridge.json" 2>/dev/null; then _dep_proto=l2tp+ipsec; fi
+	case "$_dep_proto" in
+		wireguard) [ "$(cfg_bool wireguard_native 0)" = 1 ] || _dep_proto= ;;
+		openvpn|pptp|sstp|l2tp|l2tp+ipsec|ikev2) ;;
+		*) _dep_proto= ;;
+	esac
+	if [ -n "$_dep_proto" ]; then
+		ZGZ_DEPS_BACKGROUND=1 "$ZGZ_LIB/zgz-deps" install "$_dep_proto" || warn "Could not prepare $_dep_proto packages"
+	fi
 	log_step "Node: $(sed -n 's/^label=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) [$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1) $(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1):$(sed -n 's/^port=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)]"
 
 	# Which engine: what the settings say, unless that cannot run this - no
@@ -372,7 +386,7 @@ start_service() {
 
 	case "$forwarder" in
 		sslocal) _program="$_bbin" ;;
-		hev-socks5-tproxy) _program=/usr/bin/hev-socks5-tproxy ;;
+		hev-socks5-tproxy) _program=$ZGZ_OWN_DIR/hev-socks5-tproxy ;;
 		*) _program="$PROG" ;;
 	esac
 	_label="$forwarder"

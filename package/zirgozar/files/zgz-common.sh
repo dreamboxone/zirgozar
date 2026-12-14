@@ -1192,7 +1192,11 @@ missing_cores() {
 			vpn://*|amnezia://*) printf '%s\n' "$_mc_line" | amnezia_resolve -offline 2>/dev/null || true ;;
 			*) printf '%s\n' "$_mc_line" ;;
 		esac
-	done | LC_ALL=C awk -v LIMIT=1000 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | cut -f3,6 | while IFS="$(printf '\t')" read -r _mc_p _mc_j; do
+	done | LC_ALL=C awk -v LIMIT=1000 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | cut -f3,6 | missing_record_cores
+}
+
+missing_record_cores() {
+	while IFS="$(printf '\t')" read -r _mc_p _mc_j; do
 		case "$_mc_p" in
 			hysteria2|hysteria|tuic|anytls|snell|ssh|ssplugin|openconnect|tailscale)
 				[ -x "$(singbox_path)" ] || [ -x "$(singbox_lx_path)" ] || find_singbox >/dev/null 2>&1 || echo sing-box ;;
@@ -1218,6 +1222,32 @@ missing_cores() {
 	done | awk '!seen[$0]++'
 	return 0
 }
+
+# Only the selected transport may request an extra executable. Never pass
+# an arbitrary name from a subscription to the installer.
+prepare_cores() (
+	{
+		case "$(cfg core_engine xray)" in
+			singbox-lx) [ -x "$(singbox_lx_path)" ] || echo sing-box-lx ;;
+			singbox|sing-box) [ -x "$(singbox_path)" ] || echo sing-box ;;
+			*) xray_executable >/dev/null || patterniha_installed || echo xray ;;
+		esac
+		if [ -n "${1:-}" ] && [ -s "$ZGZ_ETC/bridge.json" ]; then
+			printf '%s\t%s\n' "$1" "$(cat "$ZGZ_ETC/bridge.json")" | missing_record_cores
+		fi
+	} | awk '!seen[$0]++' | while read -r name; do
+		case "$name" in
+			Mihomo) name=mihomo ;;
+			shadowsocks-rust) name=sslocal ;;
+			Vwarp) name=vwarp ;;
+			Aether) name=aether ;;
+			xray|sing-box|sing-box-lx|warp-plus|xray-patterniha) ;;
+			*) continue ;;
+		esac
+		ZGZ_AUTO_CORE=1 ZGZ_CORE_TRIES=1 "$ZGZ_LIB/zgz-cores" install "$name" ||
+			warn "Automatic installation of $name failed. See the core installation log."
+	done
+)
 
 find_singbox() {
 	_fs="$(singbox_path)"
@@ -1870,7 +1900,8 @@ prepare_forwarder() (
 			return 0
 		fi
 	fi
-	[ -x /usr/bin/hev-socks5-tproxy ] || return 1
+	[ -x "$ZGZ_OWN_DIR/hev-socks5-tproxy" ] || return 1
+	bounded 3 "$ZGZ_OWN_DIR/hev-socks5-tproxy" </dev/null 2>&1 | grep -q 'Version: 2\.15\.0' || return 1
 	if [ "$node" != 0 ]; then
 		[ "$(bridge_type)" != warp ] || return 1
 		server="$node"
@@ -1911,7 +1942,7 @@ tunnel_pids() {
 		return $?
 	fi
 	if [ -f "$ZGZ_RUN/hev.yml" ]; then
-		pgrep -f "^/usr/bin/hev-socks5-tproxy $ZGZ_RUN/hev.yml$" 2>/dev/null
+		pgrep -f "^$ZGZ_OWN_DIR/hev-socks5-tproxy $ZGZ_RUN/hev.yml$" 2>/dev/null
 		return $?
 	fi
 	pgrep -f "run -c(onfig)? $ZGZ_CONFIG_JSON" 2>/dev/null
@@ -2770,6 +2801,12 @@ ensure_kmods_feed() {
 	index="$ZGZ_RUN/kmods-index.$$"
 	# GET follows redirects and verifies an actual signed index, not just HEAD.
 	http="$(curl -fsSL --connect-timeout 8 --max-time 30 --retry 1 -w '%{http_code}' -o "$index" "$candidate" 2>"$ZGZ_RUN/kmods-fetch.log")" || code=$?
+	case "$candidate:$code:$http" in
+		https://downloads.openwrt.org/*:6:*|https://downloads.openwrt.org/*:7:*|https://downloads.openwrt.org/*:28:*|https://downloads.openwrt.org/*:22:5??|https://downloads.openwrt.org/*:22:404)
+			code=0
+			http="$(curl --proto '=https' -fsSL --connect-timeout 8 --max-time 30 --retry 1 -w '%{http_code}' -o "$index" "https://mirror-03.infra.openwrt.org/${candidate#https://downloads.openwrt.org/}" 2>>"$ZGZ_RUN/kmods-fetch.log")" || code=$?
+			;;
+	esac
 	if [ "$code" != 0 ]; then
 		rm -f "$index"
 		warn "kernel repository fetch failed (curl $code, HTTP $http): $candidate"
@@ -2807,12 +2844,12 @@ install_dnsmasq_full() (
 	done
 	rc=0
 	case "$manager" in
-		apk) bounded 180 apk add dnsmasq-full || rc=$? ;;
+		apk) pkg_network apk add dnsmasq-full || rc=$? ;;
 		opkg)
 			mkdir -p "$keep/cache"
-			bounded 180 opkg --cache "$keep/cache" install --download-only dnsmasq-full || exit 1
+			pkg_network opkg --cache "$keep/cache" install --download-only dnsmasq-full || exit 1
 			if opkg list-installed dnsmasq 2>/dev/null | grep -q '^dnsmasq '; then
-				(cd "$keep/cache" && bounded 60 opkg download dnsmasq) || exit 1
+				(cd "$keep/cache" && pkg_network opkg download dnsmasq) || exit 1
 				old=""
 				for package in "$keep/cache"/dnsmasq_*.ipk; do [ ! -s "$package" ] || old="$package"; done
 				[ -n "$old" ] || exit 1
@@ -2820,7 +2857,7 @@ install_dnsmasq_full() (
 				# provider. Keep them installed during this offline replacement.
 				bounded 60 opkg --force-depends remove dnsmasq || exit 1
 			fi
-			bounded 180 opkg --cache "$keep/cache" install dnsmasq-full || rc=$?
+			pkg_network opkg --cache "$keep/cache" install dnsmasq-full || rc=$?
 			if [ "$rc" != 0 ] && [ -n "${old:-}" ]; then
 				bounded 60 opkg install "$old" || warn "Could not restore dnsmasq; rollback package is in $keep/cache"
 			fi
@@ -2847,7 +2884,7 @@ pkg_lock() {
 			case "$pid" in '')
 				if [ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null || true; fi ;;
 				*[!0-9]*) : ;; *)
-				if ! kill -0 "$pid" 2>/dev/null; then rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null || true; fi ;;
+				if ! kill -0 "$pid" 2>/dev/null; then rm -f "$lock/pid" "$lock/mirror"; rmdir "$lock" 2>/dev/null || true; fi ;;
 			esac
 			rmdir "$lock.reap" 2>/dev/null || true
 		fi
@@ -2855,6 +2892,7 @@ pkg_lock() {
 	fi
 	printf '%s\n' "$$" > "$lock/pid"
 	ZGZ_PACKAGE_LOCKED=1
+	ZGZ_FEED_STATE="$lock/mirror"
 	return 0
 }
 
@@ -2905,19 +2943,72 @@ pkg_failure() {
 	return 0
 }
 
+pkg_exec() {
+	bounded "${ZGZ_PACKAGE_REFRESH_TIMEOUT:-180}" "$@"
+}
+# Keep this function identical in install.sh and zgz-common.sh.
+pkg_network() {
+	(
+	umask 077
+	dir="$(mktemp -d /tmp/zgz-feed.XXXXXX)" || exit 1
+	trap 'rm -f "$dir/log" "$dir/feeds"; rmdir "$dir"' EXIT
+	rc=0
+	if [ -n "${ZGZ_FEED_STATE:-}" ] && [ -f "$ZGZ_FEED_STATE" ]; then
+		echo 'Previous connection failed' >"$dir/log"
+		rc=1
+	else
+		pkg_exec "$@" >"$dir/log" 2>&1 || rc=$?
+	fi
+	cat "$dir/log"
+	if grep -qiE 'signature (check )?failed|untrusted signature|certificate verification failed|checksum mismatch|hash mismatch' "$dir/log"; then exit 1; fi
+	[ "$rc" != 0 ] || exit 0
+	# Never retry an authenticity failure or replay a partially applied transaction.
+	grep -qiE 'signature|certificate|untrusted|checksum|hash mismatch|BAD archive|BAD data|SSL|TLS|conflict|no space|incompatible|^Configuring |^\( *[0-9]+/[0-9]+\) (Installing|Upgrading|Removing)' "$dir/log" && exit "$rc"
+	grep -qiE 'timed? out|timeout|connection (failed|refused|reset)|temporary error|name resolution|resolve|network unreachable|network is unreachable|HTTP[^0-9]*(404|5[0-9][0-9])|failed to download' "$dir/log" || exit "$rc"
+	pm=$1
+	shift
+	case "$pm" in
+		apk)
+			for list in /etc/apk/repositories.d/distfeeds.list /etc/apk/repositories.d/zirgozar-kmods.list; do
+				[ -r "$list" ] || continue
+				sed -nE 's#^https?://downloads\.openwrt\.org/((releases/|snapshots/)[A-Za-z0-9_./+~-]+)$#https://mirror-03.infra.openwrt.org/\1#p' "$list"
+			done >"$dir/feeds"
+			set -- --repositories-file "$dir/feeds" "$@"
+			;;
+		opkg)
+			grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || exit "$rc"
+			if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then exit "$rc"; fi
+			export OPKG_CONF_DIR="$dir"
+			grep -E '^(dest|lists_dir|arch|option)[[:space:]]' /etc/opkg.conf >"$dir/feeds" || exit "$rc"
+			sed -nE 's#^(src/gz[[:space:]]+[^[:space:]]+[[:space:]]+)https?://downloads\.openwrt\.org/((releases/|snapshots/)[A-Za-z0-9_./+~-]+)$#\1https://mirror-03.infra.openwrt.org/\2#p' /etc/opkg/distfeeds.conf >>"$dir/feeds" || exit "$rc"
+			set -- -f "$dir/feeds" "$@"
+			;;
+		*) exit "$rc" ;;
+	esac
+	grep -q 'https://mirror-03.infra.openwrt.org/' "$dir/feeds" || exit "$rc"
+	echo "Retrying with the OpenWrt infrastructure mirror" >&2
+	if [ "$3" != update ] && [ ! -f "${ZGZ_FEED_STATE:-}" ]; then
+		pkg_exec "$pm" "$1" "$2" update || exit 1
+	fi
+	pkg_exec "$pm" "$@" || exit $?
+	if [ -n "${ZGZ_FEED_STATE:-}" ]; then : > "$ZGZ_FEED_STATE"; fi
+	)
+}
+
 pkg_refresh() {
 	local manager="$1" file="$2" attempt status partial="${3:-}"
 	for attempt in 1 2; do
-		if bounded "${ZGZ_PACKAGE_REFRESH_TIMEOUT:-180}" "$manager" update >>"$file" 2>&1; then return 0; else status=$?; fi
+		if pkg_network "$manager" update >>"$file" 2>&1; then return 0; else status=$?; fi
 		# A missing optional feed must not block signed packages from healthy
 		# feeds. Only the dependency installer opts in; core updates stay strict.
 		if [ "$manager" = apk ] && [ "$partial" = partial ] &&
 		   grep -qE '[1-9][0-9]* unavailable, 0 stale;' "$file" &&
 		   grep -qE '[1-9][0-9]* distinct packages available' "$file" &&
-		   ! grep -qiE 'signature|untrusted|certificate|SSL.*error|TLS.*error' "$file"; then
+		   ! grep -qiE 'signature|untrusted|certificate|checksum|hash mismatch|BAD archive|BAD data|SSL.*error|TLS.*error' "$file"; then
 			warn "Some package indexes are unavailable; trying required packages from the available signed indexes."
 			return 0
 		fi
+		if grep -qiE 'signature|untrusted|certificate|checksum|hash mismatch|BAD archive|BAD data|SSL.*error|TLS.*error' "$file"; then break; fi
 		[ "$attempt" = 1 ] && grep -qiE 'timed? out|timeout|connection|temporary error|name resolution|DNS|resolve' "$file" || break
 		sleep 1
 	done

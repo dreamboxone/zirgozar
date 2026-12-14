@@ -405,6 +405,19 @@ install_xray_patterniha() {
 	return $?
 }
 
+# For automatic installations without a sidecar checksum, use the digest
+# of the exact release asset. Unavailable metadata must fail closed.
+release_asset_verified() (
+	[ "${ZGZ_AUTO_CORE:-0}" = 1 ] || return 0
+	case "$2" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+	expected="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
+		"https://api.github.com/repos/$1/releases/tags/$2" |
+		jsonfilter -e "@.assets[@.name=\"$3\"].digest")" || return 1
+	actual="$(sha256sum "$4" | awk '{print $1}')" || return 1
+	[ "${#actual}" = 64 ] || return 1
+	[ "$expected" = "sha256:$actual" ]
+)
+
 # ---------------------------------------------------------------- sing-box
 
 # install_singbox [sing-box|sing-box-lx] [release-tag]
@@ -469,6 +482,7 @@ install_singbox() {
 		if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			"$@" -o "$_target.tgz" "$_url" 2>/dev/null ||
 			{ [ "$_asset" = arm-softfloat ] && ! core_archive_checksum "$_url" "$_target.tgz"; } ||
+			{ [ "$_asset" != arm-softfloat ] && ! release_asset_verified "$_repo" "$_tag" "$_name.tar.gz" "$_target.tgz"; } ||
 			! tar -xzO -f "$_target.tgz" "$_name/sing-box" > "$_bin" 2>/dev/null; then
 			rm -f "$_bin"
 		fi
@@ -535,6 +549,7 @@ install_mihomo() {
 	need_room $((_size * 4)) "$(dirname "$_target")" || return 1
 	mkdir -p "$(dirname "$_target")"
 	download_checked "$_url" "$_gz" "$_size" || return 1
+	release_asset_verified "$MIHOMO_REPO" "$_tag" "${_url##*/}" "$_gz" || { rm -f "$_gz"; return 1; }
 	_bin="$_target.part"
 	if ! gunzip -c "$_gz" > "$_bin" 2>/dev/null || [ ! -s "$_bin" ]; then
 		rm -f "$_gz" "$_bin"
@@ -563,8 +578,8 @@ install_sslocal() {
 		[ "$_xpm" != none ] || { say_message "xz is needed to unpack shadowsocks-rust and could not be installed from the router's packages."; return 1; }
 		pkg_refresh "$_xpm" "$_xlog" partial || return 1
 		case "$_xpm" in
-			apk) bounded 180 apk add xz >>"$_xlog" 2>&1 || { pkg_failure "$_xlog"; return 1; } ;;
-			opkg) bounded 180 opkg install xz >>"$_xlog" 2>&1 || { pkg_failure "$_xlog"; return 1; } ;;
+			apk) pkg_network apk add xz >>"$_xlog" 2>&1 || { pkg_failure "$_xlog"; return 1; } ;;
+			opkg) pkg_network opkg install xz >>"$_xlog" 2>&1 || { pkg_failure "$_xlog"; return 1; } ;;
 		esac
 		command -v xz >/dev/null 2>&1 || {
 			say_message "xz is needed to unpack shadowsocks-rust and could not be installed from the router's packages."
@@ -861,9 +876,9 @@ pkg_latest() {
 
 apk_core_add() {
 	if apk add --help 2>&1 | grep -q -- '--cache-predownload'; then
-		bounded 180 apk --cache-packages --cache-predownload --progress-fd 3 add "$@" 3>"$ZGZ_RUN/apk-progress"
+		pkg_network apk --cache-packages --cache-predownload --progress-fd 3 add "$@" 3>"$ZGZ_RUN/apk-progress"
 	else
-		bounded 180 apk add "$@"
+		pkg_network apk add "$@"
 	fi
 }
 
@@ -872,10 +887,10 @@ apk_core_reinstall() {
 	if apk add --help 2>&1 | grep -q -- '--cache-predownload'; then
 		installed="$(apk list --installed "$package" | awk -v prefix="$package-" 'index($1, prefix) == 1 { print substr($1, length(prefix) + 1); exit }')"
 		[ -n "$installed" ] || return 1
-		bounded 180 apk --cache-packages --progress-fd 3 cache download "$package=$installed" 3>"$ZGZ_RUN/apk-progress" || return
-		bounded 180 apk --cache-packages --progress-fd 3 fix --reinstall "$package" 3>>"$ZGZ_RUN/apk-progress"
+		pkg_network apk --cache-packages --progress-fd 3 cache download "$package=$installed" 3>"$ZGZ_RUN/apk-progress" || return
+		pkg_network apk --cache-packages --progress-fd 3 fix --reinstall "$package" 3>>"$ZGZ_RUN/apk-progress"
 	else
-		bounded 180 apk fix --reinstall "$package"
+		pkg_network apk fix --reinstall "$package"
 	fi
 }
 
@@ -894,9 +909,9 @@ install_openvpn() {
 		apk) if [ "${1:-}" = reinstall ]; then apk_core_reinstall "$_op" >>"$file" 2>&1 || rc=$?
 		     elif [ -n "$_had" ]; then apk_core_add -u "$_op" >>"$file" 2>&1 || rc=$?
 		     else apk_core_add "$_op" >>"$file" 2>&1 || rc=$?; fi ;;
-		opkg) if [ "${1:-}" = reinstall ]; then bounded 180 opkg --force-reinstall install "$_op" >>"$file" 2>&1 || rc=$?
-		      elif [ -n "$_had" ]; then bounded 180 opkg upgrade "$_op" >>"$file" 2>&1 || rc=$?
-		      else bounded 180 opkg install "$_op" >>"$file" 2>&1 || rc=$?; fi ;;
+		opkg) if [ "${1:-}" = reinstall ]; then pkg_network opkg --force-reinstall install "$_op" >>"$file" 2>&1 || rc=$?
+		      elif [ -n "$_had" ]; then pkg_network opkg upgrade "$_op" >>"$file" 2>&1 || rc=$?
+		      else pkg_network opkg install "$_op" >>"$file" 2>&1 || rc=$?; fi ;;
 	esac
 	if [ "$rc" != 0 ]; then pkg_failure "$file"; return 1; fi
 	if [ -z "$(openvpn_path)" ] || ! bounded 15 /usr/sbin/openvpn --version >>"$file" 2>&1; then
@@ -924,9 +939,9 @@ install_haproxy() {
 	case "$manager" in
 		apk) if [ "${1:-}" = reinstall ]; then apk_core_reinstall haproxy >>"$file" 2>&1 || rc=$?
 		     else apk_core_add -u haproxy >>"$file" 2>&1 || rc=$?; fi ;;
-		opkg) if [ "${1:-}" = reinstall ]; then bounded 180 opkg --force-reinstall install haproxy >>"$file" 2>&1 || rc=$?
-		      elif [ -n "$had" ]; then bounded 180 opkg upgrade haproxy >>"$file" 2>&1 || rc=$?
-		      else bounded 180 opkg install haproxy >>"$file" 2>&1 || rc=$?; fi ;;
+		opkg) if [ "${1:-}" = reinstall ]; then pkg_network opkg --force-reinstall install haproxy >>"$file" 2>&1 || rc=$?
+		      elif [ -n "$had" ]; then pkg_network opkg upgrade haproxy >>"$file" 2>&1 || rc=$?
+		      else pkg_network opkg install haproxy >>"$file" 2>&1 || rc=$?; fi ;;
 	esac
 	if [ "$rc" != 0 ]; then pkg_failure "$file"; return 1; fi
 	if [ -z "$(haproxy_path)" ] || ! bounded 15 /usr/sbin/haproxy -v >>"$file" 2>&1; then
@@ -1587,10 +1602,10 @@ $_b/$_n"
 	# Capture a failed transaction so the package manager error is reported.
 	_rc=0
 	if [ "$_pm" = "apk" ]; then
-		apk add "$@" \
+		pkg_network apk add "$@" \
 			>"$SELF_DIR/log" 2>&1 || _rc=$?
 	else
-		opkg install "$@" \
+		pkg_network opkg install "$@" \
 			>"$SELF_DIR/log" 2>&1 || _rc=$?
 	fi
 	if [ "$_rc" != "0" ]; then
