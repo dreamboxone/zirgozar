@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           export COVERAGE_FILE="$RUNNER_TEMP/zirgozar-coverage/python.data"
-          for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py test/test-package-feed-index.py; do
+          for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py test/test-package-feed-index.py test/test-verify-sdk.py; do
             /usr/bin/python3 -m coverage run --append --source=build --branch "$test"
           done
           /usr/bin/python3 -m coverage report -m | tee "$RUNNER_TEMP/zirgozar-coverage/python.txt"

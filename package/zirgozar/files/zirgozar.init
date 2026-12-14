@@ -180,7 +180,7 @@ start_service() {
 	ENGINE="$(wanted_engine)"
 	[ "$ENGINE" != "$(core_engine)" ] && log_step "This node is not one Xray speaks - $(core_title singbox) carries the tunnel by itself"
 	if [ "$ENGINE" = "singbox" ]; then
-		if core_config singbox > "$ZGZ_CONFIG_JSON" 2>"$ZGZ_RUN/sbconfig.err" &&
+		if private_generate "$ZGZ_CONFIG_JSON" core_config singbox 2>"$ZGZ_RUN/sbconfig.err" &&
 		   PROG="$(find_engine_singbox "$ZGZ_CONFIG_JSON")"; then
 			_sbw="$(grep '^warn:' "$ZGZ_RUN/sbconfig.err" 2>/dev/null | sed 's/^warn: //')"
 			[ -z "$_sbw" ] || printf '%s
@@ -201,7 +201,7 @@ start_service() {
 		fi
 	fi
 	if [ "$ENGINE" = "xray" ]; then
-		if ! core_config xray > "$ZGZ_CONFIG_JSON" 2>"$ZGZ_RUN/config-build.err"; then
+		if ! private_generate "$ZGZ_CONFIG_JSON" core_config xray 2>"$ZGZ_RUN/config-build.err"; then
 			_config_error="$(tail -1 "$ZGZ_RUN/config-build.err")"
 			log "could not write $ZGZ_CONFIG_JSON: $_config_error"
 			say_message "${_config_error:-تولید پیکربندی تونل ناموفق بود.}"
@@ -406,9 +406,7 @@ start_service() {
 try_compatible_singbox() {
 	local candidate="$ZGZ_CONFIG_JSON.compat" compatible warnings
 	[ "$ENGINE" = xray ] && [ -z "$PROG" ] || return 1
-	: > "$candidate"
-	chmod 600 "$candidate"
-	if core_config singbox > "$candidate" 2>"$ZGZ_RUN/sbconfig.err" &&
+	if private_generate "$candidate" core_config singbox 2>"$ZGZ_RUN/sbconfig.err" &&
 	   compatible="$(find_engine_singbox "$candidate")"; then
 		mv -f "$candidate" "$ZGZ_CONFIG_JSON"
 		chmod 600 "$ZGZ_CONFIG_JSON"
@@ -776,7 +774,7 @@ reload_service() {
 	_next="${ZGZ_CONFIG_JSON%.json}.next.json"
 	_eng="$(active_engine)"
 	_prog="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
-	if ! { core_config "$_eng" > "$_next" &&
+	if ! { private_generate "$_next" core_config "$_eng" &&
 		{ [ "$_eng" != xray ] || xray_config_for "$_next" "$_prog"; }; } 2>"$ZGZ_RUN/config-build.err"; then
 		rm -f "$_next"
 		say_message "$(tail -1 "$ZGZ_RUN/config-build.err")"

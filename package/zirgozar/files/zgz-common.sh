@@ -1573,6 +1573,21 @@ write_if_changed() {
 	return 0
 }
 
+# Write credential-bearing content with restrictive permissions from its
+# first byte, and only replace the destination after the producer succeeds.
+# Callers supply fixed, administrator-controlled destination directories.
+# The temporary inode is private even if an old destination was readable.
+private_generate() (
+	umask 077
+	dst="$1"
+	shift
+	[ ! -d "$dst" ] || exit 1
+	tmp="$(mktemp "$dst.private.XXXXXX")" || exit 1
+	trap 'rm -f "$tmp"' EXIT
+	trap 'exit 1' HUP INT TERM
+	"$@" > "$tmp" && chmod 0600 "$tmp" && mv -fT "$tmp" "$dst"
+)
+
 # -------------------------------------------------------------- the firewall
 
 # Which firewall this router speaks.

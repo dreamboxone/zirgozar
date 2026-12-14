@@ -4,6 +4,34 @@
 
 . "$(dirname "$0")/rig.sh"
 rig_setup
+
+# A failing producer must not truncate an existing private configuration.
+(
+	. "$RIG/lib/zgz-common.sh"
+	umask 022
+	dest="$RIG/private-runtime.json"
+	printf 'old\n' > "$dest"
+	chmod 0644 "$dest"
+	private_generate "$dest" printf '%s\n' 'new' || exit 1
+	[ "$(stat -c %a "$dest")" = 600 ] || exit 1
+	[ "$(cat "$dest")" = new ] || exit 1
+	failed_producer() { printf 'partial\n'; return 1; }
+	if private_generate "$dest" failed_producer; then exit 1; fi
+	[ "$(cat "$dest")" = new ] || exit 1
+	target="$RIG/private-sentinel"
+	printf 'unrelated\n' > "$target"
+	rm -f "$dest"
+	ln -s "$target" "$dest"
+	private_generate "$dest" printf '%s\n' 'replacement' || exit 1
+	[ ! -L "$dest" ] && [ "$(cat "$target")" = unrelated ] || exit 1
+	rm -f "$dest"
+	ln "$target" "$dest"
+	private_generate "$dest" printf '%s\n' 'replacement' || exit 1
+	[ "$(stat -c %h "$target")" = 1 ] && [ "$(cat "$target")" = unrelated ] || exit 1
+	[ "$(stat -c %a "$dest")" = 600 ] || exit 1
+	[ "$(find "$RIG" -name 'private-runtime.json.private.*' | wc -l)" = 0 ] || exit 1
+)
+check "$?" 0 'private runtime generation is atomic and does not follow destination links'
 sed -i "s|^\. /lib/functions.sh|. $RIG_SRC/test/functions-stub.sh|" "$RIG/lib/zgz-nodes"
 ZGZ_TEST_SECTIONS="$RIG/sections"
 export ZGZ_TEST_SECTIONS

@@ -654,11 +654,18 @@ select_row() {
 			# up holding is an ordinary socks outbound and nothing else in the
 			# program has to know the difference.
 			_bport="$(cfg bridge_port 10808)"
-			printf '%s\n' "$_payload" > "$ZGZ_RUN/bridge.new"
-			chmod 600 "$ZGZ_RUN/bridge.new" 2>/dev/null || true
-			write_if_changed "$ZGZ_RUN/bridge.new" "$ZGZ_ETC/bridge.json" || true
-			chmod 600 "$ZGZ_ETC/bridge.json" 2>/dev/null || true
-			rm -f "$ZGZ_RUN/bridge.new"
+			# Avoid a readable temporary copy and preserve the flash-wear
+			# optimization when the private payload is already unchanged.
+			if [ -L "$ZGZ_ETC/bridge.json" ] ||
+			   [ ! -f "$ZGZ_ETC/bridge.json" ] ||
+			   [ "$(stat -c '%a:%h' "$ZGZ_ETC/bridge.json")" != 600:1 ] ||
+			   ! printf '%s\n' "$_payload" | cmp -s - "$ZGZ_ETC/bridge.json"; then
+				if ! private_generate "$ZGZ_ETC/bridge.json" printf '%s\n' "$_payload"; then
+					rm -f "$_tmp"
+					warn "Could not save the selected bridge configuration."
+					return 1
+				fi
+			fi
 			if [ "$_proto" = "openvpn" ] || ppp_dev "$_proto" >/dev/null; then
 				_dev="$(ppp_dev "$_proto")" || _dev="$ZGZ_OVPN_DEV"
 				# OpenVPN is a tunnel device, not a port: the way out is
@@ -677,7 +684,11 @@ select_row() {
 			;;
 	esac
 
-	if [ ! -s "$_tmp" ] || { ! cmp -s "$_tmp" "$ZGZ_BEST" && ! mv -f "$_tmp" "$ZGZ_BEST"; }; then
+	if [ ! -s "$_tmp" ] || {
+		{ [ -L "$ZGZ_BEST" ] || [ ! -f "$ZGZ_BEST" ] ||
+		  [ "$(stat -c '%a:%h' "$ZGZ_BEST")" != 600:1 ] ||
+		  ! cmp -s "$_tmp" "$ZGZ_BEST"; } &&
+		! mv -fT "$_tmp" "$ZGZ_BEST"; }; then
 		rm -f "$_tmp"
 		warn "Could not save the selected outbound."
 		return 1
