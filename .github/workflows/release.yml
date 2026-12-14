@@ -950,7 +950,12 @@ jobs:
       id-token: write
       attestations: write
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Tag builds intentionally skip PR-only analysis jobs upstream.
+    # Check the jobs needed for publication explicitly.
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
+      needs.build.result == 'success' && needs.package-feed.result == 'success' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

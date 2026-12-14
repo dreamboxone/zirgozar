@@ -26,6 +26,17 @@ def entry(path, old=b"100644", new=b"100644", status=b"M"):
 
 
 class ScopeTests(unittest.TestCase):
+    def test_release_checks_explicit_tag_dependencies(self):
+        workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
+        release = workflow.split("\n  release:\n", 1)[1].split("\n    steps:", 1)[0]
+        self.assertIn("needs: [scope, build, package-feed]", release)
+        self.assertIn("!cancelled() && startsWith(github.ref, 'refs/tags/v')", release)
+        for job in ("scope", "build", "package-feed"):
+            self.assertIn(f"needs.{job}.result == 'success'", release)
+        self.assertIn("needs.scope.outputs.mode == 'full'", release)
+        publisher = (source.parents[1] / ".github/goreleaser.yml").read_text()
+        self.assertNotIn("replace_existing_artifacts: true", publisher)
+
     def test_docs_and_ui(self):
         docs = entry(b"README.md") + entry(b"docs/security/package-feed.md")
         self.assertEqual(ci.classify(docs), "docs")
