@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 2
+
+builds:
+  - skip: true
+
+checksum:
+  disable: true
+
+release:
+  name_template: '{{ .Tag }}'
+  prerelease: 'false'
+  make_latest: 'true'
+  use_existing_draft: true
+  replace_existing_artifacts: true
+  extra_files:
+    - glob: release/*
