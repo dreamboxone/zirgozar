@@ -1,0 +1,34 @@
+# Repeatable build evidence
+
+The [repeatability test](../../test/test-repeatable-amnezia.sh) copies the same Go importer source and build script into two independent directories, disables network module resolution, uses separate Go build caches and compares the resulting x86_64 and ARM helper binaries byte for byte. It records the actual Go version and SHA-256 values. The test uses the same installed toolchain for both builds; it is not an independent-party reproduction or a test of every architecture.
+
+Run locally from the repository root with the supported Go toolchain:
+
+    sh test/test-repeatable-amnezia.sh
+
+The coverage workflow exercises the test on changes requiring runtime validation. A passing result is evidence about the Go helper only.
+
+## IPK archive repeatability
+
+The IPK builder normalizes tar ordering, timestamps, owner/group metadata and gzip headers, using SOURCE_DATE_EPOCH (zero by default). The independent IPK comparison test builds x86_64 and ARM packages twice from separate source and cache directories, using identical synthetic Psiphon input, and compares the final normalized IPKs. Run `sudo -E sh test/test-repeatable-ipk.sh` in the supported Linux build environment. The test uses the same host toolchain and filesystem and is not independent-party verification. Installed-Size may depend on the underlying filesystem. Confirm CI results before claiming success.
+
+## Signed APK repeatability
+
+The APK builder sets SOURCE_DATE_EPOCH and normalizes staged file and script timestamps before apk mkpkg. The APK repeatability test uses two independent source roots and build caches, the same SDK apk binary and a fresh disposable RSA key shared only by the two test builds. It verifies all signatures after package normalization, compares main and compatibility packages byte for byte for x86_64 and ARM, and checks that the noarch packages match. The real release key is never passed into this test. The x86_64 build job runs it using the already downloaded SDK; no second SDK download or additional workflow is required.
+
+    sudo -E sh test/test-repeatable-apk.sh /path/to/sdk/staging_dir/host/bin/apk
+
+This test must pass before claiming this scoped result. Signed comparison with one test key does not establish independent third-party reproducibility, cross-toolchain equivalence or byte-identical provenance bundles.
+
+## Remaining release inputs
+
+Complete package repeatability has not yet been established. Review the following before claiming it:
+
+- Confirm IPK repeatability across different build hosts, real authenticated data inputs, and all supported architectures.
+- Confirm APK repeatability across different build hosts, real authenticated data inputs, and all supported architectures.
+- Exact Go and OpenWrt SDK versions and verified download inputs, rather than mutable version selection.
+- Downloaded Psiphon server entries: retain an authenticated, identified input for both comparison builds.
+- Supplemental core source revisions, submodules, toolchains, dependency resolution, archives and timestamps.
+- Build provenance and release metadata: attestations intentionally contain run-specific information.
+
+The next acceptance test must build the same complete package inputs twice in clean environments, preserve existing verification and upgrade checks, compare artifacts by digest and document every difference. Do not remove signature checks or pin an obsolete security dependency merely to make bytes equal. Do not mark the Silver build_repeatable criterion Met based on these scoped tests alone.

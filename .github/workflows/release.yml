@@ -184,6 +184,10 @@ jobs:
           version="$(sh build/xray-version.sh)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Test release SBOM inventory
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        run: python3 test/test-sbom.py
+
       - name: Test automatic Xray version selection
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
         run: python3 test/test-build-xray-version.py
@@ -899,6 +903,23 @@ jobs:
             "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$package"
           done
 
+      - name: Validate SBOM against actual built packages
+        if: matrix.name == 'x86_64'
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -c 'import jsonschema' || sudo -E sh build/ci-install-apt.sh python3-jsonschema
+          smoke="$RUNNER_TEMP/zirgozar-sbom-smoke"
+          mkdir -p "$smoke"
+          version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
+          cp "dist/zirgozar-$version.apk" "$smoke/zirgozar-$version.x86_64.apk"
+          cp dist/luci-app-zirgozar-*.apk dist/*.ipk "$smoke/"
+          sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
+          /usr/bin/python3 build/generate-sbom.py "$smoke" --smoke-arch x86_64 --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
+
+      - name: Compare independent signed APK builds
+        if: matrix.name == 'x86_64'
+        run: sudo -E sh test/test-repeatable-apk.sh "$APK_BIN"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -986,7 +1007,16 @@ jobs:
           cp build/keys/zirgozar.pem release/zirgozar.pem
           python3 build/package-chunks.py release --index-only
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
-          (cd release && sha256sum * > SHA256SUMS)
+
+      - name: Generate and validate release SBOM
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -c 'import jsonschema' || sudo -E sh build/ci-install-apt.sh python3-jsonschema
+          sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
+          /usr/bin/python3 build/generate-sbom.py release --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
+
+      - name: Calculate final release checksums
+        run: (cd release && sha256sum * > SHA256SUMS)
 
       - name: Attest final release assets
         id: provenance
