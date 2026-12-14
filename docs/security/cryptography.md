@@ -143,3 +143,5 @@ Local validation on 2026-12-11:
 
 These results describe the tested development branch,
 not an independent audit or a verified public release.
+
+The Amnezia helper also stages its verification challenge through the same private atomic file writer as account documents. The parent must be administrator-controlled. This avoids overwriting a link target or retaining a previous readable file mode; it is not separation of all provider credentials from account metadata.

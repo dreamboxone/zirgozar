@@ -156,3 +156,55 @@ func TestAccountDocumentLimits(t *testing.T) {
 		t.Fatal("oversized account was saved")
 	}
 }
+
+func TestPrivateDocumentReplacement(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "challenge.json")
+	target := filepath.Join(dir, "sentinel")
+	if err := os.WriteFile(target, []byte("unrelated"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []func(string, string) error{os.Symlink, os.Link} {
+		if err := link(target, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := writePrivateDocument(path, []byte("challenge")); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != "challenge" {
+			t.Fatal("private replacement was not written")
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+			t.Fatal("replacement is not a private regular file")
+		}
+		data, err = os.ReadFile(target)
+		if err != nil || string(data) != "unrelated" {
+			t.Fatal("destination link target was changed")
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, []byte("old"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateDocument(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("replacement did not repair permissive destination")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "directory"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateDocument(filepath.Join(dir, "directory"), []byte("invalid")); err == nil {
+		t.Fatal("directory replacement succeeded")
+	}
+	entries, err := filepath.Glob(filepath.Join(dir, ".private-*"))
+	if err != nil || len(entries) != 0 {
+		t.Fatal("temporary credential file remained after failure")
+	}
+}

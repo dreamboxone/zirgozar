@@ -386,7 +386,14 @@ func saveAccount(path string, a account) error {
 	if len(b) > maxAccountDocument {
 		return errors.New("Amnezia account is too large.")
 	}
-	f, e := os.CreateTemp(filepath.Dir(path), ".account-")
+	return writePrivateDocument(path, b)
+}
+
+// The parent directory must be controlled by the local administrator.
+// Rename a private inode instead of truncating an existing (possibly linked
+// or overly permissive) destination. Never modify the destination's target.
+func writePrivateDocument(path string, b []byte) error {
+	f, e := os.CreateTemp(filepath.Dir(path), ".private-")
 	if e != nil {
 		return e
 	}
@@ -529,8 +536,8 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 		}
 		if target := os.Getenv("ZGZ_AMNEZIA_CHALLENGE"); target != "" {
 			challenge, _ := json.Marshal(object{"image": image})
-			if e = os.WriteFile(target, challenge, 0600); e != nil {
-				return "", e
+			if e = writePrivateDocument(target, challenge); e != nil {
+				return "", errors.New("Could not save the Amnezia verification challenge.")
 			}
 			return "", errors.New("Enter the Amnezia verification code shown below.")
 		}

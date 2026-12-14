@@ -41,6 +41,6 @@ python3 test/coverage-luci.py "$out/v8" "$out"
 
 گزارش Go درصد پوشش دستورها را نشان می‌دهد. گزارش AWK تعداد تابع‌های اجراشده و گزارش LuCI تابع‌های مشاهده‌شده در ارزیابی کامل فایل‌ها را مشخص می‌کند. این اعداد قابل جمع یا میانگین‌گیری به عنوان پوشش کل زیرگذر نیستند. آزمون‌های واقعی هسته‌ها و روتر جداگانه بررسی می‌شوند.
 
-The integrated revision adds a separate Python coverage artifact and expands the LuCI harness list. These new metrics are pending CI; none changes the whole-project coverage claim. Shell and ucode behavioral checks do not constitute statement coverage.
+## Verified integrated run #1032
 
-Run #1028 measured 84.5% Go statements, 34% combined Python statement/branch coverage in the build-tool scope and full-source LuCI attribution for 13 of 28 modules. The expanded offline release-input and feed tests add actual signature, corrupt-input, compression and index cases. The new report prints distinct Python statement and branch percentages from the same denominator; these values are pending CI and still do not establish whole-project coverage.
+[Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49270787783/job/151588341764): Go 84.5% statements; Python build tools 667/1133 statements (58.9%), combined statement/branch report 57%; AWK 129/141 functions entered (91.49%); full-source LuCI attribution 13/28 modules. These are distinct metrics. The latest candidate adds full-source behavioral checks for clients, QR and node loading, plus a real temporary Git history for warning-report regression and private challenge-file replacement tests. The expected increase must be measured by CI. It is not a project-wide 80% statement-coverage claim.
