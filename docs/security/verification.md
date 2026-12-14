@@ -26,7 +26,15 @@ gh attestation verify SHA256SUMS --repo dreamboxone/zirgozar
 gh attestation verify ./PACKAGE --repo dreamboxone/zirgozar
 ```
 
-Replace PACKAGE with the actual downloaded file. For releases that include release-provenance.sigstore.json, download it from the same release and add the option `--bundle release-provenance.sigstore.json` to verify against that signed bundle. The release workflow verifies every asset including SHA256SUMS, the APK public key and all packages against the bundle before publishing. Attestations are not retroactive and do not replace package-manager signatures. Verify the trusted APK public key separately. Never bypass package signature verification to resolve a trust error.
+Replace PACKAGE with the actual downloaded filename. To verify using the attached SLSA build provenance, download `release-provenance.intoto.jsonl` from the same release and run the following command. Replace TAG with the exact release tag, including the leading `v`.
+
+```sh
+gh attestation verify ./PACKAGE --repo dreamboxone/zirgozar \
+  --signer-workflow dreamboxone/zirgozar/.github/workflows/release.yml \
+  --source-ref refs/tags/TAG --bundle release-provenance.intoto.jsonl
+```
+
+New releases also include the original `release-provenance.sigstore.json` bundle for existing verification commands. For older releases with only that file, add `--bundle release-provenance.sigstore.json` to the first verification commands. The release workflow verifies the package files, supplemental archives, SBOM, APK public key and SHA256SUMS against the signed provenance before publishing. Verify the trusted APK public key and the package-manager signature separately.
 
 ## Limits
 
