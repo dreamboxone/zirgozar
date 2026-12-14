@@ -5,7 +5,7 @@
 The CI reference host is Ubuntu 24.04. Install Git, Go (a supported release as selected by the workflows), Node.js, Python 3 and the system test tools. On Ubuntu:
 
     sudo apt update
-    sudo apt install git golang-go nodejs python3 python3-coverage gawk busybox-static shellcheck fakeroot openssl
+    sudo apt install git golang-go nodejs python3 python3-coverage python3-jsonschema gawk busybox-static shellcheck fakeroot openssl
 
 A distribution Go package may be older than the toolchain selected by CI. Compare `go version` to the actual workflow report before investigating differences. Use the CI build instructions for the pinned OpenWrt SDK, ucode, core binaries and networking tools required by integration tests.
 
