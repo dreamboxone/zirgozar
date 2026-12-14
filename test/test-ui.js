@@ -407,7 +407,10 @@ async function checkLogAndAcl(read, assert) {
 			logData = {};
 			return Promise.resolve({});
 		}}, {add: (fn, delay) => { assert.equal(delay, 5); polls.push(fn); }},
-		{load: () => Promise.resolve('config'), get: (pkg, section, key) => key === 'lang' ? language : logEnabled},
+		{load: () => Promise.resolve('config'), get: (pkg, section, key) => {
+			assert.equal(pkg, 'zirgozar'); assert.equal(section, 'config');
+			return key === 'lang' ? language : logEnabled;
+		}},
 		translate, {page: value => value, card: (...args) => args[3],
 			copyBtn: fn => { copies.push(fn); return element('button'); },
 			btn: (label, style, fn) => { assert.equal(label,'Delete'); assert.equal(style,'danger mk-small'); deletes.push(fn); return element('button'); }},
@@ -446,15 +449,22 @@ async function checkLogAndAcl(read, assert) {
 	}
 	const form = {Map: class {
 		constructor(pkg) { assert.equal(pkg, 'zirgozar'); }
-		section() { return {tab() {}, option: (type, key) => makeOption(key),
-			taboption: (tab, type, key) => makeOption(key)}; }
+		section() { return {tab() {}, option: (...args) => makeOption(args[1]),
+			taboption: (...args) => {
+				assert.ok(['main', 'proxy'].includes(args[0]));
+				return makeOption(args[2]);
+			}}; }
 		render() { return Promise.resolve('map'); }
 	}};
 	const acl = new Function('view','form','rpc','uci','i18n','pui','E',read('view/zirgozar/acl.js'))(
 		extend, form, {declare: spec => () => spec.method === 'lan' ?
 			Promise.resolve({interfaces:[{dev:'br-lan',net:'lan'}]}) : Promise.reject(new Error('offline'))},
 		{load: () => Promise.resolve('config'), get: () => 'en',
-			sections: (pkg,type) => type === 'acl_rule' ? [{interface:'old-lan'}] : [{'.name':'office',name:'Office'}]},
+			sections: (pkg,type) => {
+				assert.equal(pkg, 'zirgozar');
+				assert.ok(['acl_rule', 'node'].includes(type));
+				return type === 'acl_rule' ? [{interface:'old-lan'}] : [{'.name':'office',name:'Office'}];
+			}},
 		translate, {loadInfo: (key, fn) => {assert.ok(key);return fn();},
 			sortable: (...args) => sorted.push(args), page: value => value}, element);
 	const data = await acl.load();
