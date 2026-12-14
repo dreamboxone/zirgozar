@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Unit tests for package-feed staging; no production signing keys required."""
+import contextlib
 import hashlib
 import importlib.util
+import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "stage_package_feed",
@@ -47,7 +51,8 @@ class FeedStagingTest(unittest.TestCase):
         MODULE.stage(self.release, self.output, self.version, self.arches)
 
     def test_layout(self):
-        self.stage()
+        with patch.object(sys, "argv", self.cli_args()):
+            MODULE.main()
         self.assertEqual((self.output / "zirgozar.pem").read_bytes(),
                          (self.release / "zirgozar.pem").read_bytes())
         for arch in self.arches:
@@ -61,9 +66,18 @@ class FeedStagingTest(unittest.TestCase):
 
     def test_modified_package_rejected(self):
         (self.release / self.names[-1]).write_bytes(b"modified")
-        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
-            self.stage()
+        errors = io.StringIO()
+        with patch.object(sys, "argv", self.cli_args()), contextlib.redirect_stderr(errors):
+            with self.assertRaises(SystemExit) as failure:
+                MODULE.main()
+        self.assertEqual(failure.exception.code, 1)
+        self.assertIn("Feed staging failed: Checksum mismatch", errors.getvalue())
         self.assertFalse(self.output.exists())
+
+    def cli_args(self):
+        return ["stage-package-feed.py", "--release", str(self.release),
+                "--output", str(self.output), "--version", self.version,
+                "--arch", self.arches[0], "--arch", self.arches[1]]
 
     def test_incomplete_matrix_rejected(self):
         self.arches.pop()
