@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 import sys
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import url2pathname
 
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "package/luci-app-zirgozar/root/www/luci-static/resources"
@@ -16,12 +17,12 @@ def main(raw, output):
         for script in json.loads(file.read_text())["result"]:
             url = urlsplit(script["url"])
             signature = parse_qs(url.query).get("zgz_coverage")
-            if url.scheme != "file" or not signature:
+            if url.scheme != "file" or url.netloc or not signature:
                 continue
-            path = Path(unquote(url.path))
+            path = Path(url2pathname(url.path))
             if not path.is_relative_to(RESOURCES):
                 continue
-            name = str(path.relative_to(RESOURCES))
+            name = path.relative_to(RESOURCES).as_posix()
             assert path.is_file(), name
             functions = variants.setdefault((name, signature[0]), {})
             for function in script["functions"]:
@@ -41,7 +42,7 @@ def main(raw, output):
                      "uncalled": [{"name": key[2], "start": key[0], "end": key[1]}
                                   for key, count in sorted(functions.items()) if count == 0]})
     measured = sorted({row["module"] for row in rows})
-    all_modules = sorted(str(path.relative_to(RESOURCES))
+    all_modules = sorted(path.relative_to(RESOURCES).as_posix()
                          for pattern in ("zirgozar/*.js", "view/zirgozar/*.js")
                          for path in RESOURCES.glob(pattern))
     result = {"metric": "V8-observed function records in full-source LuCI evaluations",

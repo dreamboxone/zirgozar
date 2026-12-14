@@ -86,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/zirgozar-v8"
-          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js; do
+          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js test/test-other-ui.js; do
             NODE_V8_COVERAGE="$RUNNER_TEMP/zirgozar-v8" node --require ./test/coverage-luci.cjs "$test"
           done
           python3 test/coverage-luci.py "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-coverage"
