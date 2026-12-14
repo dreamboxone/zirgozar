@@ -46,11 +46,16 @@ conn() {
 	echo "zirgozar-$DEV"
 }
 
+ikev2_psk_account() {
+	[ -n "$(jsonfilter -i "$NODE" -e '@.psk' 2>/dev/null)" ] ||
+		[ "$(jsonfilter -i "$NODE" -e '@.credential_kind' 2>/dev/null)" = psk ]
+}
+
 ensure_dependencies() {
 	local needed=0 plugin
 	command -v swanctl >/dev/null 2>&1 && [ -x /etc/init.d/swanctl ] || needed=1
 	[ -f /usr/lib/ucode/socket.so ] || needed=1
-	if [ -z "$(jsonfilter -i "$NODE" -e '@.psk' 2>/dev/null)" ]; then
+	if ! ikev2_psk_account; then
 		for plugin in eap-identity eap-mschapv2 md4; do
 			[ -f "/usr/lib/ipsec/plugins/libstrongswan-$plugin.so" ] || needed=1
 		done
@@ -92,7 +97,7 @@ resolve_ikev2() {
 check() {
 	command -v swanctl >/dev/null 2>&1 && [ -x /etc/init.d/swanctl ] ||
 		fail 'IKEv2 needs strongSwan. Install dependencies under Router requirements.'
-	if ! grep -q '"psk":"[^"]' "$NODE"; then
+	if ! ikev2_psk_account; then
 		[ -f /usr/lib/ipsec/plugins/libstrongswan-eap-mschapv2.so ] ||
 			fail 'IKEv2 needs strongSwan EAP. Install dependencies under Router requirements.'
 	fi

@@ -59,7 +59,7 @@ The service generates main, reload and compatibility configurations through a pr
 
 ## Optional separate local credentials
 
-See [credential storage review](credential-storage-review.md) for the administrator-managed WireGuard server key and IKEv2 EAP password modes. References cannot select arbitrary files; IKEv2 additionally binds them to the intended authentication target and requires an explicit certificate identity. These options do not automatically migrate existing accounts or weaken certificate validation or the consent policy. Separate files need separate encrypted recovery backups. Other protocols still retain inline credential formats; this does not establish full project credential agility.
+See [credential storage review](credential-storage-review.md) for the administrator-managed WireGuard server key and IKEv2 EAP password modes. References cannot select arbitrary files; IKEv2 additionally binds them to the intended authentication target and requires an explicit certificate identity. These options do not automatically migrate existing accounts or weaken certificate validation or the consent policy. Separate files need separate encrypted recovery backups. The new optional IKEv2 PSK file mode binds a separately stored strong shared key to explicit local and remote identities; local-file IKEv2 profiles omit SHA-1 proposals and require a fresh DH exchange for CHILD_SA rekey. Existing inline profiles retain their compatibility negotiation and the EAP password exchange may still depend on EAP-MSCHAPv2. Other protocols still retain inline credential formats; this does not establish full project credential agility or universal forward secrecy.
 
 ## Upgrade from releases with password-based listeners
 

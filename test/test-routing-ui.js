@@ -54,8 +54,8 @@ assert.deepEqual(rebindSelect.querySelectorAll('option').map(node=>node.value),[
 assert.equal(rebindRemove.hidden,true);
 
 const {routingManager}=new Function('uci','E','pui','_','callAction',helpers+';return {routingManager};')(
- {get:(pkg,section,key)=>config[key]}, E,
- {btn:(label,tone,fn)=>E('button',{click:fn},label)},text=>text,
+ {get:(...args)=>config[args[2]]}, E,
+ {btn:(label,tone,fn)=>E('button',{tone,click:fn},label)},text=>text,
  async (action,arg)=>{assert.equal(action,'routing_set');const change=JSON.parse(arg);calls.push(change);if(rejectNext){rejectNext=false;return {error:'Could not save settings.'};}return {ok:true};}
 );
 (async()=>{

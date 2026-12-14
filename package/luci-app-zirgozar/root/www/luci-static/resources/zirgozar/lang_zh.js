@@ -1768,6 +1768,8 @@ return baseclass.extend({ strings: {
 	"Stored in a separate administrator-managed file: /etc/zirgozar/secrets/server-wireguard.key": "存储在由管理员管理的独立文件中：/etc/zirgozar/secrets/server-wireguard.key",
 	"Username and local credential file": "用户名和本地凭据文件",
 	"Local credential reference": "本地凭据标识符",
+	"Shared key from local credential file": "来自本地凭据文件的共享密钥",
+	"Enter an exact local identity.": "请输入确切的本地身份标识。",
 	"Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.": "使用管理员预先配置的 IKEv2 凭据目录。服务器身份必须匹配。",
 	"Enter a valid local credential reference.": "请输入有效的本地凭据标识符。",
 	"Enter an exact server certificate identity.": "请输入服务器证书的确切身份标识。",

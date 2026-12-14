@@ -1768,6 +1768,8 @@ return baseclass.extend({ strings: {
 	"Stored in a separate administrator-managed file: /etc/zirgozar/secrets/server-wireguard.key": "Хранится в отдельном файле под управлением администратора: /etc/zirgozar/secrets/server-wireguard.key",
 	"Username and local credential file": "Имя пользователя и локальный файл учётных данных",
 	"Local credential reference": "Идентификатор локальных учётных данных",
+	"Shared key from local credential file": "Общий ключ из локального файла учётных данных",
+	"Enter an exact local identity.": "Введите точный локальный идентификатор.",
 	"Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.": "Используйте каталог учётных данных IKEv2, подготовленный администратором. Идентификатор сервера должен совпадать.",
 	"Enter a valid local credential reference.": "Введите действительный идентификатор локальных учётных данных.",
 	"Enter an exact server certificate identity.": "Введите точный идентификатор сертификата сервера.",

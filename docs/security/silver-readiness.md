@@ -40,14 +40,14 @@ Assessment reference: [official Silver criteria](https://www.bestpractices.dev/e
 | interfaces_current | Review obsolete API inventory; preserve necessary interoperability with justification. |
 | automated_integration_testing | Existing CI scope and exact-tree reuse gate; verify current runs. |
 | regression_tests_added50 | Audit bug fixes in the last six months with a numerator/denominator and tests linked. |
-| test_statement_coverage80 | Go reached 83.5% in an earlier PR; scoped Python and wider LuCI instrumentation proposed. Project-wide statement coverage not established. |
+| test_statement_coverage80 | Run #1028 measured Go statements at 84.5%, combined Python build-tool statement/branch coverage at 34%, and 13 of 28 LuCI modules with attributable full-source evaluations. Expanded Python tests and separate statement/branch reporting are proposed; whole-project statement coverage is not established. |
 | test_policy_mandated | CONTRIBUTING requires tests for major functionality. |
 | tests_documented_added | CONTRIBUTING change instructions require accompanying tests. |
-| warnings_strict | No-new-warning policy; historical warnings remain inventoried and must be reviewed, not declared safe. |
+| warnings_strict | Run #1028 reported zero new warnings: 240 retained POSIX/Bash ShellCheck, 23 BusyBox-target findings, and 197 reviewed JavaScript/Python findings. The new revision removes unused test-double arguments without suppressing diagnostics; verify current counts. |
 | implement_secure_design | Threat model, assurance case and actual controls; verify all relevant boundaries. |
-| crypto_weaknesses | Silver concerns default behavior; Review default and explicit compatibility options do not by themselves prove compliance. Audit default negotiation, EAP-MSCHAPv2 and provider-controlled Amnezia envelope; do not silently remove interoperability. |
+| crypto_weaknesses | Silver concerns default behavior. Review defaults to the fixed-size WireGuard allowlist and explicit approval for other tunnel mechanisms. New local-file IKEv2 profiles exclude SHA-1 proposals and require CHILD_SA DH; native WireGuard rejects noncanonical and zero keys. Audit remaining network defaults, EAP-MSCHAPv2 and the provider-controlled Amnezia envelope; existing inline interoperability is preserved. |
 | crypto_algorithm_agility | Multiple protocols and upstream algorithms are available; review actual ability to switch algorithms safely. |
-| crypto_credential_agility | Proposed separate WireGuard server key and IKEv2 EAP password paths, with local-only binding and rotation tests. Other outbound credentials, Amnezia and PSK profiles remain open; no project-wide Met claim. |
+| crypto_credential_agility | Run #1028 validated the separate WireGuard server key and IKEv2 EAP password paths. The new revision adds optional identity-bound IKEv2 PSK storage and rotation tests. WireGuard client, Amnezia and other outbound credentials remain open; no project-wide Met claim. |
 | crypto_used_network | Review default network transports and explicitly enabled legacy routes. |
 | crypto_tls12 | Review actual TLS support and upstream engines, not transport names alone. |
 | crypto_certificate_verification | Audit all default TLS verification paths including third-party engines and redirects. |
@@ -62,6 +62,6 @@ Assessment reference: [official Silver criteria](https://www.bestpractices.dev/e
 
 ## Validation and decisions
 
-PR #86 integrates the tested PRs #81–#85; integrated run #1025 passed before the additional changes. The next revision requires its own CI result. Maintain one review path and retain branch protection. The public assessment must not be updated solely because candidate documentation exists. Do not claim a criterion without evidence at the reviewed revision, deployed settings or actual project process. No new release or version bump is implied.
+PR #86 integrates the tested PRs #81–#85. Integrated run #1025 and subsequent run #1028 passed; the latter had 41 successful jobs, one skipped release job and no failures. The new signed SDK manifest check, local PSK mode, coverage expansion and warning reduction require their own successful CI. This table was checked against the official Silver criteria list; no official status has been edited. Maintain one review path and retain branch protection. The public assessment must not be updated solely because candidate documentation exists. Do not claim a criterion without evidence at the reviewed revision, deployed settings or actual project process. No new release or version bump is implied.
 
 See [credential review](credential-storage-review.md), [repeatable builds](repeatable-builds.md), [testing coverage](../testing-coverage.md), and [development guide](../development.md).

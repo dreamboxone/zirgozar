@@ -167,6 +167,14 @@ IKE_FILE="$(printf '%s\n' \
 	LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f2,3,6)"
 check "$IKE_FILE" 'F	ikev2	{"type":"ikev2","server":"vpn.example.com","port":500,"username":"test","password":"","psk":"","credential_ref":"office","remote_id":"vpn.example.com","mtu":1400}' \
 	"local IKEv2 reference is parsed without a secret and unsafe references are refused"
+IKE_PSK_FILE="$(printf '%s\n' \
+	'ikev2://vpn.example.com?id=vpn.example.com&local_id=router.example.com&credential_ref=office&credential_kind=psk#F' \
+	'ikev2://vpn.example.com?id=vpn.example.com&credential_ref=office&credential_kind=psk#M' \
+	'ikev2://u:@vpn.example.com?id=vpn.example.com&local_id=router.example.com&credential_ref=office&credential_kind=psk#U' \
+	'ikev2://vpn.example.com?id=vpn.example.com&local_id=router.example.com&psk=bad&credential_ref=office&credential_kind=psk#P' |
+	LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f2,3,6)"
+check "$IKE_PSK_FILE" 'F	ikev2	{"type":"ikev2","server":"vpn.example.com","port":500,"username":"","password":"","psk":"","credential_ref":"office","credential_kind":"psk","remote_id":"vpn.example.com","local_id":"router.example.com","mtu":1400}' \
+	"local IKEv2 PSK reference requires explicit identities and no inline secret"
 
 # A server is a name or an address: one with a quote or a backslash in it
 # would go on unescaped into the core's configuration and the page's list.

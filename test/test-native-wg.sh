@@ -13,9 +13,10 @@ cat > "$tmp/wg" <<'STUB'
 grep -q '^AllowedIPs = 0.0.0.0/0, ::/0' "$3" && [ -z "${FAIL:-}" ]
 STUB
 chmod +x "$tmp/ip" "$tmp/wg"
-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+key=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+public=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=
 cat > "$tmp/input" <<JSON
-{"dns":{"servers":["1.1.1.1"]},"routing":{"rules":[{"ip":["geoip:ir"],"outboundTag":"direct"}]},"outbounds":[{"protocol":"wireguard","tag":"proxy","settings":{"secretKey":"$key","address":["10.1.0.2/24","fd00::2/64"],"peers":[{"publicKey":"$key","endpoint":"192.0.2.1:1234"}]}},{"tag":"direct","protocol":"freedom"}]}
+{"dns":{"servers":["1.1.1.1"]},"routing":{"rules":[{"ip":["geoip:ir"],"outboundTag":"direct"}]},"outbounds":[{"protocol":"wireguard","tag":"proxy","settings":{"secretKey":"$key","address":["10.1.0.2/24","fd00::2/64"],"peers":[{"publicKey":"$public","endpoint":"192.0.2.1:1234"}]}},{"tag":"direct","protocol":"freedom"}]}
 JSON
 cp "$tmp/input" "$ZGZ_CONFIG_JSON"
 run() { sh "$ZGZ_LIB/zgz-wireguard" "$@" /bin/true; }
@@ -38,4 +39,14 @@ cmp "$tmp/input" "$ZGZ_CONFIG_JSON"
 [ ! -e "$tmp/native-wg" ]
 sed 's/"secretKey"/"reserved":[1,2,3],"secretKey"/' "$tmp/input" > "$ZGZ_CONFIG_JSON"
 if run up; then exit 1; fi
+for invalid in AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQF=; do
+	sed "s/$key/$invalid/" "$tmp/input" > "$ZGZ_CONFIG_JSON"
+	if run up; then exit 1; fi
+	[ ! -e "$tmp/native-wg" ]
+done
+for port in 0 65536; do
+	sed "s/:1234/:$port/" "$tmp/input" > "$ZGZ_CONFIG_JSON"
+	if run up; then exit 1; fi
+	[ ! -e "$tmp/native-wg" ]
+done
 echo OK

@@ -1084,7 +1084,7 @@ function do_pppvpn(body, kind, defport,   label, query, p, cred, user, pass, mtu
 # Accounts carried by zgz-ikev2. With a username the server proves itself by
 # certificate - for its name, or for id - and with a shared key alone both
 # sides use the key. ca is the provider's own certificate authority, in base64.
-function do_ikev2(body,   label, query, p, cred, user, pass, psk, rid, lid, ca, mtu, payload, ref) {
+function do_ikev2(body,   label, query, p, cred, user, pass, psk, rid, lid, ca, mtu, payload, ref, kind) {
 	p = index(body, "#")
 	if (p > 0) { label = clean_label(substr(body, p + 1)); body = substr(body, 1, p - 1) }
 	p = index(body, "?")
@@ -1102,15 +1102,19 @@ function do_ikev2(body,   label, query, p, cred, user, pass, psk, rid, lid, ca, 
 	if (mtu !~ /^[0-9]+$/ || (mtu + 0) < 576 || (mtu + 0) > 1460) return
 	mtu += 0
 	psk = qs(query, "psk"); rid = qs(query, "id"); lid = qs(query, "local_id"); ca = qs(query, "ca")
-	ref = qs(query, "credential_ref")
+	ref = qs(query, "credential_ref"); kind = qs(query, "credential_kind")
 	if (ref != "") {
-		if (ref !~ /^[A-Za-z0-9_-]+$/ || length(ref)>64 || user == "" || pass != "" || psk != "" || lid != "" ||
+		if (ref !~ /^[A-Za-z0-9_-]+$/ || length(ref)>64 || pass != "" || psk != "" ||
 		    rid !~ /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/) return
-	} else if (psk == "" && (user == "" || pass == "")) return
+		if (kind == "psk") {
+			if (user != "" || ca != "" || lid !~ /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/) return
+		} else if (kind != "" || user == "" || lid != "") return
+	} else if (kind != "" || (psk == "" && (user == "" || pass == ""))) return
 	if (user ~ /[[:cntrl:]]/ || pass ~ /[[:cntrl:]]/ || psk ~ /[[:cntrl:]]/ || rid ~ /[[:cntrl:]]/ || lid ~ /[[:cntrl:]]/) return
 	if (ca !~ /^[A-Za-z0-9+\/_=-]*$/) return
 	payload = "{\"type\":\"ikev2\",\"server\":\"" jesc(HOST) "\",\"port\":" PORT ",\"username\":\"" jesc(user) "\",\"password\":\"" jesc(pass) "\",\"psk\":\"" jesc(psk) "\""
 	if (ref != "") payload = payload ",\"credential_ref\":\"" ref "\""
+	if (kind == "psk") payload = payload ",\"credential_kind\":\"psk\""
 	if (rid != "") payload = payload ",\"remote_id\":\"" jesc(rid) "\""
 	if (lid != "") payload = payload ",\"local_id\":\"" jesc(lid) "\""
 	if (ca != "") payload = payload ",\"ca\":\"" ca "\""

@@ -366,10 +366,12 @@ function parseLink(link) {
 			f.user = dec(cred.slice(0, ii)); f.password = dec(cred.slice(ii + 1));
 		}
 		f.ikev2_psk = take('psk');
-		if (!f.ikev2_psk && !f.user) return null;
 		f.ikev2_credential_ref = take('credential_ref');
+		var kind = take('credential_kind');
+		if (kind && (kind != 'psk' || !f.ikev2_credential_ref || f.user)) return null;
+		if (!f.ikev2_psk && !f.user && kind != 'psk') return null;
 		if (f.ikev2_credential_ref && (f.ikev2_psk || f.password || !/^[A-Za-z0-9_-]{1,64}$/.test(f.ikev2_credential_ref))) return null;
-		f.ikev2_auth = f.ikev2_psk ? 'psk' : (f.ikev2_credential_ref ? 'file' : 'eap');
+		f.ikev2_auth = f.ikev2_psk ? 'psk' : (kind == 'psk' ? 'file_psk' : (f.ikev2_credential_ref ? 'file' : 'eap'));
 		f.ikev2_id = take('id'); f.ikev2_local_id = take('local_id');
 		var ca = take('ca').replace(/ /g, '+');
 		f.ikev2_ca = ca ? (b64dec(ca) || '') : '';
@@ -627,10 +629,12 @@ function buildLink(f, name) {
 		return p + '://' + enc(f.user || '') + ':' + enc(f.password || '') + '@' + joinHostPort(f.address, f.port || PPP_PORT[p]) + '?' + buildQuery(q) + frag;
 	}
 	if (p == 'ikev2') {
-		var psk = f.ikev2_auth == 'psk';
-		var fileAuth = f.ikev2_auth == 'file';
-		q.psk = psk ? f.ikev2_psk : '';
+		var filePsk = f.ikev2_auth == 'file_psk';
+		var psk = f.ikev2_auth == 'psk' || filePsk;
+		var fileAuth = f.ikev2_auth == 'file' || filePsk;
+		q.psk = psk && !filePsk ? f.ikev2_psk : '';
 		q.credential_ref = fileAuth ? f.ikev2_credential_ref : '';
+		q.credential_kind = filePsk ? 'psk' : '';
 		q.id = f.ikev2_id;
 		q.local_id = psk ? f.ikev2_local_id : '';
 		/* URL-safe, so that a + in it is not read back as a space. */
@@ -1550,10 +1554,11 @@ return view.extend({
 			o = field(form.ListValue, 'ikev2_auth', _('Authentication method'));
 			o.value('eap', _('Username and password'));
 			o.value('file', _('Username and local credential file'));
+			o.value('file_psk', _('Shared key from local credential file'));
 			o.value('psk', _('Shared key (PSK)'));
 			o.widget = 'select';
 			o.default = 'eap';
-			o.cfgvalue = function() { return f.ikev2_auth == 'psk' ? 'psk' : (f.ikev2_auth == 'file' ? 'file' : 'eap'); };
+			o.cfgvalue = function() { return ['psk', 'file', 'file_psk'].indexOf(f.ikev2_auth) >= 0 ? f.ikev2_auth : 'eap'; };
 			o.depends('_proto', 'ikev2');
 			o = field(form.Value, 'ikev2_credential_ref', _('Local credential reference'),
 				_('Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.'));
@@ -1562,19 +1567,25 @@ return view.extend({
 				return /^[A-Za-z0-9_-]{1,64}$/.test(args[1]) ? true : _('Enter a valid local credential reference.');
 			};
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file_psk' });
 			o = field(form.Value, 'ikev2_psk', _('Shared key (PSK)'));
 			o.password = true; o.rmempty = false;
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'psk' });
 			o = field(form.Value, 'ikev2_id', _('Server identity'),
 				_('Optional. With an IP address, leave empty to accept the identity from the verified server certificate. Enter the provider’s identity to require an exact match. With a domain address, the domain is used by default.'));
 			o.validate = function(section_id, value) {
-				return this.section.formvalue(section_id, '_ikev2_auth') != 'file' ||
+				return ['file', 'file_psk'].indexOf(this.section.formvalue(section_id, '_ikev2_auth')) < 0 ||
 					/^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/.test(value || '') ? true : _('Enter an exact server certificate identity.');
 			};
 			o.depends('_proto', 'ikev2');
 			o = field(form.Value, 'ikev2_local_id', _('Local identity'),
 				_('Optional. Only when the provider gives one for this router.'));
 			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'psk' });
+			o.depends({ '_proto': 'ikev2', '_ikev2_auth': 'file_psk' });
+			o.validate = function(section_id, value) {
+				return this.section.formvalue(section_id, '_ikev2_auth') != 'file_psk' ||
+					/^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/.test(value || '') ? true : _('Enter an exact local identity.');
+			};
 			o = field(form.TextValue, 'ikev2_ca', _('Certificate authority'),
 				_('Optional. The CA certificate the provider supplies, in PEM form. Left empty, the server certificate must be from a public authority, such as Let’s Encrypt.'));
 			o.rows = 5;

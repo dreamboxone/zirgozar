@@ -199,4 +199,33 @@ with tempfile.TemporaryDirectory() as directory:
     assert attempt(account, 'stop').returncode == 0
     assert sentinel.read_text() == 'rotated-fixture\n'
 
+    psk = account_dir / 'psk'
+    psk.write_text('ab' * 32 + '\n')
+    psk.chmod(0o600)
+    psk_account = account | {'username': '', 'credential_kind': 'psk',
+                             'local_id': 'router.example.com'}
+    binding.write_text(json.dumps(dict(server='vpn.example.com', port=500, kind='psk',
+                                      remote_id='vpn.example.com', local_id='router.example.com')))
+    result = attempt(psk_account)
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in result.stdout.splitlines()]
+    shared = next(r['data'] for r in calls if r['command'] == 'load-shared')
+    assert shared['type'] == 'IKE' and shared['data'] == 'ab' * 32
+    conn = next(r['data']['zirgozar-zgzikev2t'] for r in calls if r['command'] == 'load-conn')
+    assert conn['remote']['auth'] == 'psk'
+    esp = conn['children']['zirgozar-zgzikev2t']['esp_proposals']
+    assert all('modp2048' in p and 'sha1' not in p for p in esp)
+    assert all('sha1' not in p for p in conn['proposals'])
+    for changed in ({'local_id': 'different'}, {'remote_id': '%any'}, {'psk': 'inline'},
+                    {'credential_kind': 'unknown'}, {'ca': 'YQ=='}, {'username': 'unexpected'}):
+        rejected = attempt(psk_account | changed)
+        assert rejected.returncode != 0 and 'load-shared' not in rejected.stdout
+    for secret in ('short', '0' * 64):
+        psk.write_text(secret)
+        assert attempt(psk_account).returncode != 0
+    psk.write_text('cd' * 32)
+    result = attempt(psk_account)
+    assert result.returncode == 0
+    assert 'cd' * 32 in result.stdout
+
 print('IKEv2 separate EAP password, target binding, rotation and unsafe reference rejection passed')

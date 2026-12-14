@@ -35,10 +35,10 @@ const end = appearance.indexOf('var titleField =', start);
 let saved, change;
 const listeners = [], autosaved = [];
 const inputs = catalog.sites.map((site, i) => ({value:site.id, checked: i < 4, disabled: false}));
-const widget = {classList: {add() {}}, querySelectorAll: () => inputs, addEventListener: (event, fn) => {listeners.push(fn);change=()=>listeners.forEach(listener=>listener());}};
+const widget = {classList: {add() {}}, querySelectorAll: () => inputs, addEventListener: (...args) => {listeners.push(args[1]);change=()=>listeners.forEach(listener=>listener());}};
 const option = {option:'connection_check_sites', map:{readonly:false}, value() {}, transformChoices() {return {};}, cbid() {return 'sites';}, getValidator() {return this.validate;}};
 let control;
-const ui = {Select: class {constructor(value, choices, settings) {control=this;assert.equal(settings.widget, 'checkbox'); assert.equal(settings.multiple, true);} render() {this.node=widget;return widget;} setUpdateEvents() {} setChangeEvents() {}}};
+const ui = {Select: class {constructor(...args) {const settings=args[2];control=this;assert.equal(settings.widget, 'checkbox'); assert.equal(settings.multiple, true);} render() {this.node=widget;return widget;} setUpdateEvents() {} setChangeEvents() {}}};
 let capture;
 const document = {
 	addEventListener(type, fn) { assert.equal(type, 'click'); capture = fn; },
@@ -48,7 +48,7 @@ const visited = [];
 new Function('m','form','_','checksites','uci','ui','callAction','document','pui',
 	'var s,o,pendingSiteSave=Promise.resolve();\n' + appearance.slice(start,end))(
 	{section: () => ({option: () => option})}, {}, s => s, catalog,
-	{get: () => saved, set: (config, section, key, value) => {saved=value;}}, ui,
+	{get: () => saved, set: (...args) => {saved=args[3];}}, ui,
 	(name,arg)=>{assert.equal(name,'check_sites');autosaved.push(arg);return Promise.resolve({ok:true});}, document,
 	{navigate(href) { visited.push(href); return Promise.resolve(); }});
 assert.equal(option.validate('config', ['ig','x','intel','steam']), true);
@@ -92,7 +92,7 @@ async function customSiteRemoval() {
 	const element = (tag, attrs, children) => ({
 		tag, children, disabled: attrs.disabled != null, addEventListener(type, listener) { this[type] = listener; }
 	});
-	const formSection = { option(type, key) {
+	const formSection = { option(...args) {const key=args[1];
 		const input = { value: config[key], setValue(value) { this.value = value; } };
 		return fields[key] = { map: { readonly: false }, formvalue: () => input.value, getUIElement: () => input };
 	} };
@@ -100,9 +100,9 @@ async function customSiteRemoval() {
 	const end = appearance.indexOf('var led =', start);
 	new Function('s','o','form','_','checksites','uci','ui','callAction','document','queueSiteSave','E', appearance.slice(appearance.indexOf('var titleField =', start), end))(
 		formSection, sites, {}, key => key, catalog, {
-			get: (pkg, sec, key) => config[key], set: (pkg, sec, key, value) => { config[key] = value; },
-			unset: (pkg, sec, key) => { delete config[key]; }
-		}, { addNotification: (where, notice) => { notices.push(notice.children); } },
+			get: (...args) => config[args[2]], set: (...args) => { config[args[2]] = args[3]; },
+			unset: (...args) => { delete config[args[2]]; }
+		}, { addNotification: (...args) => { notices.push(args[1].children); } },
 		(name, arg) => { requests.push([name, arg]); return Promise.resolve(rejectRemove ? {error: 'Save failed'} : {ok: true, sites: 'youtube'}); },
 		{ getElementById: () => widget }, save => Promise.resolve().then(save).catch(error => { notices.push(error.message); }), element
 	);

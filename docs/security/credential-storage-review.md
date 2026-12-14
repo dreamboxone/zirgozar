@@ -41,6 +41,18 @@ Use the actual server, port, user, explicit certificate identity and exact encod
 
 The parser refuses mixed inline/file credentials, path traversal and wildcard identities. The IKEv2 helper checks the directory and file type, owner, modes, link count and size; it compares the local identity binding before reading the password, then supplies the password only to the existing strongSwan VICI connection setup. The administrator-controlled parent path must remain trusted. The existing certificate validation and cryptography consent policy still apply. The actual password is not embedded into the exported link or selected node record. For rotation replace the password atomically under mode 0600 and reconnect; no rebuild is needed. A missing, changed or invalid binding stops the connection. Inline EAP and PSK accounts remain supported unchanged.
 
+## Optional separate IKEv2 PSK
+
+Use an independent root-owned 0700 directory under the same secrets root, for example `ikev2-office-psk`. Put only a nonzero 64-digit hexadecimal PSK in its 0600 `psk` file and configure the same textual shared secret on the server. Generate it with a cryptographically secure random generator (32 random bytes), not a human-selected password. Store the identity binding in the separate 0600 `identity.json`:
+
+    {"kind":"psk","server":"vpn.example.com","port":500,"remote_id":"vpn.example.com","local_id":"router.example.com"}
+
+Choose the local-file PSK authentication option in LuCI or import a reference-only link:
+
+    ikev2://vpn.example.com?id=vpn.example.com&local_id=router.example.com&credential_ref=office-psk&credential_kind=psk
+
+The local resolver refuses mixed inline credentials, missing or wildcard identities, mismatched binding and weakly formatted PSKs. Both file-based IKEv2 modes exclude SHA-1 from their IKE and ESP proposal lists and require DH for CHILD_SA rekey. Some existing providers will require the legacy inline compatibility mode; no existing inline account changes. EAP-MSCHAPv2 remains a separate limitation. Rotating the PSK requires coordinating both endpoints, replacing the private file and reconnecting; no rebuild is needed.
+
 ## Recovery and limitations
 
-Zirgozar configuration backup includes the public settings but deliberately does not include these separate secret files. Retain the key, password and binding in a separate encrypted recovery backup and restore them before enabling file mode on a replacement router. Old inline configurations and their backups remain supported; generated third-party core configuration may necessarily contain the selected key and is private. These are scoped opt-in improvements, not complete credential agility: WireGuard client profiles, IKEv2 PSK, other outbound node links and Amnezia metadata still require separate storage and migration work. No existing account is automatically converted or deleted.
+Zirgozar configuration backup includes the public settings but deliberately does not include these separate secret files. Retain the key, password and binding in a separate encrypted recovery backup and restore them before enabling file mode on a replacement router. Old inline configurations and their backups remain supported; generated third-party core configuration may necessarily contain the selected key and is private. These are scoped opt-in improvements, not complete credential agility: WireGuard client profiles, other outbound node links and Amnezia metadata still require separate storage and migration work. No existing account is automatically converted or deleted.

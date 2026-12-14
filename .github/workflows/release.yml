@@ -748,6 +748,7 @@ jobs:
           [ -n "$name" ] || { echo "::error::no SDK found under $base"; exit 1; }
           echo "SDK: $name"
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 60 -o sdk.sha256sums "$base/sha256sums"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 60 -o sdk.sha256sums.asc "$base/sha256sums.asc"
 
           # A few hundred megabytes, fetched by every architecture at once:
           # downloads.openwrt.org has broken one such transfer off mid-way
@@ -755,7 +756,7 @@ jobs:
           curl -fsSL --proto '=https' --proto-redir '=https' --http1.1 --connect-timeout 20 --max-time 180 \
                --retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 540 \
                -o sdk.tar "$base/$name"
-          python3 build/verify-sdk.py sdk.sha256sums "$name" sdk.tar
+          python3 build/verify-sdk.py sdk.sha256sums "$name" sdk.tar --signature sdk.sha256sums.asc
           mkdir -p sdk
           case "$name" in
             *.zst) if ! command -v unzstd >/dev/null 2>&1; then

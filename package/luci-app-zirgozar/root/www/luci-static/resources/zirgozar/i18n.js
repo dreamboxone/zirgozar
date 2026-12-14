@@ -2220,6 +2220,8 @@ var FA = {
 	'Stored in a separate administrator-managed file: /etc/zirgozar/secrets/server-wireguard.key': 'در فایل جداگانه تحت مدیریت مدیر روتر ذخیره شده است: /etc/zirgozar/secrets/server-wireguard.key',
 	'Username and local credential file': 'نام کاربری و فایل محلی احراز هویت',
 	'Local credential reference': 'شناسه محلی اطلاعات احراز هویت',
+	'Shared key from local credential file': 'کلید مشترک از فایل محلی احراز هویت',
+	'Enter an exact local identity.': 'هویت دقیق محلی را وارد کنید.',
 	'Use an administrator-provisioned IKEv2 credential directory. A matching server identity is required.': 'از پوشه اطلاعات احراز هویت IKEv2 که مدیر روتر آماده کرده استفاده کنید. هویت سرور باید مطابقت داشته باشد.',
 	'Enter a valid local credential reference.': 'شناسه محلی معتبر اطلاعات احراز هویت را وارد کنید.',
 	'Enter an exact server certificate identity.': 'هویت دقیق گواهی سرور را وارد کنید.',

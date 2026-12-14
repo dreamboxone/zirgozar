@@ -46,11 +46,15 @@ function private_ikev2_directory(path) {
 	if (!info || info.type != 'directory' || info.uid != 0 || info.mode != 448)
 		fail('IKEv2 local credential directory is missing or unsafe.');
 }
-function resolve_eap_password() {
-	let ref = node.credential_ref;
+function resolve_local_credential() {
+	let ref = node.credential_ref, kind = node.credential_kind ?? '';
+	let psk_mode = kind == 'psk';
 	if (type(ref) != 'string' || !match(ref, /^[A-Za-z0-9_-]{1,64}$/) ||
-	    node.password || node.psk || node.local_id || !node.username ||
-	    !match(node.remote_id ?? '', /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/))
+	    node.password || node.psk ||
+	    !match(node.remote_id ?? '', /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/) ||
+	    (psk_mode ? (node.username || node.ca ||
+	                  !match(node.local_id ?? '', /^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$/))
+	              : (kind != '' || node.local_id || !node.username)))
 		fail('Invalid IKEv2 local credential reference or server identity.');
 	let root = '/etc/zirgozar/secrets';
 	let dir = root + '/ikev2-' + ref;
@@ -64,16 +68,23 @@ function resolve_eap_password() {
 	}
 	if (type(binding) != 'object' ||
 	    binding.server !== node.server || binding.port !== node.port ||
-	    binding.username !== node.username || binding.remote_id !== node.remote_id ||
-	    (binding.ca ?? '') !== (node.ca ?? ''))
+	    (binding.username ?? '') !== (node.username ?? '') || binding.remote_id !== node.remote_id ||
+	    (binding.ca ?? '') !== (node.ca ?? '') ||
+	    (binding.kind ?? '') !== kind || (binding.local_id ?? '') !== (node.local_id ?? ''))
 		fail('IKEv2 local credential does not match the configured server identity.');
-	let password = private_ikev2_file(dir + '/password', 256);
-	if (substr(password, -1) == '\n') password = substr(password, 0, length(password) - 1);
-	if (!password || !plain(password))
+	let secret = private_ikev2_file(dir + (psk_mode ? '/psk' : '/password'), 256);
+	if (substr(secret, -1) == '\n') secret = substr(secret, 0, length(secret) - 1);
+	if (!secret || !plain(secret))
 		fail('Invalid IKEv2 local credential value.');
-	node.password = password;
+	if (psk_mode) {
+		// Accept a 32-byte random secret encoded as 64 hexadecimal digits.
+		// VICI uses the actual textual PSK; both endpoints must use that text.
+		if (!match(secret, /^[A-Fa-f0-9]{64}$/) || match(secret, /^0+$/))
+			fail('Local IKEv2 PSK must be a nonzero 64-digit hexadecimal value.');
+		node.psk = secret;
+	} else node.password = secret;
 }
-if (mode != 'stop' && node.credential_ref != null) resolve_eap_password();
+if (mode != 'stop' && (node.credential_ref != null || node.credential_kind != null)) resolve_local_credential();
 
 let psk = node.psk ?? '';
 if (mode != 'stop' && (node.type != 'ikev2' || !match(node.server ?? '', /^[A-Za-z0-9_.-]+$/) ||
@@ -210,11 +221,17 @@ if (psk != '' && node.local_id) local.id = node.local_id;
 let remote = { auth: psk == '' ? 'pubkey-rsa-2048-ecdsa-256' : 'psk', id: remote_id };
 if (length(cacerts)) remote.cacerts = cacerts;
 
+// New local-file profiles deliberately require modern AEAD and PFS.
+// Existing inline accounts retain their negotiated compatibility options.
+let modern = node.credential_ref != null;
 let connection = {};
 connection[name] = {
 	version: '2', local_addrs: [ src ], remote_addrs: [ ip ], remote_port: '' + int(node.port),
 	// Prefer AEAD while keeping interoperable proposals with MODP 2048 or ECP.
-	proposals: [
+	proposals: modern ? [
+		'aes256gcm16-aes128gcm16-prfsha384-prfsha256-curve25519-ecp384-ecp256-modp2048',
+		'aes256-aes128-sha384-sha256-ecp384-ecp256-modp2048'
+	] : [
 		'aes256gcm16-aes128gcm16-prfsha384-prfsha256-curve25519-ecp384-ecp256-modp2048',
 		'aes256-aes128-sha384-sha256-sha1-ecp384-ecp256-modp2048'
 	],
@@ -229,7 +246,9 @@ connection[name].children[name] = {
 	if_id_in: ifid, if_id_out: ifid,
 	// Prefer a fresh key exchange on CHILD_SA rekey. Retain the non-PFS
 	// proposals for servers that do not negotiate a DH group for CHILD_SA.
-	esp_proposals: [ 'aes256gcm16-aes128gcm16-ecp384-ecp256-modp2048',
+	esp_proposals: modern ? [ 'aes256gcm16-aes128gcm16-ecp384-ecp256-modp2048',
+		'aes256-aes128-sha256-ecp384-ecp256-modp2048' ] :
+		[ 'aes256gcm16-aes128gcm16-ecp384-ecp256-modp2048',
 		'aes256-aes128-sha256-sha1-ecp384-ecp256-modp2048',
 		'aes256gcm16-aes128gcm16', 'aes256-aes128-sha256-sha1' ],
 	start_action: 'none', dpd_action: 'clear', close_action: 'none'
