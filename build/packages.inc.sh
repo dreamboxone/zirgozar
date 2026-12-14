@@ -71,8 +71,8 @@ stage_zgz() {
 	           "$i/usr/libexec/rpcd" "$i/etc/zirgozar" "$i/etc/zirgozar/geo"
 	install -m 0755 "$hev" "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
 	install -m 0755 "$amnezia" "$i/usr/libexec/zirgozar/zgz-amnezia"
-	install -m 0644 "$f/zirgozar.config"   "$i/etc/config/zirgozar"
-	install -m 0644 "$f/zirgozar_clients.config" "$i/etc/config/zirgozar_clients"
+	install -m 0600 "$f/zirgozar.config"   "$i/etc/config/zirgozar"
+	install -m 0600 "$f/zirgozar_clients.config" "$i/etc/config/zirgozar_clients"
 	install -m 0600 "$f/zirgozar_server.config" "$i/etc/config/zirgozar_server"
 	# An untouched copy, for Restore defaults in Basic Settings: the one in
 	# /etc/config is the reader's from the first save on.
@@ -139,9 +139,7 @@ if [ -f "\$upgrade_configs" ]; then
 	tar -xf "\$upgrade_configs" -C "\$config_stage" || exit 1
 	for config in zirgozar zirgozar_server zirgozar_clients; do
 		[ -f "\$config_stage/\$config" ] || continue
-		if [ "\$config" = zirgozar_server ]; then
-			chmod 0600 "\$config_stage/\$config" || exit 1
-		fi
+		chmod 0600 "\$config_stage/\$config" || exit 1
 		mv -f "\$config_stage/\$config" "/etc/config/\$config" || exit 1
 		[ "\$config" != zirgozar ] || existing_config=1
 	done
@@ -195,6 +193,9 @@ fi
 if [ -f /usr/libexec/zirgozar/sing-box.keep ]; then
 	mv -f /usr/libexec/zirgozar/sing-box.keep /usr/libexec/zirgozar/sing-box
 fi
+for config in zirgozar zirgozar_server zirgozar_clients; do
+	[ ! -f "/etc/config/\$config" ] || chmod 0600 "/etc/config/\$config" || exit 1
+done
 postinst_step 15 /usr/libexec/zgz-router migrate-xray-path
 postinst_step 15 /usr/libexec/zgz-server remove-legacy
 /usr/libexec/zgz-lb retire-console-password || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }

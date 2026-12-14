@@ -10,7 +10,27 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SMOKE_ARCHES = frozenset(("x86_64", "arm_cortex-a7_neon-vfpv4", "aarch64_generic", "mipsel_24kc"))
+SMOKE_ARCHES = frozenset(("x86_64", "arm_cortex-a7_neon-vfpv4", "aarch64_generic",
+                          "mipsel_24kc", "mips_24kc"))
+# Only tests which run independently of the packaging matrix may select
+# checks-only CI. Packaging, signed SDK, reproducibility and installer
+# fixtures are deliberately not included in this allowlist.
+CHECKS_ONLY = frozenset((
+    b".github/workflows/coverage.yml",
+    b"test/coverage-luci.cjs", b"test/coverage-luci.py", b"test/coverage-parser.py",
+    b"test/test-ci-scope.py", b"test/test-language-warnings.py",
+    b"test/test-warning-policy.py", b"test/test-ui.js",
+    b"test/test-ikev2-form.js", b"test/test-server-ui.js",
+    b"test/test-balancing-ui.js", b"test/test-checksites.js",
+    b"test/test-direct-rules-ui.js", b"test/test-dns-form.js",
+    b"test/test-routing-ui.js", b"test/test-subs-ui.js",
+    b"test/test-transport-ui.js", b"test/test-amnezia-ui.js",
+    b"test/test-wifi-mac-validation.js", b"test/test-home-ui.js",
+    b"test/test-status-ui.js", b"test/test-nodes-ui.js", b"test/test-aether-ui.js",
+))
+DOCS_ONLY = frozenset((b"README.md", b"README.en.md", b"CONTRIBUTING.md",
+                       b"GOVERNANCE.md", b"CODE_OF_CONDUCT.md", b"ROADMAP.md",
+                       b"SECURITY.md", b"AUDIT.md"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -33,18 +53,32 @@ def classify(raw):
     categories = set()
     for meta, path in zip(fields[::2], fields[1::2], strict=True):
         parts = meta.split()
-        if len(parts) != 5 or parts[0] not in (b":100644", b":000000"):
+        if len(parts) != 5 or not path:
             return "full"
-        if parts[1] not in (b"100644", b"000000") or parts[4] not in (b"A", b"M", b"D"):
+        old, new, status = parts[0], parts[1], parts[4]
+        regular = (b"100644", b"100755")
+        if not ((status == b"A" and old == b":000000" and new in regular)
+                or (status == b"D" and old[1:] in regular and new == b"000000")
+                or (status == b"M" and new in regular and old == b":" + new)):
             return "full"
-        if path in (b"README.md", b"README.en.md") or (path.startswith(b"docs/") and path.endswith(b".md")):
+        mode = new if new != b"000000" else old[1:]
+        if mode == b"100644" and (path in DOCS_ONLY or
+                                   (path.startswith(b"docs/") and path.endswith(b".md"))):
             categories.add("docs")
-        elif (path.startswith(b"package/luci-app-zirgozar/root/www/luci-static/resources/")
+        elif path in CHECKS_ONLY:
+            categories.add("checks")
+        elif (mode == b"100644"
+              and path.startswith(b"package/luci-app-zirgozar/root/www/luci-static/resources/")
               and path.endswith((b".js", b".css", b".json"))):
             categories.add("ui")
+        elif re.fullmatch(rb"package/zirgozar/files/(?:zgz-[a-zA-Z0-9_.-]+|zirgozar(?:-[a-zA-Z0-9_-]+)?\.init|luci\.zirgozar(?:_clients)?)", path):
+            categories.add("integration")
         else:
             return "full"
-    return "ui" if "ui" in categories else "docs"
+    for category in ("integration", "ui", "checks", "docs"):
+        if category in categories:
+            return category
+    return "full"
 
 
 def git(*args):
@@ -132,7 +166,43 @@ def reusable_run(base, head, repo, arches):
     return None
 
 
-def select(arches, base, head, force_full, event, ref, repo):
+def prior_package_run(base, head, repo, arches, number, source, previous):
+    """Reuse only prior full package evidence for a checks-only PR update.
+
+    The same PR and base, an ancestor source revision, the exact old merge
+    tree, all full-matrix jobs, and an unchanged package-input diff are
+    required. The current runtime/security/coverage jobs still run.
+    """
+    if (not number.isascii() or not number.isdecimal() or int(number) < 1
+            or not SHA.fullmatch(source) or not SHA.fullmatch(previous)
+            or source == previous):
+        return None
+    parent1, parent2, tree = git("rev-parse", f"{head}^1", f"{head}^2",
+                                 f"{head}^{{tree}}").decode("ascii").splitlines()
+    if (parent1, parent2) != (base, source) or not SHA.fullmatch(tree):
+        return None
+    git("merge-base", "--is-ancestor", previous, source)
+    old_tree = git("merge-tree", "--write-tree", base, previous).decode("ascii").strip()
+    if not SHA.fullmatch(old_tree):
+        return None
+    delta = git("diff", "--raw", "-z", "--no-renames", "--no-ext-diff",
+                "--ignore-submodules=none", old_tree, tree, "--")
+    if classify(delta) not in ("docs", "checks"):
+        return None
+    marker = validation_marker(int(number), base, previous, old_tree)
+    runs = api(f"repos/{repo}/actions/workflows/release.yml/runs?event=pull_request&status=success&head_sha={previous}&per_page=30")
+    for run in runs.get("workflow_runs", []):
+        run_id = run.get("id")
+        if type(run_id) is not int or run_id < 1 or not matches_run(run, {"head": {"sha": previous}}, repo):
+            continue
+        jobs = api(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
+        if complete_jobs(jobs.get("jobs", []), arches, marker):
+            return run_id
+    return None
+
+
+def select(arches, base, head, force_full, event, ref, repo,
+           pr_number="", pr_head="", pr_previous=""):
     if force_full or not SHA.fullmatch(base) or not SHA.fullmatch(head):
         return "full", arches, None
     try:
@@ -140,8 +210,23 @@ def select(arches, base, head, force_full, event, ref, repo):
         scope = classify(git("diff", "--raw", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", base, head, "--"))
     except (OSError, subprocess.SubprocessError):
         return "full", arches, None
-    selected = [a for a in arches if a in SMOKE_ARCHES] if scope == "ui" else arches
-    if scope != "docs" and event == "push" and ref == "refs/heads/master":
+    if scope in ("docs", "checks"):
+        return scope, [], None
+    if event == "pull_request":
+        try:
+            run_id = prior_package_run(base, head, repo, arches, pr_number,
+                                       pr_head, pr_previous)
+            if run_id:
+                return "checks", [], run_id
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+            print("Prior full package validation could not be established; retaining normal scope.", file=sys.stderr)
+    # Runtime changes get representative architecture coverage on a PR.
+    # A default-branch integration push must still validate every supported
+    # architecture, unless an exact full-matrix PR run already proves it.
+    if scope == "integration" and event != "pull_request":
+        scope = "full"
+    selected = [a for a in arches if a in SMOKE_ARCHES] if scope in ("ui", "integration") else arches
+    if event == "push" and ref == "refs/heads/master":
         try:
             run_id = reusable_run(base, head, repo, selected)
             if run_id:
@@ -162,20 +247,30 @@ def main():
     mode, selected, run_id = select(arches, os.environ.get("BASE_SHA", ""),
                                     os.environ.get("GITHUB_SHA", ""), os.environ.get("FORCE_FULL") == "true",
                                     os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_REF", ""),
-                                    os.environ.get("GITHUB_REPOSITORY", ""))
+                                    os.environ.get("GITHUB_REPOSITORY", ""),
+                                    os.environ.get("PR_NUMBER", ""),
+                                    os.environ.get("PR_HEAD_SHA", ""),
+                                    os.environ.get("PR_PREVIOUS_SHA", ""))
     matrix = json.dumps([{"name": a, "openwrt_arch": a} for a in selected], separators=(",", ":"))
     marker = ""
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and mode in ("full", "ui"):
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and mode in ("full", "ui", "integration"):
         marker = pr_validation_marker(os.environ.get("PR_NUMBER", ""), os.environ.get("BASE_SHA", ""),
                                       os.environ.get("PR_HEAD_SHA", ""))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        out.write(f"mode={mode}\nmatrix={matrix}\nreuse_run={run_id or ''}\nvalidation_marker={marker}\n")
+        reuse_id = run_id if mode == "reuse" else ""
+        out.write(f"mode={mode}\nmatrix={matrix}\nreuse_run={reuse_id or ''}\nvalidation_marker={marker}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         out.write(f"## CI scope: {mode}\n\n")
         if marker:
             out.write(f"{marker}\n\n")
-        if run_id:
+        if mode == "reuse" and run_id:
             out.write(f"Exact merged tree validated by pull-request run {run_id}. Security checks remain active.\n")
+        elif mode == "checks":
+            if run_id:
+                out.write(f"Full package matrix previously passed in PR run {run_id}; the verified subsequent diff changes only independent checks or documentation.\n")
+            else:
+                out.write("Only independent test/coverage files changed.\n")
+            out.write("Runtime, coverage, fuzzing and security checks remain active; package builds: 0.\n")
         elif mode == "docs":
             out.write("Documentation-only diff; package builds and runtime tests are not applicable.\n")
         else:

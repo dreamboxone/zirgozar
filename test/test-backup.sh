@@ -31,7 +31,7 @@ else
 fi
 SH
 chmod +x "$RIG/bin/uci"
-chmod 0644 "$ZGZ_UCI_DIR/zirgozar_server"
+chmod 0644 "$ZGZ_UCI_DIR/zirgozar" "$ZGZ_UCI_DIR/zirgozar_server"
 echo account > "$ZGZ_ETC/warp/n1/wgcf-account.toml"
 echo identity > "$ZGZ_ETC/warp/n1/primary/wgcf-identity.json"
 echo big > "$ZGZ_ETC/geo/geosite.dat"
@@ -45,6 +45,10 @@ ROUTER="$RIG/lib/zgz-router"
 sh "$ROUTER" backup >/dev/null 2>&1
 check "$?" 0 'backup is made'
 check "$(stat -c %a "$ZGZ_BACKUP_OUT")" 600 'backup is private'
+mkdir "$RIG/backup-inspect"
+tar -xf "$ZGZ_BACKUP_OUT" -C "$RIG/backup-inspect"
+check "$(stat -c %a "$RIG/backup-inspect/etc/config/zirgozar")" 600 'main configuration is private inside archive'
+check "$(stat -c %a "$RIG/backup-inspect/etc/config/zirgozar_server")" 600 'server configuration is private inside archive'
 _list="$(tar -tf "$ZGZ_BACKUP_OUT" 2>/dev/null | sed 's#^\./##' | sort | tr '\n' ' ')"
 case "$_list" in
 	*etc/config/zirgozar\ *) ok 'backup holds the settings' ;;
@@ -80,6 +84,7 @@ cp "$ZGZ_BACKUP_OUT" "$ZGZ_RESTORE_IN"
 sh "$ROUTER" restore >/dev/null 2>&1
 check "$?" 0 'restore succeeds'
 check "$(stat -c %a "$ZGZ_UCI_DIR/zirgozar_server")" 600 'backup restores WireGuard settings as a private file'
+check "$(stat -c %a "$ZGZ_UCI_DIR/zirgozar")" 600 'backup restores main settings as a private file'
 grep -q "option enable '0'" "$ZGZ_UCI_DIR/zirgozar_server" && ok 'server settings are back' || bad 'server settings were not restored'
 check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'settings are back as they were'
 check "$(cat "$ZGZ_ETC/warp/n1/wgcf-account.toml" 2>/dev/null)" account 'WARP accounts are back'

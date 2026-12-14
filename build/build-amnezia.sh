@@ -24,4 +24,14 @@ esac
 export GOARCH GOARM GOMIPS GOMIPS64 GO386
 mkdir -p "$root/prebuilt/$target"
 cd "$root/tools/amnezia"
-go build -trimpath -ldflags='-s -w' -o "$root/prebuilt/$target/zgz-amnezia" .
+# Explicit Go linker flags (including an empty value) take precedence.
+# Otherwise retain the caller's GOFLAGS rather than overriding its linker
+# settings. Only an uncustomized release build strips debug information.
+out="$root/prebuilt/$target/zgz-amnezia"
+if [ "${ZGZ_GO_LDFLAGS+x}" = x ]; then
+	go build -trimpath "-ldflags=$ZGZ_GO_LDFLAGS" -o "$out" .
+elif [ -n "${GOFLAGS:-}" ]; then
+	go build -trimpath -o "$out" .
+else
+	go build -trimpath -ldflags='-s -w' -o "$out" .
+fi

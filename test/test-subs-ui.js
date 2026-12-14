@@ -17,10 +17,10 @@ const code = piece('function sectionName(', '/* The five filter modes') +
 
 const sections = [ { '.name': 'default', name: 'Top 100', url: 'https://example.com/top100.txt' } ];
 const uci = {
-	get: (conf, sid, opt) => { const s = sections.find(x => x['.name'] == sid); return opt ? s && s[opt] : s; },
+	get: (...args) => { const sid = args[1], opt = args[2]; const s = sections.find(x => x['.name'] == sid); return opt ? s && s[opt] : s; },
 	sections: () => sections,
-	add: (conf, type, sid) => { sections.push({ '.name': sid }); return sid; },
-	set: (conf, sid, opt, val) => { sections.find(x => x['.name'] == sid)[opt] = val; }
+	add: (...args) => { const sid = args[2]; sections.push({ '.name': sid }); return sid; },
+	set: (...args) => { const sid=args[1], opt=args[2], val=args[3]; sections.find(x => x['.name'] == sid)[opt] = val; }
 };
 const { subsInFile, importSubs, subscriptionName } = new Function('uci', code)(uci);
 assert.equal(subscriptionName('https://a.example/sub#XXZZ0', '', 's1'), 'XXZZ0');
@@ -81,7 +81,7 @@ assert.equal(importSubs([ { url: 'https://hash.example/sub#renamed', name: '' } 
 
 // Run the shipped save/change handlers, including a blank optional name.
 const fields = {}, input = { name: '', url: 'https://form.example/sub#From%20Link' };
-const section = { taboption(tab, type, key) {
+const section = { taboption(...args) { const key=args[2];
 	return fields[key] = {
 		formvalue: () => input[key],
 		getUIElement: () => ({ setValue: value => { input[key] = value; } })

@@ -157,6 +157,24 @@ IKE="$(printf '%s\n' 'ikev2://ali%40x:p%3Ass@vpn.example.com?id=gw.example.com#E
 check "$IKE" 'E	ikev2	{"type":"ikev2","server":"vpn.example.com","port":500,"username":"ali@x","password":"p:ss","psk":"","remote_id":"gw.example.com","mtu":1400}
 P	ikev2	{"type":"ikev2","server":"1.2.3.4","port":4500,"username":"","password":"","psk":"k","local_id":"me","ca":"LS0t_-","mtu":1400}' \
 	"an IKEv2 link is read, with a password or a shared key"
+IKE_FILE="$(printf '%s\n' \
+	'ikev2://test:@vpn.example.com?id=vpn.example.com&credential_ref=office#F' \
+	'ikev2://test:bad@vpn.example.com?id=vpn.example.com&credential_ref=office#B' \
+	'ikev2://test:@vpn.example.com?credential_ref=office#M' \
+	'ikev2://test:@vpn.example.com?id=%25any&credential_ref=office#W' \
+	'ikev2://test:@vpn.example.com?id=vpn.example.com&credential_ref=..%2Foffice#T' \
+	'ikev2://test:@vpn.example.com?id=vpn.example.com&psk=bad&credential_ref=office#P' |
+	LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f2,3,6)"
+check "$IKE_FILE" 'F	ikev2	{"type":"ikev2","server":"vpn.example.com","port":500,"username":"test","password":"","psk":"","credential_ref":"office","remote_id":"vpn.example.com","mtu":1400}' \
+	"local IKEv2 reference is parsed without a secret and unsafe references are refused"
+IKE_PSK_FILE="$(printf '%s\n' \
+	'ikev2://vpn.example.com?id=vpn.example.com&local_id=router.example.com&credential_ref=office&credential_kind=psk#F' \
+	'ikev2://vpn.example.com?id=vpn.example.com&credential_ref=office&credential_kind=psk#M' \
+	'ikev2://u:@vpn.example.com?id=vpn.example.com&local_id=router.example.com&credential_ref=office&credential_kind=psk#U' \
+	'ikev2://vpn.example.com?id=vpn.example.com&local_id=router.example.com&psk=bad&credential_ref=office&credential_kind=psk#P' |
+	LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f2,3,6)"
+check "$IKE_PSK_FILE" 'F	ikev2	{"type":"ikev2","server":"vpn.example.com","port":500,"username":"","password":"","psk":"","credential_ref":"office","credential_kind":"psk","remote_id":"vpn.example.com","local_id":"router.example.com","mtu":1400}' \
+	"local IKEv2 PSK reference requires explicit identities and no inline secret"
 
 # A server is a name or an address: one with a quote or a backslash in it
 # would go on unescaped into the core's configuration and the page's list.

@@ -1,0 +1,29 @@
+# Release software bill of materials (SBOM)
+
+The release workflow generates a CycloneDX 1.6 JSON inventory, named **zirgozar.cdx.json**, from the final release files before calculating SHA256SUMS and generating signed build provenance. The existing release publication step includes it alongside the APK and IPK assets. It is not retroactive.
+
+## Inventory scope and evidence
+
+- All expected main APK/IPK packages (one of each format for every architecture in the CI manifest), both architecture-independent compatibility packages, and the separately published ARM soft-float core binary and source archives are recorded with SHA-256 digests of the final artifacts.
+- IPK identity and declared runtime requirements are checked against the shared packaging manifest. APK identity is checked by the existing build verification; the inventory derives APK dependency declarations from the same packaging manifest, cross-checked against the corresponding IPK. This is not a separate APK metadata dependency scan.
+- The shipped Amnezia helper is inspected without executing the target binary: Go build information supplies its toolchain and linked module identities. The actual IPK payload provides hashes for the helper, embedded smol-toml parser, fonts, and Psiphon data. The adapted Client Manager revision and notices are recorded from the package. APK entries reference the corresponding IPK evidence; the build already checks both formats' file paths and shared UI files.
+- OpenWrt packages required at installation are recorded as unresolved requirements, not as bundled libraries with invented versions. Installed optional VPN engines, later downloads, router firmware, toolchain/build-only dependencies and full transitive inventories of supplemental cores are outside this first inventory. Unknown versions are not guessed. The CycloneDX composition is explicitly marked incomplete.
+
+## Validation
+
+The generator rejects missing or unexpected release packages and core archives, identity/dependency mismatches, missing recorded embedded files and unavailable Go metadata. The x86_64 build job exercises the generator and schema validation with actual normalized APK/IPK packages before a release. Unit tests cover the inventory and failure cases. The release job validates the complete release inventory against the upstream CycloneDX 1.6 JSON schemas, pinned to a Git commit with blob hashes checked before use. Schema reference resolution is local.
+
+See [generate-sbom.py](../../build/generate-sbom.py), [schema retrieval](../../build/fetch-sbom-schema.sh), [tests](../../test/test-sbom.py) and [release CI](../../.github/workflows/release.yml).
+
+## Verify a published inventory
+
+Download the inventory, SHA256SUMS and the corresponding signed provenance bundle from the same official release. Use the same trusted-repository procedure described in [release verification](verification.md).
+
+    sha256sum --ignore-missing -c SHA256SUMS
+    gh attestation verify zirgozar.cdx.json --repo dreamboxone/zirgozar --bundle release-provenance.sigstore.json
+
+Ensure the inventory explicitly reports OK in the checksum check. A successful schema validation is not a security audit or proof of a complete dependency graph. Verify installed components and optional runtime downloads separately.
+
+## خلاصه فارسی
+
+فایل zirgozar.cdx.json برای نسخه‌های جدید همراه با بسته‌ها، هش و گواهی منشأ ساخت منتشر می‌شود. این فهرست بسته‌های انتشار و برخی اجزای داخل بسته را با شواهد واقعی ثبت می‌کند. نسخه وابستگی‌هایی که روی روتر نصب می‌شوند حدس زده نمی‌شود؛ فهرست وابستگی‌های گذرا و هسته‌های اختیاری هنوز کامل نیست. اعتبارسنجی قالب یا منشأ فایل جایگزین ممیزی امنیتی نیست.

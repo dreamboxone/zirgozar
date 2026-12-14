@@ -6,7 +6,8 @@ The [Test coverage workflow](../../actions/workflows/coverage.yml) measures sepa
 | --- | --- | --- |
 | Amnezia Go importer | Statement coverage | Go's native race-enabled coverage profile; per-function text and HTML reports |
 | AWK configuration parser | User-defined functions entered at least once | GNU awk profiles of the real parser under the configuration and deterministic fuzz suites; denominator includes all declared parser functions |
-| LuCI JavaScript | V8-observed function records | Exact full-source evaluations through the existing Node test harness, with uncovered observed functions and unmeasured modules listed |
+| LuCI JavaScript | V8-observed function records | Expanded full-source evaluation across existing Node harnesses including server view, with uncovered observed functions and unmeasured modules listed |
+| Python build tools | Statement and branch coverage | coverage.py over the build directory using SBOM, CI scope, warning-policy and package-feed-index tests; other modules remain in the denominator |
 | Shell, ucode, firewall and routing integration | Behavioral checks | Existing release and security workflows; no numerical source coverage is claimed |
 
 The metrics have different denominators and must not be averaged into a single project percentage. Go statement coverage is not branch coverage. Parser function entry does not prove that every branch was exercised. The parser coverage run has no external cores; the ordinary release workflow retains its actual core checks. LuCI tests that evaluate extracted source fragments cannot be attributed reliably by this collector; even for full-source evaluations V8 may omit nested functions that were never compiled or reached. Browser rendering and actual OpenWrt hardware paths remain distinct.
@@ -39,3 +40,17 @@ python3 test/coverage-luci.py "$out/v8" "$out"
 ```
 
 گزارش Go درصد پوشش دستورها را نشان می‌دهد. گزارش AWK تعداد تابع‌های اجراشده و گزارش LuCI تابع‌های مشاهده‌شده در ارزیابی کامل فایل‌ها را مشخص می‌کند. این اعداد قابل جمع یا میانگین‌گیری به عنوان پوشش کل زیرگذر نیستند. آزمون‌های واقعی هسته‌ها و روتر جداگانه بررسی می‌شوند.
+
+## Verified integrated run #1032
+
+[Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49270787783/job/151588341764): Go 84.5% statements; Python build tools 667/1133 statements (58.9%), combined statement/branch report 57%; AWK 129/141 functions entered (91.49%); full-source LuCI attribution 13/28 modules. These are distinct metrics. The latest candidate adds full-source behavioral checks for clients, QR and node loading, plus a real temporary Git history for warning-report regression and private challenge-file replacement tests. The expected increase must be measured by CI. It is not a project-wide 80% statement-coverage claim.
+
+
+## Verified integrated run #1033
+
+[Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49274088227/job/151599667805): Go statement coverage 84.5%, Python build-tool statements 720/1133 (63.5%), combined statement/branch coverage 61%, AWK function entry 129/141 (91.49%), and 16 of 28 LuCI modules with attributable full-source evaluations. The next candidate adds full-source status and navigation evaluation, native-language report tests with simulated compiler outcomes, and fixed-only WireGuard key rotation and cache tests. These new fixtures require a successful CI result; no whole-project coverage percentage is asserted.
+
+
+## Verified integrated run #1035
+
+[Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49280502839/job/151621853168): Go statements 84.5%, Python build-tool statements 767/1133 (67.7%), combined statement/branch coverage 65%, AWK function entry 129/141 (91.49%), and 18 of 28 LuCI modules with attributable full-source evaluations. The next tests-only candidate exercises complete log rendering and ACL validation, historical JavaScript/Python warning reports and CI scope outputs. These additions do not change production code or packaging inputs. Their coverage improvement and the checks-only CI path require validation. These are scoped metrics, not whole-project statement coverage.

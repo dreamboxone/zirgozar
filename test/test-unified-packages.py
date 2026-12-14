@@ -131,6 +131,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     assert hev.stat().st_mode & 0o111
     assert (fresh_root / 'usr/share/zirgozar/hev.LICENSE').read_bytes() == (
         ROOT / 'package/zirgozar/files/hev.LICENSE').read_bytes()
+    for config in ('zirgozar', 'zirgozar_server', 'zirgozar_clients'):
+        assert (fresh_root / 'etc/config' / config).stat().st_mode & 0o777 == 0o600
     for filename in optional_core_files:
         assert not (work / 'apk-fresh' / filename).exists(), filename
     print('PASS: real apk fresh installation needs only the main application package')
@@ -140,6 +142,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
             assert b'Replaces: luci-app-zirgozar' in controls.extractfile('./control').read()
         with tarfile.open(fileobj=io.BytesIO(outer.extractfile('./data.tar.gz').read()), mode='r:gz') as payload:
             assert payload.extractfile('./' + ui).read() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
+            for config in ('zirgozar', 'zirgozar_server', 'zirgozar_clients'):
+                assert payload.getmember('./etc/config/' + config).mode == 0o600
             assert optional_core_files.isdisjoint(name.removeprefix('./') for name in payload.getnames())
             name = './usr/libexec/zirgozar/hev-socks5-tproxy'
             assert payload.getmember(name).mode & 0o111

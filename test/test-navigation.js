@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-let source=fs.readFileSync(path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/navigation.js'),'utf8');
-source=source.replace('mount:mount, navigate:navigate','mount:mount, navigate:navigate, route:route');
+const source=fs.readFileSync(path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/navigation.js'),'utf8');
 const events={},location={value:new URL('http://router/cgi-bin/luci/admin/services/zirgozar/nodes'),
  get href(){return this.value.href},set href(value){this.value=new URL(value,this.value)},
  get origin(){return this.value.origin},get pathname(){return this.value.pathname},get search(){return this.value.search}};
@@ -21,10 +20,11 @@ const L={loaded:true,env:{},url:()=>'/cgi-bin/luci/admin/services/zirgozar',requ
 api=new Function('baseclass','dom','poll','rpc','uci','ui','i18n','window','document','L','E','URL',source)(
  {extend:v=>v},{content(parent,child){contentWrites++;child.parentNode=parent},append(parent,child){parent.appendChild(child)}},poll,{call(){}},
  {unload(){unloads++}},{hideModal(){},addNotification(){throw new Error('unexpected navigation error')}},{tr:x=>x},window,document,L,element,URL);
+const route=new Function('L','window','URL',source.slice(source.indexOf('var pages ='),source.indexOf('var _ =')) + source.slice(source.indexOf('function route(value)'),source.indexOf('\nfunction markTabs('))+'\nreturn route;')(L,window,URL);
 (async()=>{
- assert.equal(api.route('http://other/cgi-bin/luci/admin/services/zirgozar/nodes'),null);
- assert.equal(api.route('/cgi-bin/luci/admin/services/zirgozar/unknown'),null);
- assert.equal(api.route('/cgi-bin/luci/admin/services/zirgozar/node?sid=abc').page,'node');
+ assert.equal(route('http://other/cgi-bin/luci/admin/services/zirgozar/nodes'),null);
+ assert.equal(route('/cgi-bin/luci/admin/services/zirgozar/unknown'),null);
+ assert.equal(route('/cgi-bin/luci/admin/services/zirgozar/node?sid=abc').page,'node');
  await api.mount(instance('nodes'));
  assert.equal(contentWrites,1);
  location.href='#menu';events.popstate({state:null});
@@ -46,7 +46,7 @@ api=new Function('baseclass','dom','poll','rpc','uci','ui','i18n','window','docu
  await api.navigate('/cgi-bin/luci/admin/services/zirgozar/settings');
  assert.equal(imports,1);assert.equal(unloads,3,'settings are refreshed on each accepted navigation');
  const appearancePath='/cgi-bin/luci/admin/services/zirgozar/appearance';
- assert.equal(api.route(appearancePath).page,'appearance');
+ assert.equal(route(appearancePath).page,'appearance');
  await api.navigate(appearancePath);
  assert.equal(imports,2);
  assert.equal(L.env.dispatchpath[3],'appearance');
