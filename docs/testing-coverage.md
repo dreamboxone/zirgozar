@@ -18,7 +18,7 @@ The coverage workflow writes `luci-statements.json` using Istanbul and its locke
 
 The [first Linux run](https://github.com/dreamboxone/zirgozar/actions/runs/49358008862) passed all 41 applicable jobs. Its coverage artifact reports 58.3% Go statement coverage and 898 of 1,146 Python build-tool statements (78.4%).
 
-The [expanded Linux coverage job](https://github.com/dreamboxone/zirgozar/actions/runs/49360774656/job/151907079304) reports 80.4% Go statement coverage, 937 of 1,146 Python build-tool statements (81.8%), and 1,739 of 9,436 LuCI statements (18.42%). The subsequent full-source updater and profile-link tests bring the local Linux LuCI result to 2,111 of 9,436 (22.37%). The LuCI statement denominator includes files with zero observed execution. AWK is still reported using function entry.
+The [expanded Linux coverage job](https://github.com/dreamboxone/zirgozar/actions/runs/49360774656/job/151907079304) reports 80.4% Go statement coverage, 937 of 1,146 Python build-tool statements (81.8%), and 1,739 of 9,436 LuCI statements (18.42%) for the 28 top-level modules. The collector now includes all 33 modules, including the five nested Users views. With the full-source updater, profile-link and Wi-Fi tests, the local Linux suite measures 2,189 of 9,917 LuCI statements (22.07%). The denominator includes files with zero observed execution. AWK is still reported using function entry.
 
 ## Functionality evidence
 

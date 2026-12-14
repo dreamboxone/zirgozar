@@ -11,20 +11,29 @@ const root = path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-st
 const sources = new Map();
 const statements = process.env.ZGZ_LUCI_STATEMENTS;
 const instrumented = new Map();
+const modules = new Map();
 const coverageTools = '../.github/ci-coverage/node_modules';
 const instrumenter = statements
 	? require(coverageTools + '/istanbul-lib-instrument').createInstrumenter({ autoWrap: true, esModules: false })
 	: null;
-for (const dir of ['zirgozar', 'view/zirgozar']) {
-	for (const name of fs.readdirSync(path.join(root, dir))) {
-		if (!name.endsWith('.js')) continue;
-		const file = path.join(root, dir, name);
-		if (!fs.statSync(file).isFile()) continue;
-		const source = fs.readFileSync(file, 'utf8');
-		// If two files have identical content, attribution is ambiguous.
-		sources.set(source, sources.has(source) ? null : file);
+function collectModules(directory) {
+	for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+		const file = path.join(directory, entry.name);
+		if (entry.isDirectory()) collectModules(file);
+		if (entry.isFile() && entry.name.endsWith('.js')) {
+			const source = fs.readFileSync(file, 'utf8');
+			modules.set(file, source);
+			// If two files have identical content, attribution is ambiguous.
+			sources.set(source, sources.has(source) ? null : file);
+		}
 	}
 }
+for (const dir of ['zirgozar', 'view/zirgozar']) collectModules(path.join(root, dir));
+
+function moduleName(file) {
+	return path.relative(root, file).split(path.sep).join('/');
+}
+
 function nameBody(args) {
 	const body = args[args.length - 1];
 	const file = sources.get(body);
@@ -35,8 +44,7 @@ function nameBody(args) {
 	const signature = crypto.createHash('sha256').update(JSON.stringify(args.slice(0, -1))).digest('hex');
 	url.searchParams.set('zgz_coverage', signature);
 	if (instrumenter && !instrumented.has(file)) {
-		const name = path.relative(root, file).split(path.sep).join('/');
-		instrumented.set(file, instrumenter.instrumentSync(body, name));
+		instrumented.set(file, instrumenter.instrumentSync(body, moduleName(file)));
 	}
 	const source = instrumenter ? instrumented.get(file) : body;
 	return [...args.slice(0, -1), source + '\n//# sourceURL=' + url.href + '\n'];
@@ -46,25 +54,22 @@ function reportStatements(directory, output) {
 	const { createCoverageMap } = require(coverageTools + '/istanbul-lib-coverage');
 	const baseline = {};
 	// Count every module in scope, including modules the fixtures never load.
-	for (const dir of ['zirgozar', 'view/zirgozar']) {
-		for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-			if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
-			const name = dir + '/' + entry.name;
-			instrumenter.instrumentSync(fs.readFileSync(path.join(root, name), 'utf8'), name);
-			baseline[name] = instrumenter.lastFileCoverage();
-		}
+	for (const [file, source] of modules) {
+		const name = moduleName(file);
+		instrumenter.instrumentSync(source, name);
+		baseline[name] = instrumenter.lastFileCoverage();
 	}
 	const coverage = createCoverageMap(baseline);
 	for (const file of fs.readdirSync(directory).filter(name => /^statements-\d+\.json$/.test(name))) {
 		coverage.merge(JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8')));
 	}
-	const modules = coverage.files().sort().map(name => ({
+	const report = coverage.files().sort().map(name => ({
 		module: name,
 		...coverage.fileCoverageFor(name).toSummary().statements
 	}));
 	const statementsTotal = coverage.getCoverageSummary().statements;
 	if (!statementsTotal.covered) throw new Error('No LuCI statements were observed');
-	fs.writeFileSync(output, JSON.stringify({ statements: statementsTotal, modules }, null, 2) + '\n');
+	fs.writeFileSync(output, JSON.stringify({ statements: statementsTotal, modules: report }, null, 2) + '\n');
 	const summary = '## LuCI JavaScript statement coverage\n\n' +
 		`Statements: ${statementsTotal.covered}/${statementsTotal.total} (${statementsTotal.pct}%).\n\n` +
 		'Scope: all LuCI view and shared JavaScript modules. Only complete source evaluations contribute execution counts.\n';
