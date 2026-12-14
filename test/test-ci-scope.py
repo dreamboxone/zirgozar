@@ -40,6 +40,10 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(ci.classify(checks + runtime), "integration")
         self.assertEqual(ci.classify(init), "integration")
         self.assertEqual(ci.classify(entry(b"package/zirgozar/files/luci.zirgozar")), "integration")
+        for name in (b"zirgozar-server.init", b"luci.zirgozar_clients"):
+            self.assertEqual(ci.classify(entry(b"package/zirgozar/files/" + name, b"100755", b"100755")), "integration")
+        for name in (b"zirgozarXinit", b"luciXzirgozar", b"zirgozar.init.bak", b"luci.zirgozar_extra"):
+            self.assertEqual(ci.classify(entry(b"package/zirgozar/files/" + name)), "full")
         self.assertEqual(ci.classify(entry(b"test/test-repeatable-packages.sh")), "full")
         self.assertEqual(ci.classify(entry(b"test/test-unified-packages.py")), "full")
         self.assertEqual(ci.classify(entry(b"build/ci-scope.py")), "full")

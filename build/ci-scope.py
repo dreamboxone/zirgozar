@@ -71,7 +71,7 @@ def classify(raw):
               and path.startswith(b"package/luci-app-zirgozar/root/www/luci-static/resources/")
               and path.endswith((b".js", b".css", b".json"))):
             categories.add("ui")
-        elif re.fullmatch(rb"package/zirgozar/files/(?:zgz-[a-zA-Z0-9_.-]+|zirgozar(?:-[a-zA-Z0-9_-]+)?\\.init|luci\\.zirgozar(?:_clients)?)", path):
+        elif re.fullmatch(rb"package/zirgozar/files/(?:zgz-[a-zA-Z0-9_.-]+|zirgozar(?:-[a-zA-Z0-9_-]+)?\.init|luci\.zirgozar(?:_clients)?)", path):
             categories.add("integration")
         else:
             return "full"
