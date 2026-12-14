@@ -61,16 +61,14 @@ ensure_xray() {
 	fi
 }
 
-# stage_zgz <staging-root> <source-root> <amnezia-binary>
+# stage_zgz <staging-root> <source-root> <amnezia-binary> <hev-binary>
 stage_zgz() {
-	work="$1"; root="$2"; amnezia="$3"
+	work="$1"; root="$2"; amnezia="$3"; hev="$4"
 	f="$root/package/zirgozar/files"
 	i="$work/zirgozar"
 
 	install -d "$i/usr/libexec/zirgozar" "$i/etc/config" "$i/etc/init.d" \
 	           "$i/usr/libexec/rpcd" "$i/etc/zirgozar" "$i/etc/zirgozar/geo"
-	hev="$(dirname "$amnezia")/hev-socks5-tproxy"
-	sh "$root/build/fetch-hev.sh" "$ARCH" "$hev" || return 1
 	install -m 0755 "$hev" "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
 	install -m 0755 "$amnezia" "$i/usr/libexec/zirgozar/zgz-amnezia"
 	install -m 0644 "$f/zirgozar.config"   "$i/etc/config/zirgozar"
