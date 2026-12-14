@@ -34,8 +34,8 @@ env:
   SDK_TARGET: 'ipq40xx/generic'      # only the host apk tool is taken from it
 
 jobs:
-  # Classify the complete Git diff. Unknown changes run the full suite.
-  # Reuse a PR only when the exact merged tree and all successful checks match.
+  # Select independent checks, representative packages, or the full matrix.
+  # Unknown changes and uncertain validation evidence retain the full scope.
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -61,6 +61,7 @@ jobs:
           FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          PR_PREVIOUS_SHA: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.event.before || '' }}
           GH_TOKEN: ${{ github.token }}
         run: python3 build/ci-scope.py
       # The Jobs API retains successful step names even if the run's
@@ -95,7 +96,7 @@ jobs:
     uses: ./.github/workflows/coverage.yml
   package-feed:
     needs: scope
-    if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+    if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration') }}
     permissions:
       contents: read
     uses: ./.github/workflows/package-feed.yml
@@ -126,7 +127,7 @@ jobs:
         run: |
           set -eu
           test "$SCOPE_RESULT" = success
-          case "$SCOPE_MODE" in docs|ui|full|reuse) ;; *) exit 1 ;; esac
+          case "$SCOPE_MODE" in docs|checks|ui|integration|full|reuse) ;; *) exit 1 ;; esac
 
       - name: Check documentation diff
         if: ${{ needs.scope.outputs.mode == 'docs' }}
@@ -144,7 +145,7 @@ jobs:
           printf 'Exact merged tree already passed PR run %s.\n' "$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check Persian and English release notes
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && startsWith(github.ref, 'refs/tags/v') }}
         run: |
           version=$(sed -n 's/^VERSION=//p' build/packages.inc.sh)
           revision=$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)
@@ -156,19 +157,19 @@ jobs:
           sh build/release-notes.sh "$expected" >/dev/null
 
       - name: Set up Go for the Amnezia importer
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: stable
           cache: false
 
       - name: Fuzz Amnezia configuration decoding
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && startsWith(github.ref, 'refs/tags/') }}
         working-directory: tools/amnezia
         run: go test -run='^$' -fuzz=FuzzDecodeLink -fuzztime=30s -parallel=2
 
       - name: Test the Amnezia importer
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           cd tools/amnezia && go test -race ./...
           cd ../..
@@ -177,7 +178,7 @@ jobs:
           node test/test-amnezia-ui.js
 
       - name: Resolve the official Xray release
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         id: xray-version
         run: |
           set -eu
@@ -185,21 +186,21 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Test release SBOM inventory
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           python3 test/test-sbom.py
           python3 test/test-verify-sdk.py
 
       - name: Test automatic Xray version selection
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: python3 test/test-build-xray-version.py
 
       - name: Install parser, firewall and DNS test tools
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: sudo -E sh build/ci-install-apt.sh busybox-static nftables dnsmasq-base openvpn cmake pkg-config libjson-c-dev haproxy apache2-utils gawk
 
       - name: Test security hardening
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           python3 test/test-crypto-hardening.py
           python3 test/test-server-wireguard.py
@@ -207,33 +208,33 @@ jobs:
           node test/test-wifi-mac-validation.js
 
       - name: Fuzz subscription parser
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && startsWith(github.ref, 'refs/tags/') }}
         run: python3 test/test-parser-fuzz.py
 
       - name: Check dependency installation outcomes
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: python3 test/test-deps-install.py
 
       - name: Check empty config choices
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: node test/test-ui.js
 
       - name: Check game traffic routing
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-game-routing" sh test/test-game-routing.sh
 
       - name: Check subscription import
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: node test/test-subs-ui.js
 
       - name: Check complete subscription remarks
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           node test/test-node-labels.js
           node test/test-nodes-ui.js
 
       - name: Check XDRIVE client routing
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         env:
           XRAY_VERSION: ${{ steps.xray-version.outputs.version }}
         run: |
@@ -246,7 +247,7 @@ jobs:
           RIG_XDRIVE_LIVE=1 node test/test-xdrive.js
 
       - name: Fetch a core to check against
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         env:
           XRAY_VERSION: ${{ steps.xray-version.outputs.version }}
         run: |
@@ -255,7 +256,7 @@ jobs:
           ./prebuilt/x86_64/xray version
 
       - name: Prepare native DNS translation checks
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           tools="$PWD/.test-tools"
@@ -277,7 +278,7 @@ jobs:
           "$tools/sing-box" version
 
       - name: Compile shipped ucode and inventory AWK diagnostics
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -285,13 +286,13 @@ jobs:
           mkdir -p "$report"
           python3 build/check-native-languages.py "$report"
       - name: Test persistent cryptography policy and legacy consent
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -eu
           RIG_ROOT="$RUNNER_TEMP/zirgozar-crypto-policy" sh test/test-crypto-policy.sh
           RIG_ROOT="$RUNNER_TEMP/zirgozar-legacy-consent" sh test/test-legacy-consent.sh
       - name: Upload native language diagnostics
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') && (!cancelled()) }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zirgozar-native-language-warnings
@@ -300,7 +301,7 @@ jobs:
           retention-days: 30
 
       - name: Test live WireGuard server
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           sudo env RIG_SINGBOX="$PWD/.test-tools/sing-box" RIG_WIREGUARD_LIVE=1 \
             RIG_WIREGUARD_TARGET=192.168.249.1 unshare -n sh -ec '
@@ -312,7 +313,7 @@ jobs:
             python3 test/test-server-wireguard.py'
 
       - name: Fetch the routing data the split needs
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           # Full country lists are needed to validate Iran, Russia and China.
@@ -323,7 +324,7 @@ jobs:
           ls -l geo/
 
       - name: Test package
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -334,13 +335,13 @@ jobs:
             timeout -k 5 90 sh test/test-package.sh
 
       - name: Test package installation
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           sh test/test-package-install.sh
           python3 test/test-rpcd-reload.py
 
       - name: Test sing-box-lx options and schemas
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           for tag in 1.14.4-lx.33 1.14.4-lx.35 1.14.7-lx.50 1.15.0-lx.1-rc.1; do
@@ -356,7 +357,7 @@ jobs:
             RIG_LX_NEW="$PWD/.test-tools/lx-1.15.0-lx.1-rc.1/sing-box" python3 test/test-lx-config.py
 
       - name: Test patterniha extensions
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           mkdir -p .test-tools/patterniha
@@ -368,7 +369,7 @@ jobs:
             RIG_PATTERNIHA_XRAY="$PWD/.test-tools/patterniha/xray" sh test/test-patterniha.sh
 
       - name: Test OpenConnect measurement and DNS package replacement
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           RIG_ROOT="$RUNNER_TEMP/zirgozar-openconnect" sh test/test-openconnect.sh
           RIG_ROOT="$RUNNER_TEMP/zirgozar-native-bootstrap" sh test/test-native-bootstrap.sh
@@ -383,17 +384,17 @@ jobs:
           sh test/test-dns-bootstrap.sh
 
       - name: Test differential package downloads
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           python3 test/test-delta.py
           python3 test/test-unified-update.py
 
       - name: Test IKEv2 bootstrap and service readiness
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: sh test/test-ikev2.sh
 
       - name: Test direct domain and IP rules
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           node test/test-direct-rules-ui.js
           RIG_ROOT="$RUNNER_TEMP/zirgozar-direct-rules" sh test/test-direct-rules.sh
@@ -401,11 +402,11 @@ jobs:
           python3 test/test-transport-live.py "$PWD/.test-tools/patterniha/xray"
 
       - name: Test LED control
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: sh test/test-led.sh
 
       - name: Test sources
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -417,11 +418,11 @@ jobs:
           RIG_ROOT="$RUNNER_TEMP/zirgozar-profile-nodes" timeout -k 5 90 sh test/test-profile-nodes.sh
 
       - name: Test node list reload
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-nodes-reload" timeout -k 5 90 sh test/test-nodes-reload.sh
 
       - name: Test schedule
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -432,7 +433,7 @@ jobs:
             timeout -k 5 90 sh test/test-schedule.sh
 
       - name: Test backup
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -443,7 +444,7 @@ jobs:
             timeout -k 5 90 sh test/test-backup.sh
 
       - name: Test health
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -454,11 +455,11 @@ jobs:
             timeout -k 5 90 sh test/test-health.sh
 
       - name: Test WAN ISP identification
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-wan-isp" timeout -k 5 90 sh test/test-wan-isp.sh
 
       - name: Test dns
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -469,7 +470,7 @@ jobs:
             timeout -k 5 90 sh test/test-dns.sh
 
       - name: Test versions
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -480,7 +481,7 @@ jobs:
             timeout -k 5 90 sh test/test-versions.sh
 
       - name: Test stats
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -491,7 +492,7 @@ jobs:
             timeout -k 5 90 sh test/test-stats.sh
 
       - name: Test rules
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -502,11 +503,11 @@ jobs:
             timeout -k 5 90 sh test/test-rules.sh
 
       - name: Test cancellation while connecting
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-start-cancel" sh test/test-start-cancel.sh
 
       - name: Test independent L2TP access control and country bypass
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           export RIG_XRAY="$PWD/prebuilt/x86_64/xray"
@@ -516,7 +517,7 @@ jobs:
           RIG_ROOT="$RUNNER_TEMP/zirgozar-country-routing" sh test/test-country-routing.sh
 
       - name: Test acl
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -527,7 +528,7 @@ jobs:
             timeout -k 5 90 sh test/test-acl.sh
 
       - name: Test config
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -538,7 +539,7 @@ jobs:
             timeout -k 5 90 sh test/test-config.sh
 
       - name: Test encrypted-dns
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -549,7 +550,7 @@ jobs:
             timeout -k 5 90 sh test/test-encrypted-dns.sh
 
       - name: Test config-modes
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -566,7 +567,7 @@ jobs:
             timeout -k 5 90 sh test/test-balancing.sh
 
       - name: Test aether
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -577,7 +578,7 @@ jobs:
             timeout -k 5 90 sh test/test-aether.sh
 
       - name: Test l2tp
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -588,7 +589,7 @@ jobs:
             timeout -k 5 90 sh test/test-l2tp.sh
 
       - name: Test exit-cache
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -599,7 +600,7 @@ jobs:
             timeout -k 5 90 sh test/test-exit-cache.sh
 
       - name: Test probe
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           set -euo pipefail
           sudo -E env \
@@ -615,7 +616,7 @@ jobs:
       # world is actually publishing today rather than a fixture written
       # months ago - a subscription that changes shape shows up here first.
       - name: Read the live list (informational)
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -647,10 +648,18 @@ jobs:
 
   build:
     name: build (${{ matrix.name }}, ${{ matrix.openwrt_arch }})
-    needs: [scope, test, security, parser-fuzzing]
-    # Tags retain the deterministic fuzz checks in test. Other runs use
-    # the dedicated fuzz workflow once, and must pass it before building.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.test.result == 'success' && needs.security.result == 'success' && (needs.parser-fuzzing.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.parser-fuzzing.result == 'skipped')) && (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui') }}
+    needs: [scope, test, security, parser-fuzzing, coverage, codeql]
+    # Avoid expensive packages while an applicable source, coverage or
+    # analysis check is still running or has failed. Tags retain their
+    # existing deterministic release tests and intentionally skip these
+    # non-tag reusable jobs.
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' &&
+      needs.test.result == 'success' && needs.security.result == 'success' &&
+      (needs.parser-fuzzing.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.parser-fuzzing.result == 'skipped')) &&
+      (needs.coverage.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.coverage.result == 'skipped')) &&
+      (needs.codeql.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.codeql.result == 'skipped')) &&
+      (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration') }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
