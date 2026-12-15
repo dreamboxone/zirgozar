@@ -15,7 +15,8 @@ const window={location,confirm:()=>confirms,addEventListener:(name,fn)=>events[n
  history:{pushState(state,title,value){location.href=value;this.state=state},replaceState(state,title,value){location.href=value;this.state=state},go(delta){this.delta=delta}}};
 let api;
 const rpcCalls=[];
-const rpc={call(message,callback,nobatch){rpcCalls.push([message.params?.[1],message.params?.[2],nobatch]);return 'rpc-result'}};
+let lastCallback;
+const rpc={call(message,callback,nobatch){lastCallback=callback;rpcCalls.push([message.params?.[1],message.params?.[2],nobatch]);return 'rpc-result'}};
 const views={};
 function instance(name){return {load(){
  poll.queue.push({fn:newPoll});
@@ -36,7 +37,9 @@ const route=new Function('L','window','URL',source.slice(source.indexOf('var pag
  await api.mount(initial);
  assert.equal(contentWrites,1);
  assert.deepEqual(rpcCalls,[['uci','get',true],['uci','configs',true],['luci.zirgozar','status',true],['luci','getHostHints',true],['luci.zirgozar','action',false],['uci','set',false]],'only view-loading reads bypass RPC batching');
- rpc.call({method:'call',params:['session','uci','get']},null,false);
+ const callback=()=>{};
+ rpc.call({method:'call',params:['session','uci','get']},callback,false);
+ assert.equal(lastCallback,callback,'RPC wrapper forwards the original callback');
  assert.deepEqual(rpcCalls.at(-1),['uci','get',false],'ordinary polling retains batching');
  location.href='#menu';events.popstate({state:null});
  assert.equal(reloads,0,'mobile menu hash changes do not reload the page');
