@@ -143,11 +143,12 @@ jobs:
           cp .github/ci-lint/package.json .github/ci-lint/package-lock.json "$work/"
           npm --prefix "$work" ci --ignore-scripts --no-audit --no-fund
           cp "$work/package-lock.json" "$report/eslint-package-lock.json"
+          cp .github/ci-lint/requirements.txt "$report/ruff-requirements.txt"
           python3 -m venv "$work/venv"
           # PyPI's published hash for the manylinux x86_64 wheel, not ARM/musl.
           # https://pypi.org/project/ruff/0.15.7/#files
           test "$(uname -m)" = x86_64
-          printf '%s\n' 'ruff==0.15.7 --hash=sha256:dce0896488562f09a27b9c91b1f58a097457143931f3c4d519690dea54e624c5' > "$work/requirements.txt"
+          cp .github/ci-lint/requirements.txt "$work/requirements.txt"
           "$work/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r "$work/requirements.txt"
           python3 test/test-language-warnings.py "$work/node_modules/.bin/eslint" "$work/venv/bin/ruff"
           python3 build/check-language-warnings.py "$WARNING_BASE" "$report" "$work/node_modules/.bin/eslint" "$work/venv/bin/ruff"
@@ -208,14 +209,14 @@ jobs:
           fi
           "$binary" git --redact=100 --no-banner --exit-code 1 \
             --gitleaks-ignore-path .gitleaksignore --log-opts "$opts" .
-      - name: Scan recognized dependencies for critical known vulnerabilities
+      - name: Scan recognized dependencies for high and critical known vulnerabilities
         if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           scanners: vuln
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           ignore-unfixed: false
           exit-code: '1'
           format: table

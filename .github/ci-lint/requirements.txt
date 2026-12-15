@@ -1,0 +1,2 @@
+# CI-only Ruff wheel; Ubuntu x86_64. Update version and wheel hash together.
+ruff==0.15.7 --hash=sha256:dce0896488562f09a27b9c91b1f58a097457143931f3c4d519690dea54e624c5
