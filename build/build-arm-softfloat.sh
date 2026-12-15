@@ -41,9 +41,9 @@ if [ "$name" = sing-box-lx ]; then
 	# Cronet's prebuilt ARM library needs VFP.
 	tags=$(make -s -f Makefile.lx lx-print-tags)
 	tags=$(printf '%s\n' "$tags" | sed 's/with_naive_outbound,//')
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7,softfloat go build -mod=readonly -trimpath \
-		-tags "$tags" -ldflags "-X github.com/sagernet/sing-box/constant.Version=${tag#v} -checklinkname=0 -s -w -buildid=" \
-		-o "$dist/sing-box" ./cmd/sing-box
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7,softfloat \
+		sh "$root/build/go-softfloat-build.sh" "-X github.com/sagernet/sing-box/constant.Version=${tag#v} -checklinkname=0 -buildid=" \
+		-mod=readonly -trimpath -tags "$tags" -o "$dist/sing-box" ./cmd/sing-box
 	cp LICENSE "$dist/"
 	qemu-arm -cpu "$cpu" "$dist/sing-box" version | grep -F "sing-box version ${tag#v}"
 	archive="$output/$base.tar.gz"

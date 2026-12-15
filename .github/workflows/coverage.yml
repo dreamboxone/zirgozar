@@ -55,6 +55,9 @@ jobs:
           ZGZ_GO_LDFLAGS='' sh build/build-amnezia.sh x86_64
           go tool nm prebuilt/x86_64/zgz-amnezia > "$RUNNER_TEMP/zirgozar-coverage/amnezia-explicit-debug.txt"
           grep -q ' T main.main$' "$RUNNER_TEMP/zirgozar-coverage/amnezia-explicit-debug.txt"
+      - name: Check supplemental Go linker flags and debug symbols
+        if: ${{ !inputs.skip_runtime }}
+        run: sh test/test-softfloat-go-flags.sh
       - name: Verify supplemental archive repeatability
         if: ${{ !inputs.skip_runtime }}
         run: sh test/test-repeatable-softfloat-archives.sh
