@@ -262,6 +262,64 @@ def core_specs(root):
     return specs
 
 
+def runtime_components(root, requirements):
+    """Inventory selectable components, not installed or bundled versions."""
+    source = (root / "package/zirgozar/files/zgz-cores").read_text(encoding="utf-8")
+    upstream = {
+        "xray": "XRAY_REPO",
+        "xray-patterniha": "PATTERNIHA_REPO",
+        "sing-box": "SINGBOX_REPO",
+        "sing-box-lx": "LX_REPO",
+        "geoview": "GEOVIEW_REPO",
+        "warp-plus": "WARPPLUS_REPO",
+        "vwarp": "VWARP_REPO",
+        "aether": "AETHER_REPO",
+        "mihomo": "MIHOMO_REPO",
+        "sslocal": "SSRUST_REPO",
+    }
+    package_cores = {"openvpn", "haproxy"}
+    names = assignment(source, "CORE_NAMES").split()
+    if len(names) != len(set(names)) or set(names) != set(upstream) | package_cores:
+        raise ValueError("Review runtime core inventory against CORE_NAMES")
+    result = []
+    for name, variable in sorted(upstream.items()):
+        repository = assignment(source, variable)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+            raise ValueError(f"Invalid runtime core repository: {name}")
+        item = component("runtime:core:" + name, name,
+                         source="https://github.com/" + repository,
+                         properties=[
+                             prop("relationship", "optional runtime engine or utility"),
+                             prop("versionStatus", "selected at runtime; not resolved"),
+                             prop("evidence", "package/zirgozar/files/zgz-cores"),
+                         ])
+        item["scope"] = "optional"
+        result.append(item)
+
+    # Explicit package names selected by zgz-deps or zgz-cores.
+    # Router firmware, transitive packages and user-installed tools may differ.
+    optional_packages = {
+        "xl2tpd", "ppp-mod-pppol2tp", "ucode-mod-socket",
+        "strongswan-default", "strongswan-swanctl", "ppp-mod-pptp",
+        "kmod-mppe", "sstp-client", "libopenssl-legacy",
+        "strongswan-mod-openssl", "strongswan-mod-eap-identity",
+        "strongswan-mod-eap-mschapv2", "strongswan-mod-md4",
+        "strongswan-mod-eap-md5", "kmod-xfrm-interface", "kmod-crypto-gcm",
+        "kmod-crypto-seqiv", "wireguard-tools", "kmod-wireguard", "haproxy",
+        "iptables-mod-tproxy", "iptables-mod-conntrack-extra",
+        "openvpn-openssl", "openvpn-mbedtls", "openvpn-wolfssl", "xz",
+    }
+    for name in sorted(optional_packages - set(requirements)):
+        item = component("runtime:openwrt:" + name, name, "library", properties=[
+            prop("relationship", "optional OpenWrt package"),
+            prop("versionStatus", "resolved by target router; not bundled"),
+            prop("evidence", "package/zirgozar/files/zgz-deps and zgz-cores"),
+        ])
+        item["scope"] = "optional"
+        result.append(item)
+    return result
+
+
 def expected_packages(version, architectures):
     result = []
     for arch in architectures:
@@ -275,7 +333,7 @@ def expected_packages(version, architectures):
 
 
 def build_bom(directory, version, architectures, requirements, license_id,
-              revision, cores=(), smoke=False):
+              revision, cores=(), smoke=False, runtime=()):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected the exact Git source commit")
     packages = expected_packages(version, architectures)
@@ -290,7 +348,7 @@ def build_bom(directory, version, architectures, requirements, license_id,
            for name in expected):
         raise ValueError("Expected regular release files")
 
-    components = []
+    components = list(runtime)
     dependencies = []
     root_ref = "release:zirgozar:" + version
     root = component(root_ref, "Zirgozar", version=version, source=REPO,
@@ -404,7 +462,8 @@ def main():
                                        text=True, timeout=10).strip()
     bom = build_bom(args.directory, version, architectures, requirements, license_id,
                     revision, cores=[] if args.smoke_arch else core_specs(ROOT),
-                    smoke=bool(args.smoke_arch))
+                    smoke=bool(args.smoke_arch),
+                    runtime=runtime_components(ROOT, requirements))
     validate_schema(bom, args.schema_dir)
     output = args.directory / "zirgozar.cdx.json"
     output.write_text(json.dumps(bom, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

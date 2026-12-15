@@ -138,6 +138,36 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archive member"):
             self.build()
 
+    def test_selectable_runtime_inventory(self):
+        runtime = sbom.runtime_components(ROOT, ["xz"])
+        by_ref = {item["bom-ref"]: item for item in runtime}
+        self.assertEqual(len(by_ref), len(runtime))
+        self.assertEqual(sum(ref.startswith("runtime:core:") for ref in by_ref), 10)
+        self.assertEqual(by_ref["runtime:core:aether"]["externalReferences"],
+                         [{"type": "vcs", "url": "https://github.com/CluvexStudio/Aether"}])
+        self.assertIn("runtime:openwrt:openvpn-openssl", by_ref)
+        self.assertIn("runtime:openwrt:haproxy", by_ref)
+        self.assertIn("runtime:openwrt:strongswan-swanctl", by_ref)
+        self.assertNotIn("runtime:openwrt:xz", by_ref)
+        for item in runtime:
+            self.assertEqual(item["scope"], "optional")
+            self.assertNotIn("version", item)
+            self.assertNotIn("hashes", item)
+        bom = sbom.build_bom(self.directory, VERSION, [ARCH], self.requirements,
+                             "AGPL-3.0-or-later", REVISION, smoke=True, runtime=runtime)
+        self.assertTrue(set(by_ref).issubset({item["bom-ref"] for item in bom["components"]}))
+        self.assertEqual(bom["compositions"][0]["aggregate"], "incomplete")
+
+    def test_runtime_core_inventory_detects_new_core(self):
+        root = self.directory / "fixture"
+        source = root / "package/zirgozar/files/zgz-cores"
+        source.parent.mkdir(parents=True)
+        original = (ROOT / "package/zirgozar/files/zgz-cores").read_text(encoding="utf-8")
+        source.write_text(original.replace('CORE_NAMES="', 'CORE_NAMES="new-core ', 1),
+                          encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Review runtime core inventory"):
+            sbom.runtime_components(root, [])
+
     def test_optional_core_archives(self):
         cores = [("core", "v1.0", "https://example.org/core", "core.zip", "core-source.tar.gz")]
         (self.directory / "core.zip").write_bytes(b"core")
