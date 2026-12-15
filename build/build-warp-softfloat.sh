@@ -41,11 +41,12 @@ test "$(git -C "$src" rev-parse HEAD)" = "$commit"
 (
 	cd "$src"
 	GOTOOLCHAIN="$toolchain" go mod vendor
+	cp "$root/build/go-softfloat-build.sh" go-softfloat-build.sh
 	cat > build-arm-softfloat.sh <<'SH'
 #!/bin/sh
 set -eu
-GOTOOLCHAIN="$1" CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 go build -mod=vendor -trimpath \
-	-ldflags "-s -w $5 -X main.version=$2" -o "$3" "./cmd/$4"
+GOTOOLCHAIN="$1" CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 \
+	sh ./go-softfloat-build.sh "$5 -X main.version=$2" -mod=vendor -trimpath -o "$3" "./cmd/$4"
 SH
 	sh build-arm-softfloat.sh "$toolchain" "$tag" "$dist/$name" "$name" "$link_flags"
 	cp "$license" "$dist/"
