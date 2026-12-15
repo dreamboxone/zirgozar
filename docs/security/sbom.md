@@ -21,6 +21,12 @@ The CI-only npm dependencies are pinned in `.github/ci-lint/package-lock.json` a
 
 This monitoring does not yet cover every optional downloaded VPN engine, every vendored binary or router firmware package. The release inventory remains explicitly incomplete, and the Silver dependency-monitoring criterion requires additional evidence for those paths.
 
+## Upstream engine advisory monitoring
+
+The existing security workflow queries the GitHub public repository security-advisory endpoint for each of the ten upstream repositories derived from the runtime SBOM inventory. It runs on existing CI, manual and weekly security runs, follows pagination, records published advisory IDs, severity and affected-version information, and uploads `zirgozar-upstream-advisories.json`. An unsuccessful or malformed lookup fails the monitoring step rather than being reported as zero advisories. Published advisories are reported for manual version and applicability review, not treated automatically as vulnerabilities in Zirgozar. No upstream code or release binaries are executed, no private access token is required beyond the workflow's existing read-only token, and no new workflow is introduced.
+
+The scope is limited to public repository advisories. Global advisory databases, upstream transitive modules, OpenWrt packages, vulnerabilities disclosed only elsewhere and installed version matching still require further evidence. A zero-advisory report does not prove security. Review reported high and critical issues against the actual selected versions and supported soft-float releases; track relevant remediation in the project issue tracker.
+
 ## Verify a published inventory
 
 Download the inventory, SHA256SUMS and the corresponding signed provenance bundle from the same official release. Use the same trusted-repository procedure described in [release verification](verification.md).
