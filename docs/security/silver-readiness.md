@@ -27,13 +27,13 @@ Assessment reference: [official Silver criteria](https://www.bestpractices.dev/e
 | vulnerability_response_process | SECURITY.md; verify documented procedure is current. |
 | coding_standards | CONTRIBUTING and development guide; candidate after adoption. |
 | coding_standards_enforced | ShellCheck, ESLint, Ruff and proposed gofmt gate; AWK style enforcement and retained findings need review. |
-| build_standard_variables | Go builder respects caller GOFLAGS and explicit linker override; C/C++ flags do not apply to CGO-disabled helper. Review supplemental builds. |
+| build_standard_variables | Main Go helper and three supplemental Go builders have caller flag tests. Aether's pinned upstream helper scripts still force linker flags and one overrides GOFLAGS; native cross-compiler flag propagation needs verification. |
 | build_preserve_debug | Proposed symbol regression for caller flags; verify actual packages when debug flags requested. |
 | build_non_recursive | Review actual cross-dependencies and supplemental builders. |
 | build_repeatable | Run #1032 passed the full 30-architecture matrix including same-host signed APK/IPK repeatability, using authenticated public inputs and disposable test keys. Independent cross-host reproduction and immutable supplemental inputs remain open. |
 | installation_common | apk and opkg installation/uninstallation; package migration evidence. |
 | installation_standard_variables | SDK install staging and package-manager roots; verify conventions. |
-| installation_development_quick | Development guide and smoke commands; complete clean environment rehearsal outstanding. |
+| installation_development_quick | One-command Ubuntu smoke setup and a clean-container CI rehearsal added; confirm successful run and elapsed time. Complete integration environment (SDK, cores and privileged networking tests) still needs a clean rehearsal. |
 | external_dependencies | SBOM generation and actual package smoke; published release inventory and optional downloaded core transitive dependencies still need review. |
 | dependency_monitoring | Dependabot, Trivy and existing security scans; audit coverage of runtime/downloaded/vendored components and vulnerability dispositions. |
 | updateable_reused_components | Core updater and build inputs; review vendored component update paths. |
