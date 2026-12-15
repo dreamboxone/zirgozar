@@ -220,3 +220,20 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
           format: table
+      - name: Test upstream advisory monitoring
+        if: ${{ !cancelled() }}
+        run: python3 test/test-upstream-advisories.py
+      - name: Monitor public upstream engine advisories
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build/check-upstream-advisories.py "$RUNNER_TEMP/zirgozar-upstream-advisories.json"
+      - name: Upload upstream advisory inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-upstream-advisories
+          path: ${{ runner.temp }}/zirgozar-upstream-advisories.json
+          if-no-files-found: warn
+          retention-days: 30
