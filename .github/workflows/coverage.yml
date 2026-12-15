@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           (cd .github/ci-coverage && npm ci --ignore-scripts --no-audit --no-fund)
           mkdir -p "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-luci-statements"
-          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js test/test-geoview-ui.js test/test-node-labels.js test/test-toml.js test/test-update-check.js; do
+          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js test/test-geoview-ui.js test/test-node-labels.js test/test-toml.js test/test-update-check.js test/test-navigation.js test/test-i18n.js test/test-presets.js test/test-status-freshness.js test/test-checksites.js; do
             NODE_V8_COVERAGE="$RUNNER_TEMP/zirgozar-v8" node --require ./test/coverage-luci.cjs "$test"
             ZGZ_LUCI_STATEMENTS="$RUNNER_TEMP/zirgozar-luci-statements" node --require ./test/coverage-luci.cjs "$test"
           done
