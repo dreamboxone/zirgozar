@@ -2,22 +2,17 @@
 
 ## Quick setup on Linux
 
-The CI reference host is Ubuntu 24.04. Install Git, Go (a supported release as selected by the workflows), Node.js, Python 3 and the system test tools. On Ubuntu:
+The CI reference host is Ubuntu 24.04. From a Git checkout, install the development smoke-test tools and run the first local build and tests with one command:
 
-    sudo apt update
-    sudo apt install git golang-go nodejs python3 python3-coverage python3-jsonschema gawk busybox-static shellcheck fakeroot openssl
+    sh test/dev-quickstart.sh --install
 
-A distribution Go package may be older than the toolchain selected by CI. Compare `go version` to the actual workflow report before investigating differences. Use the CI build instructions for the pinned OpenWrt SDK, ucode, core binaries and networking tools required by integration tests.
+On an already provisioned Ubuntu development host, run the checks without installing packages:
 
-From a checkout, run:
+    sh test/dev-quickstart.sh --check
 
-    (cd tools/amnezia && go test ./... && go vet ./...)
-    sh test/test-package.sh
-    node test/test-ui.js
-    node test/test-server-ui.js
-    python3 test/test-sbom.py
+The installation mode uses Ubuntu's normal signed apt repositories and prompts for sudo when necessary. It is intended for a Linux development host or disposable WSL distribution, not an OpenWrt router. The smoke checks build the local Go helper in a private temporary directory, run Go tests and vet, package consistency checks, LuCI tests, SBOM tests and archive normalization checks. The Go checks disable automatic toolchain and module downloads. The script does not install Zirgozar on the host. A clean Ubuntu container rehearsal in the existing coverage workflow records the elapsed time and tests the installation instructions when they change or coverage is manually dispatched.
 
-These commands exercise the development checkout without installing a package onto a router. The complete integration environment is defined by the [release workflow](../.github/workflows/release.yml), [coverage workflow](../.github/workflows/coverage.yml) and [security workflow](../.github/workflows/security.yml). Do not run network namespace, firewall or router migration experiments on a production router. Use the existing isolated test harness. A full single-command setup including all core fixtures is not yet demonstrated.
+A distribution Go package may be older than the toolchain selected by CI. Compare the reported version to CI and use a supported toolchain if needed. The smoke environment is not the full integration environment: pinned OpenWrt SDKs, ucode, downloaded engine fixtures, firewall tests, signing and cross-architecture builds are defined by the [release workflow](../.github/workflows/release.yml), [coverage workflow](../.github/workflows/coverage.yml) and [security workflow](../.github/workflows/security.yml). Do not run network namespace, firewall or router migration experiments on a production router. A clean rehearsal of the complete integration setup remains outstanding.
 
 ## Required coding conventions
 
@@ -35,7 +30,7 @@ The Go helper is built with CGO disabled. C/C++ compiler/linker flags do not app
 
     ZGZ_GO_LDFLAGS='' sh build/build-amnezia.sh x86_64
 
-The standard package build defaults to stripped binaries when no caller flags are supplied. The supplemental Aether cross-build preserves caller RUSTFLAGS while appending the required musl configuration; its cross-compiler and target remain fixed for ARM compatibility. The Sing-box-lx, Warp-plus and Vwarp supplemental builds use `build/go-softfloat-build.sh` to retain required version and compatibility linker flags. Other GOFLAGS are respected; the builder rejects an ambiguous GOFLAGS linker setting unless the caller explicitly supplies ZGZ_GO_LDFLAGS. Set `ZGZ_GO_LDFLAGS=''` to retain symbols, or provide extra linker flags in that variable. Ordinary uncustomized release builds remain stripped. The generated Warp source archive includes the same helper. Aether's upstream Go helper build scripts and Rust/C cross-build flags still require separate review; the fixed cross-target is not replaced. The package builders copy the resulting executable rather than strip it again. The OpenWrt package installation uses its SDK staging root, while the standalone builders produce package archives for installation through apk or opkg. No standalone make install interface is claimed.
+The standard package build defaults to stripped binaries when no caller flags are supplied. The supplemental Aether cross-build preserves caller RUSTFLAGS while appending the required musl configuration; its cross-compiler and target remain fixed for ARM compatibility. The Sing-box-lx, Warp-plus and Vwarp supplemental builds use `build/go-softfloat-build.sh` to retain required version and compatibility linker flags. Other GOFLAGS are respected; the builder rejects an ambiguous GOFLAGS linker setting unless the caller explicitly supplies ZGZ_GO_LDFLAGS. Set `ZGZ_GO_LDFLAGS=''` to retain symbols, or provide extra linker flags in that variable. Ordinary uncustomized release builds remain stripped. The generated Warp source archive includes the same helper. Aether 2.5.0 is built from upstream commit `88393a60b4976f334446ce59f125fa7426fa4ec7`. Its Cargo release profile sets `strip = true`; callers can request Rust debugging information with Cargo profile environment overrides (for example `CARGO_PROFILE_RELEASE_DEBUG=2 CARGO_PROFILE_RELEASE_STRIP=none`), but actual cross-build preservation still needs testing. The pinned upstream `pt-build.sh` and `psiphon-build.sh` explicitly pass `-s -w` for their Linux Go binaries, and the latter sets `GOFLAGS=-mod=vendor`. These upstream helper flags are not yet caller-controlled. The OpenWrt cross-compilers and CMake toolchain are deliberately fixed; propagation of C/C++ and linker flags through native dependencies still needs verification. No upstream helper scripts have been modified. The package builders copy the resulting executable rather than strip it again. The OpenWrt package installation uses its SDK staging root, while the standalone builders produce package archives for installation through apk or opkg. No standalone make install interface is claimed.
 
 Run `sh test/test-softfloat-go-flags.sh` to verify the flag policy using a local Go fixture, including release stripping, debug symbols, required version metadata and explicit overrides. This is not a full upstream cross-build test.
 

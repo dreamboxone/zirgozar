@@ -32,6 +32,28 @@ jobs:
       - name: Install coverage test tools
         if: ${{ !inputs.skip_runtime }}
         run: sudo -E sh build/ci-install-apt.sh gawk busybox-static python3-coverage python3-jsonschema zip unzip
+      - name: Rehearse developer setup in a clean Ubuntu container
+        if: ${{ !inputs.skip_runtime }}
+        timeout-minutes: 12
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: |
+          set -eu
+          # Rehearse on changes to the setup path or on explicit manual runs.
+          # The regular tests remain in their existing jobs.
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] &&
+             git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+             git diff --quiet "$BASE_SHA" HEAD -- test/dev-quickstart.sh .github/workflows/coverage.yml docs/development.md; then
+            echo 'Development setup unchanged.'
+            exit 0
+          fi
+          start=$(date +%s)
+          docker run --rm --volume "$PWD:/src:ro" --workdir /src \
+            --env DEBIAN_FRONTEND=noninteractive \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory \
+            --env GIT_CONFIG_VALUE_0=/src \
+            ubuntu:24.04 sh test/dev-quickstart.sh --install
+          printf 'Clean Ubuntu development smoke setup: %s seconds\n' "$(($(date +%s) - start))" >> "$GITHUB_STEP_SUMMARY"
       - name: Measure Go statement coverage
         if: ${{ !inputs.skip_runtime }}
         shell: bash
