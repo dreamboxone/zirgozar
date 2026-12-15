@@ -35,7 +35,7 @@ The Go helper is built with CGO disabled. C/C++ compiler/linker flags do not app
 
     ZGZ_GO_LDFLAGS='' sh build/build-amnezia.sh x86_64
 
-The standard package build defaults to stripped binaries when no caller flags are supplied. The package builders copy the resulting executable rather than strip it again. The OpenWrt package installation uses its SDK staging root, while the standalone builders produce package archives for installation through apk or opkg. No standalone make install interface is claimed.
+The standard package build defaults to stripped binaries when no caller flags are supplied. The supplemental Aether cross-build preserves caller RUSTFLAGS while appending the required musl configuration; its cross-compiler and target remain fixed for ARM compatibility. Supplemental Go linker overrides and upstream helper build flags still require separate review. The package builders copy the resulting executable rather than strip it again. The OpenWrt package installation uses its SDK staging root, while the standalone builders produce package archives for installation through apk or opkg. No standalone make install interface is claimed.
 
 ## Coverage and accessibility
 

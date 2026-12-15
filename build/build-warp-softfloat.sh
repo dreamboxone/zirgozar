@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 set -eu
+umask 022
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=$1
@@ -56,7 +57,7 @@ archive="$output/${name}_linux-arm-softfloat.zip"
 	cd "$dist"
 	test "$(qemu-arm -cpu arm926 "./$name" version 2>&1)" = "$tag"
 	test "$(qemu-arm -cpu cortex-a9,vfp=off,vfp-d32=off,neon=off "./$name" version 2>&1)" = "$tag"
-	zip -q "$archive" "$name" "$license" LICENSE.psiphon
+	sh "$root/build/archive-softfloat.sh" zip "$archive" "$dist" "$name" "$license" LICENSE.psiphon
 )
-tar --exclude=.git -czf "$output/${name}_arm-softfloat-source.tar.gz" -C "$work" "$name"
+sh "$root/build/archive-softfloat.sh" tar "$output/${name}_arm-softfloat-source.tar.gz" "$work" "$name"
 printf 'SHA2-256= %s\n' "$(sha256sum "$archive" | cut -d ' ' -f 1)" > "$archive.dgst"
