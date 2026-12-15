@@ -14,19 +14,33 @@ const document={getElementById:()=>vp,querySelector:()=>null,querySelectorAll:()
 const window={location,confirm:()=>confirms,addEventListener:(name,fn)=>events[name]=fn,
  history:{pushState(state,title,value){location.href=value;this.state=state},replaceState(state,title,value){location.href=value;this.state=state},go(delta){this.delta=delta}}};
 let api;
+const rpcCalls=[];
+let lastCallback;
+const rpc={call(message,callback,nobatch){lastCallback=callback;rpcCalls.push([message.params?.[1],message.params?.[2],nobatch]);return 'rpc-result'}};
 const views={};
-function instance(name){return {load(){poll.queue.push({fn:newPoll});return Promise.resolve(name)},render(){return element()},addFooter(){return element()},handleSave(){return Promise.resolve()}}}
+function instance(name){return {load(){
+ poll.queue.push({fn:newPoll});
+ for(const [object,method] of [['uci','get'],['uci','configs'],['luci.zirgozar','status'],['luci','getHostHints'],['luci.zirgozar','action'],['uci','set']])
+  assert.equal(rpc.call({method:'call',params:['session',object,method]},null,false),'rpc-result');
+ return Promise.resolve(name);
+},render(){return element()},addFooter(){return element()},handleSave(){return Promise.resolve('saved')}}}
 const L={loaded:true,env:{},url:()=>'/cgi-bin/luci/admin/services/zirgozar',require(name){imports++;const v=views[name]||instance(name);api.mount(v);return Promise.resolve(v)}};
 api=new Function('baseclass','dom','poll','rpc','uci','ui','i18n','window','document','L','E','URL',source)(
- {extend:v=>v},{content(parent,child){contentWrites++;child.parentNode=parent},append(parent,child){parent.appendChild(child)}},poll,{call(){}},
+ {extend:v=>v},{content(parent,child){contentWrites++;child.parentNode=parent},append(parent,child){parent.appendChild(child)}},poll,rpc,
  {unload(){unloads++}},{hideModal(){},addNotification(){throw new Error('unexpected navigation error')}},{tr:x=>x},window,document,L,element,URL);
 const route=new Function('L','window','URL',source.slice(source.indexOf('var pages ='),source.indexOf('var _ =')) + source.slice(source.indexOf('function route(value)'),source.indexOf('\nfunction markTabs('))+'\nreturn route;')(L,window,URL);
 (async()=>{
  assert.equal(route('http://other/cgi-bin/luci/admin/services/zirgozar/nodes'),null);
  assert.equal(route('/cgi-bin/luci/admin/services/zirgozar/unknown'),null);
  assert.equal(route('/cgi-bin/luci/admin/services/zirgozar/node?sid=abc').page,'node');
- await api.mount(instance('nodes'));
+ const initial=instance('nodes');
+ await api.mount(initial);
  assert.equal(contentWrites,1);
+ assert.deepEqual(rpcCalls,[['uci','get',true],['uci','configs',true],['luci.zirgozar','status',true],['luci','getHostHints',true],['luci.zirgozar','action',false],['uci','set',false]],'only view-loading reads bypass RPC batching');
+ const callback=()=>{};
+ rpc.call({method:'call',params:['session','uci','get']},callback,false);
+ assert.equal(lastCallback,callback,'RPC wrapper forwards the original callback');
+ assert.deepEqual(rpcCalls.at(-1),['uci','get',false],'ordinary polling retains batching');
  location.href='#menu';events.popstate({state:null});
  assert.equal(reloads,0,'mobile menu hash changes do not reload the page');
  assert.equal(contentWrites,1,'mobile menu hash changes do not remount the view');
@@ -55,5 +69,17 @@ const route=new Function('L','window','URL',source.slice(source.indexOf('var pag
  events.change({isTrusted:true,target:{closest:selector=>selector==='#view .cbi-map'||selector==='.pwp-check-sites'}});
  await api.navigate('/cgi-bin/luci/admin/services/zirgozar/settings');
  assert.equal(L.env.dispatchpath[3],'settings','automatically saved checkboxes do not mark the form as dirty');
- console.log('Navigation: internal routes, view reuse, fresh settings, poll cleanup and unsaved-form protection passed');
+ confirms=true;
+ await api.navigate('/cgi-bin/luci/admin/services/zirgozar/nodes');
+ events.input({isTrusted:true,target:{closest:selector=>selector==='#view .cbi-map'}});
+ let blocked=false;
+ const unload={preventDefault(){blocked=true}};
+ events.beforeunload(unload);
+ assert.equal(blocked,true,'unsaved form changes prevent accidental browser unload');
+ assert.equal(unload.returnValue,'');
+ assert.equal(await initial.handleSave(),'saved','save guard preserves the original result');
+ blocked=false;
+ events.beforeunload({preventDefault(){blocked=true}});
+ assert.equal(blocked,false,'successful save clears the unsaved-form warning');
+ console.log('Navigation: routes, view reuse, RPC batching, poll cleanup and unsaved-form protection passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
