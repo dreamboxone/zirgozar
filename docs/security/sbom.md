@@ -15,6 +15,12 @@ The generator rejects missing or unexpected release packages and core archives, 
 
 See [generate-sbom.py](../../build/generate-sbom.py), [schema retrieval](../../build/fetch-sbom-schema.sh), [tests](../../test/test-sbom.py) and [release CI](../../.github/workflows/release.yml).
 
+## Development dependency monitoring
+
+The CI-only npm dependencies are pinned in `.github/ci-lint/package-lock.json` and `.github/ci-coverage/package-lock.json`. The Ruff wheel version and SHA-256 are declared in `.github/ci-lint/requirements.txt`; installation requires the pinned hash and does not resolve extra dependencies. Dependabot checks these three manifests and GitHub Actions weekly. The security workflow runs Trivy against recognized repository dependencies on CI and on its weekly schedule, failing for HIGH or CRITICAL findings (including those without an upstream fix). Review findings against the actual affected component and deployment before resolving them; do not silently suppress a finding.
+
+This monitoring does not yet cover every optional downloaded VPN engine, every vendored binary or router firmware package. The release inventory remains explicitly incomplete, and the Silver dependency-monitoring criterion requires additional evidence for those paths.
+
 ## Verify a published inventory
 
 Download the inventory, SHA256SUMS and the corresponding signed provenance bundle from the same official release. Use the same trusted-repository procedure described in [release verification](verification.md).
