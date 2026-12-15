@@ -1,4 +1,5 @@
 dist/
+.github/ci-coverage/node_modules/
 .build/
 /package/zirgozar/files/psiphon-server-entries
 prebuilt/*/xray

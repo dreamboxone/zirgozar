@@ -32,6 +32,10 @@ func runDNS(listen, proxy, remote string) error {
 		return err
 	}
 	defer udp.Close()
+	return serveDNS(tcp, udp, proxy, dst)
+}
+
+func serveDNS(tcp net.Listener, udp net.PacketConn, proxy string, dst netip.AddrPort) error {
 	slots := make(chan struct{}, 64)
 	go func() {
 		defer tcp.Close()

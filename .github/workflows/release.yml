@@ -188,6 +188,7 @@ jobs:
       - name: Test release SBOM inventory
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
+          /usr/bin/python3 -c 'import jsonschema' || sudo -E sh build/ci-install-apt.sh python3-jsonschema
           python3 test/test-sbom.py
           python3 test/test-verify-sdk.py
 

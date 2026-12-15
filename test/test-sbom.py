@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import importlib.util
 import io
+import json
 from pathlib import Path
+import sys
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+
+from jsonschema.exceptions import RefResolutionError
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("sbom", ROOT / "build/generate-sbom.py")
@@ -143,6 +147,62 @@ class InventoryTests(unittest.TestCase):
         core = next(c for c in self.build(cores)["components"] if c["bom-ref"] == "core:core")
         self.assertEqual(len(core["components"]), 2)
         self.assertEqual(core["components"][0]["hashes"], sbom.hashes(sbom.digest(b"core")))
+
+    def test_cli_writes_inventory_only_after_local_schema_validation(self):
+        schemas = self.directory / "schemas"
+        schemas.mkdir()
+        schema_path = schemas / "bom-1.6.schema.json"
+        spdx = "https://example.org/spdx.schema.json"
+        (schemas / "spdx.schema.json").write_text(json.dumps({
+            "$id": spdx, "const": "CycloneDX",
+        }), encoding="utf-8")
+        (schemas / "jsf-0.82.schema.json").write_text(json.dumps({
+            "$id": "https://example.org/jsf-0.82.schema.json",
+        }), encoding="utf-8")
+
+        def schema(reference):
+            schema_path.write_text(json.dumps({
+                "$id": sbom.SCHEMA_URL, "required": ["bomFormat"],
+                "properties": {"bomFormat": {"$ref": reference}},
+            }), encoding="utf-8")
+
+        output = self.directory / "zirgozar.cdx.json"
+        args = ["generate-sbom.py", str(self.directory), "--schema-dir",
+                str(schemas), "--smoke-arch", ARCH]
+        manifest = (VERSION, [ARCH], self.requirements, "AGPL-3.0-or-later")
+        with patch.object(sbom, "package_manifest", return_value=manifest), patch.object(sys, "argv", args):
+            schema("https://example.org/unpinned.schema.json")
+            with self.assertRaisesRegex(RefResolutionError, "Unpinned schema reference"):
+                sbom.main()
+            self.assertFalse(output.exists())
+
+            schema(spdx)
+            sbom.main()
+            bom = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(bom["bomFormat"], "CycloneDX")
+            self.assertEqual(bom["specVersion"], "1.6")
+
+    def test_package_manifest_rejects_invalid_release_inputs(self):
+        config = self.directory / "build"
+        config.mkdir()
+        matrix = config / "ci-architectures.json"
+        declarations = config / "packages.inc.sh"
+        release = 'VERSION=5.0.1\nRELEASE=1\nLICENSE=AGPL-3.0-or-later\n'
+        matrix.write_text(json.dumps([ARCH]), encoding="utf-8")
+        declarations.write_text(release + 'ZGZ_DEPS="dnsmasq-full nftables"\n', encoding="utf-8")
+        self.assertEqual(sbom.package_manifest(self.directory),
+                         (VERSION, [ARCH], self.requirements, "AGPL-3.0-or-later"))
+
+        matrix.write_text(json.dumps([ARCH, ARCH]), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid architecture manifest"):
+            sbom.package_manifest(self.directory)
+        matrix.write_text(json.dumps([ARCH]), encoding="utf-8")
+        declarations.write_text(release + 'ZGZ_DEPS="nftables nftables"\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid declared dependency list"):
+            sbom.package_manifest(self.directory)
+        declarations.write_text(release.replace("5.0.1", "invalid"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid package version"):
+            sbom.package_manifest(self.directory)
 
 
 if __name__ == "__main__":

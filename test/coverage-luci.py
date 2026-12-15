@@ -42,7 +42,7 @@ def main(raw, output):
                                   for key, count in sorted(functions.items()) if count == 0]})
     measured = sorted({row["module"] for row in rows})
     all_modules = sorted(str(path.relative_to(RESOURCES))
-                         for pattern in ("zirgozar/*.js", "view/zirgozar/*.js")
+                         for pattern in ("zirgozar/**/*.js", "view/zirgozar/**/*.js")
                          for path in RESOURCES.glob(pattern))
     result = {"metric": "V8-observed function records in full-source LuCI evaluations",
               "modules_measured": measured,

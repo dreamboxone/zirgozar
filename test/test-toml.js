@@ -7,9 +7,11 @@ const base=path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-stati
 const tomlSource=fs.readFileSync(path.join(base,'toml.js'),'utf8');
 const toml=new Function('baseclass',tomlSource)({extend:value=>value});
 const source=fs.readFileSync(path.join(base,'nodelink.js'),'utf8');
-const helpers=source.slice(source.indexOf('function normalizeSingboxProfile('),source.indexOf('function withBrowse('));
 let requested=0;
-const readProfileFile=new Function('L','_',helpers+';return readProfileFile;')({require:async name=>{assert.equal(name,'zirgozar.toml');requested++;return toml;}},text=>text);
+const { readProfileFile } = new Function('baseclass', 'i18n', 'L', source)(
+ { extend: value => value }, { tr: text => text },
+ { require: async name => { assert.equal(name, 'zirgozar.toml'); requested++; return toml; } }
+);
 const fixture=`# A profile represented as TOML
 [dns]
 final = "local-dns"

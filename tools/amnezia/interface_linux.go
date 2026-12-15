@@ -46,6 +46,10 @@ func runDevice(listen, device, resolver string) error {
 		return err
 	}
 	defer l.Close()
+	return serveDeviceListener(l, &dial)
+}
+
+func serveDeviceListener(l net.Listener, dial *net.Dialer) error {
 	slots := make(chan struct{}, 256)
 	for {
 		c, e := l.Accept()
@@ -61,7 +65,7 @@ func runDevice(listen, device, resolver string) error {
 		go func(client net.Conn) {
 			defer func() { <-slots }()
 			defer client.Close()
-			serveDevice(client, &dial)
+			serveDevice(client, dial)
 		}(c)
 	}
 }

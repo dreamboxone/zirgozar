@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import contextlib
 import hashlib
 import importlib.util
+import io
 from pathlib import Path
-import tempfile
 import subprocess
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "verify_sdk", Path(__file__).resolve().parents[1] / "build/verify-sdk.py")
@@ -15,6 +19,44 @@ NAME = "openwrt-sdk-test.Linux-x86_64.tar.zst"
 
 
 class SDKTests(unittest.TestCase):
+    def test_cli_requires_authenticated_manifest_and_matching_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "sha256sums"
+            signature = root / "sha256sums.asc"
+            archive = root / NAME
+            archive.write_bytes(b"fixture")
+            digest = hashlib.sha256(b"fixture").hexdigest()
+            manifest.write_text(f"{digest}  {NAME}\n", encoding="utf-8")
+            argv = ["verify-sdk.py", str(manifest), NAME, str(archive),
+                    "--signature", str(signature)]
+
+            with patch.object(sys, "argv", argv), patch.object(SDK, "verify_signature") as verify:
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    SDK.main()
+                verify.assert_called_once_with(manifest, signature)
+                self.assertEqual(output.getvalue(), f"{digest}  {NAME}\n")
+
+                archive.write_bytes(b"modified")
+                output = io.StringIO()
+                errors = io.StringIO()
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                    with self.assertRaises(SystemExit) as failure:
+                        SDK.main()
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("SHA-256 mismatch", errors.getvalue())
+                self.assertEqual(output.getvalue(), "")
+
+                verify.side_effect = ValueError("untrusted manifest")
+                errors = io.StringIO()
+                with patch.object(SDK, "verify") as check_archive, contextlib.redirect_stderr(errors):
+                    with self.assertRaises(SystemExit) as failure:
+                        SDK.main()
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("untrusted manifest", errors.getvalue())
+                check_archive.assert_not_called()
+
     def test_pinned_key_and_signature(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

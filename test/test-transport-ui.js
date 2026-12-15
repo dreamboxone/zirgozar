@@ -62,4 +62,38 @@ assert.equal(masque.masque_dns, '1.1.1.1');
 assert.equal(masque.rest.tut, '3000');
 assert.deepEqual(JSON.parse(masque.rest.echOutbound), resolver);
 assert.deepEqual(JSON.parse(api.parseLink(api.buildLink(masque, 'MASQUE')).masque_headers), settings.streamSettings.masqueSettings.headers);
-console.log('PattNG transport fields survive link editing and MASQUE record export');
+const share = (protocol, config) => nodeLinks.recordLink(
+ ['n0', 'Fixture نام', protocol, '2001:db8::1', 443, JSON.stringify(config)].join('\t'));
+const endpoint = { users: [{ id: '11111111-2222-3333-4444-555555555555', flow: 'xtls-rprx-vision' }] };
+const reality = new URL(share('vless', {
+ settings: { vnext: [endpoint] },
+ streamSettings: { network: 'xhttp', security: 'reality',
+  realitySettings: { publicKey: 'fixture-key', shortId: 'aa', spiderX: '/start' },
+  xhttpSettings: { path: '/test path', extra: { fixture: true } } }
+}));
+assert.equal(reality.hostname, '[2001:db8::1]');
+assert.equal(reality.username, endpoint.users[0].id);
+assert.equal(reality.searchParams.get('flow'), 'xtls-rprx-vision');
+assert.equal(reality.searchParams.get('pbk'), 'fixture-key');
+assert.equal(reality.searchParams.get('path'), '/test path');
+assert.deepEqual(JSON.parse(reality.searchParams.get('extra')), { fixture: true });
+
+const vmess = share('vmess', { settings: { vnext: [endpoint] },
+ streamSettings: { network: 'kcp', kcpSettings: { seed: 'fixture', mtu: 1350, tti: 50 } } });
+const decoded = JSON.parse(Buffer.from(vmess.slice('vmess://'.length), 'base64').toString('utf8'));
+assert.equal(decoded.ps, 'Fixture نام');
+assert.equal(decoded.path, 'fixture');
+assert.equal(decoded.mtu, 1350);
+assert.equal(decoded.tti, 50);
+
+const hysteria = new URL(share('hysteria2', {
+ password: 'a/b c', ports: '443,8443', hop_interval: '15s',
+ obfs: { type: 'salamander', password: 'fictional' }
+}));
+assert.equal(decodeURIComponent(hysteria.username), 'a/b c');
+assert.equal(hysteria.searchParams.get('mport'), '443,8443');
+assert.equal(hysteria.searchParams.get('hop_interval'), '15s');
+assert.equal(hysteria.searchParams.get('obfs-password'), 'fictional');
+assert.equal(share('unsupported', {}), '');
+
+console.log('PattNG transport fields and IPv6, VLESS, VMess, Hysteria2 and MASQUE record exports passed');

@@ -6,11 +6,19 @@ The [Test coverage workflow](../../actions/workflows/coverage.yml) measures sepa
 | --- | --- | --- |
 | Amnezia Go importer | Statement coverage | Go's native race-enabled coverage profile; per-function text and HTML reports |
 | AWK configuration parser | User-defined functions entered at least once | GNU awk profiles of the real parser under the configuration and deterministic fuzz suites; denominator includes all declared parser functions |
-| LuCI JavaScript | V8-observed function records | Expanded full-source evaluation across existing Node harnesses including server view, with uncovered observed functions and unmeasured modules listed |
+| LuCI JavaScript | Istanbul statement coverage and separate V8-observed function records | Full-source Node harnesses. The statement report includes every LuCI module in scope, with zero coverage for modules the harnesses did not load |
 | Python build tools | Statement and branch coverage | coverage.py over the build directory using SBOM, CI scope, warning-policy and package-feed-index tests; other modules remain in the denominator |
 | Shell, ucode, firewall and routing integration | Behavioral checks | Existing release and security workflows; no numerical source coverage is claimed |
 
 The metrics have different denominators and must not be averaged into a single project percentage. Go statement coverage is not branch coverage. Parser function entry does not prove that every branch was exercised. The parser coverage run has no external cores; the ordinary release workflow retains its actual core checks. LuCI tests that evaluate extracted source fragments cannot be attributed reliably by this collector; even for full-source evaluations V8 may omit nested functions that were never compiled or reached. Browser rendering and actual OpenWrt hardware paths remain distinct.
+
+The coverage workflow writes `luci-statements.json` using Istanbul and its locked dependencies in `.github/ci-coverage`. The V8 and Istanbul runs are separate so instrumentation does not change the V8 source offsets. Source fragments evaluated by some harnesses receive no statement credit.
+
+## Linux evidence for PR #93
+
+The [first Linux run](https://github.com/dreamboxone/zirgozar/actions/runs/49358008862) passed all 41 applicable jobs. Its coverage artifact reports 58.3% Go statement coverage and 898 of 1,146 Python build-tool statements (78.4%).
+
+The [expanded Linux coverage job](https://github.com/dreamboxone/zirgozar/actions/runs/49360774656/job/151907079304) reports 80.4% Go statement coverage, 937 of 1,146 Python build-tool statements (81.8%), and 1,739 of 9,436 LuCI statements (18.42%) for the 28 top-level modules. The collector now includes all 33 modules, including the five nested Users views. With the full-source updater, profile-link and Wi-Fi tests, the local Linux suite measures 2,189 of 9,917 LuCI statements (22.07%). The denominator includes files with zero observed execution. AWK is still reported using function entry.
 
 ## Functionality evidence
 

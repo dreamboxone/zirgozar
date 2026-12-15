@@ -31,7 +31,7 @@ jobs:
           cache: false
       - name: Install coverage test tools
         if: ${{ !inputs.skip_runtime }}
-        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static python3-coverage
+        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static python3-coverage python3-jsonschema
       - name: Measure Go statement coverage
         if: ${{ !inputs.skip_runtime }}
         shell: bash
@@ -80,16 +80,20 @@ jobs:
       - name: Measure AWK parser function coverage
         if: ${{ !inputs.skip_runtime }}
         run: python3 test/coverage-parser.py "$RUNNER_TEMP/zirgozar-coverage"
-      - name: Measure observed LuCI JavaScript functions
+      - name: Measure LuCI JavaScript function and statement coverage
         if: ${{ !inputs.skip_runtime }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/zirgozar-v8"
-          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js; do
+          (cd .github/ci-coverage && npm ci --ignore-scripts --no-audit --no-fund)
+          mkdir -p "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-luci-statements"
+          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js test/test-geoview-ui.js test/test-node-labels.js test/test-toml.js test/test-update-check.js; do
             NODE_V8_COVERAGE="$RUNNER_TEMP/zirgozar-v8" node --require ./test/coverage-luci.cjs "$test"
+            ZGZ_LUCI_STATEMENTS="$RUNNER_TEMP/zirgozar-luci-statements" node --require ./test/coverage-luci.cjs "$test"
           done
           python3 test/coverage-luci.py "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-coverage"
+          ZGZ_LUCI_STATEMENTS="$RUNNER_TEMP/zirgozar-luci-statements" node test/coverage-luci.cjs \
+            "$RUNNER_TEMP/zirgozar-coverage/luci-statements.json"
       - name: Upload coverage reports
         if: ${{ !inputs.skip_runtime && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -1,0 +1,8 @@
+{
+  "name": "zirgozar-luci-coverage",
+  "private": true,
+  "devDependencies": {
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3"
+  }
+}
