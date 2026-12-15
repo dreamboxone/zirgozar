@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 set -eu
+umask 022
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=$1
@@ -46,8 +47,8 @@ if [ "$name" = sing-box-lx ]; then
 	cp LICENSE "$dist/"
 	qemu-arm -cpu "$cpu" "$dist/sing-box" version | grep -F "sing-box version ${tag#v}"
 	archive="$output/$base.tar.gz"
-	tar -czf "$archive" -C "$work" "$base"
-	tar --exclude=.git -czf "$output/${name}_arm-softfloat-source.tar.gz" -C "$work" "$name"
+	sh "$root/build/archive-softfloat.sh" tar "$archive" "$work" "$base"
+	sh "$root/build/archive-softfloat.sh" tar "$output/${name}_arm-softfloat-source.tar.gz" "$work" "$name"
 else
 	target=armv7-unknown-linux-musleabi
 	sdk=openwrt-toolchain-25.12.5-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
@@ -74,7 +75,7 @@ else
 	export AR_armv7_unknown_linux_musleabi="$compiler-ar"
 	sysroot=${compiler%/bin/*}
 	export BINDGEN_EXTRA_CLANG_ARGS_armv7_unknown_linux_musleabi="--target=$target --sysroot=$sysroot -isystem$sysroot/include"
-	export RUSTFLAGS='--cfg libc_unstable_musl_v1_2_3'
+	export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg libc_unstable_musl_v1_2_3"
 	export CMAKE_TOOLCHAIN_FILE_armv7_unknown_linux_musleabi="$work/arm.cmake"
 	cat > "$CMAKE_TOOLCHAIN_FILE_armv7_unknown_linux_musleabi" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)
@@ -97,7 +98,7 @@ EOF
 	qemu-arm -cpu "$cpu" "$dist/pt/lyrebird" -version
 	qemu-arm -cpu "$cpu" "$dist/pt/psiphon-tunnel-core" -version
 	archive="$output/aether-linux-arm-softfloat.tar.gz"
-	tar -czf "$archive" -C "$dist" aether pt LICENSES
+	sh "$root/build/archive-softfloat.sh" tar "$archive" "$dist" aether pt LICENSES
 	git -C "$src" archive --format=tar.gz --prefix="$name/" HEAD > "$output/${name}_arm-softfloat-source.tar.gz"
 fi
 
