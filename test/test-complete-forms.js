@@ -7,7 +7,8 @@ const { read, element, text, find, descendants, settle } = require('./view-fixtu
 function harness(initial, search, lang = 'en') {
     const rows = new Map(Object.entries(initial).map(([id, value]) => [id, { ...value, '.name': id }]));
     const requests = [], sections = [], notifications = [], notices = [], timers = [], polls = [], handlers = {};
-    const responses = {};
+    const responses = {}, navigation = [];
+    let readFile = 'example.ir\n';
     let renderedPage;
     let map, saved = 0, result = {}, confirm = false;
     const uci = {
@@ -22,15 +23,34 @@ function harness(initial, search, lang = 'en') {
         add(pkg, type, id) { assert.equal(pkg, 'zirgozar'); rows.set(id, { '.name': id, '.type': type }); return id; },
         set(pkg, sid, key, value) { assert.equal(pkg, 'zirgozar'); rows.get(sid)[key] = value; },
         unset(pkg, sid, key) { assert.equal(pkg, 'zirgozar'); delete rows.get(sid)[key]; },
-        save: async () => {}
+        save: async () => {},
+        remove(pkg, sid) { assert.equal(pkg, 'zirgozar'); rows.delete(sid); },
+        move(pkg, sid, before, after) {
+            assert.equal(pkg, 'zirgozar'); assert.equal(after, false);
+            const value = rows.get(sid);
+            rows.delete(sid);
+            const entries = [...rows];
+            entries.splice(entries.findIndex(([id]) => id === before), 0, [sid, value]);
+            rows.clear(); entries.forEach(([id, row]) => rows.set(id, row));
+        }
     };
     function E(tag, attrs, contents) {
         const node = Array.isArray(tag) ? element('fragment', {}, tag) : element(tag, attrs, contents);
         node.classList = { add: (...names) => { node.attrs.class = [node.attrs.class || '', ...names].join(' '); } };
         node.replaceChildren = (...children) => { node.children = children; };
         node.focus = () => { node.focused = true; };
+        node.querySelectorAll = selector => {
+            const names = selector.split(',').map(name => name.trim());
+            return descendants(node).filter(child => names.some(name =>
+                name[0] === '.' ? (child.attrs.class || '').split(' ').includes(name.slice(1)) :
+                name === 'input[type="checkbox"]' ? child.tag === 'input' && child.attrs.type === 'checkbox' :
+                name === 'ul > li[data-value]' ? child.tag === 'li' && 'data-value' in child.attrs : child.tag === name));
+        };
+        node.querySelector = selector => node.querySelectorAll(selector)[0] || null;
+        node.checked = node.attrs.checked === '';
+        node.disabled = node.attrs.disabled === '';
         for (const child of node.children) if (child && typeof child === 'object') child.parentNode = node;
-        node.appendChild = function(child) { child.parentNode = this; this.children.push(child); };
+        node.appendChild = function(child) { if (child && typeof child === 'object') child.parentNode = this; this.children.push(child); };
         node.insertBefore = function(child, before) {
             child.parentNode = this;
             const i = this.children.indexOf(before);
@@ -53,7 +73,11 @@ function harness(initial, search, lang = 'en') {
         write(sid, value) { uci.set('zirgozar', sid, this.option, value); }
         remove(sid) { uci.unset('zirgozar', sid, this.option); }
         renderWidget() { return E('div', {}); }
-        getUIElement() { return { setValue: value => { this.current = value; }, triggerValidation() {} }; }
+        getUIElement() { return { getValue: () => this.current, setValue: value => { this.current = value; }, triggerValidation() {} }; }
+        load(sid) { return Promise.resolve(this.cfgvalue(sid)); }
+        cbid(sid) { return 'cbid.zirgozar.' + sid + '.' + this.option; }
+        getValidator(sid) { return value => this.validate(sid, value); }
+        transformChoices() { return Object.fromEntries(this.keylist.map((key,i) => [key,this.vallist[i]])); }
     }
     class Section {
         constructor(owner, name, type) {
@@ -75,7 +99,9 @@ function harness(initial, search, lang = 'en') {
         Map: class {
             constructor(pkg) { assert.equal(pkg, 'zirgozar'); map = this; }
             section(Type, name, type) { assert.equal(typeof Type, 'function'); return new Section(this, name, type); }
-            async render() { return mapEl; }
+            lookupOption(key) { const field = sections.find(s => s.fields.has(key))?.fields.get(key); return field ? [field] : null; }
+            async renderContents() { return mapEl; }
+            async render() { return this.renderContents(); }
             async reset() { return mapEl; }
             async parse() {}
             async save() { saved++; return 'saved'; }
@@ -100,7 +126,7 @@ function harness(initial, search, lang = 'en') {
     const tr = value => /%[sd]/.test(value) ? { format: (...args) => value.replace(/%[sd]/g, () => String(args.shift())) } : value;
     const i18n = { tr, get: () => lang, setLang: value => assert.equal(value, lang) };
     const pui = { mount() {}, page: values => { renderedPage = E('main', {}, values); return renderedPage; }, sortable() {}, checkboxes() {},
-        collapseSection() {}, card: (title, icon, color, body) => E('section', { title, icon, color }, body),
+        navigate: async url => { navigation.push(url); }, collapseSection() {}, card: (title, icon, color, body) => E('section', { title, icon, color }, body),
         btn: (label, style, click) => E('button', { style, click }, label),
         note: (target, message, tone) => notices.push({ target, message, tone }),
         spinWhileBusy: (button, fn) => { button.busy = true; return fn(); },
@@ -116,10 +142,22 @@ function harness(initial, search, lang = 'en') {
     const window = { location: { search }, history: { replaceState: (state, title, url) => {
         assert.equal(state, undefined); assert.equal(title, ''); window.history.url = url;
     } }, setTimeout: fn => timers.push(fn), confirm: () => confirm };
-    const ui = { createHandlerFn: (context, fn) => fn.bind(context), addNotification: (target, message, level) => notifications.push({ target, message, level }) };
+    const ui = {
+        Select: class {
+            constructor(values, choices) {
+                this.node = E('div', {}, Object.keys(choices).map(value => {
+                    const input = E('input', { type:'checkbox', value }); input.checked = values.includes(value); return input;
+                }));
+            }
+            render() { return this.node; }
+            setUpdateEvents() {}
+            setChangeEvents() {}
+        },
+        createHandlerFn: (context, fn) => fn.bind(context), addNotification: (target, message, level) => notifications.push({ target, message, level }) };
     const status = { load: async () => ({ ready: true }) };
     const document = {
         addEventListener: (name, fn) => { handlers[name] = fn; },
+        removeEventListener: (name, fn) => { assert.equal(handlers[name], fn); delete handlers[name]; },
         getElementById: id => renderedPage ? descendants(renderedPage).find(n => n.id === id || n.attrs.id === id) : null,
         querySelectorAll: selector => renderedPage ? descendants(renderedPage).filter(n =>
             selector === '.pwp-addr' ? n.attrs.class === 'pwp-addr' : selector === '.pwp-subinfo' ? n.attrs.class === 'pwp-subinfo' : false) : [],
@@ -128,8 +166,13 @@ function harness(initial, search, lang = 'en') {
     const poll = { add: fn => polls.push(fn) };
     const widgets = { DeviceSelect: form.ListValue };
     const checksites = loadModule('zirgozar/connectionchecks.js', { baseclass: extend });
-    const deps = { view: extend, form, rpc, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, document, poll, widgets, checksites, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
-    return { rows, requests, sections, notifications, window, notices, timers, polls, handlers, responses, deps,
+    const fs = { read: async filename => {
+        assert.equal(filename, '/usr/share/zirgozar/rebind-domains');
+        if (readFile instanceof Error) throw readFile;
+        return readFile;
+    } };
+    const deps = { view: extend, form, rpc, fs, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, document, poll, widgets, checksites, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
+    return { rows, requests, sections, notifications, window, notices, timers, polls, handlers, responses, deps, navigation, setRead: value => { readFile = value; },
         setResult: value => { result = value; }, setConfirm: value => { confirm = value; },
         saved: () => saved, map: () => map,
         view: name => loadModule('view/zirgozar/' + name + '.js', deps),
@@ -336,8 +379,97 @@ async function exerciseLists() {
     console.log('Node list and subscriptions: complete forms, limits, source filtering, approvals, delete and refresh outcomes passed');
 }
 
+
+async function routingAndAppearance() {
+    const initial = {
+        config: {'.type':'zirgozar', geoip_update:'1', geosite_update:'0', geoip_url:'https://example.net/ip.dat',
+            geosite_url:'https://example.net/site.dat', connection_check_sites:'telegram', route_ir:'1'},
+        first: {'.type':'shunt_rules', remarks:'First'},
+        second: {'.type':'shunt_rules', remarks:'Second'},
+        office: {'.type':'shunt_rules', remarks:'Office',group:'Office'}
+    };
+    const h = harness(initial, ''), view = h.view('traffic');
+    const page = await view.render(await view.load());
+    const config = h.section('config'), direct = h.sections.find(s => s.fields.has('direct_ip'));
+    assert.equal(field(config,'geoip_url').keylist.length,8);
+    assert.equal(field(config,'geo_update_time_mode').keylist.length,24);
+    assert.equal(field(config,'geo_update_interval_mode').keylist.length,24);
+    validate(direct,'direct_ip','config',['','192.0.2.1','192.0.2.0/24','192.0.2.0/255.255.255.0','geoip:!ir','ext:fixture.dat:ir'],['192.0.2.999','192.0.2.0/33','192.0.2.0/24/2','bad']);
+    validate(direct,'direct_domain','config',['','example.net','domain:example.net','full:example.net','regexp:.*','keyword:abc','geosite:ir','ext:fixture.dat:ir'],['bad domain','regexp:','bad/host']);
+    field(direct,'direct_ip').write('config',[' 192.0.2.0/24 ']);assert.deepEqual(h.rows.get('config').direct_ip,['192.0.2.0/24']);
+    field(direct,'direct_domain').write('config',[' example.net ']);assert.deepEqual(h.rows.get('config').direct_domain,['example.net']);
+    const event = { preventDefault() {} };
+    const shunt = find(page,n=>n.tag==='ul' && n.attrs.class==='cbi-tabmenu').parentNode;
+    const button = (root,label) => find(root,n=>n.tag==='button' && text(n)===label);
+    const rule = id => find(shunt,n=>n.attrs['data-sid']===id);
+    button(rule('second'),'To Top').attrs.click(event);
+    assert.deepEqual(descendants(shunt).filter(n=>n.attrs['data-sid']).map(n=>n.attrs['data-sid']),['second','first']);
+    await button(rule('first'),'Edit').attrs.click(event);assert.match(h.navigation.at(-1),/sid=first$/);
+    let name = find(shunt,n=>n.tag==='input');
+    await button(shunt,'Add').attrs.click(event);assert.match(find(shunt,n=>n.attrs.class==='zgz-add-err').textContent,/enter a name/);
+    name.value='First';await button(shunt,'Add').attrs.click(event);assert.match(find(shunt,n=>n.attrs.class==='zgz-add-err').textContent,/already exists/);
+    name.value='new_rule';await button(shunt,'Add').attrs.click(event);assert.equal(h.rows.get('new_rule').remarks,'new_rule');
+    find(shunt,n=>n.tag==='a' && text(n).startsWith('Office')).attrs.click(event);
+    assert.deepEqual(descendants(shunt).filter(n=>n.attrs['data-sid']).map(n=>n.attrs['data-sid']),['office']);
+    name=find(shunt,n=>n.tag==='input');name.value='قانون جدید';
+    await button(shunt,'Add').attrs.click(event);
+    const added=[...h.rows.values()].find(r=>r.remarks==='قانون جدید');
+    assert.match(added['.name'],/^sr[0-9a-f]{6}$/);assert.equal(added.group,'Office');
+    await button(rule('office'),'Delete').attrs.click(event);assert.equal(h.rows.has('office'),false);
+
+    const geoWidget=field(config,'_geo_update').render();
+    const mapEl=await h.map().renderContents();mapEl.appendChild(geoWidget);
+    const update=button(geoWidget,'Update');
+    await update.attrs.click({currentTarget:update});assert.deepEqual(h.requests.at(-1),['action','geo_update','geoip;https://example.net/ip.dat;https://example.net/site.dat']);
+    field(config,'geoip_update').current='0';await update.attrs.click({currentTarget:update});
+    assert.match(h.notices.at(-1).message,/Tick GeoIP/);
+    field(config,'geosite_update').current='1';field(config,'geosite_url').current='https://example.org/site.dat';
+    await update.attrs.click({currentTarget:update});assert.match(h.notices.at(-1).message,/Press Save & Apply/);
+    h.setResult({error:'Download failed'});await update.attrs.click({currentTarget:update});assert.equal(h.notices.at(-1).message,'Download failed');
+    h.responses.geo={geoip:{present:true,bytes:1024,updated:1},free:4096,dir:'/tmp/geo',message:'Fixture error'};
+    await h.polls[0]();
+    const geo=find(geoWidget,n=>n.attrs.id==='pwp-geo-status');assert.match(text(geo),/1024 B.*not downloaded.*4096 B.*Fixture error/);
+    h.handlers['uci-applied']();assert.deepEqual(h.requests.at(-1),['action','rebind_apply','']);
+    const fail=harness(initial,'');fail.setRead(new Error('unavailable'));
+    const failed=fail.view('traffic');await failed.render(await failed.load());
+    const rebind=fail.sections.find(s=>s.fields.has('rebind_domain'));
+    assert.match(text(field(rebind,'rebind_domain').renderWidget('config',0,[])),/Could not load settings/);
+
+    const a=harness(initial,''), appearance=a.view('appearance');
+    a.responses.led={supported:true,blink:true,outage_enabled:false};
+    const screen=await appearance.render(await appearance.load());
+    const main=a.section('config'), led=a.sections.find(s=>s.fields.has('led_enabled'));
+    const sites=field(main,'connection_check_sites');
+    await sites.load('config');assert.ok(sites.keylist.includes('telegram'));
+    validate(main,'connection_check_sites','config',[[],['telegram','youtube','instagram','reddit']],[['a','b','c','d','e']]);
+    assert.deepEqual(sites.cfgvalue('config'),['telegram']);
+    const choices=sites.renderWidget('config',0,sites.cfgvalue('config'));
+    const option=key=>find(choices,n=>n.tag==='input'&&n.value===key);
+    option('youtube').checked=true;a.setResult({ok:true});
+    choices.events.change();await a.map().save();
+    assert.deepEqual(a.rows.get('config').connection_check_sites.split(' ').sort(),['telegram','youtube']);
+    const third=sites.keylist.find(id=>id!=='telegram'&&id!=='youtube');
+    assert.ok(third);
+    option(third).checked=true;a.setResult({error:'Not saved'});choices.events.change();await a.map().save();
+    assert.equal(option(third).checked,false);assert.equal(text(a.notifications.at(-1).message),'Not saved');
+    sites.write('config',[]);assert.equal(a.rows.get('config').connection_check_sites,'none');
+    sites.write('config',['telegram']);assert.equal(a.rows.get('config').connection_check_sites,'telegram');
+    sites.remove('config');assert.equal(a.rows.get('config').connection_check_sites,'none');
+    const toggle=field(led,'_led_outage').renderWidget('config');
+    assert.equal(toggle.checked,false);toggle.checked=true;a.setResult({ok:true});toggle.events.change();await settle();
+    assert.equal(toggle.checked,true);assert.equal(a.responses.led.outage_enabled,true);
+    toggle.checked=false;a.setResult({error:'Rejected'});toggle.events.change();await settle();
+    assert.equal(toggle.checked,true);assert.equal(toggle.disabled,false);
+    assert.equal(field(led,'led_rules').default,'none');
+    const layout=find(screen,n=>n.attrs.id==='zgz-menu-layout');layout.value='horizontal';layout.events.change();assert.equal(a.handlers.layout,'horizontal');
+    const unsupported=harness(initial,''), av=unsupported.view('appearance');await av.render(await av.load());
+    const ul=unsupported.sections.find(s=>s.fields.has('led_enabled'));assert.equal(field(ul,'led_enabled').readonly,true);
+    assert.equal(ul.fields.has('led_rules'),false);assert.equal(field(ul,'_led_outage').renderWidget('config').disabled,true);
+    console.log('Routing data and shunt rules, connection sites, LED settings and persistence failures passed');
+}
+
 async function main() {
-    await nodeForms(); await settingsForm(); await listAndSubscriptions();
+    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance();
     console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
