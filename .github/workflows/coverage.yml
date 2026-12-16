@@ -54,19 +54,9 @@ jobs:
             --env GIT_CONFIG_VALUE_0=/src \
             ubuntu:24.04 sh test/dev-quickstart.sh --install
           printf 'Clean Ubuntu development smoke setup: %s seconds\n' "$(($(date +%s) - start))" >> "$GITHUB_STEP_SUMMARY"
-      - name: Measure Go statement coverage
+      - name: Measure scoped source coverage
         if: ${{ !inputs.skip_runtime }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/zirgozar-coverage"
-          cd tools/amnezia
-          go test -race -covermode=atomic -coverprofile="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" ./...
-          go tool cover -func="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" | tee "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt"
-          go tool cover -html="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" -o "$RUNNER_TEMP/zirgozar-coverage/amnezia.html"
-          printf '## Amnezia Go statement coverage\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt" >> "$GITHUB_STEP_SUMMARY"
-          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+        run: bash test/run-coverage.sh "$RUNNER_TEMP/zirgozar-coverage"
       - name: Check caller-controlled Go debug flags
         if: ${{ !inputs.skip_runtime }}
         run: |
@@ -83,37 +73,6 @@ jobs:
       - name: Verify supplemental archive repeatability
         if: ${{ !inputs.skip_runtime }}
         run: sh test/test-repeatable-softfloat-archives.sh
-      - name: Measure scoped Python build-tool coverage
-        if: ${{ !inputs.skip_runtime }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          export COVERAGE_FILE="$RUNNER_TEMP/zirgozar-coverage/python.data"
-          for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py test/test-language-warnings.py test/test-package-feed.py test/test-package-feed-index.py test/test-verify-sdk.py test/test-release-inputs.py test/test-upstream-advisories.py; do
-            /usr/bin/python3 -m coverage run --append --source=build --branch "$test"
-          done
-          /usr/bin/python3 -m coverage report -m | tee "$RUNNER_TEMP/zirgozar-coverage/python.txt"
-          /usr/bin/python3 -m coverage json -o "$RUNNER_TEMP/zirgozar-coverage/python.json"
-          /usr/bin/python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json, os
-          from pathlib import Path
-          totals = json.loads((Path(os.environ["RUNNER_TEMP"]) / "zirgozar-coverage/python.json").read_text())["totals"]
-          statements, branches = totals["num_statements"], totals["num_branches"]
-          print("## Python build-tool coverage")
-          print(f"Statements: {totals['covered_lines']}/{statements} ({100 * totals['covered_lines']/statements:.1f}%)")
-          if branches:
-              print(f"Branches: {totals['covered_branches']}/{branches} ({100 * totals['covered_branches']/branches:.1f}%)")
-          print("Scope: build/ Python modules, not the entire project.")
-          PY
-      - name: Measure AWK parser function coverage
-        if: ${{ !inputs.skip_runtime }}
-        run: python3 test/coverage-parser.py "$RUNNER_TEMP/zirgozar-coverage"
-      - name: Measure LuCI JavaScript function and statement coverage
-        if: ${{ !inputs.skip_runtime }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh test/run-luci-coverage.sh "$RUNNER_TEMP/zirgozar-coverage"
       - name: Upload coverage reports
         if: ${{ !inputs.skip_runtime && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

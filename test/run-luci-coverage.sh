@@ -26,3 +26,16 @@ NODE_V8_COVERAGE="$work/v8" RIG_XDRIVE_LIVE=0 node --require ./test/coverage-luc
 ZGZ_LUCI_STATEMENTS="$work/statements" RIG_XDRIVE_LIVE=0 node --require ./test/coverage-luci.cjs test/test-xdrive.js
 python3 test/coverage-luci.py "$work/v8" "$out"
 ZGZ_LUCI_STATEMENTS="$work/statements" node test/coverage-luci.cjs "$out/luci-statements.json"
+# Compare integer counts, not rounded display percentages.
+python3 - "$out/luci-statements.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+report = json.loads(Path(sys.argv[1]).read_text())
+for metric, target in (("statements", 90), ("branches", 80)):
+    counts = report[metric]
+    if counts["total"] <= 0 or counts["covered"] * 100 < counts["total"] * target:
+        raise SystemExit(f"LuCI {metric} coverage is below {target}%")
+print("LuCI coverage gates passed: 90% statements, 80% branches.")
+PY

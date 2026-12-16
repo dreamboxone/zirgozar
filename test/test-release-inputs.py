@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline regression fixtures for release compression and authenticated inputs."""
 import base64
+import contextlib
 import gzip
 import hashlib
 import importlib.util
@@ -87,6 +88,17 @@ class PackageChunksTests(unittest.TestCase):
             with patch.object(sys, "argv", ["package-chunks.py", str(root), "--index-only"]):
                 CHUNKS.main()
             self.assertEqual(json.loads((root / "example.apk.chunks.json").read_text()), CHUNKS.index(apk))
+            marker = root / "unrelated.txt"
+            marker.write_bytes(b"untouched")
+            snapshots = {path: path.read_bytes() for path in (apk, ipk)}
+            with patch.object(sys, "argv", ["package-chunks.py", str(root)]):
+                CHUNKS.main()
+            for path, before in snapshots.items():
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(json.loads(path.with_name(path.name + ".chunks.json").read_text()),
+                                 CHUNKS.index(path))
+            self.assertEqual(marker.read_bytes(), b"untouched")
+            self.assertFalse(marker.with_name(marker.name + ".chunks.json").exists())
             with patch.object(sys, "argv", ["package-chunks.py", str(root), "--wrong"]):
                 with self.assertRaises(SystemExit):
                     CHUNKS.main()
@@ -137,6 +149,24 @@ class PsiphonTests(unittest.TestCase):
             with patch.object(PSIPHON, "SIGNING_KEY", key):
                 self.assertEqual(PSIPHON.verify_list(packed(), output), 50)
                 self.assertEqual(output.read_text(), data)
+                # Mock only the download. Signature verification and atomic replacement
+                # still use the real implementation and the temporary fixture key.
+                with patch.object(sys, "argv", ["fetch-psiphon-entries.py", str(output)]):
+                    with patch.object(PSIPHON.urllib.request, "urlopen", return_value=io.BytesIO(packed())) as download:
+                        stdout = io.StringIO()
+                        with contextlib.redirect_stdout(stdout):
+                            PSIPHON.main()
+                        download.assert_called_once_with(PSIPHON.LIST_URL, timeout=30)
+                        self.assertEqual(stdout.getvalue(), "Verified 50 Psiphon server entries\n")
+                    with patch.object(PSIPHON, "DOWNLOAD_LIMIT", 4), patch.object(
+                            PSIPHON.urllib.request, "urlopen", return_value=io.BytesIO(b"12345")):
+                        with self.assertRaisesRegex(SystemExit, "exceeds the size limit"):
+                            PSIPHON.main()
+                    self.assertEqual(output.read_text(), data)
+                    with patch.object(PSIPHON.urllib.request, "urlopen", side_effect=OSError("offline")):
+                        with self.assertRaisesRegex(OSError, "offline"):
+                            PSIPHON.main()
+                    self.assertEqual(output.read_text(), data)
                 for invalid in (packed()[:-2], packed() + b"trailing",
                                 packed(signingPublicKeyDigest=base64.b64encode(b"wrong").decode()),
                                 packed(data="one"), packed(signature="!")):
