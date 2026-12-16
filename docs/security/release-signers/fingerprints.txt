@@ -1,0 +1,3 @@
+# Approved full OpenPGP primary fingerprints, one per line.
+# No signer has yet been established through the reviewed owner ceremony.
+# Add public .asc keys here through a separately reviewed master change.

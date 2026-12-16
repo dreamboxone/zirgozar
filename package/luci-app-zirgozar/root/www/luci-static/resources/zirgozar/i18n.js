@@ -2379,6 +2379,7 @@ var LUCI_FA = {
 	'Close': 'بستن',
 	'This section contains no values yet': 'این بخش هنوز تنظیم نشده است.',
 	'Drag to reorder': 'برای جابه‌جایی بکشید',
+	'Use arrow keys to reorder; Enter moves down': 'با کلیدهای جهت بالا و پایین جابه‌جا کنید؛ Enter ردیف را پایین می‌برد',
 	'Expand/Collapse': 'باز/بسته',
 	'-- custom --': '-- دلخواه --',
 	'-- Please choose --': '-- انتخاب کنید --',

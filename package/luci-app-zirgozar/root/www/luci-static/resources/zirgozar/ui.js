@@ -283,6 +283,14 @@ function metric(id, ico, colour, title, value, onclick) {
 		'class': 'mk-metric' + (onclick ? ' mk-click' : ''),
 		'style': '--accent:' + colour,
 		'id': id,
+		'role': onclick ? 'button' : null,
+		'tabindex': onclick ? '0' : null,
+		'keydown': onclick ? function(ev) {
+			if (ev.key === 'Enter' || ev.key === ' ') {
+				ev.preventDefault();
+				ev.currentTarget.click();
+			}
+		} : null,
 		'click': onclick || null
 	}, [
 		E('span', { 'class': 'mk-metric-ico' }, icon(ico)),
@@ -349,6 +357,21 @@ function note(anchor, text, kind) {
 
    Delegated from the page, so tables drawn again after a save keep it. */
 function sortable(root, config) {
+	root.addEventListener('keydown', function(ev) {
+		var h = ev.target.closest && ev.target.closest('.drag-handle');
+		if (!h || ['ArrowUp', 'ArrowDown', 'Enter', ' '].indexOf(ev.key) < 0) return;
+		var row = h.closest('tr.cbi-section-table-row');
+		if (!row || !row.getAttribute('data-sid')) return;
+		ev.preventDefault();
+		var body = row.parentNode;
+		var rows = Array.prototype.filter.call(body.children, function(tr) { return tr.getAttribute('data-sid'); });
+		var below = ev.key !== 'ArrowUp';
+		var target = rows[rows.indexOf(row) + (below ? 1 : -1)];
+		if (!target) return;
+		uci.move(config, row.getAttribute('data-sid'), target.getAttribute('data-sid'), below);
+		body.insertBefore(row, below ? target.nextSibling : target);
+		h.focus();
+	});
 	root.addEventListener('pointerdown', function(ev) {
 		var h = ev.target.closest && ev.target.closest('.drag-handle');
 		if (!h || ev.button > 0) return;
@@ -404,6 +427,9 @@ function sortable(root, config) {
 		var hs = root.querySelectorAll('.drag-handle');
 		for (var i = 0; i < hs.length; i++) {
 			hs[i].setAttribute('draggable', 'false');
+			hs[i].setAttribute('tabindex', '0');
+			hs[i].setAttribute('role', 'button');
+			hs[i].setAttribute('aria-label', _('Drag to reorder') + '. ' + _('Use arrow keys to reorder; Enter moves down'));
 			hs[i].style.touchAction = 'none';
 		}
 	}

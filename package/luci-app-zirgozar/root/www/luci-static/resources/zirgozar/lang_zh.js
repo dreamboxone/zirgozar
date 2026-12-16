@@ -1883,6 +1883,7 @@ return baseclass.extend({ strings: {
 	"Reset": "重置",
 	"This section contains no values yet": "此部分尚无配置",
 	"Drag to reorder": "拖动以调整顺序",
+	"Use arrow keys to reorder; Enter moves down": "使用上下方向键调整顺序；Enter 向下移动",
 	"Expand/Collapse": "展开/收起",
 	"-- custom --": "-- 自定义 --",
 	"-- Please choose --": "-- 请选择 --",

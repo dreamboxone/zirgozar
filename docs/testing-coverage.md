@@ -1,5 +1,12 @@
 # Test coverage and limitations / پوشش آزمون‌ها
 
+Current merged evidence: [PR #111 coverage job](https://github.com/dreamboxone/zirgozar/actions/runs/49760858609/job/153295292186)
+passed Go 606/668 statements (90.72%), Python build-tool statements 1132/1245
+(90.92%) and branches 499/592 (84.29%), and LuCI statements 9162/9917 (92.38%)
+and branches 6081/7540 (80.64%). These supersede the older scoped baselines
+below. Shell/ucode coverage and a project-wide branch/input/functionality map
+remain incomplete; `test_most` is not marked Met from these numbers alone.
+
 The [Test coverage workflow](../../actions/workflows/coverage.yml) measures separate, explicitly scoped metrics on pull requests and pushes to master. Its job summary and `zirgozar-test-coverage` artifact contain the actual results. The release workflow continues to run its existing regression, fuzzing and live integration checks independently.
 
 | Area | Metric | Evidence |

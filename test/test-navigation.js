@@ -10,7 +10,10 @@ let confirms=true,unloads=0,imports=0,contentWrites=0,oldPoll=()=>{},newPoll=()=
 location.reload=()=>reloads++;
 const poll={queue:[{fn:oldPoll}],remove(fn){this.queue=this.queue.filter(e=>e.fn!==fn)}};
 function element(){return {parentNode:null,appendChild(child){child.parentNode=this},querySelector(){return null},remove(){}}}
+let focused=0;
+const content={setAttribute(name,value){assert.equal(name,'tabindex');assert.equal(value,'-1');},focus(){focused++;}};
 const vp=element();vp.appendChild=function(child){child.parentNode=this};
+vp.querySelector=selector=>selector==='.zgz-page-content'?content:null;
 const document={getElementById:()=>vp,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(name,fn)=>events[name]=fn};
 const window={location,confirm:()=>confirms,addEventListener:(name,fn)=>events[name]=fn,
  history:{pushState(state,title,value){location.href=value;this.state=state},replaceState(state,title,value){location.href=value;this.state=state},go(delta){this.delta=delta}}};
@@ -36,6 +39,7 @@ const route=new Function('L','window','URL',source.slice(source.indexOf('var pag
  assert.equal(route('/cgi-bin/luci/admin/services/zirgozar/node?sid=abc').page,'node');
  const initial=instance('nodes');
  await api.mount(initial);
+ assert.equal(focused,0,'initial mount preserves browser focus');
  assert.equal(contentWrites,1);
  assert.deepEqual(rpcCalls,[['uci','get',true],['uci','configs',true],['luci.zirgozar','status',true],['luci','getHostHints',true],['luci.zirgozar','action',false],['uci','set',false]],'only view-loading reads bypass RPC batching');
  const callback=()=>{};
@@ -50,6 +54,7 @@ const route=new Function('L','window','URL',source.slice(source.indexOf('var pag
  events.click({button:0,target:{closest:()=>routerLink},preventDefault(){prevented=true}});
  assert.equal(prevented,false,'router theme links retain native navigation');
  await api.navigate('/cgi-bin/luci/admin/services/zirgozar/settings');
+ assert.equal(focused,1,'client navigation focuses the replaced page content');
  assert.equal(imports,1);assert.equal(unloads,1);assert.equal(L.env.dispatchpath[3],'settings');
  assert.ok(poll.queue.some(e=>e.fn===oldPoll),'global polls survive');
  assert.equal(poll.queue.filter(e=>e.fn===newPoll).length,1,'old page polls are removed');
