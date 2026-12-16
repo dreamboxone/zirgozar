@@ -33,3 +33,14 @@ assert "'PrivateKey = <client-private-key>'" in ui
 assert "'wg_client_private_key'" not in ui
 assert "'password'" not in ui
 print("HTTPS-only core/delta transfer flags and private server staging checks passed")
+
+# Verify installed defaults and all configured test URL fallback sites.
+for name in ("zgz-test", "zgz-openvpn", "zgz-l2tp", "zgz-warp", "zgz-pppvpn",
+             "zgz-aether", "zgz-balancing", "zgz-aether-scan", "zgz-ikev2", "zgz-probe"):
+    source = (files / name).read_text()
+    defaults = re.findall(r"cfg test_url '([^']+)'", source)
+    assert defaults and set(defaults) == {"https://www.gstatic.com/generate_204"}, name
+assert "option test_url 'https://www.gstatic.com/generate_204'" in (files / "zirgozar.config").read_text()
+nodes = (root / "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js").read_text()
+assert "o.default = 'https://www.gstatic.com/generate_204';" in nodes
+print("HTTPS probe defaults match across UCI, LuCI and runtime paths")

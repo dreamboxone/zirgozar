@@ -243,7 +243,7 @@ connect() {
 }
 
 measure() {
-	_url="$(cfg test_url 'http://www.gstatic.com/generate_204')"
+	_url="$(cfg test_url 'https://www.gstatic.com/generate_204')"
 	# Resolve outside the tunnel, then make the measured connection on PPP.
 	_authority="${_url#*://}"; _authority="${_authority%%/*}"
 	_host="${_authority%%:*}"; _port="${_authority##*:}"
@@ -255,7 +255,7 @@ measure() {
 		_t="$(curl -4 -sS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
 			--connect-timeout 8 --max-time 10 -o /dev/null -w '%{time_connect}' "$_url" 2>/dev/null)" || true
 	else
-		_t="$(curl -4 -fsS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
+		_t="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -4 -fsS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
 			--connect-timeout 8 --max-time 10 -o /dev/null -w '%{time_total}' "$_url" 2>/dev/null)" || _t=0
 	fi
 	awk -v t="${_t:-0}" 'BEGIN { print (t > 0 ? (t*1000 < 1 ? 1 : int(t*1000+0.5)) : 0) }'

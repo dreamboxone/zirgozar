@@ -1124,7 +1124,7 @@ return view.extend({
 		o.value('https://www.gstatic.com/generate_204', 'Gstatic');
 		o.value('https://www.google.com/generate_204', 'Google');
 		o.value('https://www.youtube.com/generate_204', 'YouTube');
-		o.default = 'http://www.gstatic.com/generate_204';
+		o.default = 'https://www.gstatic.com/generate_204';
 		o.rmempty = false;
 		o.validate = function(section, value) {
 			if (value && !/^https?:\/\/\S+$/.test(value))

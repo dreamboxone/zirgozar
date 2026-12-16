@@ -29,6 +29,7 @@ case "$OC_MODE" in
  ready) if [ "$n" -le 2 ]; then for f in "$ZGZ_RUN"/tests/oc-test.*/run.log; do echo 'endpoint is not ready yet' >> "$f"; done; exit 1; fi ;;
  certificate) for f in "$ZGZ_RUN"/tests/oc-test.*/run.log; do echo 'client terminated: certificate mismatch' >> "$f"; done; exit 1 ;;
  fallback) [ "$url" = https://www.google.com/generate_204 ] || exit 1 ;;
+ default) [ "$url" = https://www.gstatic.com/generate_204 ] || exit 1 ;;
  custom) exit 1 ;;
 esac
 echo 0.123
@@ -37,21 +38,27 @@ chmod +x "$RIG/bin/ucode" "$RIG/bin/curl" "$RIG/core/sing-box"
 singbox_path() { echo "$RIG/core/sing-box"; }
 singbox_lx_path() { echo "$RIG/core/missing"; }
 export OC_MODE
-for OC_MODE in ready fallback certificate custom unsupported; do
+for OC_MODE in ready fallback certificate custom unsupported default; do
  rm -f "$ZGZ_RUN/curl.count" "$ZGZ_RUN/oc.pid"
- if [ "$OC_MODE" = custom ]; then rig_set test_url https://custom.example/check; else rig_set test_url http://www.gstatic.com/generate_204; fi
+ case "$OC_MODE" in
+  default) sed -i '/^test_url=/d' "$ZGZ_TEST_UCI" ;;
+  custom) rig_set test_url https://custom.example/check ;;
+  *) rig_set test_url http://www.gstatic.com/generate_204 ;;
+ esac
  result=$(endpoint_url_ms '{"type":"openconnect","server":"test.example","port":443}' 2>/dev/null) || true
  case "$OC_MODE" in
   ready) check "$result" 123 'waits for endpoint authentication before reporting latency'; check "$(cat "$ZGZ_RUN/curl.count")" 3 'readiness errors are retried' ;;
   fallback) check "$result" 123 'stock HTTP probe has an HTTPS control' ;;
   certificate) check "$result" 0 'certificate failure is a failed connection, not unsupported' ;;
   custom) check "$result" 0 'explicit test URL remains authoritative'; check "$(cat "$ZGZ_RUN/curl.count")" 1 'custom probe does not silently try another site' ;;
+  default) check "$result" 123 'unset probe uses HTTPS Gstatic'; check "$(cat "$ZGZ_RUN/curl.count")" 1 'HTTPS default succeeds without fallback' ;;
   unsupported) check "$result" -2 'missing OpenConnect core is reported as unsupported' ;;
  esac
  if [ -e "$ZGZ_RUN/oc.pid" ] && kill -0 "$(cat "$ZGZ_RUN/oc.pid")" 2>/dev/null; then bad "$OC_MODE leaves a test process"; else ok "$OC_MODE reaps the test process"; fi
  if [ -d "$DIR/.oc-lock" ] || find "$DIR" -name 'oc-test.*' | grep -q .; then bad "$OC_MODE leaves credentials or a lock"; else ok "$OC_MODE removes temporary credentials and lock"; fi
 done
 OC_MODE=fallback
+rig_set test_url https://www.gstatic.com/generate_204
 rm -f "$ZGZ_RUN/curl.count"
 result=$(endpoint_url_ms '{"type":"hysteria2","server":"test.example","port":443}' hysteria2 2>/dev/null) || true
 check "$result" 123 'Hysteria2 URL testing uses a QUIC-capable helper'

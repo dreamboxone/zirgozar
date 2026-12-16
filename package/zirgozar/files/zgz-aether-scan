@@ -129,7 +129,7 @@ DEADLINE=$(( $(date +%s) + 480 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
 	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then fail_scan 'Aether stopped before a working endpoint was found.'; fi
 	if ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" endpoints > "$DIR/result.new" 2>/dev/null &&
-	   curl -fsS -o /dev/null -x socks5h://127.0.0.1:24923 --connect-timeout 3 --max-time 5 "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null; then
+	   curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null -x socks5h://127.0.0.1:24923 --connect-timeout 3 --max-time 5 "$(cfg test_url 'https://www.gstatic.com/generate_204')" 2>/dev/null; then
 		mv -f "$DIR/result.new" "$DIR/result.json"
 		mkdir -p "$ORIGINAL_ETC/aether/$SID"
 		for _key in "$ZGZ_ETC/aether/$SID"/identity*.toml; do

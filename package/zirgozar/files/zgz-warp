@@ -288,8 +288,8 @@ cmd_info() {
 # otherwise through one of its own, on a port of its own, for as long as the
 # test takes. Prints milliseconds, 0 for no answer.
 curl_ms() {
-	_t="$(curl -s -o /dev/null -x "socks5h://127.0.0.1:$1" --connect-timeout 10 --max-time 12 \
-		-w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)" || _t=""
+	_t="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -s -o /dev/null -x "socks5h://127.0.0.1:$1" --connect-timeout 10 --max-time 12 \
+		-w '%{time_total}' "$(cfg test_url 'https://www.gstatic.com/generate_204')" 2>/dev/null)" || _t=""
 	[ -n "$_t" ] || { echo 0; return 0; }
 	awk -v t="$_t" 'BEGIN { m = int(t * 1000 + 0.5); if (t > 0 && m < 1) m = 1; printf "%d", m }'
 	return 0

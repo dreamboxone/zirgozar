@@ -42,8 +42,8 @@ active_url_ms() {
 	port="$(cfg bridge_port 10808)"
 	test_stage active
 	check_test_cancel
-	elapsed="$(curl -fsS -o /dev/null -x "socks5h://127.0.0.1:$port" --connect-timeout 3 --max-time 5 \
-		-w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)" || return 1
+	elapsed="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null -x "socks5h://127.0.0.1:$port" --connect-timeout 3 --max-time 5 \
+		-w '%{time_total}' "$(cfg test_url 'https://www.gstatic.com/generate_204')" 2>/dev/null)" || return 1
 	[ "$token" = "$(exit_identity)" ] && kill -0 "$pid" 2>/dev/null || return 1
 	cmp -s "$NODE" "$1" || return 1
 	awk -v t="$elapsed" 'BEGIN { m=int(t*1000+0.5); if(m<1)m=1; print m }'
@@ -221,7 +221,7 @@ if [ "$MODE" = test ]; then
 		fi
 		kill -0 "$AP" 2>/dev/null || break
 		awk '$2 ~ /:6158$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp || continue
-		if _time="$(curl -fsS -o /dev/null -x socks5h://127.0.0.1:24920 --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"; then
+		if _time="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null -x socks5h://127.0.0.1:24920 --connect-timeout 3 --max-time 5 -w '%{time_total}' "$(cfg test_url 'https://www.gstatic.com/generate_204')" 2>/dev/null)"; then
 			MS="$(awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); if(m<1)m=1; print m }')"
 			break
 		fi

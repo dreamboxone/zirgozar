@@ -170,8 +170,8 @@ run_member() {
 	while kill -0 "$core_pid" 2>/dev/null && kill -0 "$bridge_pid" 2>/dev/null; do
 		now="$(date +%s)"
 		if [ "$now" -ge "$next_probe" ]; then
-			if curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$port" \
-				--connect-timeout 5 --max-time 10 "$(cfg test_url 'http://www.gstatic.com/generate_204')"; then
+			if curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null --socks5-hostname "127.0.0.1:$port" \
+				--connect-timeout 5 --max-time 10 "$(cfg test_url 'https://www.gstatic.com/generate_204')"; then
 				printf 'connected\n' > "$work/status"
 				probe_failures=0
 				[ "$connected_since" != 0 ] || connected_since="$now"
