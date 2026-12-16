@@ -25,7 +25,7 @@ function setup(responses) {
         return node;
     };
     const api = new Function('baseclass','rpc','ui','i18n','E','window',read('zirgozar/aetherscan.js'))(
-        {extend: v => v}, rpc, {showModal: (title, items) => {modal = items[0];}, hideModal: () => {hidden++;}},
+        {extend: v => v}, rpc, {showModal: (title, items) => {assert.equal(title, 'Aether endpoint scan'); modal = items[0];}, hideModal: () => {hidden++;}},
         {tr: v => v}, E, window);
     const draft = {sid:'fixture',protocol:'masque'};
     return {api, calls, timers, cleared, applied, draft, hidden: () => hidden, modal: () => modal,

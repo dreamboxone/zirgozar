@@ -204,7 +204,7 @@ console.log('Theme synchronization passed: host changes, modal colours, manual o
 function paletteTheme(panel, text, accent, onAccent) {
 	const root = themedElement(); root.parentElement = themedElement();
     const sync = sharedHelpers(['followTheme'], {
-        E: (tag, attrs) => Object.assign(themedElement(), { attrs }),
+        E: (tag, attrs) => { assert.equal(typeof tag, 'string'); return Object.assign(themedElement(), { attrs }); },
         document: { body: themedElement() },
         getComputedStyle: node => Object.assign({ backgroundColor: panel, color: text, borderTopColor: text,
             borderRadius: '12px', padding: '16px', boxShadow: 'none', fontSize: '14px', fontWeight: '500', fontFamily: 'sans-serif' },
@@ -251,10 +251,10 @@ async function cacheCase(installed, stamp, seen, repeats = 1) {
 (async () => {
 	assert.deepEqual(await cacheCase(installedBuild, 'same', 'same'), { fetched: 0, reloaded: 0 });
 	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, '-$1'), 'same', 'same'), { fetched: 0, reloaded: 0 });
-	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, (_, n) => '-r' + (Number(n) + 1)), 'same', 'same'), { fetched: reloadRequests, reloaded: 1 });
+	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, (match, n) => { assert.equal(match, '-r' + n); return '-r' + (Number(n) + 1); }), 'same', 'same'), { fetched: reloadRequests, reloaded: 1 });
 	assert.deepEqual(await cacheCase(installedBuild, 'new', 'old', 2), { fetched: reloadRequests, reloaded: 1 });
 	assert.deepEqual(await cacheCase(installedBuild, 'first', null, 2), { fetched: reloadRequests, reloaded: 1 });
-	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, (_, n) => '-r' + (Number(n) + 1)), 'first', null, 2), { fetched: reloadRequests, reloaded: 1 });
+	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, (match, n) => { assert.equal(match, '-r' + n); return '-r' + (Number(n) + 1); }), 'first', null, 2), { fetched: reloadRequests, reloaded: 1 });
 	assert.deepEqual(await cacheCase('', '', null), { fetched: 0, reloaded: 0 });
 	console.log('UI cache refresh passed: first fingerprint, updates and hotpatches reload once');
 	let now = 0, tick, reads = 0, removed = false;

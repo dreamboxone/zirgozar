@@ -14,7 +14,7 @@ function load(search,uci,requests) {
  const methods={nodes:calls[0],lan:calls[1],nodeorigins:calls[2],subnodes:calls[3],balancingnodes:calls[4]};
  return new Function('view','rpc','i18n','window','uci','pui',source)(
   {extend:v=>v},{declare:({method})=>methods[method]||(()=>Promise.resolve({}))},{tr:v=>v},
-  {location:{search}},uci,{loadInfo:(key,fn)=>fn(),infoRevision:()=>''}).load();
+  {location:{search}},uci,{loadInfo:(key,fn)=>{assert.ok(key);return fn();},infoRevision:()=>''}).load();
 }
 (async()=>{
  let ready;const requests=[];

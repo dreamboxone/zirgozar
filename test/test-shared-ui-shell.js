@@ -64,7 +64,7 @@ async function main(){
   rpc:{declare:({method})=>async(...args)=>{if(method==='state')return {uptime:60};actions.push(args);return reply;}},
   E,L:{env:{dispatchpath:['admin','services','zirgozar','node']},url:(...xs)=>'/'+xs.join('/'),resource:p=>'/resources/'+p},
   HTMLElement,document,window,localStorage:storage,location:{reload(){reloads++;}},
-  ui:{addNotification:(target,message)=>notices.push(message.textContent)},
+  ui:{addNotification:(target,message)=>{assert.equal(target,null);return notices.push(message.textContent);}},
   MutationObserver:class{constructor(fn){this.fn=fn;observers.push(this);}observe(root,opts){assert.equal(root,body);assert.equal(opts.subtree,true);}disconnect(){this.disconnected=true;}}
  };
  const api=capture(read('zirgozar/ui.js'),['languagePicker','sidebar','hero','footer','optionHelp','page','setMenuLayout'],deps);

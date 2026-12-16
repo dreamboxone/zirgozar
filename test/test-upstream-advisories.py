@@ -85,7 +85,7 @@ class AdvisoryTests(unittest.TestCase):
                         [{"bom-ref": "runtime:core:x", "name": "x",
                           "externalReferences": [{"url": "https://github.com/x"}]}]):
             with patch.object(monitor.runpy, "run_path",
-                              return_value={"runtime_components": lambda *args: records}):
+                              return_value={"runtime_components": lambda *args, records=records: records}):
                 with self.assertRaises(ValueError):
                     monitor.repositories(ROOT)
         invalid = {"ghsa_id": "GHSA-abcd-efgh-2345", "state": "draft"}

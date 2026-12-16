@@ -14,8 +14,8 @@ function E(tag, attrs, children) {
 }
 const {addViaLinks:open}=capture(source,['addViaLinks'],{
  view:{extend:v=>v},E,i18n:{tr:x=>x.includes('%d')?{format:(...args)=>x.replace(/%d/g,()=>String(args.shift()))}:x},nodelink:{},
- ui:{showModal:(title, body) => {modal=body;}, hideModal(){hidden++;}, createHandlerFn:(_, fn) => fn},
- pui:{note:(_,text,kind) => notices.push({text,kind}), listOf:v=>Array.isArray(v)?v:[],needsText:(cores,packages)=>cores.concat(packages).join(' '),installNotice:(message,cores,packages)=>({tag:'notice',attrs:{message,cores,packages}})},
+ ui:{showModal:(title, body) => {assert.equal(title,'Import share links');modal=body;}, hideModal(){hidden++;}, createHandlerFn:(context, fn) => {assert.equal(context,null);return fn;}},
+ pui:{note:(target,text,kind) => {assert.equal(target.tag,'button');return notices.push({text,kind});}, listOf:v=>Array.isArray(v)?v:[],needsText:(cores,packages)=>cores.concat(packages).join(' '),installNotice:(message,cores,packages)=>({tag:'notice',attrs:{message,cores,packages}})},
  rpc:{declare:({method})=>async (name,arg)=>{assert.equal(method,'action');calls.push({name,arg});return reply;}},
  location:{reload(){reloads++;}},window:{setTimeout(fn){timers.push(fn);}}
 });
