@@ -36,7 +36,8 @@ function harness(initial, search, lang = 'en') {
     };
     function E(tag, attrs, contents) {
         const node = Array.isArray(tag) ? element('fragment', {}, tag) : element(tag, attrs, contents);
-        node.classList = { add: (...names) => { node.attrs.class = [node.attrs.class || '', ...names].join(' '); } };
+        node.classList = { add: (...names) => { node.attrs.class = [node.attrs.class || '', ...names].join(' '); }, toggle: (name,on) => { const classes=new Set((node.attrs.class||'').split(' '));if(on)classes.add(name);else classes.delete(name);node.attrs.class=[...classes].join(' '); } };
+        node.closest = selector => { assert.equal(selector,'[hidden]'); for(let n=node;n;n=n.parentNode)if(n.hidden)return n;return null; };
         node.replaceChildren = (...children) => { node.children = children; };
         node.focus = () => { node.focused = true; };
         node.select = () => { node.selected = true; };
@@ -44,6 +45,9 @@ function harness(initial, search, lang = 'en') {
         node.querySelectorAll = selector => {
             const names = selector.split(',').map(name => name.trim());
             return descendants(node).filter(child => names.some(name =>
+                name === '.cbi-section-table-row[data-sid]' ? (child.attrs.class||'').includes('cbi-section-table-row') && 'data-sid' in child.attrs :
+                name === '[role=tab]' ? child.attrs.role==='tab' :
+                name === 'span:last-child' ? child.tag==='span' :
                 name[0] === '.' ? (child.attrs.class || '').split(' ').includes(name.slice(1)) :
                 name === 'input[type="checkbox"]' ? child.tag === 'input' && child.attrs.type === 'checkbox' :
                 name === 'ul > li[data-value]' ? child.tag === 'li' && 'data-value' in child.attrs : child.tag === name));
@@ -99,7 +103,7 @@ function harness(initial, search, lang = 'en') {
     }
     const form = {
         Map: class {
-            constructor(pkg) { assert.equal(pkg, 'zirgozar'); map = this; }
+            constructor(pkg) { assert.equal(pkg, 'zirgozar'); map = this; this.config=pkg;this.data=uci; }
             section(Type, name, type) { assert.equal(typeof Type, 'function'); return new Section(this, name, type); }
             lookupOption(key) { const field = sections.find(s => s.fields.has(key))?.fields.get(key); return field ? [field] : null; }
             async renderContents() { return mapEl; }
@@ -131,7 +135,7 @@ function harness(initial, search, lang = 'en') {
     const i18n = { tr, get: () => lang, setLang: value => assert.equal(value, lang) };
     const pui = { mount() {}, page: values => { renderedPage = E('main', {}, values); return renderedPage; }, sortable() {}, checkboxes() {},
         navigate: async url => { navigation.push(url); }, collapseSection() {}, card: (title, icon, color, body) => E('section', { title, icon, color }, body),
-        btn: (label, style, click) => E('button', { style, click }, label),
+        btn: (label, style, click) => E('button', { style, click }, label==='Select all'?E('span',{},label):label),
         note: (target, message, tone) => notices.push({ target, message, tone }),
         spinWhileBusy: (button, fn) => { button.busy = true; return fn(); },
         bytes: value => value + ' B', ms: value => value + ' ms',
@@ -168,7 +172,7 @@ function harness(initial, search, lang = 'en') {
         removeEventListener: (name, fn) => { assert.equal(handlers[name], fn); delete handlers[name]; },
         getElementById: id => renderedPage ? descendants(renderedPage).find(n => n.id === id || n.attrs.id === id) : null,
         querySelectorAll: selector => renderedPage ? descendants(renderedPage).filter(n =>
-            selector === '.pwp-addr' ? n.attrs.class === 'pwp-addr' : selector === '.pwp-subinfo' ? n.attrs.class === 'pwp-subinfo' : false) : [],
+            selector === '.pwp-addr' ? n.attrs.class === 'pwp-addr' : selector === '.pwp-subinfo' ? n.attrs.class === 'pwp-subinfo' : selector === '.pwp-sel' ? n.attrs.class==='pwp-sel' : selector === '.pwp-sel:checked' ? n.attrs.class==='pwp-sel' && n.checked : false) : [],
         querySelector: () => null
     };
     const poll = { add: fn => polls.push(fn) };
@@ -183,7 +187,7 @@ function harness(initial, search, lang = 'en') {
     const deps = { qr, location:window.location, navigator:{}, view: extend, form, rpc, fs, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, document, poll, widgets, checksites, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
     return { rows, requests, sections, notifications, window, notices, timers, polls, handlers, responses, deps, navigation, setRead: value => { readFile = value; },
         setResult: value => { result = value; }, setConfirm: value => { confirm = value; },
-        saved: () => saved, map: () => map, modal:()=>modal, reloads:()=>reloads,
+        saved: () => saved, map: () => map, mapEl, modal:()=>modal, reloads:()=>reloads,
         view: name => loadModule('view/zirgozar/' + name + '.js', deps),
         section: name => { const section = sections.find(s => s.name === name); assert.ok(section, name); return section; } };
 }
@@ -597,8 +601,74 @@ async function nodeEditorActions(){
     console.log('Node editor: share import, clipboard, QR, record validation, file modes, choices and save errors passed');
 }
 
+
+async function manualGroupActions(){
+    const initial={config:{'.type':'zirgozar',auto_detection_time:'icmp'},one:{'.type':'node',name:'One',group:'Office',link:'trojan://fixture@one.example:443'},
+        two:{'.type':'node',name:'Two',link:'[Interface]\n[Peer]\nEndpoint = two.example:51820'},
+        three:{'.type':'node',name:'Three',group:'Office',enabled:'0',link:'client\nremote three.example\nport 1195'},
+        four:{'.type':'node',name:'Four',link:'[Interface]\nJc = 4'},
+        five:{'.type':'node',name:'Five',link:'vpn://fixture'},
+        six:{'.type':'node',name:'Six',link:'vmess://'+btoa('{"add":"six.example","port":443}')},
+        seven:{'.type':'node',name:'Seven',link:'ss://'+btoa('aes-128-gcm:fixture@seven.example:443')},
+        eight:{'.type':'node',name:'Eight',link:'invalid'},
+        nine:{'.type':'node',name:'Nine',profile_format:'toml'},
+        ten:{'.type':'node',name:'Ten',xray_full_profile:'1'},
+        eleven:{'.type':'node',name:'Eleven',record:'tag\tname\ttrojan\tvpn.example\t443\t{}'}};
+    const h=harness(initial,''),E=h.deps.E;
+    const rows=['one','two','three'].map(id=>E('tr',{'class':'cbi-section-table-row','data-sid':id},E('input',{class:'pwp-sel',type:'checkbox','data-sid':id})));
+    const table=E('table',{class:'cbi-section-table'},rows),grid=E('div',{id:'cbi-zirgozar-node'},table);
+    h.mapEl.appendChild(grid);h.mapEl.querySelector=selector=>selector==='#cbi-zirgozar-node'?grid:null;
+    const view=h.view('nodes'),page=await view.render(await view.load()),s=h.section('node');
+    const btn=(root,label)=>find(root,n=>n.tag==='button'&&text(n)===label);
+    const click=(root,label)=>{const b=btn(root,label);return b.attrs.click({currentTarget:b});};
+    await click(page,'Add');assert.match(h.navigation.at(-1),/\?new=1$/);
+    await click(page,'Add file');assert.match(h.navigation.at(-1),/\?new=file$/);
+    await click(page,'Office');assert.deepEqual(rows.map(r=>r.hidden),[false,true,false]);
+    const select=btn(page,'Select all');await select.attrs.click({currentTarget:select});assert.deepEqual(rows.map(r=>r.children[0].checked),[true,false,true]);
+    assert.equal(select.children[0].textContent,'DeSelect all');
+    await select.attrs.click({currentTarget:select});assert.deepEqual(rows.map(r=>r.children[0].checked),[false,false,false]);
+    assert.equal(select.children[0].textContent,'Select all');
+    await click(page,'Reassign Group');assert.equal(h.notices.at(-1).message,'No node is selected.');
+    await click(page,'Delete select nodes');assert.equal(h.notices.at(-1).tone,'warn');
+    rows[0].children[0].checked=true;rows[1].children[0].checked=true;
+    await click(page,'Reassign Group');
+    const input=find(h.modal(),n=>n.tag==='input');input.value='bad;group';
+    await click(h.modal(),'Save');assert.equal(h.notices.at(-1).tone,'error');
+    input.value='دفتر';await click(h.modal(),'Save');assert.deepEqual(h.requests.at(-1),['action','group_nodes','دفتر;one']);
+    assert.equal(h.reloads(),1);
+    const count=h.requests.length;await click(page,'Delete select nodes');assert.equal(h.requests.length,count);
+    h.setConfirm(true);h.responses.inuse={active:true,section:'one'};
+    await click(page,'Delete select nodes');assert.match(h.notices.at(-1).message,/tunnel is using/);
+    await click(page,'All configs');await click(page,'Delete select nodes');assert.deepEqual(h.requests.at(-1),['action','delete_nodes','two']);
+    await click(page,'Office');h.setResult({error:'Probe failed'});await click(page,'Test group');assert.match(h.notices.at(-1).message,/Probe failed/);
+    h.setResult({});const before=h.requests.length;await click(page,'Test group');
+    assert.deepEqual(h.requests.slice(before),[['action','node_test','url:one'],['action','node_test','url:three']]);
+    await click(page,'Clear all nodes');assert.deepEqual(h.requests.at(-1),['action','clear_nodes','']);
+    assert.equal(field(s,'_type').textvalue('one'),'trojan');
+    const original=String.prototype.format;
+    String.prototype.format=function(v){return String(this).replace(/%h/g,()=>String(v).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]));};
+    try {
+        for(const [id,type,address] of [['two','wireguard','two.example:51820'],['three','openvpn','three.example:1195'],['four','amneziawg',''],['five','amneziawg',''],['six','vmess','six.example:443'],['seven','shadowsocks','seven.example:443'],['eight','-',''],['nine','TOML',''],['ten','Complete Xray profile',''],['eleven','trojan','']]){
+            assert.equal(field(s,'_type').textvalue(id),type,id);
+            const rendered=field(s,'name').textvalue(id);
+            if(address)assert.ok(text(rendered).includes(address),id);
+            else assert.equal(rendered,initial[id].name);
+        }
+    } finally {if(original===undefined)delete String.prototype.format;else String.prototype.format=original;}
+    await s.renderMoreOptionsModal('one',{});assert.match(h.navigation.at(-1),/\?sid=one$/);
+    assert.match(s.handleAdd({preventDefault(){}}),/^n[0-9a-f]{6}$/);
+    const addressField=h.section('config').fields.get('show_node_info');
+    addressField.onchange({},'config','1');addressField.onchange({},'config','0');
+    // The automatic check excludes disabled configs. Find the zero-delay callback,
+    // not the reload scheduled after a bulk action.
+    const start=h.requests.length;h.timers[0]();await settle();
+    const checks=h.requests.slice(start).filter(r=>r[1]==='node_test');
+    assert.ok(checks.some(r=>r[2]==='ping:one'));assert.ok(!checks.some(r=>r[2]==='ping:three'));
+    console.log('Manual groups: filtering, bulk selection, protected deletion, group validation and protocol labels passed');
+}
+
 async function main() {
-    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite(); await nodeEditorActions();
+    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite(); await nodeEditorActions(); await manualGroupActions();
     console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
