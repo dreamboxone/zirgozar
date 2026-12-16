@@ -1,5 +1,8 @@
 # OpenSSF Silver readiness: criterion-by-criterion evidence
 
+For the current post-PR #111 assessment, see the [stage-two live audit](stage2-readiness.md).
+The candidate descriptions below are retained as historical engineering context.
+
 Assessment reference: [official Silver criteria](https://www.bestpractices.dev/en/criteria/1). This table is an engineering checklist for the integrated PR, not the official form or a new score. The source definitions distinguish MUST, SHOULD and SUGGESTED. Passing-level and Gold-level entries must not be mistaken for additional Silver criteria. A candidate means evidence exists or is proposed, not that the assessor has marked it Met. Review the current default branch and published artifacts before updating the assessment.
 
 | Silver criterion | Evidence and remaining work |

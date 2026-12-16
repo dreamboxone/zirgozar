@@ -89,7 +89,15 @@ async function main(){
  assert.equal(api.versionText('5.9.23'),'Version 5.9.23, revision 1');assert.equal(api.versionText(''),'');
  assert.match(api.logoImg('logo.png',60).attrs.src,/\/resources\/zirgozar\/logo\.png\?v=/);
  assert.equal(api.projectLogo('',[]).attrs.rel,'noopener noreferrer');assert.match(api.iconPaint().innerHTML,/zgz-icon-cobalt/);
- assert.equal(api.metric('speed','download','#fff','Speed','1',()=>{}).attrs.class,'mk-metric mk-click');
+ let activated=0,keyPrevented=0;
+ const tile=api.metric('speed','download','#fff','Speed','1',()=>{activated++;});
+ tile.click=()=>tile.attrs.click();
+ assert.equal(tile.attrs.class,'mk-metric mk-click');
+ assert.equal(tile.attrs.role,'button');assert.equal(tile.attrs.tabindex,'0');
+ for(const key of ['Enter',' ','Escape'])tile.attrs.keydown({key,currentTarget:tile,preventDefault(){keyPrevented++;}});
+ assert.equal(activated,2);assert.equal(keyPrevented,2);
+ const passive=api.metric('plain','download','#fff','Speed','1');
+ assert.equal(passive.attrs.role,null);assert.equal(passive.attrs.tabindex,null);assert.equal(passive.attrs.keydown,null);
  assert.equal(api.card('Title','download',null,E('p')).attrs.style,'--accent:#3b82f6');
 
  const output=E('div'), other=E('div');
@@ -127,6 +135,17 @@ async function main(){
  assert.ok(second.classList.contains('drag-over-below'));handle.events.pointerup();
  assert.deepEqual(moves,[['zirgozar','first','second',true]]);assert.deepEqual(table.children.map(n=>n.attrs['data-sid']),['second','first']);assert.equal(first.style.opacity,'');
  root.events.pointerdown(down);handle.events.pointermove({clientY:100});handle.events.pointercancel();assert.equal(moves.length,1);
+ handle.focus=()=>{handle.focused=true;};
+ assert.equal(handle.attrs.role,'button');assert.equal(handle.attrs.tabindex,'0');
+ assert.match(handle.attrs['aria-label'],/arrow keys/);
+ const keyboard=key=>root.events.keydown({target:handle,key,preventDefault(){}});
+ keyboard('ArrowUp');assert.deepEqual(table.children.map(n=>n.attrs['data-sid']),['first','second']);assert.equal(handle.focused,true);
+ keyboard('ArrowUp');assert.equal(moves.length,2,'first row cannot move above the boundary');
+ keyboard('ArrowDown');assert.deepEqual(moves.at(-1),['zirgozar','first','second',true]);
+ keyboard('ArrowDown');assert.equal(moves.length,3,'last row cannot move below the boundary');
+ keyboard('ArrowUp');keyboard('Enter');assert.equal(moves.length,5,'Enter activates the handle');
+ keyboard('ArrowUp');keyboard(' ');assert.equal(moves.length,7,'Space activates the handle');
+ keyboard('Escape');assert.equal(moves.length,7,'unrelated keys do not reorder');
  console.log('Shared UI actions: button locks, clipboard fallback, notices, install polling, job recovery and pointer reordering passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

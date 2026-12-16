@@ -18,6 +18,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test contribution and release policy enforcement
+        run: python3 test/test-contribution-policy.py
       - name: Check tracked source notices
         run: python3 test/source-notices.py --check "$RUNNER_TEMP/zirgozar-source-notices.json"
       - name: Upload source notice inventory

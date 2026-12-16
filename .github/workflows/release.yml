@@ -8,7 +8,7 @@
 # Run CI once per pull request update, master push or explicit dispatch.
 # To publish packages, push the tag matching VERSION and RELEASE in build/packages.inc.sh:
 #
-#     git tag v1.0.0-r1 && git push origin v1.0.0-r1
+# See docs/security/signed-tags.md for offline signing and verification.
 
 name: Build and release packages
 
@@ -52,6 +52,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Load trusted release signing policy
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          path: .release-policy
+          persist-credentials: false
+      - name: Verify release tag before builds
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          git fetch --no-tags origin master:refs/remotes/origin/master
+          python3 .release-policy/.github/scripts/verify-release-tag.py "$RELEASE_TAG" "$GITHUB_SHA" .release-policy/docs/security/release-signers
       - name: Test CI scope selection
         run: python3 test/test-ci-scope.py
       - name: Select CI scope

@@ -1883,6 +1883,7 @@ return baseclass.extend({ strings: {
 	"Reset": "Сбросить",
 	"This section contains no values yet": "В этом разделе пока нет значений",
 	"Drag to reorder": "Перетащите для изменения порядка",
+	"Use arrow keys to reorder; Enter moves down": "Используйте стрелки вверх и вниз для изменения порядка; Enter перемещает вниз",
 	"Expand/Collapse": "Развернуть/свернуть",
 	"-- custom --": "-- своё значение --",
 	"-- Please choose --": "-- выберите --",
