@@ -18,7 +18,10 @@ async function main(){
         const classes=new Set((attrs.class||'').split(' '));
         n.classList={contains:x=>classes.has(x),add:x=>classes.add(x)};
         n.closest=s=>s==='[hidden]'&&n.hidden?n:null;
-        n.querySelector=s=>descendants(n).find(c=>s==='span:last-child'?c.tag==='span':c.classList.contains(s.slice(1)))||null;
+        n.querySelectorAll=s=>descendants(n).filter(c=>s==='li[data-value]'?c.tag==='li'&&c.attrs['data-value']!==undefined:
+            s==='input, .zgz-del'?c.tag==='input'||c.classList.contains('zgz-del'):
+            s==='span:last-child'?c.tag==='span':s[0]==='.'?c.classList.contains(s.slice(1)):c.tag===s);
+        n.querySelector=s=>n.querySelectorAll(s)[0]||null;
         n.click=()=>{n.clicked=true;};n.submit=()=>{n.submitted=true;};
         return n;
     }
@@ -157,6 +160,38 @@ async function main(){
     assert.equal(uploads.at(-1)[0],'/cgi-bin/luci/cgi-upload');
     assert.deepEqual(uploads.at(-1)[1].body.entries,[['sessionid','fixture-session'],['filename','/tmp/zirgozar-restore'],['filedata',file]]);
     uploadOK=false;await assert.rejects(settings.backupUpload(file),/could not be sent/);
+
+    const history={custom:'192.0.2.1'},writes=[],observers=[];
+    const saved=captureView('settings',['savedDns','fillNodeChoices'],{
+        uci:{get:(pkg,sid,key)=>{assert.equal(pkg,'zirgozar');assert.equal(sid,'config');return history[key];},
+            set:(pkg,sid,key,value)=>{assert.equal(pkg,'zirgozar');assert.equal(sid,'config');history[key]=value;},
+            unset:(pkg,sid,key)=>{assert.equal(pkg,'zirgozar');assert.equal(sid,'config');delete history[key];}},
+        MutationObserver:class{constructor(fn){observers.push(fn);}observe(target,options){assert.equal(options.subtree,true);assert.ok(target);}}
+    });
+    let renderAsync=false;
+    const menu=E('ul',{},[E('li',{'data-value':'1.1.1.1'}),E('li',{'data-value':'192.0.2.1'}),E('li',{'data-value':'new',class:'create-item'})]);
+    const opt={keylist:['1.1.1.1'],value(v){this.keylist.push(v);},write(sid,v){writes.push([sid,v]);},renderWidget(){return renderAsync?Promise.resolve(menu):menu;}};
+    saved.savedDns(opt,'custom',['8.8.8.8']);
+    assert.deepEqual(opt.keylist,['1.1.1.1','192.0.2.1']);
+    opt.write('config','192.0.2.2');opt.write('config','192.0.2.2');opt.write('config','8.8.8.8');
+    assert.deepEqual(history.custom,['192.0.2.1','192.0.2.2']);assert.equal(writes.length,3);
+    assert.equal(opt.renderWidget('config'),menu);
+    assert.equal(menu.children[0].children.length,0);
+    const remove=menu.children[1].querySelector('.zgz-del');assert.ok(remove);
+    observers[0]();assert.equal(menu.children[1].querySelectorAll('.zgz-del').length,1);
+    remove.attrs.click(ev(remove));assert.deepEqual(history.custom,['192.0.2.2']);
+    const last=E('li',{'data-value':'192.0.2.2'});menu.appendChild(last);
+    renderAsync=true;assert.equal(await opt.renderWidget('config'),menu);
+    last.querySelector('.zgz-del').attrs.click(ev(last));assert.equal(history.custom,undefined);
+    let choices;
+    saved.fillNodeChoices({addChoices:(keys,labels)=>{choices={keys,labels};}},['a','b'],['A','B']);
+    assert.deepEqual(choices,{keys:['a','b'],labels:{a:'A',b:'B'}});
+    const select=E('select',{},[E('option',{value:'a'},'A')]);select.tagName='SELECT';select.options=select.children;select.value='a';
+    saved.fillNodeChoices({node:select},['a','b'],['A','B']);
+    assert.equal(select.children.length,2);assert.equal(select.value,'a');
+    saved.fillNodeChoices({node:null},['a'],['A']);
+    console.log('Saved DNS: history persistence, duplicate suppression, removal and live dropdown choices passed');
+
     console.log('Node maintenance and backup: probe cancellation, protected deletion, compatibility approvals and confirmed restore passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
