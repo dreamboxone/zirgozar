@@ -69,8 +69,19 @@ function reportStatements(directory, output) {
 		coverage.merge(JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8')));
 	}
 	const report = coverage.files().sort().map(name => {
-		const summary = coverage.fileCoverageFor(name).toSummary();
-		return { module: name, ...summary.statements, branches: summary.branches, functions: summary.functions };
+		const file = coverage.fileCoverageFor(name);
+		const summary = file.toSummary();
+		const data = file.toJSON();
+		// Record original source ranges, including files with zero execution.
+		const uncoveredStatements = Object.entries(data.s)
+			.filter(([, count]) => count === 0)
+			.map(([id]) => ({ id, ...data.statementMap[id] }));
+		const uncoveredBranches = Object.entries(data.b).flatMap(([id, counts]) =>
+			counts.flatMap((count, index) => count === 0
+				? [{ id, index, type: data.branchMap[id].type, ...data.branchMap[id].locations[index] }]
+				: []));
+		return { module: name, ...summary.statements, branches: summary.branches, functions: summary.functions,
+			uncoveredStatements, uncoveredBranches };
 	});
 	const totals = coverage.getCoverageSummary();
 	const statementsTotal = totals.statements;

@@ -16,9 +16,13 @@ for test in test-ui test-amnezia-ui test-direct-rules-ui test-subs-ui test-wifi-
     test-home-ui test-status-ui test-nodes-ui test-routing-ui test-balancing-ui test-aether-ui \
     test-transport-ui test-ikev2-form test-server-ui test-geoview-ui test-node-labels test-toml \
     test-update-check test-navigation test-i18n test-presets test-status-freshness test-checksites \
-    test-other-ui test-client-views test-log-view test-shunt-view test-complete-forms test-dns-form test-info-cache test-l2tp-ui; do
+    test-other-ui test-client-views test-log-view test-shunt-view test-complete-forms test-dns-form test-info-cache test-l2tp-ui \
+    test-bpf test-node-load test-node-picker test-node-save; do
     NODE_V8_COVERAGE="$work/v8" node --require ./test/coverage-luci.cjs "test/$test.js"
     ZGZ_LUCI_STATEMENTS="$work/statements" node --require ./test/coverage-luci.cjs "test/$test.js"
 done
+# Exercise the UI and local parser fixtures without starting external cores.
+NODE_V8_COVERAGE="$work/v8" RIG_XDRIVE_LIVE=0 node --require ./test/coverage-luci.cjs test/test-xdrive.js
+ZGZ_LUCI_STATEMENTS="$work/statements" RIG_XDRIVE_LIVE=0 node --require ./test/coverage-luci.cjs test/test-xdrive.js
 python3 test/coverage-luci.py "$work/v8" "$out"
 ZGZ_LUCI_STATEMENTS="$work/statements" node test/coverage-luci.cjs "$out/luci-statements.json"
