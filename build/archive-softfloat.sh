@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Normalize supplemental archives on the GNU/Linux release build host.
 set -eu
 umask 022
