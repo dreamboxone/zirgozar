@@ -27,7 +27,7 @@ revoked/compromised authority promptly; retain historical public verification
 material with an explanation and dates. Never obtain a trust root only from
 the untrusted tag being verified.
 
-No signer is currently configured. Tag builds deliberately fail closed until
+Tag builds deliberately fail closed until
 the owner completes this ceremony. Do not populate the file with a fixture key.
 
 ## Sign on the separate signing system
