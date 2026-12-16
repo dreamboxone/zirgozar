@@ -46,7 +46,7 @@ EOF
 RP=$!
 sleep 2
 if ! curl -s -o /dev/null -x socks5h://127.0.0.1:24999 --connect-timeout 8 --max-time 8 \
-	"http://www.gstatic.com/generate_204" 2>/dev/null; then
+	"https://www.gstatic.com/generate_204" 2>/dev/null; then
 	kill "$RP" 2>/dev/null || true
 	echo "  skip - the core cannot reach the test address from this machine"
 	rig_report

@@ -19,6 +19,7 @@ echo 204 > "$RIG/run/code"
 sh "$RIG/lib/zgz-test" connectivity
 check "$(awk '{print $3}' "$RIG/run/connectivity")" 1 'HTTPS 204 confirms traffic'
 case "$(cat "$RIG/run/curl.args")" in *'--socks5-hostname 127.0.0.1:1070'*'https://www.google.com/generate_204'*) ok 'probe uses live SOCKS and remote DNS' ;; *) bad 'probe uses live SOCKS and remote DNS' ;; esac
+case "$(cat "$RIG/run/curl.args")" in '-q --tlsv1.2 --proto =http,https --proto-redir =https '*) ok 'probe requires TLS 1.2 and disables curl config overrides' ;; *) bad 'probe TLS options missing' ;; esac
 for code in 200 302 fail; do
  echo "$code" > "$RIG/run/code"
  sh "$RIG/lib/zgz-test" connectivity
