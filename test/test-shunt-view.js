@@ -21,7 +21,10 @@ function fixture(search, language = 'en', withHeading = false) {
     for (const name of ['NamedSection','Value','MultiValue','ListValue','DynamicList','TextValue','Flag']) form[name] = name;
     const uci = {
         load: async () => { throw new Error('offline'); },
-        get: (pkg, sid, key) => key === 'lang' ? language : sid === 'current' ? 'shunt_rules' : null,
+        get: (pkg, sid, key) => {
+            assert.equal(pkg, 'zirgozar');
+            return key === 'lang' ? language : sid === 'current' ? 'shunt_rules' : null;
+        },
         sections: () => [{ '.name': 'current', remarks: 'Own' }, { '.name': 'other', remarks: 'Taken', group: 'Office' }, { '.name': 'third', group: 'Home' }],
         set: (...args) => writes.push(['set', ...args]), unset: (...args) => writes.push(['unset', ...args])
     };

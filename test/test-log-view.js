@@ -15,7 +15,11 @@ function fixture(language, translator, disabled = false) {
             return next;
         } },
         { add: (fn, seconds) => { assert.equal(seconds, 5); poll = fn; } },
-        { load: async () => { throw new Error('offline'); }, get: (pkg, section, key) => key === 'lang' ? language : disabled ? '0' : '1' },
+        { load: async () => { throw new Error('offline'); }, get: (pkg, section, key) => {
+            assert.equal(pkg, 'zirgozar');
+            assert.equal(section, 'config');
+            return key === 'lang' ? language : disabled ? '0' : '1';
+        } },
         { get: () => language, setLang: value => assert.equal(value, language), tr: value => value },
         { mount() {}, page: cards => E('main', {}, cards), card: (title, icon, color, body) => E('section', { title, icon, color }, body),
             btn: (label, style, click) => E('button', { label, style, click }),
