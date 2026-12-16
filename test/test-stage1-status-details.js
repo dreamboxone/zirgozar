@@ -32,18 +32,19 @@ function E(tag, attrs, contents) {
 const extend={extend:value=>value};
 function load(name,deps){return new Function(...Object.keys(deps),read(name))(...Object.values(deps));}
 function setup(){
-    const requests=[],notices=[],polls=[],storage=new Map(),responses={};
+    const requests=[],notices=[],polls=[],storage=new Map(),responses={},timers=[],listeners={},documentListeners={};
+    let lang='en';
     let page=E('main',{}),reloads=0,modal=null,copied='',useClipboard=true,copyOK=true;
-    const window={location:{reload(){reloads++;}},isSecureContext:true,setTimeout(){},clearTimeout(){},addEventListener(){},
+    const window={location:{reload(){reloads++;}},isSecureContext:true,setTimeout:(fn,delay)=>timers.push({fn,delay}),clearTimeout(){},addEventListener:(name,fn)=>{listeners[name]=fn;},
         requestAnimationFrame:fn=>fn(),
         localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},
         sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)}};
     const document={body:E('body',{}),createTextNode:value=>String(value),
         getElementById:id=>page.querySelector('#'+id),
         querySelectorAll:selector=>selector==='.pwp-status-card .pwp-ticker'?[]:page.querySelectorAll(selector),
-        addEventListener(){},execCommand:command=>{assert.equal(command,'copy');return copyOK;}};
+        addEventListener:(name,fn)=>{documentListeners[name]=fn;},execCommand:command=>{assert.equal(command,'copy');return copyOK;}};
     const navigator={clipboard:{writeText:async value=>{if(!useClipboard)throw new Error('clipboard rejected');copied=value;}}};
-    const i18n={tr:value=>value,get:()=> 'en',setLang:value=>assert.equal(value,'en')};
+    const i18n={tr:value=>value,get:()=>lang,setLang:value=>{lang=value;}};
     const rpc={declare:({method})=>async(...args)=>{requests.push([method,...args]);const response=responses[method];
         if(response instanceof Error)throw response;return response===undefined?{}:response;}};
     const L={url:(...parts)=>'/'+parts.join('/'),env:{requestpath:[]}};
@@ -58,7 +59,7 @@ function setup(){
     const frame={...pui,page:elements=>E('main',{},elements)};
     const clientUI=load('zirgozar/clients.js',{baseclass:extend,view:extend,uci,ui,i18n,frame,L,E});
     return {window,document,i18n,rpc,L,uci,ui,pui,poll,checksites,clientUI,frame,requests,notices,polls,responses,
-        show:content=>{page=content;},get:id=>document.getElementById(id),reloads:()=>reloads,modal:()=>modal,copied:()=>copied,
+        timers,listeners,documentListeners,show:content=>{page=content;},get:id=>document.getElementById(id),reloads:()=>reloads,modal:()=>modal,copied:()=>copied,
         clipboard:value=>{useClipboard=value;},copyOK:value=>{copyOK=value;}};
 }
 async function statusAndUI(){
@@ -108,7 +109,59 @@ async function statusAndUI(){
     assert.equal(h.get('pwp-chk-telegram-v').textContent,'123 ms');
     h.responses.check=new Error('offline');await check.attrs.click();
     assert.equal(h.get('pwp-chk-telegram-v').textContent,'N/A');assert.equal(check.disabled,false);
+
+    const cases=[
+        [{enabled:false,running:true},'Disconnecting…'],
+        [{enabled:false,running:false},'Main switch is off'],
+        [{enabled:true,status:'starting'},'Starting…'],
+        [{enabled:true,running:true,status:'ready'},'Tunnel running'],
+        [{enabled:true,running:true,status:'connecting'},'Connecting…'],
+        [{enabled:true,running:false,status:'unknown'},'Disconnected']
+    ];
+    for(const [values,expected] of cases){
+        h.responses.state={...values,connected:false};await refresh();assert.equal(state(),expected);
+    }
+    h.responses.state={enabled:true,connected:false,status:'failed',alive:0,route_ir:true,geo_ready:false};
+    await refresh();assert.match(h.get('pwp-pct').textContent,/No node on the list answered/);
+    h.responses.state={...initial,core_name:'xray',core_path:'/usr/bin/xray-patterniha',bridge:'zgz-ikev2',bridge_version:'fixture',route_ir:true,geo_ready:true,wan_isp:'MTN Irancell',passwall:true,xray_missing:true};
+    await refresh();
+    assert.match(h.get('pwp-core-details').textContent,/Xray \(patterniha\).*VPN core.*ikev2.*fixture/);
+    assert.equal(h.get('pwp-isp').textContent,'-');
+    h.i18n.setLang('fa');h.get('pwp-isp-toggle').attrs.click();
+    assert.equal(h.get('pwp-isp').textContent,'ایرانسل');
+    h.responses.state={...h.responses.state,wan_isp:'Fixture ISP'};await refresh();
+    assert.equal(h.get('pwp-isp').textContent,'Fixture ISP');
+    h.get('pwp-isp-toggle').attrs.click();assert.equal(h.get('pwp-isp').textContent,'-');
+    assert.match(h.get('pwp-msg-text').textContent,/PassWall2/);
+    assert.equal(h.get('pwp-xray-setup').style.display,'flex');
+    assert.equal(h.get('pwp-reselect').disabled,true);
+    h.responses.state={...initial,core_name:'sslocal',country_split:false,core_running:false};await refresh();
+    assert.ok(!h.get('pwp-core-details').textContent.includes('Traffic routing core'));
+    assert.equal(h.get('pwp-core-v').textContent,'NOT RUNNING');
+    h.responses.state={...initial,core_name:'openvpn',job:'Updating'};await refresh();
+    assert.match(h.get('pwp-core-details').textContent,/OpenVPN/);
+    assert.equal(h.get('pwp-reselect').disabled,true);
+    h.responses.state={...initial};await refresh();await h.get('pwp-reselect').attrs.click();
+    assert.deepEqual(h.requests.slice(-2),[['action','reselect',''],['state']]);
+    for(const [result,expected,style] of [
+        [{ms:1500,http_code:200},'1500 ms','mk-wait'],
+        [{ttfb_ms:2500,ms:2600,http_code:200},'2500 ms','mk-bad'],
+        [{ttfb_ms:0,ms:50,http_code:403},'HTTP 403','mk-wait'],
+        [{ttfb_ms:0,ms:0},'N/A','mk-bad']
+    ]){
+        h.responses.check=result;await check.attrs.click();
+        assert.equal(h.get('pwp-chk-telegram-v').textContent,expected);
+        assert.match(h.get('pwp-chk-telegram-v').className,new RegExp(style));
+    }
+    check.disabled=true;const count=h.requests.length;await check.attrs.click();assert.equal(h.requests.length,count);check.disabled=false;
+    h.document.hidden=true;h.documentListeners.visibilitychange();assert.equal(h.requests.length,count);
+    h.document.hidden=false;h.documentListeners.visibilitychange();await settle();assert.equal(h.requests.at(-1)[0],'state');
+    await h.listeners.focus();assert.equal(h.requests.at(-1)[0],'state');
+    h.responses.traffic={today:{up:2e9,down:3e9}};await h.polls[1].fn();assert.equal(h.get('pwp-usage-total').textContent,'5.00');
+    h.responses.state={};await refresh();assert.equal(state(),'Status unavailable');
+    await h.timers.find(t=>t.delay===250).fn();await settle();assert.deepEqual(h.requests.at(-1),['action','prepare','']);
 }
+
 async function clientDetails(){
     const h=setup(),mac='AA:BB:CC:DD:EE:01';
     const api=load('view/zirgozar/users/details.js',{clientUI:h.clientUI,frame:h.frame,rpc:h.rpc,ui:h.ui,L:h.L,window:h.window,E});
