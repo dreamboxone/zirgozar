@@ -110,6 +110,8 @@ function harness(initial, search, lang = 'en') {
     for (const name of ['Value','ListValue','MultiValue','TextValue','Flag','DynamicList','DummyValue','Button']) form[name] = class extends Option {};
     form.NamedSection = class {};
     form.GridSection = class {};
+    form.GridSection.prototype.handleAdd = function(ev, sid) { ev.preventDefault(); return sid; };
+    form.GridSection.prototype.renderRowActions = function(sid) { return E('td',{sid},E('button',{class:'cbi-button-remove'},'Delete')); };
     form.SectionValue = class extends Option {
         constructor(section, key, Type, name, title) {
             super(section, key, title);
@@ -143,6 +145,7 @@ function harness(initial, search, lang = 'en') {
         assert.equal(state, undefined); assert.equal(title, ''); window.history.url = url;
     } }, setTimeout: fn => timers.push(fn), confirm: () => confirm };
     const ui = {
+        Hiddenfield: class { constructor(value, attrs) { this.value=value; this.attrs=attrs; } render() { return E('input',{...this.attrs,value:this.value,type:'hidden'}); } },
         Select: class {
             constructor(values, choices) {
                 this.node = E('div', {}, Object.keys(choices).map(value => {
@@ -468,8 +471,70 @@ async function routingAndAppearance() {
     console.log('Routing data and shunt rules, connection sites, LED settings and persistence failures passed');
 }
 
+
+async function subscriptionActions() {
+    const initial={config:{'.type':'zirgozar'},sub:{'.type':'subscription',name:'Provider',url:'https://example.net/list',enabled:'1'},second:{'.type':'subscription',name:'Other',enabled:'1'}};
+    const sub=harness(initial,'');
+    sub.responses.subs={subs:[{section:'sub',count:3,rem:2048,expire:1800000000,when:Math.floor(Date.now()/1000)-120}]};
+    await sub.view('subscribe').render([sub.responses.subs,'zirgozar']);
+    const s=sub.section('subscription'),url=field(s,'url'),name=field(s,'name');
+    url.onchange({},'sub','https://new.example/list#New%20Name');
+    assert.equal(name.current,'New Name');
+    url.write('sub','https://new.example/list#New%20Name');
+    assert.equal(sub.rows.get('sub').url,'https://new.example/list');
+    assert.equal(sub.rows.get('sub').name,'New Name');
+    name.write('sub','Manual name');assert.equal(sub.rows.get('sub').name,'Manual name');
+    assert.match(text(url.textvalue('sub')),/new.example/);
+    sub.rows.get('sub').url='';assert.equal(url.textvalue('sub'),'-');
+    sub.rows.get('sub').content='fixture';assert.equal(url.textvalue('sub'),'a file');
+    const actions=s.renderRowActions('sub');assert.equal(find(actions,n=>n.tag==='button').textContent,'Delete subscription');
+    assert.match(s.handleAdd({preventDefault(){}}),/^s[0-9a-f]{6}$/);
+    const info=field(s,'_info').renderWidget('sub');
+    assert.match(text(info),/Node num: 3.*2048 B.*2 min ago/);
+    const removeWidget=field(s,'_remove').renderWidget('sub');
+    const removeBtn=find(removeWidget,n=>n.tag==='button');
+    sub.setResult({});await removeBtn.attrs.click({currentTarget:removeBtn});
+    assert.deepEqual(sub.requests.slice(-2),[['action','forget_nodes','sub'],['subs']]);
+    const updateWidget=field(s,'_update').renderWidget('sub'),updateBtn=find(updateWidget,n=>n.tag==='button');
+    sub.setResult({error:'Provider offline'});await updateBtn.attrs.click({currentTarget:updateBtn});
+    assert.equal(sub.notices.at(-1).message,'Provider offline');
+    sub.setResult({});await updateBtn.attrs.click({currentTarget:updateBtn});
+    assert.deepEqual(sub.requests.slice(-2),[['action','refresh_nodes','sub'],['subs']]);
+    await field(s,'enabled').onchange({target:{}},'second','0');assert.equal(sub.rows.get('second').enabled,'0');
+}
+async function customCheckSite(){
+    const a=harness({config:{'.type':'zirgozar',connection_check_sites:'telegram'}},'');
+    a.responses.led={supported:true,blink:true,outage_enabled:false};
+    const appearance=a.view('appearance');await appearance.render(await appearance.load());
+    const main=a.section('config'),title=field(main,'connection_check_custom_title'),url=field(main,'connection_check_custom_url');
+    const custom=field(main,'_add_check_site').renderWidget('config');
+    const button=label=>find(custom,n=>n.tag==='button'&&text(n)===label);
+    const add=button('Add'),remove=button('Remove custom site');
+    assert.equal(remove.parentNode.hidden,true);
+    title.current='';url.current='';assert.equal(title.validate('config',''),true);
+    assert.equal(url.validate('config',''),true);
+    add.events.click();assert.match(text(a.notifications.at(-1).message),/Enter a title/);
+    title.current=' Test site ';url.current='file:///tmp/test';assert.notEqual(title.validate('config',title.current),true);
+    assert.notEqual(url.validate('config',url.current),true);
+    add.events.click();assert.match(text(a.notifications.at(-1).message),/valid HTTP or HTTPS/);
+    url.current='https://example.net/check';assert.equal(title.validate('config',title.current),true);
+    assert.equal(url.validate('config',url.current),true);
+    a.setResult({ok:true});add.events.click();await a.map().save();
+    assert.equal(a.rows.get('config').connection_check_custom_title,'Test site');
+    assert.equal(a.rows.get('config').connection_check_custom_url,'https://example.net/check');
+    assert.equal(remove.parentNode.hidden,false);
+    a.setResult({error:'Rejected'});remove.events.click();await a.map().save();
+    assert.equal(a.rows.get('config').connection_check_custom_title,'Test site');
+    assert.equal(text(a.notifications.at(-1).message),'Rejected');
+    a.setResult({ok:true,sites:'telegram'});remove.events.click();await a.map().save();
+    assert.equal(a.rows.get('config').connection_check_custom_title,undefined);
+    assert.equal(a.rows.get('config').connection_check_custom_url,undefined);
+    assert.equal(a.rows.get('config').connection_check_sites,'telegram');
+    assert.equal(title.current,'');assert.equal(url.current,'');assert.equal(remove.parentNode.hidden,true);
+}
+
 async function main() {
-    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance();
+    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite();
     console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
