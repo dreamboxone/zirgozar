@@ -97,3 +97,74 @@ assert.equal(hysteria.searchParams.get('obfs-password'), 'fictional');
 assert.equal(share('unsupported', {}), '');
 
 console.log('PattNG transport fields and IPv6, VLESS, VMess, Hysteria2 and MASQUE record exports passed');
+
+
+(function protocolRoundtrips() {
+ const b64=value=>Buffer.from(value,'utf8').toString('base64url');
+ const name='آزمون #1';
+ function check(link,expected) {
+  const first=api.parseLink(link);
+  assert.ok(first,link);
+  for(const [key,value] of Object.entries(expected))assert.deepEqual(first[key],value,key);
+  const output=api.buildLink(first,name);
+  const restored=api.parseLink(output);
+  assert.ok(restored,output);
+  assert.equal(restored.name,name);
+  for(const [key,value] of Object.entries(expected))assert.deepEqual(restored[key],value,'roundtrip '+key);
+ }
+ check('ssr://'+b64('vpn.example:443:auth_sha1_v4:aes-256-cfb:tls1.2_ticket_auth:'+b64('fixture:secret')+'/?obfsparam='+b64('cdn.example')+'&protoparam='+b64('123:token')+'&remarks='+b64('Fixture')),
+  {proto:'ssr',address:'vpn.example',port:'443',ssr_protocol:'auth_sha1_v4',ssr_method:'aes-256-cfb',ssr_obfs:'tls1.2_ticket_auth',password:'fixture:secret',ssr_obfs_param:'cdn.example',ssr_protocol_param:'123:token'});
+ for(const type of ['grpc','kcp','ws']){
+  const vm={v:'2',ps:'Fixture',add:'2001:db8::1',port:443,id:'11111111-2222-3333-4444-555555555555',aid:0,scy:'auto',net:type,type:type==='grpc'?'multi':'none',host:'cdn.example',path:'fixture',tls:'tls',sni:'vpn.example',alpn:'h2',fp:'chrome',custom:'retained'};
+  const expected={proto:'vmess',address:vm.add,port:'443',uuid:vm.id,type,security:'tls',sni:vm.sni};
+  if(type==='grpc')Object.assign(expected,{service_name:'fixture',grpc_mode:'multi'});
+  if(type==='kcp')expected.kcp_seed='fixture';
+  if(type==='ws')expected.path='fixture';
+  check('vmess://'+b64(JSON.stringify(vm)),expected);
+ }
+ check('warp://license@auto?mode=cfon&country=de&scan=1&rtt=100&ipv=6&dns=1.1.1.1&reserved=1%2C2%2C3',
+  {proto:'warp',warp_key:'license',warp_endpoint:'',warp_mode:'psiphon',warp_country:'DE',warp_scan:'1',warp_rtt:'100',warp_ipv:'6',warp_dns:'1.1.1.1',warp_reserved:'1,2,3'});
+ check('warp://auto?mode=masque&noize=off&mt=h3',{proto:'warp',warp_mode:'masque',warp_noize:'off',warp_mt:'h3'});
+ check('warp://vpn.example:443?mode=wiw',{proto:'warp',warp_endpoint:'vpn.example:443',warp_mode:'gool'});
+ check('openconnect://user:p%40ss@vpn.example/office?flavor=gp&group=staff&fingerprint=fixture',
+  {proto:'openconnect',user:'user',password:'p@ss',address:'vpn.example',port:'443',oc_path:'/office',oc_flavor:'gp',oc_group:'staff',oc_fpr:'fixture',insecure:'0'});
+ check('tailscale://fixture@controlplane.tailscale.com?exit_node=office&hostname=router',
+  {proto:'tailscale',ts_key:'fixture',ts_control:'',ts_exit:'office',ts_hostname:'router'});
+ check('tailscale://fixture@control.example:8443?hostname=router',{proto:'tailscale',ts_key:'fixture',ts_control:'control.example:8443',ts_hostname:'router'});
+ check('mierus://user:p%40ss@[2001:db8::1]?port=4000-4010&protocol=UDP&multiplexing=MULTIPLEXING_HIGH&handshake-mode=HANDSHAKE_STANDARD&profile=Fixture',
+  {proto:'mieru',user:'user',password:'p@ss',address:'2001:db8::1',port:'4000',mieru_range:'4000-4010',mieru_transport:'UDP',mieru_mux:'MULTIPLEXING_HIGH',mieru_handshake:'HANDSHAKE_STANDARD'});
+ check('sq://user:fixture@vpn.example?sni=cdn.example&udp_mode=datagram&zero_rtt=true',
+  {proto:'shadowquic',user:'user',password:'fixture',address:'vpn.example',port:'443',sni:'cdn.example',sq_udp:'datagram',sq_zero_rtt:'1'});
+ check('pptp://user:fixture@vpn.example?mppe=0&mtu=1300',{proto:'pptp',user:'user',password:'fixture',address:'vpn.example',port:'1723',pptp_mppe:'0',l2tp_mtu:'1300'});
+ check('sstp://user:fixture@vpn.example',{proto:'sstp',user:'user',password:'fixture',address:'vpn.example',port:'443',l2tp_mtu:'1400'});
+ check('ss://'+b64('aes-128-gcm:fixture')+'@vpn.example:443?plugin=simple-obfs%3Bobfs%3Dhttp',
+  {proto:'shadowsocks',ss_method:'aes-128-gcm',password:'fixture',ss_plugin:'obfs-local',ss_plugin_opts:'obfs=http'});
+ check('ss://'+b64('aes-128-gcm:fixture@vpn.example:443'),{proto:'shadowsocks',ss_method:'aes-128-gcm',password:'fixture',address:'vpn.example',port:'443'});
+ check('socks5://'+b64('user:fixture')+'@vpn.example:1080?uot=1',{proto:'socks',user:'user',password:'fixture',uot:'1'});
+ check('http://user:fixture@vpn.example:443?httpVersion=2&httpNoFallback=1',{proto:'http',user:'user',password:'fixture',http_version:'2',http_no_fallback:'1'});
+ check('hysteria://vpn.example:443?auth=fixture&peer=cdn.example&obfsParam=token&alpn=h3&mport=4000-4010&hop_interval=20s&upmbps=10Mbps&downmbps=20Mbps',
+  {proto:'hysteria',password:'fixture',sni:'cdn.example',hy1_obfs:'token',alpn:'h3',hy_ports:'4000-4010',hy_hop:'20',hy_up:'10',hy_down:'20'});
+ check('hy2://fixture@vpn.example:443?obfs=salamander&obfs-password=token&sni=cdn.example&ports=4000-4010&hopInterval=20s&up=10&down=20',
+  {proto:'hysteria2',password:'fixture',sni:'cdn.example',hy2_obfs:'salamander',hy2_obfs_password:'token',hy_ports:'4000-4010',hy_hop:'20',hy_up:'10',hy_down:'20',insecure:'0'});
+ check('tuic://11111111-2222-3333-4444-555555555555:fixture@vpn.example:443?sni=cdn.example&alpn=h3&congestion_control=bbr&udp_relay_mode=native&zero_rtt=true&heartbeat=15s',
+  {proto:'tuic',uuid:'11111111-2222-3333-4444-555555555555',password:'fixture',sni:'cdn.example',alpn:'h3',cc:'bbr',tuic_udp:'native',tuic_zero_rtt:'1',tuic_heartbeat:'15'});
+ check('ssh://user@vpn.example:22?key='+b64('fixture key'),{proto:'ssh',user:'user',password:'',ssh_key:'fixture key'});
+ check('anytls://fixture@vpn.example:443?peer=cdn.example&fp=chrome&alpn=h2',{proto:'anytls',password:'fixture',sni:'cdn.example',fp:'chrome',alpn:'h2',insecure:'0'});
+ check('snell://fixture@vpn.example:443?version=5&obfs=http&obfs-host=cdn.example',{proto:'snell',snell_psk:'fixture',snell_version:'4',snell_obfs:'http',snell_obfs_host:'cdn.example'});
+ check('snell://fixture@vpn.example:443?version=6&mode=1',{proto:'snell',snell_psk:'fixture',snell_version:'6',snell_mode:'1'});
+ for(const [scheme,quic] of [['naive+quic','1'],['naive+https','0']])
+  check(scheme+'://user:fixture@vpn.example:443?sni=cdn.example',{proto:'naive',user:'user',password:'fixture',naive_quic:quic,sni:'cdn.example'});
+ for(const [scheme,proto] of [['balancing','_balancing'],['shunt','_shunt'],['interface','_iface']])
+  check(scheme+'://config',{proto});
+ assert.equal(api.buildLink({proto:'openvpn',ovpn_profile:' client\n remote vpn.example 1194\n '},name),'client\n remote vpn.example 1194');
+ assert.equal(api.buildLink({proto:'unknown'},name),'');
+ for(const invalid of ['','not a link','vless://a@host name:443','vless://a@host','vless://a@[2001:db8::1]',
+  'ssr://'+b64('bad'),'vmess://'+b64('{bad'),'openconnect://','mieru://user:pass@host?port=1&port=2',
+  'mieru://host?port=1','mieru://user:pass@host?port=bad','pptp://user@host','l2tp://user@host',
+  'ikev2://host:500','ikev2://user@host:500','ikev2://host:500?credential_kind=unknown',
+  'wireguard+file://bad%2Fref@host:51820','wireguard+file://ref@host:51820?presharedkey=fixture',
+  'wireguard://fixture@host:51820?psk_file=1']){
+  assert.equal(api.parseLink(invalid),null,invalid);
+ }
+ console.log('Protocol roundtrips: escaped credentials, options, IPv6 and invalid inputs passed');
+})();
