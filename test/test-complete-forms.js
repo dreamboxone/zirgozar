@@ -10,7 +10,7 @@ function harness(initial, search, lang = 'en') {
     const responses = {}, navigation = [];
     let readFile = 'example.ir\n';
     let renderedPage;
-    let map, saved = 0, result = {}, confirm = false;
+    let map, saved = 0, result = {}, confirm = false, modal = null, reloads = 0;
     const uci = {
         load: async pkg => { assert.equal(pkg, 'zirgozar'); return pkg; },
         get(pkg, sid, key) {
@@ -39,6 +39,8 @@ function harness(initial, search, lang = 'en') {
         node.classList = { add: (...names) => { node.attrs.class = [node.attrs.class || '', ...names].join(' '); } };
         node.replaceChildren = (...children) => { node.children = children; };
         node.focus = () => { node.focused = true; };
+        node.select = () => { node.selected = true; };
+        if(tag==='textarea' && typeof contents==='string') node.value=contents;
         node.querySelectorAll = selector => {
             const names = selector.split(',').map(name => name.trim());
             return descendants(node).filter(child => names.some(name =>
@@ -141,10 +143,11 @@ function harness(initial, search, lang = 'en') {
     const nodelink = loadModule('zirgozar/nodelink.js', { baseclass: extend, i18n, form, pui, E });
     const presets = loadModule('zirgozar/presets.js', { baseclass: extend, i18n, form, rpc, E });
     const transport = loadModule('zirgozar/transport.js', { baseclass: extend, i18n, form, uci });
-    const window = { location: { search }, history: { replaceState: (state, title, url) => {
+    const window = { location: { search, reload(){reloads++;} }, history: { replaceState: (state, title, url) => {
         assert.equal(state, undefined); assert.equal(title, ''); window.history.url = url;
     } }, setTimeout: fn => timers.push(fn), confirm: () => confirm };
     const ui = {
+        showModal: (title, items) => { modal=E('div',{title},items); }, hideModal: () => { modal=null; },
         Hiddenfield: class { constructor(value, attrs) { this.value=value; this.attrs=attrs; } render() { return E('input',{...this.attrs,value:this.value,type:'hidden'}); } },
         Select: class {
             constructor(values, choices) {
@@ -159,6 +162,8 @@ function harness(initial, search, lang = 'en') {
         createHandlerFn: (context, fn) => fn.bind(context), addNotification: (target, message, level) => notifications.push({ target, message, level }) };
     const status = { load: async () => ({ ready: true }) };
     const document = {
+        createElementNS: (namespace,tag)=>{assert.equal(namespace,'http://www.w3.org/2000/svg');return E(tag,{});},
+        execCommand:command=>{assert.equal(command,'copy');return true;},
         addEventListener: (name, fn) => { handlers[name] = fn; },
         removeEventListener: (name, fn) => { assert.equal(handlers[name], fn); delete handlers[name]; },
         getElementById: id => renderedPage ? descendants(renderedPage).find(n => n.id === id || n.attrs.id === id) : null,
@@ -174,10 +179,11 @@ function harness(initial, search, lang = 'en') {
         if (readFile instanceof Error) throw readFile;
         return readFile;
     } };
-    const deps = { view: extend, form, rpc, fs, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, document, poll, widgets, checksites, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
+    const qr = loadModule('zirgozar/qr.js',{baseclass:extend,document});
+    const deps = { qr, location:window.location, navigator:{}, view: extend, form, rpc, fs, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, document, poll, widgets, checksites, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
     return { rows, requests, sections, notifications, window, notices, timers, polls, handlers, responses, deps, navigation, setRead: value => { readFile = value; },
         setResult: value => { result = value; }, setConfirm: value => { confirm = value; },
-        saved: () => saved, map: () => map,
+        saved: () => saved, map: () => map, modal:()=>modal, reloads:()=>reloads,
         view: name => loadModule('view/zirgozar/' + name + '.js', deps),
         section: name => { const section = sections.find(s => s.name === name); assert.ok(section, name); return section; } };
 }
@@ -533,8 +539,66 @@ async function customCheckSite(){
     assert.equal(title.current,'');assert.equal(url.current,'');assert.equal(remove.parentNode.hidden,true);
 }
 
+
+async function nodeEditorActions(){
+    const initial={config:{'.type':'zirgozar'},
+        current:{'.type':'node',name:'Office / node',link:'trojan://fixture@vpn.example:443#Office'},
+        record:{'.type':'node',record:['n0','Record','trojan','vpn.example',443,'{"password":"fixture"}'].join('\t')},
+        plain:{'.type':'node',link:'[Interface]\nPrivateKey = fixture\n[Peer]\nEndpoint = vpn.example:51820'},
+        ovpn:{'.type':'node',link:'client\nremote vpn.example 1194'},
+        realm:{'.type':'node',link:'hysteria2+realm://fixture@vpn.example:443'},
+        disabled:{'.type':'node',enabled:'0',link:'trojan://fixture@vpn.example:443'},
+        rule:{'.type':'shunt_rules',group:'Office'}};
+    const h=harness(initial,'?sid=current');
+    const page=await h.view('node').render([{}, {nodes:[{tag:'profile',protocol:'vless',label:'Profile'},{tag:'ignored',protocol:'balancing'},{tag:'no-origin',protocol:'trojan'}]}, {interfaces:[{}, {dev:'tun0',net:'tun0'}]}, {profile:'file1'}, [{sub:'s',protocol:'trojan',host:'vpn.example',port:443,label:'Sub',fp:'abc123'}], [{tag:'extra',label:'Extra',protocol:'wireguard'},{tag:'file1',protocol:'vless'},{tag:'nested',protocol:'_shunt'}]]);
+    const s=h.section('current'),button=(root,label)=>find(root,n=>n.tag==='button'&&text(n)===label);
+    const click=(root,label)=>{const b=button(root,label);return b.attrs.click({currentTarget:b});};
+    const ids=field(s,'balancing_node').keylist;
+    assert.ok(ids.includes('file1'));assert.ok(ids.includes('extra'));assert.ok(ids.includes('sub:s:trojan|vpn.example|443|Sub|#abc123'));
+    for(const id of ['current','disabled','ignored','nested','no-origin'])assert.ok(!ids.includes(id),id);
+    assert.equal(ids.filter(id=>id==='file1').length,1);
+    h.rows.get('current').balancing_node='extra';assert.deepEqual(field(s,'balancing_node').cfgvalue('current'),['extra']);
+    h.rows.get('current').balancing_node=['file1','extra'];assert.deepEqual(field(s,'balancing_node').cfgvalue('current'),['file1','extra']);
+    assert.ok(field(s,'shunt_group').keylist.includes('Office'));assert.ok(field(s,'iface').keylist.includes('tun0'));
+    assert.match(text(field(s,'_traffic_rules').render()),/Open Traffic Rules/);
+    validate(s,'_ovpn_profile','current',['','client\nremote vpn.example'],['invalid']);
+    await click(page,'Build Share URL');
+    const share=find(h.modal(),n=>n.tag==='textarea');
+    assert.match(share.value,/^trojan:\/\/fixture@vpn.example:443/);assert.equal(share.attrs.readonly,'');
+    await click(h.modal(),'Copy');assert.equal(share.selected,true);assert.equal(h.notices.at(-1).message,'Copied');
+    await click(h.modal(),'Close window');assert.equal(h.modal(),null);
+    await click(page,'Generate QRCode');assert.equal(h.modal().attrs.title,'Generate QRCode');
+    assert.ok(find(h.modal(),n=>n.tag==='svg').innerHTML.includes('<path'));await click(h.modal(),'Close window');
+    h.map().parse=async()=>{throw new Error('validation');};await click(page,'Build Share URL');assert.match(h.notices.at(-1).message,/not filled in correctly/);
+    h.map().parse=async()=>{};h.rows.get('current').link='';await click(page,'Generate QRCode');assert.equal(h.notices.at(-1).message,'There is no link yet.');
+    h.rows.get('current').link='x'.repeat(10000);await click(page,'Generate QRCode');assert.match(h.notices.at(-1).message,/too long/);
+    h.responses.nodeconfig={error:'not xray'};await click(page,'Export Config File');assert.match(h.notices.at(-1).message,/does not speak/);
+    h.responses.nodeconfig={};await click(page,'Export Config File');assert.match(h.notices.at(-1).message,/could not be read/);
+    await click(page,'From Share URL');
+    const input=find(h.modal(),n=>n.tag==='textarea');input.value='invalid';await click(h.modal(),'Import');assert.match(h.notices.at(-1).message,/correct link/);
+    input.value=' trojan://fixture@new.example:443#New%20name ';await click(h.modal(),'Import');
+    assert.equal(h.rows.get('current').name,'New name');assert.equal(h.rows.get('current').link,'trojan://fixture@new.example:443#New%20name');assert.equal(h.reloads(),1);
+    const raw=harness(initial,'?sid=record');await raw.view('node').render([]);
+    const rs=raw.section('record'),option=field(rs,'_record');
+    assert.deepEqual(JSON.parse(option.cfgvalue('record')),{protocol:'trojan',host:'vpn.example',port:443,config:{password:'fixture'}});
+    const make=(values={})=>JSON.stringify({protocol:'trojan',host:'vpn.example',port:443,config:{},...values});
+    validate(rs,'_record','record',[make(),make({port:0}),make({port:65535})],['{',make({protocol:'BAD'}),make({host:'bad host'}),make({host:2}),make({port:-1}),make({port:65536}),make({port:1.5}),make({config:[]}),make({config:null})]);
+    option.write('record',make({host:'changed.example',port:8443,config:{password:'new'}}));assert.deepEqual(raw.rows.get('record').record.split('\t').slice(2),['trojan','changed.example','8443','{"password":"new"}']);
+    for(const [sid,keys] of [['plain',['link','warpplus']],['ovpn',['link','ovpn_user','ovpn_pass','ovpn_keypass']],['realm',['link','hy_portmap']]]){
+        const raw=harness(initial,'?sid='+sid);await raw.view('node').render([]);
+        for(const key of keys)assert.ok(raw.section(sid).fields.has(key),sid+':'+key);
+    }
+    const add=harness(initial,'?new=1');await add.view('node').render([]);
+    const news=add.sections[0],id=news.name;
+    field(news,'_proto').write(id,'openvpn');field(news,'_ovpn_profile').write(id,'# Office VPN\nclient\nremote vpn.example');
+    await add.map().parse();assert.equal(add.rows.get(id).name,'Office VPN');
+    add.setResult({error:'Invalid config'});await assert.rejects(add.map().save(),/Invalid config/);assert.equal(add.saved(),0);
+    add.setResult({needs:'xray',packages:'router'});await add.map().save();assert.equal(add.saved(),1);
+    console.log('Node editor: share import, clipboard, QR, record validation, file modes, choices and save errors passed');
+}
+
 async function main() {
-    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite();
+    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite(); await nodeEditorActions();
     console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
