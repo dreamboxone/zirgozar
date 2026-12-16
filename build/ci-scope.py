@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Conservative CI scope selection; uncertainty always selects the full suite."""
 
 import hashlib

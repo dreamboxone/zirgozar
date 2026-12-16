@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Verify DNS-over-TLS, proxy chaining, certificate errors and no plain fallback."""
 import copy
 import json

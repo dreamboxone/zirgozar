@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Verify the comparison policy and exercise the real linters when supplied."""
 import importlib.util
 import json

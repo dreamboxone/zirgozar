@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -36,4 +37,18 @@ if GOFLAGS=-ldflags=-s sh "$builder" '-X main.version=fixture' -o conflict .; th
     exit 1
 fi
 test ! -e conflict
+# Aether transport helpers have no mandatory Go linker flags.
+sh "$builder" '' -trimpath -o transport-release .
+test "$(./transport-release)" = 'unset default'
+if go tool nm transport-release > transport-symbols.txt 2>&1; then
+    if grep -q ' T main.main$' transport-symbols.txt; then exit 1; fi
+fi
+GOFLAGS=-trimpath sh "$builder" '' -o transport-debug .
+go tool nm transport-debug > transport-debug.txt
+grep -q ' T main.main$' transport-debug.txt
+ZGZ_GO_LDFLAGS='' GOFLAGS='-trimpath -mod=vendor' sh "$builder" '' -o vendor-debug .
+go tool nm vendor-debug > vendor-debug.txt
+grep -q ' T main.main$' vendor-debug.txt
+ZGZ_GO_LDFLAGS='-X main.marker=transport' GOFLAGS=-mod=vendor sh "$builder" '' -o vendor-custom .
+test "$(./vendor-custom)" = 'unset transport'
 echo 'Supplemental Go linker flags, version metadata and debug symbols passed'

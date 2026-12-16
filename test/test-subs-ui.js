@@ -12,8 +12,6 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,
 	'../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/subscribe.js'), 'utf8');
 const piece = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));
-const code = piece('function sectionName(', '/* The five filter modes') +
-	piece('var NAME_KEYS', 'function done(') + 'return { subsInFile, importSubs, subscriptionName };';
 
 const sections = [ { '.name': 'default', name: 'Top 100', url: 'https://example.com/top100.txt' } ];
 const uci = {
@@ -22,7 +20,10 @@ const uci = {
 	add: (...args) => { const sid = args[2]; sections.push({ '.name': sid }); return sid; },
 	set: (...args) => { const sid=args[1], opt=args[2], val=args[3]; sections.find(x => x['.name'] == sid)[opt] = val; }
 };
-const { subsInFile, importSubs, subscriptionName } = new Function('uci', code)(uci);
+const { capture } = require('./luci-helpers.cjs');
+const { subsInFile, importSubs, subscriptionName } = capture(source, ['subsInFile','importSubs','subscriptionName'], {
+    view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value }, uci
+});
 assert.equal(subscriptionName('https://a.example/sub#XXZZ0', '', 's1'), 'XXZZ0');
 assert.equal(subscriptionName('https://a.example/sub', '', 's1'), 'a.example');
 assert.equal(subscriptionName('', 'Manual', 's1'), 'Manual');

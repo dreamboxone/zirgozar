@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/traffic.js'),'utf8');
@@ -21,11 +23,14 @@ function E(tag,attrs={},children=[]) {
 }
 const calls=[],config={route_ir:'1',route_ru:'0',route_cn:'0',route_games:'0',block_ads:'0',block_quic:'auto'};
 let rejectNext=false;
-const helpers=source.slice(source.indexOf('var routingSaved ='),source.indexOf('return view.extend({'));
-const rebindHelpers=source.slice(source.indexOf('function hostname('),source.indexOf('var routingSaved ='));
-const renderRebindDomains=new Function('E','pui','_',rebindHelpers+';return renderRebindDomains;')(
- E,{btn:(label,tone,click,icon)=>E('button',{tone,click,icon},label)},text=>text
-);
+const {renderRebindDomains,routingManager}=capture(source,['renderRebindDomains','routingManager'],{
+ view:{extend:v=>v},E,uci:{get:(...args)=>config[args[2]]},i18n:{tr:text=>text},
+ pui:{btn:(label,tone,click,icon)=>E('button',{tone,click,icon},label)},
+ rpc:{declare:({method})=>async (action,arg)=>{
+  assert.equal(method,'action');assert.equal(action,'routing_set');const change=JSON.parse(arg);calls.push(change);
+  if(rejectNext){rejectNext=false;return {error:'Could not save settings.'};}return {ok:true};
+ }}
+});
 const rebindOption={map:{readonly:false}};
 const rebind=renderRebindDomains(rebindOption,['gov.ir','ttac.ir'],['Gov.IR.','local.example']);
 const [rebindSelect]=rebind.querySelectorAll('select');
@@ -53,11 +58,6 @@ assert.deepEqual(rebindOption.formvalue(),[],'removing the final custom entry le
 assert.deepEqual(rebindSelect.querySelectorAll('option').map(node=>node.value),['','gov.ir','ttac.ir']);
 assert.equal(rebindRemove.hidden,true);
 
-const {routingManager}=new Function('uci','E','pui','_','callAction',helpers+';return {routingManager};')(
- {get:(...args)=>config[args[2]]}, E,
- {btn:(label,tone,fn)=>E('button',{tone,click:fn},label)},text=>text,
- async (action,arg)=>{assert.equal(action,'routing_set');const change=JSON.parse(arg);calls.push(change);if(rejectNext){rejectNext=false;return {error:'Could not save settings.'};}return {ok:true};}
-);
 (async()=>{
  const panel=routingManager();
  const toggles=panel.querySelectorAll('input').filter(node=>node.attrs.type==='checkbox');

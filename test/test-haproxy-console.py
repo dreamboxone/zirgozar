@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Exercise the shipped HAProxy config and migration, plus real HTTP auth in CI."""
 import base64
 import http.client

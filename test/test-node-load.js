@@ -1,18 +1,20 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js'),'utf8');
-const start=source.indexOf('\n\tload: function() {',source.indexOf('return view.extend({'));
-const end=source.indexOf('\n\trender: function(data)',start);
 function load(search,uci,requests) {
  const calls=['nodes','lan','origins','subnodes','balancing'].map(name=>(arg)=>{
   requests.push({name,arg});
   if(search==='?new=file')return new Promise(()=>{});
   return Promise.resolve(name==='nodes'?{nodes:[{tag:'a'}]}:name==='origins'?{origins:{a:'manual'}}:{});
  });
- return new Function('window','uci','callNodes','callLan','callNodeOrigins','callSubNodes','callBalancingNodes','pui','return ({'+source.slice(start,end)+'}).load();')({location:{search}},uci,...calls,{loadInfo:(key,fn)=>fn(),infoRevision:()=>''});
+ const methods={nodes:calls[0],lan:calls[1],nodeorigins:calls[2],subnodes:calls[3],balancingnodes:calls[4]};
+ return new Function('view','rpc','i18n','window','uci','pui',source)(
+  {extend:v=>v},{declare:({method})=>methods[method]||(()=>Promise.resolve({}))},{tr:v=>v},
+  {location:{search}},uci,{loadInfo:(key,fn)=>{assert.ok(key);return fn();},infoRevision:()=>''}).load();
 }
 (async()=>{
  let ready;const requests=[];

@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Use independent build roots with identical source and data inputs.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"

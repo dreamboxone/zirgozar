@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Compare scoped JavaScript/Python diagnostics against the same trusted base."""
 from collections import Counter
 import json

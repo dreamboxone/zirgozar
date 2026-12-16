@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Compare both package formats for a matrix architecture using real,
 # already authenticated public release inputs and a disposable signing key.
 set -eu

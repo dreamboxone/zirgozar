@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const source = fs.readFileSync(path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/nodelink.js'),'utf8');
-const helpers=source.slice(source.indexOf('function normalizeSingboxProfile('),source.indexOf('function withBrowse('));
-const {readProfileFile,validateProfileInput}=new Function('_',helpers+';return {readProfileFile,validateProfileInput};')(text=>text);
+const load = decompressor => new Function('baseclass','i18n','DecompressionStream',source)({extend:v=>v},{tr:text=>text},decompressor);
+const {readProfileFile,validateProfileInput}=load(global.DecompressionStream);
 function string(value) {
  const bytes=Buffer.from(value);let length=bytes.length;const prefix=[];
  do {let byte=length&127;length=Math.floor(length/128);prefix.push(byte|(length?128:0));} while(length);
@@ -48,7 +49,7 @@ function profile(text,type=0,version=1) {
  const truncated=profile(plain).subarray(0,30);
  await assert.rejects(readProfileFile(truncated,'file.bpf'),/Invalid BPF/);
  await assert.rejects(readProfileFile(profile(' '.repeat(8*1024*1024+1)),'file.bpf'),/too large/);
- const unsupported=new Function('DecompressionStream','_',helpers+';return readProfileFile;')(undefined,text=>text);
+ const unsupported=load(undefined).readProfileFile;
  await assert.rejects(unsupported(profile(plain),'file.bpf'),/cannot decompress/);
  if(process.env.RIG_BPF_FILE) {
   const result=await readProfileFile(fs.readFileSync(process.env.RIG_BPF_FILE),'Singbox.bpf');

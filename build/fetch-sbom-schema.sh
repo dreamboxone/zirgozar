@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Fetch the immutable upstream schemas; validation itself is offline.
 set -eu
 dest="$1"

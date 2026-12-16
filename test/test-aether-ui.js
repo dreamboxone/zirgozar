@@ -4,14 +4,12 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js'), 'utf8');
-const offset = source.indexOf('\nreturn view.extend(');
-assert.ok(offset > 0);
-const api = new Function('rpc', 'i18n', source.slice(0, offset) + '\nreturn { parseLink, buildLink, blankNode, AETHER_FIELDS };')(
-	{ declare: () => () => Promise.resolve({}) }, { tr: value => value });
-const exitNodes = new Function(source.slice(source.indexOf('function aetherExitNodes('), source.indexOf('\nfunction parseLink(')) + '\nreturn aetherExitNodes;')();
+const api = capture(source, ["parseLink","buildLink","blankNode","AETHER_FIELDS","aetherExitNodes"], { view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value } });
+const exitNodes = api.aetherExitNodes;
 assert.deepEqual(exitNodes([
 	{ '.name': 'v1', name: 'Saved VLESS', link: 'vless://id@example.com:443' },
 	{ '.name': 'wg1', link: '[Interface]\nPrivateKey = key\n[Peer]\nPublicKey = peer' },

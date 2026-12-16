@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Exercise the native index builder with disposable packages and signing keys.
 
 Run in a disposable Linux environment using authenticated OpenWrt SDK tools.

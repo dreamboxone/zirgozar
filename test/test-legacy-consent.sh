@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 . "$(dirname "$0")/rig.sh"
 rig_setup
 rig_set crypto_policy review

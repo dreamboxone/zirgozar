@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js'), 'utf8');
-const helpers = source.slice(source.indexOf('var infoRequests ='), source.indexOf('function sidebar('));
 const saved = new Map();
 let now = 1000, count = 0;
-const cache = new Function('window','Date','uci', helpers + '; return {loadInfo,infoRevision};')(
+const cache = new Function('baseclass','rpc','i18n','navigation','window','Date','uci',source)(
+ {extend:v=>v},{declare:()=>()=>Promise.resolve({})},{tr:v=>v},{},
  {sessionStorage:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)}},
  {now:()=>now}, {sections:()=>[{name:'test'}]});
 (async()=>{

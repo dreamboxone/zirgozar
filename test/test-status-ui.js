@@ -22,6 +22,7 @@ function element(tag, attrs, children) {
 	return el;
 }
 let language = 'fa', requests = 0, finish;
+const { capture } = require('./luci-helpers.cjs');
 const storage = new Map();
 const api = new Function('rpc', 'i18n', 'pui', 'E', 'document', 'Node', 'window', 'uci', 'L', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn {coreName, coreTile, coreCard, statusMessage, badge, bindMainSwitch, mainSwitchChanged, syncMainSwitch, savedUsagePeriod, usageTotals, usageCard, socialCheck, check, line, shortcut, ispToggle, setEnabled: function(value) {usageEnabled=value;renderUsage();}, setScope: function(nodes) {scope=nodes;}, setTraffic: function(data) {usageData=data;renderUsage();}};')(
 	{ declare: spec => spec.method === 'check' ? () => { requests++; return new Promise(resolve => { finish = resolve; }); } : () => Promise.resolve({}) },
@@ -149,10 +150,10 @@ console.log('Connected status hides only obsolete list warnings');
 
 
 const stateStorage = new Map();
-const stateCache = new Function('rpc', 'i18n', 'window', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn { cachedState, rememberState };')(
-	{ declare: () => () => Promise.resolve({}) }, {tr: value => value},
-	{sessionStorage: {getItem: key => stateStorage.get(key), setItem: (key, value) => stateStorage.set(key, value)}}
-);
+const stateCache = capture(source, ['cachedState','rememberState'], {
+	baseclass: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: {tr: value => value},
+	window: {sessionStorage: {getItem: key => stateStorage.get(key), setItem: (key, value) => stateStorage.set(key, value)}}
+});
 assert.equal(stateCache.cachedState(), null);
 stateCache.rememberState({enabled:true, connected:true, server:'Home', core_name:'Xray', core_version:'26.10.31', message:'Old warning', password:'secret'});
 assert.deepEqual(stateCache.cachedState(), {enabled:true, connected:true, server:'Home', core_name:'Xray', core_version:'26.10.31', stale:true});
@@ -175,10 +176,11 @@ let images = [];
 const orb = element('div', {id:'pwp-country-orb'}, [element('span', {}, 'globe')]);
 orb.getAttribute = key => orb.attrs[key];
 function exitApi() {
- return new Function('rpc','i18n','window','document','E', source.slice(0, source.indexOf('\nreturn baseclass.extend(')) + '\nreturn {renderExit,retainedExitCountry};')(
-  {declare:()=>()=>Promise.resolve({})}, {tr:v=>v,get:()=> 'en'},
-  {localStorage:{getItem:k=>countryStorage.get(k),setItem:(k,v)=>countryStorage.set(k,v)}},
-  {getElementById:()=>orb}, (tag,attrs)=>{const img=element(tag,attrs);images.push(img);return img;});
+ return capture(source, ['renderExit','retainedExitCountry'], {
+  baseclass:{extend:v=>v}, rpc:{declare:()=>()=>Promise.resolve({})}, i18n:{tr:v=>v,get:()=> 'en'},
+  window:{localStorage:{getItem:k=>countryStorage.get(k),setItem:(k,v)=>countryStorage.set(k,v)}},
+  document:{getElementById:()=>orb}, E:(tag,attrs)=>{const img=element(tag,attrs);images.push(img);return img;}
+ });
 }
 const flags=exitApi();
 flags.renderExit({exit_cc:'FI'});

@@ -4,11 +4,11 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js'), 'utf8');
-const api = new Function('rpc', 'i18n', source.slice(0, source.indexOf('\nreturn view.extend(')) + '\nreturn { parseLink, buildLink, l2tpServer };')(
-	{ declare: () => () => Promise.resolve({}) }, { tr: value => value });
+const api = capture(source, ["parseLink","buildLink","l2tpServer"], { view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value } });
 for (const link of [
 	'l2tp://name:password@example.com:1701?ipsec=0#test',
 	'l2tp://name:password@[2001:db8::1]?ipsec=0#test',

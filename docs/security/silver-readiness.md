@@ -27,7 +27,7 @@ Assessment reference: [official Silver criteria](https://www.bestpractices.dev/e
 | vulnerability_response_process | SECURITY.md; verify documented procedure is current. |
 | coding_standards | CONTRIBUTING and development guide; candidate after adoption. |
 | coding_standards_enforced | ShellCheck, ESLint, Ruff and proposed gofmt gate; AWK style enforcement and retained findings need review. |
-| build_standard_variables | Main Go helper and three supplemental Go builders have caller flag tests. Aether's pinned upstream helper scripts still force linker flags and one overrides GOFLAGS; native cross-compiler flag propagation needs verification. |
+| build_standard_variables | Main Go helper and three supplemental Go builders have caller flag tests. The stage-one candidate applies a documented patch to Aether's pinned Linux transport builds to use the same caller-controlled Go flags while retaining vendoring. Actual ARM cross-build and native cross-compiler flag propagation still need verification. |
 | build_preserve_debug | Proposed symbol regression for caller flags; verify actual packages when debug flags requested. |
 | build_non_recursive | Review actual cross-dependencies and supplemental builders. |
 | build_repeatable | Run #1032 passed the full 30-architecture matrix including same-host signed APK/IPK repeatability, using authenticated public inputs and disposable test keys. Independent cross-host reproduction and immutable supplemental inputs remain open. |
@@ -39,8 +39,8 @@ Assessment reference: [official Silver criteria](https://www.bestpractices.dev/e
 | updateable_reused_components | Core updater and build inputs; review vendored component update paths. |
 | interfaces_current | Review obsolete API inventory; preserve necessary interoperability with justification. |
 | automated_integration_testing | Existing CI scope and exact-tree reuse gate; verify current runs. |
-| regression_tests_added50 | Audit bug fixes in the last six months with a numerator/denominator and tests linked. |
-| test_statement_coverage80 | Run #1035 measured Go statements at 84.5%, Python build-tool statements at 767/1133 (67.7%), combined Python statement/branch coverage at 65%, AWK function entry 129/141 (91.49%), and 18 of 28 LuCI modules with attributable full-source evaluations. Further full-source tests are proposed; whole-project statement coverage is not established. |
+| regression_tests_added50 | [Initial regression evidence audit](regression-evidence.md) identifies concrete tests in reviewed merged fixes, including an installer regression candidate. Complete the six-month history and bug-level denominator before asserting Met. |
+| test_statement_coverage80 | Run #1035 measured Go statements at 84.5%, Python build-tool statements at 767/1133 (67.7%), combined Python statement/branch coverage at 65%, AWK function entry 129/141 (91.49%), and 18 of 28 LuCI modules with attributable full-source evaluations. The stage-one WSL candidate `a07aa8dc` measured LuCI 9162/9917 statements (92.38%) and 6081/7540 branches (80.64%), with all 33 modules evaluated. The candidate adds minimum LuCI thresholds and a combined coverage invocation. Subsequent WSL runs at `352ff79` (Python 1128/1245 statements, 90.60%; 495/592 branches, 83.61%) and `a4c0d7e` (Go 90.7% statements, race tests passed) meet the measured-language targets. Go and Python gates are added to the combined runner. Integrated CI confirmation remains pending. Whole-project statement coverage is not established. |
 | test_policy_mandated | CONTRIBUTING requires tests for major functionality. |
 | tests_documented_added | CONTRIBUTING change instructions require accompanying tests. |
 | warnings_strict | Run #1035 reported zero new warnings: 239 retained POSIX/Bash ShellCheck, 23 BusyBox-target findings, and 159 reviewed JavaScript/Python findings, down from 197. Remaining findings are not automatically certified safe. |

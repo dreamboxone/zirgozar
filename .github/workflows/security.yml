@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 name: Security checks
 on:
   workflow_call:
@@ -16,6 +18,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check tracked source notices
+        run: python3 test/source-notices.py --check "$RUNNER_TEMP/zirgozar-source-notices.json"
+      - name: Upload source notice inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-source-notices
+          path: ${{ runner.temp }}/zirgozar-source-notices.json
+          retention-days: 30
       - name: Install ShellCheck
         run: sudo apt-get update -qq && sudo apt-get install -y shellcheck busybox-static
       - name: Scan shell scripts (error severity)
