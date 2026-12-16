@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Validate index metadata against the actual staged files."""
+import argparse
+import contextlib
+import gzip
 import hashlib
+import io
 import importlib.util
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -123,6 +129,200 @@ class ApkRetrievalTest(unittest.TestCase):
     def test_unexpected_package(self):
         with self.assertRaisesRegex(ValueError, "incorrect packages"):
             self.check("extra")
+
+
+
+class BuildOrchestrationTest(unittest.TestCase):
+    """Use real staging, hashing and publication; simulate only external tools."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.release = self.root / "release"
+        self.release.mkdir()
+        self.version = "1.0.0-r1"
+        self.arch = "x86_64"
+        self.output = self.root / "feed"
+        self.args = argparse.Namespace(release=self.release, output=self.output,
+                                       version=self.version, arch=[self.arch])
+        for name in ("apk", "usign", "ipkg_index", "apk_key", "apk_public_key",
+                     "ipk_key", "ipk_public_key"):
+            path = self.root / name
+            path.write_bytes(name.encode())
+            setattr(self.args, name, path)
+        (self.release / "zirgozar.pem").write_bytes(self.args.apk_public_key.read_bytes())
+        for name in (f"zirgozar-{self.version}.{self.arch}.apk",
+                     f"zirgozar_{self.version}_{self.arch}.ipk",
+                     f"luci-app-zirgozar-{self.version}.apk",
+                     f"luci-app-zirgozar_{self.version}_all.ipk"):
+            (self.release / name).write_bytes(name.encode())
+        self.manifest = self.release / "SHA256SUMS"
+        self.manifest.write_text("".join(
+            f"{MODULE.STAGING.digest(p)}  {p.name}\n" for p in sorted(self.release.iterdir())))
+        self.calls = []
+        self.failure = ""
+        self.mkhash = self.root / "mkhash"
+        self.mkhash.touch()
+
+    def external(self, *args, cwd=None, stdout=None):
+        self.calls.append(args)
+        if args[:2] == ("gh", "attestation"):
+            if self.failure == "attestation":
+                raise subprocess.CalledProcessError(1, ["gh"])
+            self.assertEqual(args[2], "verify")
+            self.assertEqual(args[-1], "dreamboxone/zirgozar/.github/workflows/release.yml")
+        elif args[:2] == ("openssl", "pkey"):
+            Path(args[-1]).write_bytes(b"wrong" if self.failure == "derived-key"
+                                       else self.args.apk_public_key.read_bytes())
+        elif "mkndx" in args:
+            self.assertIn("--sign-key", args)
+            self.assertEqual(args[args.index("--sign-key") + 1], self.args.apk_key)
+            if self.failure != "missing-index":
+                (cwd / "packages.adb").write_bytes(b"simulated native index")
+        elif "fetch" in args:
+            dest = args[args.index("--output") + 1]
+            repo = Path(args[args.index("--repository") + 1].removeprefix("file://")).parent
+            for package in repo.glob("*.apk"):
+                (dest / package.name).write_bytes(package.read_bytes())
+        elif args[0] == "env":
+            entries = []
+            for name, arch in (("zirgozar", self.arch), ("luci-app-zirgozar", "all")):
+                filename = f"{name}_{self.version}_{arch}.ipk"
+                package = cwd / filename
+                entries.append(f"Package: {name}\nVersion: {self.version}\nArchitecture: {arch}\n"
+                               f"Filename: {filename}\nSize: {package.stat().st_size}\n"
+                               f"SHA256sum: {MODULE.STAGING.digest(package)}\n")
+            index = "\n".join(entries)
+            # Exercise the actual OpenWrt padding rule with valid extra metadata.
+            index += "Description: " + "x" * ((110 - 64 - len(index) - len("Description: \n")) % 128) + "\n"
+            stdout.write(index.encode())
+        elif "-S" in args:
+            Path(args[args.index("-x") + 1]).write_bytes(b"simulated signature")
+        elif "-V" in args:
+            if self.failure == "signature":
+                raise subprocess.CalledProcessError(1, ["usign"])
+            self.assertEqual(args[args.index("-p") + 1], self.args.ipk_public_key)
+            if self.failure == "race":
+                self.output.mkdir()
+                (self.output / "sentinel").write_bytes(b"existing")
+        elif "verify" in args or "add" in args or "update" in args:
+            self.assertNotIn("--allow-untrusted", args)
+        else:
+            self.fail(f"unexpected external command: {args}")
+
+    def build(self):
+        with patch.object(MODULE.shutil, "which", return_value=str(self.mkhash)), \
+                patch.object(MODULE, "run", side_effect=self.external):
+            MODULE.build(self.args)
+
+    def test_build_and_publish(self):
+        before = {p.name: p.read_bytes() for p in self.release.iterdir()}
+        self.build()
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.release.iterdir()})
+        self.assertEqual((self.output / "zirgozar-usign.pub").read_bytes(),
+                         self.args.ipk_public_key.read_bytes())
+        ipk = self.output / "openwrt-24.10" / self.arch
+        apk = self.output / "openwrt-25.12" / self.arch
+        index = (ipk / "Packages").read_bytes()
+        self.assertTrue(index.endswith(b"\n\n\n"))
+        self.assertEqual(gzip.decompress((ipk / "Packages.gz").read_bytes()), index)
+        self.assertTrue((ipk / "Packages.sig").is_file())
+        self.assertTrue((apk / "packages.adb").is_file())
+        self.assertEqual({p.name for p in self.output.iterdir()},
+                         {"zirgozar.pem", "zirgozar-usign.pub", "openwrt-25.12", "openwrt-24.10"})
+        self.assertFalse(list(self.root.glob(".signed-feed-*")))
+        self.assertEqual(self.calls[0][:3], ("gh", "attestation", "verify"))
+
+    def test_rejects_bad_inputs_before_signing(self):
+        original = self.args.output
+        self.args.output = self.release / "nested"
+        with self.assertRaisesRegex(ValueError, "inside the release"):
+            self.build()
+        self.args.output = original
+        self.args.ipk_public_key = self.args.apk_key
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            self.build()
+        self.args.ipk_public_key = self.root / "ipk_public_key"
+        self.args.ipk_key = self.release / "secret"
+        self.args.ipk_key.touch()
+        with self.assertRaisesRegex(ValueError, "outside the release"):
+            self.build()
+        self.args.ipk_key = self.root / "ipk_key"
+        with patch.object(MODULE.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ValueError, "mkhash"):
+                MODULE.build(self.args)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.output.exists())
+
+    def test_failed_build_never_publishes(self):
+        for failure, error in (("attestation", subprocess.CalledProcessError),
+                               ("derived-key", ValueError), ("missing-index", ValueError),
+                               ("signature", subprocess.CalledProcessError)):
+            with self.subTest(failure=failure):
+                self.failure = failure
+                with self.assertRaises(error):
+                    self.build()
+                self.assertFalse(self.output.exists())
+                self.assertFalse(list(self.root.glob(".signed-feed-*")))
+        self.failure = "race"
+        with self.assertRaisesRegex(ValueError, "Output appeared"):
+            self.build()
+        self.assertEqual((self.output / "sentinel").read_bytes(), b"existing")
+
+    def test_manifest_and_asset_rejection(self):
+        data = self.manifest.read_bytes()
+        self.manifest.unlink()
+        target = self.root / "external"
+        target.write_bytes(data)
+        self.manifest.symlink_to(target)
+        with self.assertRaisesRegex(ValueError, "Manifest must not be a symlink"):
+            self.build()
+        self.manifest.unlink()
+        self.manifest.write_bytes(data)
+        extra = self.release / "extra.apk"
+        extra.touch()
+        with self.assertRaisesRegex(ValueError, "Unexpected or missing"):
+            self.build()
+        extra.unlink()
+        package = next(self.release.glob("*.apk"))
+        content = package.read_bytes()
+        package.unlink()
+        target.write_bytes(content)
+        package.symlink_to(target)
+        with self.assertRaisesRegex(ValueError, "Invalid release asset"):
+            self.build()
+        package.unlink()
+        package.write_bytes(b"altered")
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+            self.build()
+        package.write_bytes(content)
+        self.args.apk_public_key.write_bytes(b"untrusted")
+        with self.assertRaisesRegex(ValueError, "differs from"):
+            self.build()
+        self.assertFalse(self.output.exists())
+
+    def test_cli_failure_and_success(self):
+        argv = ["build-package-feed.py", "--release", str(self.release),
+                "--output", str(self.output), "--version", self.version, "--arch", self.arch]
+        for name in ("apk", "usign", "ipkg_index", "apk_key", "apk_public_key",
+                     "ipk_key", "ipk_public_key"):
+            argv.extend(["--" + name.replace("_", "-"), str(getattr(self.args, name))])
+        with patch.object(sys, "argv", argv), \
+                patch.object(MODULE.shutil, "which", return_value=str(self.mkhash)), \
+                patch.object(MODULE, "run", side_effect=self.external):
+            MODULE.main()
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as failure:
+                MODULE.main()
+            self.assertEqual(failure.exception.code, 1)
+            self.assertIn("Output must not exist", errors.getvalue())
+
+    def test_subprocess_wrapper(self):
+        with patch.object(MODULE.subprocess, "run") as call:
+            MODULE.run(Path("/fixture/tool"), "verify", cwd=self.root)
+            call.assert_called_once_with(["/fixture/tool", "verify"], cwd=self.root,
+                                         stdout=None, check=True, stdin=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

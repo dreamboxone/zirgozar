@@ -233,3 +233,43 @@ func TestForwardersReportBusyTCPListener(t *testing.T) {
 		}
 	}
 }
+
+func TestDNSRejectsBusyUDPListener(t *testing.T) {
+	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	address := udp.LocalAddr().String()
+	// Ensure the TCP port can be opened before testing the UDP error.
+	tcp, err := net.Listen("tcp4", address)
+	if err != nil {
+		t.Skipf("fixture TCP port already occupied: %v", err)
+	}
+	tcp.Close()
+	if err := runDNS(address, "127.0.0.1:5353", "192.0.2.1:53"); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("busy UDP listener error = %v", err)
+	}
+	tcp, err = net.Listen("tcp4", address)
+	if err != nil {
+		t.Fatalf("TCP listener leaked after UDP failure: %v", err)
+	}
+	tcp.Close()
+}
+
+func TestDNSMalformedFrames(t *testing.T) {
+	for _, raw := range [][]byte{nil, {0}, {0, 11}, {0, 12, 1}} {
+		if got := dnsFrame(bytes.NewReader(raw)); got != nil {
+			t.Fatalf("accepted malformed DNS frame: %x", raw)
+		}
+	}
+	dst := netip.MustParseAddrPort("192.0.2.1:53")
+	for _, raw := range [][]byte{nil, {0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0}} {
+		if got := dnsExchange("127.0.0.1:0", dst, raw); got != nil {
+			t.Fatal("invalid DNS query was accepted")
+		}
+	}
+	if err := runDevice("0.0.0.0:1070", "zgzwg", "127.0.0.1:5353"); err == nil {
+		t.Fatal("accepted non-loopback listener")
+	}
+}

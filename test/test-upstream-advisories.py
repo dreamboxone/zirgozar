@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import contextlib
+import io
 import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -50,6 +54,46 @@ class AdvisoryTests(unittest.TestCase):
         self.assertNotIn("advisories", report[0])
         self.assertEqual(report[1]["status"], "checked")
         self.assertEqual(report[1]["advisories"], [])
+
+
+    def test_cli_records_partial_failure(self):
+        advisory = {"ghsa_id": "GHSA-abcd-efgh-2345", "severity": "high"}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "report.json"
+            with patch.object(sys, "argv", ["monitor", str(output)]), \
+                    patch.object(monitor, "repositories", return_value={"a": "test/a", "b": "test/b"}), \
+                    patch.object(monitor, "fetch_advisories", side_effect=[[advisory], OSError("offline")]):
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    self.assertEqual(monitor.main(), 1)
+                report = json.loads(output.read_text())
+                self.assertEqual([x["status"] for x in report["components"]], ["checked", "unavailable"])
+                self.assertIn("GHSA-abcd-efgh-2345 (high)", stdout.getvalue())
+                self.assertIn("b: advisory lookup unavailable", stdout.getvalue())
+                self.assertIn("installed versions not evaluated", report["scope"])
+            with patch.object(sys, "argv", ["monitor", str(output)]), \
+                    patch.object(monitor, "repositories", return_value={"a": "test/a"}), \
+                    patch.object(monitor, "fetch_advisories", return_value=[]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(monitor.main(), 0)
+
+    def test_inventory_rejects_bad_sources(self):
+        for records in ([], [{"bom-ref": "other"}],
+                        [{"bom-ref": "runtime:core:x", "name": "x",
+                          "externalReferences": [{"url": "https://example.invalid/x"}]}],
+                        [{"bom-ref": "runtime:core:x", "name": "x",
+                          "externalReferences": [{"url": "https://github.com/x"}]}]):
+            with patch.object(monitor.runpy, "run_path",
+                              return_value={"runtime_components": lambda *args: records}):
+                with self.assertRaises(ValueError):
+                    monitor.repositories(ROOT)
+        invalid = {"ghsa_id": "GHSA-abcd-efgh-2345", "state": "draft"}
+        with patch.object(subprocess, "check_output", return_value=json.dumps([[invalid]])):
+            with self.assertRaisesRegex(ValueError, "Unexpected advisory state"):
+                monitor.fetch_advisories("test/a")
+        invalid.update(state="published", severity="unexpected")
+        with patch.object(subprocess, "check_output", return_value=json.dumps([[invalid]])):
+            self.assertEqual(monitor.fetch_advisories("test/a")[0]["severity"], "unknown")
 
 
 if __name__ == "__main__":

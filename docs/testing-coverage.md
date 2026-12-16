@@ -66,3 +66,7 @@ python3 test/coverage-luci.py "$out/v8" "$out"
 ## Verified integrated run #1035
 
 [Coverage evidence](https://github.com/dreamboxone/zirgozar/actions/runs/49280502839/job/151621853168): Go statements 84.5%, Python build-tool statements 767/1133 (67.7%), combined statement/branch coverage 65%, AWK function entry 129/141 (91.49%), and 18 of 28 LuCI modules with attributable full-source evaluations. The next tests-only candidate exercises complete log rendering and ACL validation, historical JavaScript/Python warning reports and CI scope outputs. These additions do not change production code or packaging inputs. Their coverage improvement and the checks-only CI path require validation. These are scoped metrics, not whole-project statement coverage.
+
+## Stage-one backend baseline
+
+The WSL backend-only run at `57f87ed` passed the Go race-enabled tests (84.3% statements), Python build-tool tests (1014/1245 statements, 81.45%; 439/592 branches, 74.16%), and AWK regression (257 passed, zero failed) and parser fuzz tests. GNU awk profiling entered 130/141 functions (92.2%) over 225 invocations. The next candidate adds offline feed orchestration and advisory-report fixtures, plus local Go failure-path checks. External feed commands are simulated only in the orchestration unit tests; the existing native signed-feed integration tests remain independent. New coverage must be measured, not inferred from the test count.
