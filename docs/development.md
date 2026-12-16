@@ -36,4 +36,4 @@ Run `sh test/test-softfloat-go-flags.sh` to verify the flag policy using a local
 
 ## Coverage and accessibility
 
-Inspect the coverage artifact for separately scoped statement, branch and observed-function measures. Do not average different denominators. For interface changes, verify keyboard focus, accessible names, form errors, status announcements and English/Persian layout on an actual LuCI installation. Node-based harnesses cover selected behaviors only; they do not prove conformance with WCAG.
+Run the complete standalone LuCI suite and generate coverage reports with `sh test/run-luci-coverage.sh /tmp/zirgozar-luci-coverage`. The script installs locked test-only npm dependencies and does not change router packages. Inspect the coverage artifact for separately scoped statement, branch and observed-function measures. Do not average different denominators. For interface changes, verify keyboard focus, accessible names, form errors, status announcements and English/Persian layout on an actual LuCI installation. Node-based harnesses cover selected behaviors only; they do not prove conformance with WCAG.

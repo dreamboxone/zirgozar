@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 const assert = require('assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('fs');
 const source = fs.readFileSync('package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js', 'utf8');
-const start = source.indexOf('function addViaLinks()');
-const end = source.indexOf('\nfunction ', start + 1);
 const calls = [], notices = [], elements = [];
 let modal, reply;
 function E(tag, attrs, children) {
@@ -12,11 +11,13 @@ function E(tag, attrs, children) {
  if (Array.isArray(children)) node.children = children;
  elements.push(node); return node;
 }
-const open = new Function('E', '_', 'ui', 'pui', 'callAction', 'location', 'window', source.slice(start, end) + '\nreturn addViaLinks;')(
- E, x => x, {showModal:(title, body) => {modal=body;}, hideModal(){}, createHandlerFn:(_, fn) => fn},
- {note:(_,text,kind) => notices.push({text,kind}), listOf:()=>[]},
- async (name,arg) => {calls.push({name,arg});return reply;}, {reload() {}}, {setTimeout() {}}
-);
+const {addViaLinks:open}=capture(source,['addViaLinks'],{
+ view:{extend:v=>v},E,i18n:{tr:x=>x},nodelink:{},
+ ui:{showModal:(title, body) => {modal=body;}, hideModal(){}, createHandlerFn:(_, fn) => fn},
+ pui:{note:(_,text,kind) => notices.push({text,kind}), listOf:()=>[]},
+ rpc:{declare:({method})=>async (name,arg)=>{assert.equal(method,'action');calls.push({name,arg});return reply;}},
+ location:{reload() {}},window:{setTimeout() {}}
+});
 (async () => {
  open();const input=elements.find(n=>n.tag==='textarea');
  assert.ok(Array.isArray(modal) && modal.includes(input), 'the share-link field belongs to the displayed modal');

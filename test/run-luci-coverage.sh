@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# One invocation of the complete standalone LuCI suite and its coverage reports.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+out=${1:?Usage: sh test/run-luci-coverage.sh OUTPUT_DIRECTORY}
+mkdir -p "$out"
+out=$(CDPATH='' cd -- "$out" && pwd)
+cd "$root"
+(cd .github/ci-coverage && npm ci --ignore-scripts --no-audit --no-fund)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/v8" "$work/statements"
+for test in test-ui test-amnezia-ui test-direct-rules-ui test-subs-ui test-wifi-mac-validation \
+    test-home-ui test-status-ui test-nodes-ui test-routing-ui test-balancing-ui test-aether-ui \
+    test-transport-ui test-ikev2-form test-server-ui test-geoview-ui test-node-labels test-toml \
+    test-update-check test-navigation test-i18n test-presets test-status-freshness test-checksites \
+    test-other-ui test-client-views test-log-view test-shunt-view test-dns-form test-info-cache test-l2tp-ui; do
+    NODE_V8_COVERAGE="$work/v8" node --require ./test/coverage-luci.cjs "test/$test.js"
+    ZGZ_LUCI_STATEMENTS="$work/statements" node --require ./test/coverage-luci.cjs "test/$test.js"
+done
+python3 test/coverage-luci.py "$work/v8" "$out"
+ZGZ_LUCI_STATEMENTS="$work/statements" node test/coverage-luci.cjs "$out/luci-statements.json"

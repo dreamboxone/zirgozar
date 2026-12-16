@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/transport.js'), 'utf8');
@@ -40,8 +41,7 @@ console.log('Transport form: timeout ranges, native config choices, deleted targ
 
 const resources = path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources');
 const nodeSource = fs.readFileSync(path.join(resources, 'view/zirgozar/node.js'), 'utf8');
-const api = new Function('rpc', 'i18n', nodeSource.slice(0, nodeSource.indexOf('\nreturn view.extend(')) +
- '\nreturn { parseLink, buildLink };')({ declare: () => () => Promise.resolve({}) }, { tr: value => value });
+const api = capture(nodeSource, ["parseLink","buildLink"], { view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value } });
 const nodeLinks = new Function('baseclass', 'i18n', fs.readFileSync(path.join(resources, 'zirgozar/nodelink.js'), 'utf8'))(
  { extend: value => value }, { tr: value => value });
 const resolver = { tag: 'ech-dns', protocol: 'freedom' };

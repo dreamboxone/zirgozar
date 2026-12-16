@@ -1,13 +1,14 @@
+const { capture } = require('./luci-helpers.cjs');
 const fs=require('fs'),assert=require('node:assert/strict'),net=require('net');
 const path=require('path');
 const file=path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js');
-const source=fs.readFileSync(file,'utf8').split('\nreturn view.extend(')[0];
+const source=fs.readFileSync(file,'utf8');
 async function run(){
  let response=()=>Promise.resolve({ok:true,ip:'203.0.113.5'});
  let data={remote_dns_doh:'https://8.8.8.8/dns-query'},requests=[];
  const uci={get:(...args)=>data[args[2]],set:(...args)=>data[args[2]]=args[3],unset:(...args)=>delete data[args[2]]};
  const rpc={declare:()=>(action,url)=>{requests.push([action,url]);return response();}};
- const api=new Function('rpc','i18n','uci','form','validation',source+'\nreturn {remoteDohFields,remoteTlsFields};')(rpc,{tr:v=>v},uci,{Value:1,ListValue:2},{parseIPv4:v=>net.isIP(v)===4,parseIPv6:v=>net.isIP(v)===6});
+ const api=capture(source,['remoteDohFields','remoteTlsFields'],{view:{extend:v=>v},rpc,i18n:{tr:v=>v},uci,form:{Value:1,ListValue:2},validation:{parseIPv4:v=>net.isIP(v)===4,parseIPv6:v=>net.isIP(v)===6}});
  function section(){const fields={};const s={formvalue:(sid,k)=>fields[k].formvalue(sid),taboption:(...args)=>{const key=args[2];const o={section:s,choices:[],value(v,l){this.choices.push([v,l]);},depends(){},cfgvalue:()=>data[key],formvalue(){return this.current===undefined?this.cfgvalue('config'):this.current;},getUIElement(){return {setValue:v=>{this.current=v;},triggerValidation(){}};},parse(){return this.validate?this.validate('config',this.formvalue('config')):true;},isActive:()=>true};fields[key]=o;return o;}};return s;}
  let doh=api.remoteDohFields(section());
  assert(doh.provider.choices.some(p=>p[0]==='https://dns.malw.link/dns-query'));

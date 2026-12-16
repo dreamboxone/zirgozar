@@ -3,6 +3,7 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js'), 'utf8');
@@ -32,13 +33,13 @@ const L = { toArray: value => value == null ? [] : Array.isArray(value) ? value 
 const document = { getElementById: id => roots.get(id), listeners: {},
 	addEventListener(type, listener) { this.listeners[type] = listener; },
 	removeEventListener(type) { delete this.listeners[type]; } };
-const checkboxes = new Function('L', 'E', 'document',
-	shared.slice(shared.indexOf('function checkboxes('), shared.indexOf('/* Older cached node views')) + '\nreturn checkboxes;')(L, element, document);
+const {checkboxes}=new Function('baseclass','rpc','i18n','navigation','L','E','document',shared)(
+	{extend:v=>v},{declare:()=>()=>Promise.resolve({})},{tr:translate},{},L,element,document);
 // Reproduce the reported cache mismatch: the shared UI has no nodePicker.
 const oldUI = { checkboxes };
-const picker = new Function('L', 'E', '_', 'i18n', 'pui', 'document', 'window',
-	source.slice(source.indexOf('function nodePicker('), source.indexOf('/* --------------------------------------------------------------- the page */')) + '\nreturn nodePicker;')(
-	L, element, translate, { get: () => 'en' }, oldUI, document, { innerHeight: 900 });
+const {nodePicker:picker}=capture(source,['nodePicker'],{
+	view:{extend:v=>v},rpc:{declare:()=>()=>Promise.resolve({})},L,E:element,
+	i18n:{get:()=> 'en',tr:translate},pui:oldUI,document,window:{innerHeight:900}});
 assert.equal(oldUI.nodePicker, undefined);
 const nodes = Array.from({ length: 30 }, (_, i) => ({ tag: 'node-' + (i + 1),
 	label: 'Server ' + String(i + 1).padStart(2, '0'), protocol: i % 3 === 0 ? 'wireguard' : 'l2tp' }));

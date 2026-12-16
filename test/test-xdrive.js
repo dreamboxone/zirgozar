@@ -3,6 +3,7 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,8 +16,7 @@ const root = path.join(__dirname, '..');
 const resources = path.join(root, 'package/luci-app-zirgozar/root/www/luci-static/resources');
 const read = file => fs.readFileSync(path.join(resources, file), 'utf8');
 const nodeSource = read('view/zirgozar/node.js');
-const api = new Function('rpc', 'i18n', nodeSource.slice(0, nodeSource.indexOf('\nreturn view.extend(')) + '\nreturn {parseLink, buildLink};')(
-	{ declare: () => () => Promise.resolve({}) }, { tr: v => v });
+const api = capture(nodeSource, ["parseLink","buildLink"], { view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value } });
 const links = new Function('baseclass', 'i18n', read('zirgozar/nodelink.js'))({ extend: v => v }, { tr: v => v });
 const id = '11111111-2222-3333-4444-555555555555';
 const encryption = 'mlkem768x25519plus.native.0rtt.apQiS2-cDV2HqW1e13TSG6p4v9NCRVDln8RCeA3kDmM';
