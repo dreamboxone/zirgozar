@@ -214,10 +214,70 @@ function appearanceRules(){
     find(readonly,n=>n.tag==='button'&&n.textContent==='Add').events.click();
     assert.ok(!readonly.querySelectorAll('option').some(option=>option.attrs.value==='blink'));
 }
+
+async function statusPersistenceAndControls(){
+    const h=setup(),images=[],ticker=E('span',{},E('span',{}));
+    let rtl=false;
+    ticker.clientWidth=100;ticker.firstElementChild.scrollWidth=300;
+    ticker.classList.toggle=(name,on)=>{if(on)ticker.classList.add(name);else ticker.classList.remove(name);};
+    ticker.firstElementChild.style.setProperty=(name,value)=>{ticker.firstElementChild.style[name]=value;};
+    h.window.getComputedStyle=()=>({direction:rtl?'rtl':'ltr'});
+    const query=h.document.querySelectorAll;
+    h.document.querySelectorAll=selector=>selector==='.pwp-status-card .pwp-ticker'?[ticker]:query(selector);
+    const make=(tag,attrs,children)=>{const node=E(tag,attrs,children);if(tag==='img'&&String(attrs.src).includes('flagcdn'))images.push(node);return node;};
+    const status=load('zirgozar/status.js',{baseclass:extend,rpc:h.rpc,poll:h.poll,ui:h.ui,uci:h.uci,
+        i18n:h.i18n,pui:h.pui,checksites:h.checksites,window:h.window,document:h.document,E:make,Node,L:h.L});
+    const initial={enabled:'yes',running:true,connected:true,status:'ready',exit_cc:'FI',version:'5.9.23-r3'};
+    h.responses.state=initial;h.responses.traffic={today:{up:1e9,down:2e9},week:{up:4e9,down:5e9},days:[
+        {d:'2026-10-01',up:9e9,down:9e9},{d:'2026-11-15',up:2e9,down:1e9},{d:'2026-12-01',up:-1,down:4e9},{d:'invalid',up:5e9,down:5e9}]};
+    // Start with an empty dashboard and deliver asynchronous RPC results after mounting.
+    const cards=status.render([null,null]);h.show(E('main',{},cards.top));
+    const show=h.timers.find(t=>t.delay===50);assert.ok(show);show.fn();await settle();
+    const state=()=>h.get('pwp-state').textContent,total=()=>h.get('pwp-usage-total').textContent;
+    assert.equal(state(),'Connected');assert.equal(total(),'3.00');
+    assert.equal(images.length,1);const fi=images[0];fi.attrs.load({target:fi});
+    const orb=h.get('pwp-country-orb');assert.equal(orb.attrs['data-cc'],'FI');
+    assert.equal(ticker.classList.contains('pwp-ticker-moving'),true);assert.equal(ticker.firstElementChild.style['--ticker-shift'],'-200px');
+    rtl=true;
+    const refresh=h.polls[0].fn;h.responses.state={...initial,exit_cc:'DE'};await refresh();
+    assert.equal(ticker.firstElementChild.style['--ticker-shift'],'200px');
+    const de=images.at(-1);await refresh();assert.equal(images.length,2);
+    de.attrs.error();await refresh();assert.equal(images.length,3);
+    const retry=images.at(-1);h.responses.state={...initial,exit_cc:'FR'};await refresh();
+    retry.attrs.load({target:retry});assert.equal(orb.attrs['data-cc'],'FI');
+    const fr=images.at(-1);fr.attrs.load({target:fr});assert.equal(orb.attrs['data-cc'],'FR');
+    h.responses.state={...initial,exit_cc:'invalid'};await refresh();assert.equal(orb.attrs['data-cc'],'FR');
+    ticker.firstElementChild.scrollWidth=90;await refresh();assert.equal(ticker.classList.contains('pwp-ticker-moving'),false);
+    let value='1',writes=[];
+    const field={getUIElement:()=>({setValue:v=>{value=v;writes.push(v);}}),formvalue:()=>value};
+    status.bindMainSwitch(field,'config');status.mainSwitchChanged('0');assert.equal(state(),'Switch off pending apply');
+    await refresh();assert.equal(writes.length,0);
+    h.responses.state={enabled:'0',running:false,connected:false,status:'idle'};await refresh();assert.equal(state(),'Main switch is off');assert.equal(value,'0');
+    status.mainSwitchChanged('1');assert.equal(state(),'Switch on pending apply');
+    h.responses.state={...initial,enabled:1};await refresh();assert.equal(value,'1');assert.equal(state(),'Connected');
+    status.bindMainSwitch({getUIElement(){throw new Error('not mounted');}},'config');await refresh();assert.equal(state(),'Connected');
+    const key=(period,k)=>{let prevented=false;h.get('pwp-period-'+period).attrs.keydown({key:k,preventDefault(){prevented=true;}});return prevented;};
+    assert.equal(key('today','ArrowDown'),true);assert.equal(total(),'9.00');assert.equal(h.get('pwp-period-week').focused,true);
+    assert.equal(key('week','End'),true);assert.equal(total(),'7.00');
+    assert.equal(key('month','ArrowUp'),true);assert.equal(total(),'9.00');
+    assert.equal(key('week','Home'),true);assert.equal(total(),'3.00');
+    assert.equal(key('today','Tab'),false);assert.equal(total(),'3.00');
+    h.get('pwp-period-month').attrs.click();assert.equal(h.window.localStorage.getItem('zirgozar.usage.period'),'month');
+    h.responses.traffic={days:[]};await h.polls[1].fn();assert.equal(total(),'—');
+    h.responses.traffic={days:[{d:'2026-12-01',up:0,down:'1000000000'}]};await h.polls[1].fn();assert.equal(total(),'1.00');
+    h.responses.state={...initial,message:'Nothing in the list could be read as a node'};await refresh();assert.equal(h.get('pwp-msg').style.display,'none');
+    h.responses.state={...initial,message:'There is no node list yet: old'};await refresh();assert.equal(h.get('pwp-msg').style.display,'none');
+    h.responses.state={enabled:true,connected:false,status:'failed',fixed_node:true};await refresh();assert.equal(h.get('pwp-pct').textContent,'-');
+    h.responses.state={enabled:true,connected:false,status:'selecting',phase:'urltest',alive:0};await refresh();assert.equal(h.get('pwp-fill').style.width,'0%');
+    const cached=(await status.load())[0];assert.equal(cached.stale,true);assert.equal(cached.status,'selecting');
+    h.window.sessionStorage.setItem('zirgozar.dashboard.state.v1','{broken');assert.equal((await status.load())[0],null);
+    console.log('Dashboard: asynchronous mounting, flag replacement, main switch synchronization and accessible usage controls passed');
+}
+
 async function main(){
     const original=String.prototype.format;
     String.prototype.format=function(...args){return String(this).replace(/%[sd]/g,()=>String(args.shift()));};
-    try{await statusAndUI();await clientDetails();appearanceRules();}
+    try{await statusAndUI();await statusPersistenceAndControls();await clientDetails();appearanceRules();}
     finally{if(original===undefined)delete String.prototype.format;else String.prototype.format=original;}
     console.log('Status dashboard, shared UI, client details and LED rule behavior passed');
 }
