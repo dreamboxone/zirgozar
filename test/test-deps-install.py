@@ -202,3 +202,53 @@ pkg_network "$PM" update && pkg_network "$PM" install example
         mapping = subprocess.check_output(['sh', project / 'build/fetch-hev.sh', arch, '--mapping'], text=True)
         assert re.fullmatch(r'\w+ [a-f0-9]{64}\n', mapping)
     print('All release architectures have pinned HEV assets')
+
+
+# Regression for PR #94: the package and missing public signing key both
+# use the API asset endpoint, not the browser-download URL. Exercise only
+# the actual download function with a temporary fixture and no networking.
+installer_source = (project_root / 'install.sh').read_text()
+asset_function = re.search(r'^fetch_asset\(\) \{[\s\S]*?^\}', installer_source, re.M).group()
+die_function = re.search(r'^die\(\) \{[^\n]*\}', installer_source, re.M).group()
+assert 'fetch_asset "$work/$package" "$package"' in installer_source
+assert 'fetch_asset "$work/zirgozar.pem" zirgozar.pem' in installer_source
+assert 'sha256sum -c - || die \'APK signing key checksum mismatch.\'' in installer_source
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    script = die_function + '\n' + asset_function + '\n' + '''
+work=$TEST_ROOT
+tag=v1.0.0-r1
+jsonfilter() {
+    test "$#" -eq 4
+    test "$1" = -i
+    test "$2" = "$work/release.json"
+    test "$3" = -e
+    test "$4" = "@.assets[@.name=\\"$ASSET\\"].url"
+    printf '%s' "$URL"
+}
+wget() {
+    printf '%s\\n' "$@" > "$work/arguments"
+    [ "$FAIL_DOWNLOAD" = 0 ] || return 7
+    printf fixture > "$work/download"
+}
+fetch_asset "$work/download" "$ASSET"
+'''
+    endpoint = 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/12345'
+    for asset in ('zirgozar.pem', 'zirgozar-1.0.0-r1.x86_64.apk'):
+        for url, fail, expected in ((endpoint, '0', 0), (endpoint, '1', 7),
+                                    ('', '0', 1), ('https://example.invalid/asset', '0', 1)):
+            for name in ('arguments', 'download'):
+                (root / name).unlink(missing_ok=True)
+            result = subprocess.run(['sh', '-ec', script], capture_output=True, text=True,
+                                    env=dict(os.environ, TEST_ROOT=tmp, ASSET=asset,
+                                             URL=url, FAIL_DOWNLOAD=fail))
+            assert result.returncode == expected, (asset, result.stderr)
+            assert (root / 'arguments').exists() == (url == endpoint)
+            assert (root / 'download').exists() == (expected == 0)
+            if url == endpoint:
+                assert (root / 'arguments').read_text().splitlines() == [
+                    '-4', '-T', '90', '--header=Accept: application/octet-stream',
+                    '-O', str(root / 'download'), endpoint,
+                ]
+print('Installer release assets: API path, timeout, missing assets and download failure passed')

@@ -22,6 +22,28 @@ cd "$root"
     go tool cover -func="$out/amnezia.out" | tee "$out/amnezia.txt"
     go tool cover -html="$out/amnezia.out" -o "$out/amnezia.html"
 )
+# Go profiles count statements per basic block. Enforce the unrounded
+# ratio, not the rounded percentage printed by go tool cover.
+python3 - "$out/amnezia.out" <<'PY'
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+if not lines or lines[0] != "mode: atomic":
+    raise SystemExit("Expected an atomic Go coverage profile")
+total = covered = 0
+for line in lines[1:]:
+    _, statements, hits = line.rsplit(maxsplit=2)
+    statements, hits = int(statements), int(hits)
+    if statements < 0 or hits < 0:
+        raise SystemExit("Invalid Go coverage counters")
+    total += statements
+    if hits:
+        covered += statements
+if not total or 100 * covered < 90 * total:
+    raise SystemExit(f"Go statement coverage below 90%: {covered}/{total}")
+print(f"Go statement coverage gate passed: {covered}/{total} ({100 * covered/total:.2f}%)")
+PY
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
         printf '## Amnezia Go statement coverage\n\n\x60\x60\x60\n'
@@ -58,6 +80,13 @@ print(report)
 if os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
         output.write(report)
+for metric, hit, total, target in (
+    ("statements", totals["covered_lines"], statements, 90),
+    ("branches", totals["covered_branches"], branches, 80),
+):
+    if total <= 0 or hit * 100 < total * target:
+        raise SystemExit(f"Python {metric} coverage below {target}%: {hit}/{total}")
+print("Python coverage gates passed: 90% statements, 80% branches.")
 PY
 python3 test/coverage-parser.py "$out"
 if [ "$mode" = full ]; then
