@@ -59,6 +59,7 @@ for bad in "# $feed" 'https://downloads.openwrt.org/releases/25.12.6/targets/ipq
  check "$actual" "$feed" 'commented or wrong ABI feed is not accepted as valid'
 done
 check "$(grep -c -- '-fsSL' "$audit_root/curl-calls")" 1 'repository check uses GET with redirects'
+check "$(grep -c -- '^-q -fsSL --proto =https --proto-redir =https --tlsv1.2 ' "$audit_root/curl-calls")" 1 'HTTPS kernel feed rejects plaintext downgrade and curlrc overrides'
 printf '%s\n' "$feed" > "$ZGZ_APK_ROOT/repositories.d/distfeeds.list"
 rm -f "$ZGZ_APK_ROOT/repositories.d/zirgozar-kmods.list"
 rc=0; install_openvpn || rc=$?

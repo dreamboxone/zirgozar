@@ -162,7 +162,7 @@ lx_url_ms() (
 	ready=0
 	for attempt in 1 2 3 4 5; do
 		kill -0 "$pid" 2>/dev/null || break
-		if curl -fsS --max-time 1 -H "Authorization: Bearer $secret" http://127.0.0.1:24902/admin/status > "$work/status" 2>/dev/null &&
+		if curl -q -fsS --noproxy '*' --proto '=http' --max-time 1 -H "Authorization: Bearer $secret" http://127.0.0.1:24902/admin/status > "$work/status" 2>/dev/null &&
 		   grep -qi 'started' "$work/status"; then ready=1; break; fi
 		sleep 1
 	done
@@ -461,7 +461,7 @@ cmd_connectivity() {
 
 wan_isp_lookup() {
 	local family="$1" device="$2" source="$3" url="$4" response
-	response="$(curl -q "$family" -fsS --noproxy '*' --interface "if!$device" \
+	response="$(curl -q "$family" -fsS --proto '=https' --proto-redir '=https' --tlsv1.2 --noproxy '*' --interface "if!$device" \
 		--connect-timeout 4 --max-time 6 --max-filesize 4096 "$url" 2>/dev/null)" || return 1
 	ucode -e '
 		let data = json(ARGV[0]);
@@ -511,7 +511,7 @@ cmd_exit() {
 	_tr=""
 	case "$_sp" in
 		''|*[!0-9]*) : ;;
-		*) _tr="$(curl -s --connect-timeout 8 --max-time 12 --socks5-hostname "127.0.0.1:$_sp" \
+		*) _tr="$(curl -q -s --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 8 --max-time 12 --socks5-hostname "127.0.0.1:$_sp" \
 			https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)" || _tr="" ;;
 	esac
 	_cc="$(printf '%s\n' "$_tr" | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p' | head -1)"
