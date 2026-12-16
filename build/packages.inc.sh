@@ -10,8 +10,8 @@
 # VERSION follows the Solar Hijri date: 1405/08/26 becomes 5.8.26.
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
-VERSION=5.9.23
-RELEASE=4
+VERSION=5.9.26
+RELEASE=1
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -33,7 +33,7 @@ MAINTAINER="routekernel <https://t.me/routekernel1>"
 # another program pulled it in - needs nothing, and this finds it. Depending on it
 # would drag a second copy onto routers that do not need one, and refusing to
 # install alongside it would be worse still.
-ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat"
+ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat"
 export ZGZ_DEPS
 LUCI_DEPS="zirgozar"
 
