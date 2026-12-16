@@ -6,7 +6,9 @@ const {capture}=require('./luci-helpers.cjs');
 
 async function main(){
     let now=1000,modal,reply={},inuse={},confirm=true,reloads=0,selection=[],cells=[],uploadOK=true;
-    const calls=[],notes=[],timers=[],uploads=[];
+    const calls=[],notes=[],timers=[],uploads=[],copies=[];
+    const byId={};
+    let listReply={};
     const tr=s=>/%[sd]/.test(s)?{format:(...args)=>s.replace(/%[sd]/g,()=>String(args.shift()))}:s;
     function E(tag,attrs={},children=[]){
         const n=element(tag,attrs,children);
@@ -24,18 +26,20 @@ async function main(){
     const pui={
         note:(target,message,tone)=>notes.push({target,message,tone}),ms:n=>n+' ms',bytes:n=>n+' B',
         btn:(label,style,fn,icon)=>E('button',{click:fn,class:style,icon},E('span',{},label)),
-        navigate:url=>calls.push(['navigate',url])
+        navigate:url=>calls.push(['navigate',url]),
+        copyText:async value=>{copies.push(value);}
     };
     const deps={
-        view:{extend:v=>v},nodelink:{},i18n:{tr,get:()=> 'en',dir:()=> 'ltr'},
+        view:{extend:v=>v},nodelink:{recordLink:record=>record==='fixture-record'?'vless://fixture@vpn.example:443':''},i18n:{tr,get:()=> 'en',dir:()=> 'ltr'},
         rpc:{getSessionID:()=> 'fixture-session',declare:({method})=>async(...args)=>{
             calls.push([method,...args]);
+            if(method==='nodes')return listReply;
             if(method==='inuse'){if(inuse instanceof Error)throw inuse;return inuse;}
             if(reply instanceof Error)throw reply;return reply;
         }},
         ui:{showModal:(title,body)=>{modal=E('div',{title},body);},hideModal:()=>{modal=null;},createHandlerFn:(context,fn)=>fn.bind(context)},
         uci:{sections:(pkg,type)=>{assert.equal(pkg,'zirgozar');assert.equal(type,'node');return [{group:'Office'},{group:'Office'},{group:'Lab'},{}];}},
-        document:{body,getElementById:id=>id==='zgz-deps'?depBox:null,querySelector:s=>s.startsWith('[data-note=')?noteBox:null,
+        document:{body,getElementById:id=>id==='zgz-deps'?depBox:byId[id]||null,querySelector:s=>s.startsWith('[data-note=')?noteBox:null,
             querySelectorAll:s=>s==='.pwp-test-value'?cells:s==='.pwp-sel:checked'?selection.filter(n=>n.checked):s==='.pwp-sel'?selection:[]},
         window:{confirm:()=>confirm,setTimeout:fn=>timers.push(fn)},location:{reload:()=>{reloads++;}},
         L:{env:{cgi_base:'/cgi-bin/luci'},url:(...args)=>'/'+args.join('/')},E,pui,
@@ -46,7 +50,7 @@ async function main(){
     const ev=b=>({currentTarget:b,preventDefault(){},stopPropagation(){}});
     const button=(root,label)=>find(root,n=>n.tag==='button'&&text(n)===label);
     const click=(root,label)=>{const b=button(root,label);return b.attrs.click(ev(b));};
-    const nodes=captureView('nodes',['testCell','testControl','renderTests','isPending','toolbar','legacyApprovalButton'],{Date:{now:()=>now}});
+    const nodes=captureView('nodes',['testCell','testControl','renderTests','isPending','toolbar','legacyApprovalButton','renderNodes','clearSubscriptionNodes','nodeRecordForm'],{Date:{now:()=>now}});
     const cell=nodes.testCell('fixture','url'),wrapper=nodes.testControl(cell,'fixture','url'),cancel=button(wrapper,'Cancel');
     cells=[cell];assert.equal(cell.textContent,'Test');assert.equal(cancel.style.display,'none');
     cell.attrs.click(ev(cell));assert.deepEqual(calls.at(-1),['action','node_test','url:fixture']);
@@ -88,6 +92,56 @@ async function main(){
     reply={allowed:true};await click(modal,'Accept risk and continue');await waiting;
     assert.deepEqual(calls.at(-1),['action','legacy_approve','tag|fixture|digest|1']);assert.equal(notes.at(-1).tone,'ok');
     reply={error:'Unavailable'};await approval.attrs.click(ev(approval));assert.equal(approval.disabled,false);assert.equal(notes.at(-1).message,'Unavailable');
+
+
+    const originalFormat=String.prototype.format;
+    String.prototype.format=function(value){return String(this).replace(/%h/g,()=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]));};
+    try {
+        const list=byId['pwp-nodelist']=E('div'),tabs=byId['pwp-source-tabs']=E('div'),clear=byId['pwp-source-clear']=E('button');
+        const nodeCount=byId['pwp-nodecount']=E('span');
+        listReply={groups:[{id:'manual'},{id:'sub:provider',name:'Provider'}],nodes:[
+            {tag:'first',label:'Manual',host:'a.example',port:443,protocol:'vless',sources:['manual'],handshake:50},
+            {tag:'second',label:'Provider',host:'b.example',port:443,protocol:'trojan',sources:['sub:provider'],handshake:20},
+            {tag:'third',label:'Other',host:'c.example',port:443,protocol:'ss',handshake:30},
+            {tag:'fourth',label:'Fast',host:'d.example',port:443,protocol:'vless',sources:['manual'],ms:90}
+        ]};
+        nodes.renderNodes(listReply);
+        const labels=()=>descendants(list).filter(n=>n.attrs.class==='zgz-node-label').map(text);
+        assert.deepEqual(labels(),['Fast','Provider','Other','Manual']);
+        assert.equal(nodeCount.textContent,'4 nodes');
+        assert.equal(clear.style.display,'none');
+        click(tabs,'Other configs (1)');assert.deepEqual(labels(),['Other']);
+        click(tabs,'Manual configs (2)');assert.deepEqual(labels(),['Fast','Manual']);
+        reply={record:'fixture-record',sid:'first'};await click(list,'Edit');
+        assert.match(calls.at(-1)[1],/\?sid=first$/);
+        reply={record:'fixture-record'};await click(list,'Copy');assert.equal(copies.at(-1),'vless://fixture@vpn.example:443');
+        reply={};await click(list,'Copy');assert.equal(notes.at(-1).message,'There is no link yet.');
+        reply={error:'Refused'};await click(list,'Delete');assert.equal(notes.at(-1).message,'Refused');
+        assert.deepEqual(calls.at(-1),['action','delete_manual_list_node','fourth']);
+        click(tabs,'Provider (1)');assert.deepEqual(labels(),['Provider']);assert.equal(clear.style.display,'');
+        confirm=false;const callsBefore=calls.length;await nodes.clearSubscriptionNodes(ev(clear));assert.equal(calls.length,callsBefore);
+        confirm=true;await nodes.clearSubscriptionNodes(ev(clear));assert.equal(notes.at(-1).message,'Refused');
+        reply={};await nodes.clearSubscriptionNodes(ev(clear));assert.deepEqual(calls.slice(-2),[['action','forget_nodes','provider'],['nodes']]);
+        const record=['tag','Example','trojan','b.example','443',JSON.stringify({server:'b.example',server_port:443,password:'fixture',enabled:true,settings:{peers:[{endpoint:'b.example:443'}]}})].join('\t');
+        reply={record};await click(list,'Edit');
+        const inputs=descendants(modal).filter(n=>n.tag==='input');
+        const host=inputs.find(n=>n.value==='b.example'),port=inputs.find(n=>n.value==='443');
+        const password=inputs.find(n=>n.value==='fixture');
+        assert.equal(password.attrs.type,'password');password.value='changed';
+        host.value='2001:db8::5';port.value='bad';await click(modal,'Save');assert.equal(notes.at(-1).tone,'error');
+        port.value='8443';reply={error:'Save denied'};await click(modal,'Save');
+        assert.equal(notes.at(-1).message,'Save denied');
+        const value=JSON.parse(calls.at(-1)[2]);assert.equal(value.source,'sub:provider');assert.equal(value.tag,'second');
+        assert.equal(value.original,record);assert.equal(value.config.server,'2001:db8::5');
+        assert.equal(value.config.server_port,8443);assert.equal(value.config.password,'changed');
+        assert.equal(value.config.settings.peers[0].endpoint,'[2001:db8::5]:8443');
+        reply={};await click(modal,'Save');assert.equal(modal,null);
+        const peerRecord=['tag','Peer','wireguard','old.example','51820',JSON.stringify({settings:{peers:[{endpoint:'[2001:db8::6]:12345'}]}})].join('\t');
+        const parsed=nodes.nodeRecordForm(peerRecord).read();
+        assert.equal(parsed.host,'2001:db8::6');assert.equal(parsed.port,12345);
+        listReply={groups:[{id:'manual'},{id:'sub:provider'}],nodes:[]};nodes.renderNodes(listReply);
+        assert.equal(nodeCount.textContent,'0 nodes');assert.equal(tabs.children.some(n=>text(n).startsWith('Manual configs')),false);
+    } finally {if(originalFormat===undefined)delete String.prototype.format;else String.prototype.format=originalFormat;}
 
     const settings=captureView('settings',['backupDownload','backupUpload','backupRestore']);
     settings.backupDownload();const form=body.firstChild;
