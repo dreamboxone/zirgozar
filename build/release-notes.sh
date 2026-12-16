@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 
 set -eu
 tag="${1:?usage: release-notes.sh vVERSION-rREVISION [notes-directory]}"

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Stage native feed inputs from an independently authenticated release.
 
 This tool does not sign, publish, or modify an existing feed. Before calling

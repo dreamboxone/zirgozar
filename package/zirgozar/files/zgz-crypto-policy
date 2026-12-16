@@ -1,5 +1,6 @@
 #!/usr/bin/ucode
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Zirgozar contributors
 // Classify a parsed outbound, never a display label or an unparsed share link.
 import { readfile } from 'fs';
 

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 'use strict';
 // LuCI files are evaluated through new Function in the Node test harness.
 // Attach a source URL only for byte-for-byte complete application sources.

@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Supplemental Go builds need project-specific version/compatibility linker
 # flags. Do not silently override a caller's GOFLAGS linker setting.
 set -eu
