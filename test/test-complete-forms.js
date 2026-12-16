@@ -1,0 +1,203 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+'use strict';
+const assert = require('node:assert/strict');
+const { read, element, text, find } = require('./view-fixture.cjs');
+
+function harness(initial, search, lang = 'en') {
+    const rows = new Map(Object.entries(initial).map(([id, value]) => [id, { ...value, '.name': id }]));
+    const requests = [], sections = [], notifications = [];
+    let map, saved = 0, result = {}, confirm = false;
+    const uci = {
+        load: async pkg => { assert.equal(pkg, 'zirgozar'); return pkg; },
+        get(pkg, sid, key) {
+            assert.equal(pkg, 'zirgozar');
+            if (sid === 'config' && key === 'lang') return lang;
+            const row = rows.get(sid);
+            return key == null ? row : row?.[key];
+        },
+        sections(pkg, type) { assert.equal(pkg, 'zirgozar'); return [...rows.values()].filter(r => !type || r['.type'] === type); },
+        add(pkg, type, id) { assert.equal(pkg, 'zirgozar'); rows.set(id, { '.name': id, '.type': type }); return id; },
+        set(pkg, sid, key, value) { assert.equal(pkg, 'zirgozar'); rows.get(sid)[key] = value; },
+        unset(pkg, sid, key) { assert.equal(pkg, 'zirgozar'); delete rows.get(sid)[key]; },
+        save: async () => {}
+    };
+    function E(tag, attrs, contents) {
+        const node = element(tag, attrs, contents);
+        for (const child of node.children) if (child && typeof child === 'object') child.parentNode = node;
+        node.appendChild = function(child) { child.parentNode = this; this.children.push(child); };
+        node.insertBefore = function(child, before) {
+            child.parentNode = this;
+            const i = this.children.indexOf(before);
+            this.children.splice(i < 0 ? this.children.length : i, 0, child);
+        };
+        return node;
+    }
+    const mapEl = E('div', {});
+    mapEl.querySelector = () => null;
+    mapEl.isConnected = false;
+    class Option {
+        constructor(section, key, title, description) {
+            Object.assign(this, { section, option: key, title, description, map: section.map, keylist: [], vallist: [], dependencies: [] });
+        }
+        value(key, label) { this.keylist.push(key); this.vallist.push(label); }
+        depends(...args) { this.dependencies.push(args); }
+        cfgvalue(sid) { return uci.get('zirgozar', sid, this.option); }
+        formvalue(sid) { return this.current === undefined ? this.cfgvalue(sid) : this.current; }
+        write(sid, value) { uci.set('zirgozar', sid, this.option, value); }
+        remove(sid) { uci.unset('zirgozar', sid, this.option); }
+        renderWidget() { return E('div', {}); }
+        getUIElement() { return { setValue: value => { this.current = value; }, triggerValidation() {} }; }
+    }
+    class Section {
+        constructor(owner, name, type) {
+            Object.assign(this, { map: owner, name, type, fields: new Map(), tabs: [] });
+            sections.push(this);
+        }
+        option(Type, key, ...args) {
+            assert.equal(typeof Type, 'function', key);
+            assert.ok(!this.fields.has(key), 'duplicate option: ' + key);
+            const option = new Type(this, key, ...args);
+            this.fields.set(key, option);
+            return option;
+        }
+        tab(name) { this.tabs.push(name); }
+        taboption(tab, Type, key, ...args) { assert.ok(this.tabs.includes(tab), tab); return this.option(Type, key, ...args); }
+        formvalue(sid, key) { return this.fields.get(key)?.formvalue(sid); }
+    }
+    const form = {
+        Map: class {
+            constructor(pkg) { assert.equal(pkg, 'zirgozar'); map = this; }
+            section(Type, name, type) { assert.equal(typeof Type, 'function'); return new Section(this, name, type); }
+            async render() { return mapEl; }
+            async parse() {}
+            async save() { saved++; return 'saved'; }
+        }
+    };
+    for (const name of ['Value','ListValue','MultiValue','TextValue','Flag','DynamicList','DummyValue','Button']) form[name] = class extends Option {};
+    form.NamedSection = class {};
+    form.GridSection = class {};
+    form.SectionValue = class extends Option {
+        constructor(section, key, Type, name, title) {
+            super(section, key, title);
+            assert.equal(Type, form.GridSection);
+            this.subsection = new Section(section.map, name, name);
+        }
+    };
+    const rpc = { declare: ({ method }) => async (...args) => { requests.push([method, ...args]); return method === 'action' ? result : {}; } };
+    const tr = value => /%[sd]/.test(value) ? { format: (...args) => value.replace(/%[sd]/g, () => String(args.shift())) } : value;
+    const i18n = { tr, get: () => lang, setLang: value => assert.equal(value, lang) };
+    const pui = { mount() {}, page: values => E('main', {}, values), sortable() {}, checkboxes() {},
+        listOf: value => String(value || '').split(',').filter(Boolean),
+        installNotice: value => E('p', {}, value), needsText: (cores, packages) => cores.concat(packages).join(',') };
+    const extend = { extend: value => value };
+    const loadModule = (name, deps) => new Function(...Object.keys(deps), read(name))(...Object.values(deps));
+    const nodelink = loadModule('zirgozar/nodelink.js', { baseclass: extend, i18n, form, pui, E });
+    const presets = loadModule('zirgozar/presets.js', { baseclass: extend, i18n, form, rpc, E });
+    const transport = loadModule('zirgozar/transport.js', { baseclass: extend, i18n, form, uci });
+    const window = { location: { search }, history: { replaceState: (state, title, url) => {
+        assert.equal(state, undefined); assert.equal(title, ''); window.history.url = url;
+    } }, setTimeout() {}, confirm: () => confirm };
+    const ui = { createHandlerFn: (context, fn) => fn.bind(context), addNotification: (target, message, level) => notifications.push({ target, message, level }) };
+    const status = { load: async () => ({ ready: true }) };
+    const deps = { view: extend, form, rpc, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, validation: {}, L: { url: (...parts) => '/' + parts.join('/') } };
+    return { rows, requests, sections, notifications, window,
+        setResult: value => { result = value; }, setConfirm: value => { confirm = value; },
+        saved: () => saved, map: () => map,
+        view: name => loadModule('view/zirgozar/' + name + '.js', deps),
+        section: name => { const section = sections.find(s => s.name === name); assert.ok(section, name); return section; } };
+}
+function field(section, key) {
+    const option = section.fields.get(key); assert.ok(option, key); return option;
+}
+function validate(section, key, sid, valid, invalid) {
+    const option = field(section, key);
+    for (const value of valid) assert.equal(option.validate(sid, value), true, key + ': ' + String(value));
+    for (const value of invalid) assert.notEqual(option.validate(sid, value), true, key + ': ' + String(value));
+}
+async function nodeForms() {
+    const link = 'vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&type=tcp#Fixture';
+    const initial = { config: { '.type': 'zirgozar' }, current: { '.type': 'node', link, name: 'Fixture' },
+        another: { '.type': 'node', link: 'trojan://pass@example.net:443#Other', group: 'Office' },
+        rule: { '.type': 'shunt_rules', remarks: 'Test' } };
+    assert.match(text(await harness(initial, '?sid=missing').view('node').render([])), /not there any more/);
+    const h = harness(initial, '?sid=current', 'fa');
+    await h.view('node').render([{}, { nodes: [] }, { interfaces: [{ dev: 'br-lan', net: 'lan' }] }, {}, [], []]);
+    const s = h.section('current');
+    assert.equal(field(s, '_proto').cfgvalue('current'), 'vless');
+    assert.equal(field(s, '_address').cfgvalue('current'), 'example.com');
+    for (const protocol of ['ikev2','aether','wireguard']) assert.ok(field(s, '_proto').keylist.includes(protocol));
+    assert.ok(field(s, 'balancing_node').keylist.includes('another'));
+    assert.equal(field(s, '_password').password, true);
+    assert.equal(field(s, '_wg_secret').password, true);
+    const check = (key, valid, invalid) => validate(s, key, 'current', valid, invalid);
+    check('_wg_credential_ref', ['local-key','A_1'], ['', '../key','a/b','a'.repeat(65)]);
+    check('_ikev2_credential_ref', ['office'], ['../office','']);
+    check('_ikev2_ca', ['', '-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----'], ['bad']);
+    field(s, '_ikev2_auth').current = 'file_psk';
+    check('_ikev2_id', ['vpn.example.com'], ['', '*', 'vpn example']);
+    check('_ikev2_local_id', ['router.example.com'], ['', '*']);
+    field(s, '_masque_peer').current = 'key'; check('_masque_key', ['key'], ['']);
+    field(s, '_masque_peer').current = ''; check('_masque_key', [''], ['key']);
+    check('_masque_headers', ['', '{}','{"X-Test":"fixture"}'], ['[]','{"X-Test":1}','{bad}']);
+    check('_hy_hop', ['', '30','20-40','2m'], ['0','40-20','-1']);
+    check('_tls_curves', ['', 'X25519, P-256'], ['X25519,,P-256','bad;']);
+    check('_ech_outbound', ['', '{"protocol":"freedom","tag":"resolver"}'], ['{}','{"protocol":"freedom","tag":"proxy"}','{bad}']);
+    check('_wg_reserved', ['', '1,2,3'], ['1,2','abc']);
+    field(s, '_type').current = 'xdrive';
+    check('_security', ['tls','none'], ['reality']); check('_flow', [''], ['xtls-rprx-vision']); check('_encryption', ['fixture'], ['','none']);
+    field(s, '_proto').current = 'trojan'; check('_type', ['tcp'], ['xdrive']);
+    field(s, '_proto').current = 'l2tp'; check('_port', ['','1701'], []); check('_address', ['vpn.example.com','2001:db8::1'], ['bad host']); check('_user', ['user'], ['']);
+    field(s, '_proto').current = 'vless'; check('_port', ['443'], ['']);
+    check('_pqv', ['', 'a'.repeat(2603)], ['short']);
+    check('probeInterval', ['۱ دقیقه','10m'], ['0m','invalid']);
+    field(s, 'probeInterval').write('current', '۲ دقیقه'); assert.equal(h.rows.get('current').probeInterval, '2m');
+    field(s, '_address').write('current', 'changed.example.com'); await h.map().parse();
+    assert.match(h.rows.get('current').link, /@changed\.example\.com:443/);
+
+    const file = harness(initial, '?new=file'), page = await file.view('node').render([]);
+    const added = file.sections[0], sid = added.name;
+    assert.equal(file.rows.get(sid).enabled, '1');
+    field(added, 'xray_full_profile').current = '1';
+    validate(added, 'link', sid, ['{"protocol":"freedom"}','{"outbounds":[{"protocol":"freedom"}]}'], ['{}','{"outbounds":[]}','{bad}']);
+    field(added, 'xray_profile_entry').current = 'entry';
+    validate(added, 'link', sid, ['{"outbounds":[{"protocol":"freedom"}],"inbounds":[{"tag":"entry"}]}'], ['{"protocol":"freedom"}','{"outbounds":[{"protocol":"freedom"}]}']);
+    field(added, 'xray_full_profile').current = '0'; validate(added, 'link', sid, [link], ['invalid profile']);
+    file.rows.get(sid).link = link; file.setResult({ dup_id: 'current', dup_name: 'Fixture' });
+    await assert.rejects(file.map().save(), /already in the list/); assert.equal(file.saved(), 0);
+    assert.match(text(find(page, node => node.attrs.role === 'status')), /already in the list/);
+    file.setResult({}); await file.map().save();
+    assert.equal(file.saved(), 1); assert.equal(file.rows.get(sid).name, 'Fixture'); assert.match(file.window.history.url, /zirgozar\/nodes$/);
+}
+async function settingsForm() {
+    const initial = { config: { '.type': 'zirgozar', core_engine: 'xray', node: 'sub:s:vless|example.com|443|stale', shunt_group: 'Office' },
+        current: { '.type': 'node', name: 'Manual' }, first: { '.type': 'shunt_rules', remarks: 'First', group: 'Office' },
+        second: { '.type': 'shunt_rules', remarks: 'Second', group: 'Home' } };
+    const h = harness(initial, ''), view = h.view('settings'), data = await view.load();
+    assert.equal(data[0], 'zirgozar');
+    const nodes = [{ sub: 's', protocol: 'vless', host: 'example.com', port: 443, label: 'live', subname: 'Subscription', fp: 'abcd1234' }];
+    await view.renderForm([data[0], data[1], { nodes }, { xray: true, xray_patterniha: false, singbox: true, singbox_lx: false }], { bottom: '' });
+    const s = h.section('config'), socks = h.section('socks'), shunt = h.section('shunt_rules');
+    assert.deepEqual(s.tabs, ['main','shunt','dns','log','maintain']);
+    assert.equal(field(s, 'crypto_policy').default, 'review');
+    assert.equal(field(s, 'node_socks_bind_local').default, '1');
+    assert.ok(field(s, 'node').keylist.includes('current')); assert.ok(field(s, 'node').keylist.includes(initial.config.node));
+    assert.ok(field(s, 'node').keylist.some(key => key.includes('#abcd1234')));
+    assert.deepEqual(field(s, 'core_engine').keylist, ['xray','singbox']);
+    validate(s, 'hysteria_hop_interval', 'config', ['', '30','20-40'], ['0','40-20','a']);
+    validate(s, 'dns_guard_ports', 'config', [['853','5353']], [['443'], ['853','443']]);
+    validate(s, 'node_dns', 'config', ['', '1.1.1.1','tcp://8.8.8.8','https://8.8.8.8/dns-query'], ['http://example.com','example.com']);
+    field(socks, 'port').current = '1080'; validate(socks, 'http_port', 'config', ['', '1081'], ['1080']);
+    validate(shunt, 'remarks', 'first', ['First','Unique'], ['','Second']);
+    validate(shunt, 'source', 'first', ['', '192.0.2.0/24','geoip:ir'], ['invalid']);
+    validate(shunt, 'port', 'first', ['', '80,443','1000-2000'], ['80,','abc']);
+    field(shunt, 'node').current = 'current'; validate(shunt, 'preproxy', 'first', ['','another'], ['current']);
+    await field(s, '_legacy_revoke').onclick(); assert.equal(h.requests.filter(req => req[1] === 'legacy_revoke').length, 0);
+    h.setConfirm(true); await field(s, '_legacy_revoke').onclick();
+    assert.deepEqual(h.requests.at(-1), ['action','legacy_revoke','']); assert.equal(h.notifications.at(-1).level, 'info');
+    h.setResult({ error: 'Rejected' }); await field(s, '_legacy_revoke').onclick(); assert.equal(h.notifications.at(-1).level, 'error');
+}
+async function main() {
+    await nodeForms(); await settingsForm();
+    console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
