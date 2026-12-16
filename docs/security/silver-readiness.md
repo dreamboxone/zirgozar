@@ -27,7 +27,7 @@ Assessment reference: [official Silver criteria](https://www.bestpractices.dev/e
 | vulnerability_response_process | SECURITY.md; verify documented procedure is current. |
 | coding_standards | CONTRIBUTING and development guide; candidate after adoption. |
 | coding_standards_enforced | ShellCheck, ESLint, Ruff and proposed gofmt gate; AWK style enforcement and retained findings need review. |
-| build_standard_variables | Main Go helper and three supplemental Go builders have caller flag tests. Aether's pinned upstream helper scripts still force linker flags and one overrides GOFLAGS; native cross-compiler flag propagation needs verification. |
+| build_standard_variables | Main Go helper and three supplemental Go builders have caller flag tests. The stage-one candidate applies a documented patch to Aether's pinned Linux transport builds to use the same caller-controlled Go flags while retaining vendoring. Actual ARM cross-build and native cross-compiler flag propagation still need verification. |
 | build_preserve_debug | Proposed symbol regression for caller flags; verify actual packages when debug flags requested. |
 | build_non_recursive | Review actual cross-dependencies and supplemental builders. |
 | build_repeatable | Run #1032 passed the full 30-architecture matrix including same-host signed APK/IPK repeatability, using authenticated public inputs and disposable test keys. Independent cross-host reproduction and immutable supplemental inputs remain open. |

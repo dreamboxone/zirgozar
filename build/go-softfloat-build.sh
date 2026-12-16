@@ -3,7 +3,7 @@
 # Supplemental Go builds need project-specific version/compatibility linker
 # flags. Do not silently override a caller's GOFLAGS linker setting.
 set -eu
-required=${1:?expected required linker flags}
+required=${1?expected required linker flags (may be empty)}
 shift
 effective=$(go env GOFLAGS)
 if [ "${ZGZ_GO_LDFLAGS+x}" = x ]; then
@@ -14,4 +14,9 @@ else
     esac
     if [ -n "$effective" ]; then extra=; else extra='-s -w'; fi
 fi
-exec go build "-ldflags=$required${extra:+ $extra}" "$@"
+if [ -n "$required" ] && [ -n "$extra" ]; then
+    flags="$required $extra"
+else
+    flags="$required$extra"
+fi
+exec go build "-ldflags=$flags" "$@"

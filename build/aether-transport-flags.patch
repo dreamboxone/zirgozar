@@ -1,0 +1,33 @@
+diff --git a/pt-build.sh b/pt-build.sh
+--- a/pt-build.sh
++++ b/pt-build.sh
+@@ -195,8 +195,8 @@
+         export GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1
+         go build -buildmode=pie -trimpath -ldflags "-s -w -checklinkname=0" -o "$out/lyrebird$ext" ./cmd/lyrebird
+     else
+-        export GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=0
+-        go build -trimpath -ldflags "-s -w" -o "$out/lyrebird$ext" ./cmd/lyrebird
++        export GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=0
++        sh "$ZGZ_GO_BUILDER" '' -trimpath -o "$out/lyrebird$ext" ./cmd/lyrebird
+     fi
+     if [ -n "$licensedir" ]; then
+         go_notices lyrebird ./cmd/lyrebird "$licensedir/lyrebird-THIRD-PARTY-NOTICES.txt"
+diff --git a/psiphon-build.sh b/psiphon-build.sh
+--- a/psiphon-build.sh
++++ b/psiphon-build.sh
+@@ -198,8 +198,13 @@
+         export GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 GOFLAGS=-mod=vendor
+         go build -buildmode=pie -trimpath -ldflags "-s -w -checklinkname=0" -o "$out/psiphon-tunnel-core$ext" ./ConsoleClient
+     else
+-        export GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=0 GOFLAGS=-mod=vendor
+-        go build -trimpath -ldflags "-s -w" -o "$out/psiphon-tunnel-core$ext" ./ConsoleClient
++        export GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=0
++        effective="$(go env GOFLAGS)"
++        if [ -z "$effective" ] && [ "${ZGZ_GO_LDFLAGS+x}" != x ]; then
++            export ZGZ_GO_LDFLAGS='-s -w'
++        fi
++        export GOFLAGS="${effective:+$effective }-mod=vendor"
++        sh "$ZGZ_GO_BUILDER" '' -trimpath -o "$out/psiphon-tunnel-core$ext" ./ConsoleClient
+     fi
+     if [ -n "$licensedir" ]; then
+         go_notices psiphon-tunnel-core ./ConsoleClient \
