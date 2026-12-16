@@ -41,6 +41,7 @@ function harness(initial, search, lang = 'en') {
         node.replaceChildren = (...children) => { node.children = children; };
         node.focus = () => { node.focused = true; };
         node.select = () => { node.selected = true; };
+        node.click = () => { node.clicked=true; };
         if(tag==='textarea' && typeof contents==='string') node.value=contents;
         node.querySelectorAll = selector => {
             const names = selector.split(',').map(name => name.trim());
@@ -667,8 +668,105 @@ async function manualGroupActions(){
     console.log('Manual groups: filtering, bulk selection, protected deletion, group validation and protocol labels passed');
 }
 
+
+async function subscriptionFileAndSettings(){
+    const initial={config:{'.type':'zirgozar',node:'sub:s:vless|old.example|443|Old',shunt_group:'Office'},
+        sub:{'.type':'subscription',name:'Existing',url:'https://existing.example/list'},rule:{'.type':'shunt_rules',remarks:'Rule',group:'Office'},
+        other:{'.type':'shunt_rules',remarks:'Other'}};
+    const sub=harness(initial,'');
+    sub.deps.FileReader=class {
+        readAsText(file){this.result=file.content;return file.error?this.onerror():this.onload();}
+    };
+    await sub.view('subscribe').render([{},'zirgozar']);
+    const toolbar=field(sub.sections.find(s=>s.fields.has('_all')),'_all').render();
+    const picker=find(toolbar,n=>n.tag==='input'&&n.attrs.type==='file');
+    const btn=find(toolbar,n=>n.tag==='button'&&text(n)==='Import subscriptions from a file');
+    btn.attrs.click({preventDefault(){}});assert.equal(picker.clicked,true);
+    const choose=async(content,error=false)=>{picker.files=[{content,error}];picker.value='selected';picker.attrs.change({target:picker});await settle();assert.equal(picker.value,'');};
+    picker.files=[];picker.attrs.change({target:picker});assert.equal(sub.notices.length,0);
+    await choose('not a subscription');assert.match(sub.notices.at(-1).message,/No subscription address/);
+    await choose('https://existing.example/list');assert.match(sub.notices.at(-1).message,/already here/);
+    await choose('https://new.example/list#New%20provider');assert.equal(sub.notices.at(-1).tone,'ok');
+    assert.match(sub.notices.at(-1).message,/1 subscriptions added/);
+    const newRow=[...sub.rows.values()].find(r=>r.url==='https://new.example/list');assert.equal(newRow.name,'New provider');
+    await choose('',true);assert.match(sub.notices.at(-1).message,/could not be read/);
+    sub.deps.uci.save=async()=>{throw new Error('Save refused');};
+    await choose('https://another.example/list');assert.equal(sub.notices.at(-1).message,'Save refused');
+
+    const h=harness(initial,''),view=h.view('settings');
+    const bindings=[],changes=[];
+    h.deps.status.bindMainSwitch=(option,section)=>bindings.push({option,section});
+    h.deps.status.mainSwitchChanged=value=>changes.push(value);
+    const nodes=[{sub:'s',subname:'Provider',protocol:'vless',host:'a.example',port:443,label:'Same',fp:'aabbccdd'},
+        {sub:'s',subname:'Provider',protocol:'vless',host:'a.example',port:443,label:'Same',fp:'11223344'}];
+    await view.renderForm(['zirgozar',{}, {nodes}, {xray:true,xray_patterniha:true,singbox:true,singbox_lx:true}],{bottom:[]});
+    const config=h.section('config'),shunt=h.section('shunt_rules'),choice=field(config,'node');
+    assert.equal(bindings[0].option,field(config,'enabled'));assert.equal(bindings[0].section,'config');
+    field(config,'enabled').onchange({},'config','1');assert.deepEqual(changes,['1']);
+    assert.ok(choice.vallist.some(v=>String(v).includes('Same · aabb')));
+    assert.ok(choice.vallist.some(v=>String(v).includes('Same · 1122')));
+    assert.ok(choice.keylist.includes(initial.config.node));
+    assert.equal(shunt.filter('rule'),true);assert.equal(shunt.filter('other'),false);
+    assert.match(text(shunt.renderSectionPlaceholder()),/No shunt rules/);
+    validate(shunt,'domain_list','rule',['','# comment\nexample.net\nfull:one.example\n.domain.example\nregexp:^abc\nkeyword:test\ngeosite:ir\nrule-set:list'],['bad domain','regexp:','bad/host']);
+    validate(shunt,'ip_list','rule',['','# comment\n192.0.2.0/24\n2001:db8::/32\ngeoip:ir\next:list.dat:test\nrule-set:list'],['bad host','bad/host']);
+    const reset=field(config,'factory_reset'),checkbox={checked:true};
+    reset.onchange({target:checkbox},'config','1');assert.equal(checkbox.checked,false);assert.equal(reset.current,'0');assert.equal(h.handlers['uci-applied'],undefined);
+    h.setConfirm(true);reset.onchange({target:checkbox},'config','1');assert.equal(typeof h.handlers['uci-applied'],'function');
+    h.handlers['uci-applied']();h.timers.at(-1)();assert.equal(h.reloads(),1);
+    const updates=[];
+    choice.getUIElement=sid=>({addChoices:(keys,labels)=>updates.push({sid,keys:[...keys],labels})});
+    h.responses.subnodes={nodes:[{sub:'s',subname:'Provider',protocol:'trojan',host:'fresh.example',port:443,label:'Fresh'}]};
+    h.mapEl.isConnected=true;h.timers[0]();await settle();
+    const key='sub:s:trojan|fresh.example|443|Fresh';
+    assert.ok(choice.keylist.includes(key));assert.ok(updates.some(u=>u.sid==='config'&&u.keys.includes(key)&&u.labels[key]==='Provider › Fresh'));
+    assert.equal(choice.keylist.filter(k=>k===key).length,1);
+    console.log('Subscription file import and settings: errors, duplicate prevention, reset confirmation, rules and live choices passed');
+}
+
+async function aclChoices(){
+    const initial={config:{'.type':'zirgozar'},first:{'.type':'acl_rule',interface:'old-lan',sources:['192.0.2.1','AA:BB:CC:DD:EE:FF']},
+        second:{'.type':'acl_rule',interface:'br-lan'},third:{'.type':'acl_rule'},
+        node:{'.type':'node',name:'Office'},unnamed:{'.type':'node'}};
+    const h=harness(initial,'');
+    h.deps.pui.loadInfo=(key,fn)=>{assert.ok(['lan','host-hints'].includes(key));return fn();};
+    h.deps.L.toArray=value=>Array.isArray(value)?value:value?[value]:[];
+    const view=h.view('acl');
+    h.responses.lan={interfaces:[null,{}, {dev:'br-lan',net:'lan'},{dev:'eth1'}]};
+    h.responses.getHostHints={
+        '00:00:00:00:00:01':{ipaddrs:['192.0.2.100'],name:'Laptop'},
+        '00:00:00:00:00:02':{ipaddrs:['192.0.2.2']},
+        '00:00:00:00:00:03':{ipaddrs:['192.0.2.3']},
+        '00:00:00:00:00:04':{ipaddrs:['192.0.2.2']},
+        '00:00:00:00:00:05':null,invalid:{name:'bad'}};
+    const original=String.prototype.format;
+    String.prototype.format=function(...args){return String(this).replace(/%s/g,()=>String(args.shift()));};
+    try {
+        await view.render(await view.load());
+        const s=h.section('acl_rule'),iface=field(s,'interface'),source=field(s,'sources');
+        assert.deepEqual(iface.keylist,['','br-lan','eth1','old-lan']);
+        assert.deepEqual(iface.vallist,['All','br-lan (lan)','eth1 ()','old-lan']);
+        assert.equal(iface.textvalue('first'),'old-lan');assert.equal(iface.textvalue('third'),'All');
+        assert.deepEqual(source.keylist,['00:00:00:00:00:05','00:00:00:00:00:02','00:00:00:00:00:04','00:00:00:00:00:03','00:00:00:00:00:01']);
+        assert.match(source.vallist.at(-1),/Laptop, 192\.0\.2\.100/);
+        assert.equal(source.vallist[0],'00:00:00:00:00:05 ()');
+        assert.equal(text(source.textvalue('first')),'192.0.2.1AA:BB:CC:DD:EE:FF');
+        assert.ok(find(source.textvalue('first'),n=>n.tag==='br'));assert.equal(source.textvalue('third'),'');
+        validate(s,'sources','first',['','ipset:lan','AA:BB:CC:DD:EE:FF','192.0.2.1','192.0.2.0/32','192.0.2.1-192.0.2.20'],
+            ['bad','ipset:','192.0.2.256','192.0.2.0/33','192.0.2.0/24-192.0.2.20','192.0.2.1-192.0.2.0/24','192.0.2.1-bad']);
+        assert.deepEqual(field(s,'node').keylist,['node','unnamed']);assert.deepEqual(field(s,'node').vallist,['Office','unnamed']);
+        assert.match(field(s,'_tips').cfgvalue(),/Separate multiple ports/);
+        for(const key of ['tcp_no_redir_ports','udp_no_redir_ports','tcp_redir_ports','udp_redir_ports'])
+            validate(s,key,'first',['','80, 443','1000:2000','1000-2000'],['abc','80,']);
+        h.responses.lan=new Error('LAN unavailable');h.responses.getHostHints=new Error('Hints unavailable');
+        h.deps.uci.load=async()=>{throw new Error('UCI unavailable');};
+        assert.deepEqual(await view.load(),[{},{},null]);
+    } finally {if(original===undefined)delete String.prototype.format;else String.prototype.format=original;}
+    console.log('ACL: offline metadata, interface retention, host hints, rule sources and port validation passed');
+}
+
 async function main() {
-    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite(); await nodeEditorActions(); await manualGroupActions();
+    await nodeForms(); await settingsForm(); await listAndSubscriptions(); await routingAndAppearance(); await subscriptionActions(); await customCheckSite(); await nodeEditorActions(); await manualGroupActions(); await subscriptionFileAndSettings(); await aclChoices();
     console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
