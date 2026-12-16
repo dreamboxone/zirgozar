@@ -17,7 +17,7 @@ for test in test-ui test-amnezia-ui test-direct-rules-ui test-subs-ui test-wifi-
     test-transport-ui test-ikev2-form test-server-ui test-geoview-ui test-node-labels test-toml \
     test-update-check test-navigation test-i18n test-presets test-status-freshness test-checksites \
     test-other-ui test-client-views test-log-view test-shunt-view test-complete-forms test-dns-form test-info-cache test-l2tp-ui \
-    test-bpf test-node-load test-node-picker test-node-save; do
+    test-bpf test-node-load test-node-picker test-node-save test-stage1-status-details; do
     NODE_V8_COVERAGE="$work/v8" node --require ./test/coverage-luci.cjs "test/$test.js"
     ZGZ_LUCI_STATEMENTS="$work/statements" node --require ./test/coverage-luci.cjs "test/$test.js"
 done
