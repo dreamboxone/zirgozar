@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Country combinations must agree across core routing, DNS and firewall bypass.
 . "$(dirname "$0")/rig.sh"
 rig_setup

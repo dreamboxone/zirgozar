@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Set up a Linux development checkout and run local smoke tests.
 # Do not install Zirgozar onto this host or modify router configuration.
 set -eu

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 const { element, find, settle } = require('./view-fixture.cjs');
 const { capture } = require('./luci-helpers.cjs');
 const fs=require('fs'),assert=require('node:assert/strict'),net=require('net');
