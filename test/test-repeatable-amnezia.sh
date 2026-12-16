@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Compare independent builds of the same Go helper, not whole signed releases.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 set -e
 if ! command -v uci >/dev/null 2>&1 || [ ! -f /usr/share/libubox/jshn.sh ]; then
  echo 'skip - routing persistence test needs OpenWrt uci and jshn'; exit 0

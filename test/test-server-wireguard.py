@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Exercise the WireGuard server configuration through its shipped entry point."""
 from base64 import b64encode
 from contextlib import contextmanager
