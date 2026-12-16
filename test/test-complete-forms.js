@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 'use strict';
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const { read, element, text, find } = require('./view-fixture.cjs');
 
 function harness(initial, search, lang = 'en') {
@@ -99,7 +100,7 @@ function harness(initial, search, lang = 'en') {
     } }, setTimeout() {}, confirm: () => confirm };
     const ui = { createHandlerFn: (context, fn) => fn.bind(context), addNotification: (target, message, level) => notifications.push({ target, message, level }) };
     const status = { load: async () => ({ ready: true }) };
-    const deps = { view: extend, form, rpc, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, validation: {}, L: { url: (...parts) => '/' + parts.join('/') } };
+    const deps = { view: extend, form, rpc, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
     return { rows, requests, sections, notifications, window,
         setResult: value => { result = value; }, setConfirm: value => { confirm = value; },
         saved: () => saved, map: () => map,
