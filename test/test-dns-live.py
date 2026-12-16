@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Exercise the shipped resolver with local UDP/TCP upstreams, never the internet."""
 import os
 import pathlib
