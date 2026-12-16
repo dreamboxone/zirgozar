@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # One invocation of the complete standalone LuCI suite and its coverage reports.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

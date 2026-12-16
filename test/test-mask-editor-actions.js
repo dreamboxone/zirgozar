@@ -1,4 +1,6 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+ * Copyright (C) 2026 Zirgozar contributors
+ */
 'use strict';
 const assert=require('node:assert/strict');
 const {read,element,find,descendants,text,settle}=require('./view-fixture.cjs');
