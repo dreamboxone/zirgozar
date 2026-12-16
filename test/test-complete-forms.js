@@ -2,11 +2,13 @@
 'use strict';
 const assert = require('node:assert/strict');
 const net = require('node:net');
-const { read, element, text, find } = require('./view-fixture.cjs');
+const { read, element, text, find, descendants, settle } = require('./view-fixture.cjs');
 
 function harness(initial, search, lang = 'en') {
     const rows = new Map(Object.entries(initial).map(([id, value]) => [id, { ...value, '.name': id }]));
-    const requests = [], sections = [], notifications = [];
+    const requests = [], sections = [], notifications = [], notices = [], timers = [], polls = [], handlers = {};
+    const responses = {};
+    let renderedPage;
     let map, saved = 0, result = {}, confirm = false;
     const uci = {
         load: async pkg => { assert.equal(pkg, 'zirgozar'); return pkg; },
@@ -23,7 +25,10 @@ function harness(initial, search, lang = 'en') {
         save: async () => {}
     };
     function E(tag, attrs, contents) {
-        const node = element(tag, attrs, contents);
+        const node = Array.isArray(tag) ? element('fragment', {}, tag) : element(tag, attrs, contents);
+        node.classList = { add: (...names) => { node.attrs.class = [node.attrs.class || '', ...names].join(' '); } };
+        node.replaceChildren = (...children) => { node.children = children; };
+        node.focus = () => { node.focused = true; };
         for (const child of node.children) if (child && typeof child === 'object') child.parentNode = node;
         node.appendChild = function(child) { child.parentNode = this; this.children.push(child); };
         node.insertBefore = function(child, before) {
@@ -35,6 +40,7 @@ function harness(initial, search, lang = 'en') {
     }
     const mapEl = E('div', {});
     mapEl.querySelector = () => null;
+    mapEl.querySelectorAll = () => [];
     mapEl.isConnected = false;
     class Option {
         constructor(section, key, title, description) {
@@ -70,6 +76,7 @@ function harness(initial, search, lang = 'en') {
             constructor(pkg) { assert.equal(pkg, 'zirgozar'); map = this; }
             section(Type, name, type) { assert.equal(typeof Type, 'function'); return new Section(this, name, type); }
             async render() { return mapEl; }
+            async reset() { return mapEl; }
             async parse() {}
             async save() { saved++; return 'saved'; }
         }
@@ -84,10 +91,21 @@ function harness(initial, search, lang = 'en') {
             this.subsection = new Section(section.map, name, name);
         }
     };
-    const rpc = { declare: ({ method }) => async (...args) => { requests.push([method, ...args]); return method === 'action' ? result : {}; } };
+    const rpc = { declare: ({ method }) => async (...args) => {
+        requests.push([method, ...args]);
+        const response = method === 'action' ? result : responses[method];
+        if (response instanceof Error) throw response;
+        return response || {};
+    } };
     const tr = value => /%[sd]/.test(value) ? { format: (...args) => value.replace(/%[sd]/g, () => String(args.shift())) } : value;
     const i18n = { tr, get: () => lang, setLang: value => assert.equal(value, lang) };
-    const pui = { mount() {}, page: values => E('main', {}, values), sortable() {}, checkboxes() {},
+    const pui = { mount() {}, page: values => { renderedPage = E('main', {}, values); return renderedPage; }, sortable() {}, checkboxes() {},
+        collapseSection() {}, card: (title, icon, color, body) => E('section', { title, icon, color }, body),
+        btn: (label, style, click) => E('button', { style, click }, label),
+        note: (target, message, tone) => notices.push({ target, message, tone }),
+        spinWhileBusy: (button, fn) => { button.busy = true; return fn(); },
+        bytes: value => value + ' B', ms: value => value + ' ms',
+        getMenuLayout: () => 'vertical', setMenuLayout: value => { handlers.layout = value; },
         listOf: value => String(value || '').split(',').filter(Boolean),
         installNotice: value => E('p', {}, value), needsText: (cores, packages) => cores.concat(packages).join(',') };
     const extend = { extend: value => value };
@@ -97,11 +115,21 @@ function harness(initial, search, lang = 'en') {
     const transport = loadModule('zirgozar/transport.js', { baseclass: extend, i18n, form, uci });
     const window = { location: { search }, history: { replaceState: (state, title, url) => {
         assert.equal(state, undefined); assert.equal(title, ''); window.history.url = url;
-    } }, setTimeout() {}, confirm: () => confirm };
+    } }, setTimeout: fn => timers.push(fn), confirm: () => confirm };
     const ui = { createHandlerFn: (context, fn) => fn.bind(context), addNotification: (target, message, level) => notifications.push({ target, message, level }) };
     const status = { load: async () => ({ ready: true }) };
-    const deps = { view: extend, form, rpc, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
-    return { rows, requests, sections, notifications, window,
+    const document = {
+        addEventListener: (name, fn) => { handlers[name] = fn; },
+        getElementById: id => renderedPage ? descendants(renderedPage).find(n => n.id === id || n.attrs.id === id) : null,
+        querySelectorAll: selector => renderedPage ? descendants(renderedPage).filter(n =>
+            selector === '.pwp-addr' ? n.attrs.class === 'pwp-addr' : selector === '.pwp-subinfo' ? n.attrs.class === 'pwp-subinfo' : false) : [],
+        querySelector: () => null
+    };
+    const poll = { add: fn => polls.push(fn) };
+    const widgets = { DeviceSelect: form.ListValue };
+    const checksites = loadModule('zirgozar/connectionchecks.js', { baseclass: extend });
+    const deps = { view: extend, form, rpc, i18n, uci, E, pui, nodelink, presets, transport, window, ui, status, document, poll, widgets, checksites, validation: { parseIPv4: value => net.isIP(value) === 4, parseIPv6: value => net.isIP(value) === 6 }, L: { url: (...parts) => '/' + parts.join('/') } };
+    return { rows, requests, sections, notifications, window, notices, timers, polls, handlers, responses, deps,
         setResult: value => { result = value; }, setConfirm: value => { confirm = value; },
         saved: () => saved, map: () => map,
         view: name => loadModule('view/zirgozar/' + name + '.js', deps),
@@ -197,8 +225,119 @@ async function settingsForm() {
     assert.deepEqual(h.requests.at(-1), ['action','legacy_revoke','']); assert.equal(h.notifications.at(-1).level, 'info');
     h.setResult({ error: 'Rejected' }); await field(s, '_legacy_revoke').onclick(); assert.equal(h.notifications.at(-1).level, 'error');
 }
+async function listAndSubscriptions() {
+    // LuCI installs String.format; provide its HTML escaping conversion in
+    // this fixture rather than changing the application formatter.
+    const original = String.prototype.format;
+    String.prototype.format = function(value) {
+        return String(this).replace(/%h/g, () => String(value).replace(/[&<>"']/g, ch =>
+            ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]));
+    };
+    try { await exerciseLists(); }
+    finally {
+        if (original === undefined) delete String.prototype.format;
+        else String.prototype.format = original;
+    }
+}
+async function exerciseLists() {
+    const initial = {
+        config: { '.type': 'zirgozar', sources: 'both', batch_size: '40', auto_detection_time: '0' },
+        manual: { '.type': 'node', name: 'Manual', group: 'Office', link: 'trojan://pass@example.com:443#Manual' },
+        sub: { '.type': 'subscription', name: 'Provider', url: 'https://example.net/list', enabled: '1' },
+        second: { '.type': 'subscription', name: 'Other', url: 'https://example.org/list', enabled: '1' }
+    };
+    const h = harness(initial, ''), view = h.view('nodes');
+    h.responses.probelimits = { parallel: 4 };
+    const page = await view.render(await view.load());
+    const manual = h.section('node'), conf = h.sections.find(s => s.fields.has('batch_size'));
+    validate(manual, 'preproxy_node', 'manual', ['','another'], ['manual']);
+    validate(manual, 'to_node', 'manual', ['','another'], ['manual']);
+    validate(h.section('config'), 'test_url', 'config', ['','https://example.net/test'], ['file:///tmp/test','https://two words']);
+    assert.equal(field(conf, 'batch_size').cfgvalue('config'), '4');
+    validate(conf, 'batch_size', 'config', ['1','4'], ['0','5']);
+    validate(conf, 'sift_parallel', 'config', ['4'], ['5']);
+    assert.equal(field(manual, 'ovpn_pass').password, true);
+    assert.equal(field(manual, 'ovpn_keypass').password, true);
+
+    h.responses.nodes = { groups: [{id:'manual',name:'Manual'},{id:'sub:sub',name:'Provider'}], nodes: [
+        {tag:'slow', label:'Slow', host:'slow.example.net', port:443, protocol:'trojan', sources:['sub:sub'], ms:90},
+        {tag:'fast', label:'Fast', host:'fast.example.net', port:443, protocol:'vless', sources:['manual'], ms:20, current:true},
+        {tag:'none', label:'Untested', host:'other.example.net', port:443, protocol:'ss', sources:['sub:sub']}
+    ] };
+    h.responses.tests = { tests: {} };
+    await h.polls[0]();
+    const list = find(page, n => n.attrs.id === 'pwp-nodelist');
+    const count = find(page, n => n.attrs.id === 'pwp-nodecount');
+    assert.equal(count.textContent, '3 nodes');
+    const labels = () => descendants(list).filter(n => n.attrs.class === 'zgz-node-label').map(text);
+    assert.deepEqual(labels(), ['Fast','Slow','Untested']);
+    const tabs = find(page, n => n.attrs.id === 'pwp-source-tabs');
+    tabs.children[2].attrs.click();
+    assert.deepEqual(labels(), ['Slow','Untested']);
+    assert.equal(count.textContent, '2 nodes');
+    assert.equal(tabs.children[2].attrs['aria-selected'], 'true');
+    await h.polls[0]();
+    assert.deepEqual(labels(), ['Slow','Untested']);
+    const use = find(list, n => n.tag === 'button' && text(n) === 'Use');
+    h.setResult({ allowed:true });
+    await use.attrs.click({ currentTarget:use });
+    assert.deepEqual(h.requests.slice(-2), [['action','legacy_status','tag|slow'],['action','pick','slow']]);
+    h.setResult({ error:'Rejected' });
+    const copy = find(list, n => n.tag === 'button' && text(n) === 'Copy');
+    await copy.attrs.click({ currentTarget:copy });
+    assert.equal(h.notices.at(-1).message, 'Rejected');
+    assert.equal(copy.disabled, false);
+    const remove = find(list, n => n.tag === 'button' && text(n) === 'Delete');
+    await remove.attrs.click({ currentTarget:remove });
+    assert.deepEqual(h.requests.at(-1), ['action','delete_subscription_node','sub:slow']);
+    assert.equal(remove.disabled, false);
+    h.responses.nodes = { groups:h.responses.nodes.groups, nodes:[] };
+    await h.polls[0]();
+    assert.equal(count.textContent, '0 nodes');
+
+    const sub = harness(initial, ''), sv = sub.view('subscribe');
+    sub.responses.subs = { subs:[{section:'sub',count:3,rem:1024,error:'Fixture error'}] };
+    await sv.render([sub.responses.subs, 'zirgozar']);
+    const s = sub.section('subscription'), global = sub.section('config');
+    assert.deepEqual(s.tabs, ['main','keywords','sched','chain','core']);
+    validate(s, 'url', 'sub', ['','https://valid.example/list'], ['file:///tmp/test','https://example.org/list#Other']);
+    validate(s, 'name', 'sub', ['Provider','Unique'], ['Other']);
+    assert.equal(field(s, 'hwid').default, '0');
+    assert.equal(field(s, 'update_time_mode').keylist.length, 24);
+    assert.equal(field(s, 'update_interval_mode').keylist.length, 24);
+    assert.ok(field(s, 'ss_type').keylist.includes('ssrust'));
+    assert.ok(!field(s, 'vless_type').keylist.includes('ssrust'));
+    assert.equal(field(global, 'max_nodes').default, '300');
+    const enable = field(s, 'enabled');
+    sub.setResult({error:'Not saved'});
+    await enable.onchange({target:{}}, 'sub', '0');
+    assert.equal(sub.rows.get('sub').enabled, '1');
+    assert.equal(sub.notices.at(-1).message, 'Not saved');
+    sub.setResult({});
+    await enable.onchange({target:{}}, 'sub', '0');
+    assert.equal(sub.rows.get('sub').enabled, '0');
+    await sub.polls[0]();
+    sub.handlers['uci-applied']();
+    assert.deepEqual(sub.requests.at(-1), ['action','rebuild_nodes','']);
+    const toolbar = field(global, '_all').render();
+    const allDelete = find(toolbar, n => n.tag === 'button' && text(n) === 'Delete All Subscribe Node');
+    const before = sub.requests.length;
+    await allDelete.attrs.click({currentTarget:allDelete});
+    assert.equal(sub.requests.length, before);
+    sub.setConfirm(true);
+    await allDelete.attrs.click({currentTarget:allDelete});
+    assert.deepEqual(sub.requests.slice(-2), [['action','forget_nodes',''],['subs']]);
+    assert.equal(sub.notices.at(-1).tone, 'ok');
+    const allUpdate = find(toolbar, n => n.tag === 'button' && text(n) === 'Manual subscription All');
+    sub.setResult({error:'Offline'});
+    await allUpdate.attrs.click({currentTarget:allUpdate});
+    assert.equal(sub.notices.at(-1).message, 'Offline');
+    await settle();
+    console.log('Node list and subscriptions: complete forms, limits, source filtering, approvals, delete and refresh outcomes passed');
+}
+
 async function main() {
-    await nodeForms(); await settingsForm();
+    await nodeForms(); await settingsForm(); await listAndSubscriptions();
     console.log('Complete node and basic settings forms: real module construction, validators, save and rejection paths passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
