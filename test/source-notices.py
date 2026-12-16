@@ -85,6 +85,7 @@ def inventory(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--check', action='store_true', help='Fail if a source header is missing a notice.')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     result = inventory(root)
@@ -97,6 +98,12 @@ def main():
     print('Related patch/configuration files require separate review.')
     print('Header presence is not proof of correct attribution or license compatibility.')
     print(f'Report: {args.output}')
+    if args.check:
+        missing = [item for item in files if not item['spdx'] or not item['copyright_notices']]
+        for item in missing:
+            print(f"Missing source notice: {item['path']}")
+        if not files or missing:
+            raise SystemExit(1)
 
 
 if __name__ == '__main__':
