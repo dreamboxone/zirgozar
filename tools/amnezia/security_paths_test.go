@@ -208,3 +208,92 @@ func TestProviderErrorDoesNotReturnProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPRedirectNotFollowed(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/start" {
+			t.Error("redirect unexpectedly followed")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Location", "/next")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	client, err := newHTTP("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseIdleConnections()
+	client.Transport.(*http.Transport).TLSClientConfig.RootCAs =
+		server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	if _, err := request(context.Background(), client, http.MethodPost, server.URL+"/start", []byte("fixture")); err == nil || !strings.Contains(err.Error(), "HTTP 302") {
+		t.Fatalf("redirect was not rejected: %v", err)
+	}
+}
+
+func TestGatewayNullResponseAndCancelledFallback(t *testing.T) {
+	server, key := fakeGateway(t, func(object) (int, object) { return 200, nil })
+	g := gateway{allowEnvelope: true, client: server.Client(), key: key, endpoint: server.URL}
+	if result, err := g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir"); err == nil || result != nil {
+		t.Fatal("accepted a null API document")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	g.stores = []string{server.URL + "/"}
+	if result, err := g.post(ctx, "v1/config", object{}, "amnezia-free", "ir"); err == nil || result != nil {
+		t.Fatal("cancelled provider lookup succeeded")
+	}
+}
+
+func TestProviderCannotWriteChallenge(t *testing.T) {
+	server, key := fakeGateway(t, func(object) (int, object) {
+		return 402, object{"http_status": 402, "captcha_id": "fixture", "captcha_image": "aW1hZ2U="}
+	})
+	g := gateway{allowEnvelope: true, client: server.Client(), key: key, endpoint: server.URL}
+	cache := t.TempDir()
+	t.Setenv("ZGZ_AMNEZIA_CHALLENGE", filepath.Join(t.TempDir(), "missing", "challenge.json"))
+	t.Setenv("ZGZ_AMNEZIA_CAPTCHA_SOLUTION", "")
+	link := "amnezia://free?country=ir"
+	if result, err := resolve(context.Background(), link, cache, false, g); result != "" || err == nil || !strings.Contains(err.Error(), "Could not save") {
+		t.Fatalf("challenge write failure not reported: %v", err)
+	}
+	a, loaded, err := loadAccount(accountPath(cache, link))
+	if err != nil || !loaded || a.CaptchaID != "fixture" || a.Profile != "" {
+		t.Fatalf("challenge failure lost account identity: %v", err)
+	}
+}
+
+func TestProviderAccountSaveFailure(t *testing.T) {
+	for _, challenge := range []bool{false, true} {
+		t.Run(map[bool]string{false: "profile", true: "challenge"}[challenge], func(t *testing.T) {
+			cache := t.TempDir()
+			link := "amnezia://free?country=ir"
+			path := accountPath(cache, link)
+			server, key := fakeGateway(t, func(object) (int, object) {
+				// Replace only this disposable fixture's saved file with a
+				// directory to force atomic publication to fail.
+				if err := os.Remove(path); err != nil {
+					t.Error(err)
+				}
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Error(err)
+				}
+				if challenge {
+					return 402, object{"captcha_id": "fixture", "captcha_image": "aW1hZ2U="}
+				}
+				return 200, object{"http_status": 200, "config": vpn(native(testProfile), false)}
+			})
+			g := gateway{allowEnvelope: true, client: server.Client(), key: key, endpoint: server.URL}
+			t.Setenv("ZGZ_AMNEZIA_CHALLENGE", "")
+			t.Setenv("ZGZ_AMNEZIA_CAPTCHA_SOLUTION", "")
+			if result, err := resolve(context.Background(), link, cache, false, g); result != "" || err == nil {
+				t.Fatal("provider result escaped despite failed private account save")
+			}
+			info, err := os.Stat(path)
+			if err != nil || !info.IsDir() {
+				t.Fatal("failed save removed existing directory")
+			}
+		})
+	}
+}

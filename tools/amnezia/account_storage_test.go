@@ -208,3 +208,32 @@ func TestPrivateDocumentReplacement(t *testing.T) {
 		t.Fatal("temporary credential file remained after failure")
 	}
 }
+
+func TestPrivateAccountPathAndLockFailures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(path, []byte("sentinel"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := privateAccountDirectory(filepath.Join(path, "child")); err == nil {
+		t.Fatal("accepted a regular file as a directory parent")
+	}
+	lock, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := lockAccount(context.Background(), lock); err == nil || !strings.Contains(err.Error(), "lock failed") {
+		t.Fatalf("closed descriptor did not report lock failure: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := lockAccount(ctx, lock); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("cancelled context did not stop lock acquisition: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "sentinel" {
+		t.Fatal("failed operation changed unrelated file")
+	}
+}

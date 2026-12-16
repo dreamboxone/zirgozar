@@ -273,3 +273,40 @@ func TestDNSMalformedFrames(t *testing.T) {
 		t.Fatal("accepted non-loopback listener")
 	}
 }
+
+func TestSOCKSRejectsIncompleteHandshake(t *testing.T) {
+	dst := netip.MustParseAddrPort("192.0.2.1:53")
+	for _, response := range [][]byte{nil, {5, 255}, {4, 0}, {5, 0, 5, 1, 0, 1}, {5, 0, 5, 0, 1, 1}} {
+		client, server := net.Pipe()
+		testDeadline(t, client)
+		testDeadline(t, server)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer server.Close()
+			var greeting [3]byte
+			if _, err := io.ReadFull(server, greeting[:]); err != nil || len(response) < 2 {
+				return
+			}
+			if _, err := server.Write(response[:2]); err != nil || len(response) == 2 {
+				return
+			}
+			var request [10]byte
+			if _, err := io.ReadFull(server, request[:]); err != nil {
+				return
+			}
+			_, _ = server.Write(response[2:])
+		}()
+		if socksConnect(client, dst) {
+			t.Error("accepted incomplete or rejected SOCKS handshake")
+		}
+		client.Close()
+		<-done
+	}
+	closed, peer := net.Pipe()
+	peer.Close()
+	defer closed.Close()
+	if socksConnect(closed, dst) {
+		t.Fatal("accepted closed SOCKS stream")
+	}
+}
