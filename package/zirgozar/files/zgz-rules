@@ -623,7 +623,8 @@ $_lo		iifname != { $_iflist } return
 $_divert
 		# name lookups are the nat chain's business, not this one's
 		meta l4proto { tcp, udp } th dport 53 return
-$_poison		ip daddr @reserved return
+$_poison		fib daddr type local return
+		ip daddr @reserved return
 		ip6 daddr @reserved6 return
 $_direct$_acljumps$(ir_nft_return)
 $_v6pre$_defaults	}
