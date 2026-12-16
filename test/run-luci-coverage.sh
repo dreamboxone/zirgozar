@@ -11,6 +11,7 @@ cd "$root"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/v8" "$work/statements"
+node test/test-luci-capture.js
 for test in test-ui test-amnezia-ui test-direct-rules-ui test-subs-ui test-wifi-mac-validation \
     test-home-ui test-status-ui test-nodes-ui test-routing-ui test-balancing-ui test-aether-ui \
     test-transport-ui test-ikev2-form test-server-ui test-geoview-ui test-node-labels test-toml \
