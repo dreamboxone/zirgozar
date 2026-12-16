@@ -11,7 +11,7 @@ printf '1.1.1.1 via 192.0.2.1 dev wan src 192.0.2.2 mark 0xff\n'
 IP
 cat > "$RIG/bin/curl" <<'CURL'
 #!/bin/sh
-case "$*" in '-q -4 -fsS --noproxy * --interface if!wan '*) ;; *) exit 1 ;; esac
+case "$*" in '-q -4 -fsS --proto =https --proto-redir =https --tlsv1.2 --noproxy * --interface if!wan '*) ;; *) exit 1 ;; esac
 scenario="$(cat "$ZGZ_RUN/scenario")"
 case "$*" in
  *api.ipmyp.ir*)

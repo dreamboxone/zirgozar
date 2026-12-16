@@ -15,6 +15,7 @@ SH
 cat > "$task/bin/curl" <<'SH'
 #!/bin/sh
 args="$*"
+case "$args" in '-q -fsS --tlsv1.2 --proto-redir =https '*'--proto =https '*) : ;; *) exit 1 ;; esac
 case "$args" in *'--socks5-hostname 127.0.0.1:1070'*'--connect-to dns.google:443:8.8.8.8:443'*) : ;; *) exit 1 ;; esac
 case "$args" in *'--insecure'*|*' -k '*) exit 1 ;; esac
 case "$DNS_TEST_MODE:$args" in

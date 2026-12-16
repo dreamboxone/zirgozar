@@ -176,7 +176,7 @@ fetch_extra() {
 	mkdir -p "$DIR" 2>/dev/null || return 0
 	_xt="$EXTRA_ADS.$$"
 	# "+.name" a line; anything else in it is not a name and is left out.
-	if curl -fsSL --connect-timeout 8 --max-time 30 "$EXTRA_ADS_URL" 2>/dev/null |
+	if curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 8 --max-time 30 "$EXTRA_ADS_URL" 2>/dev/null |
 		sed -n 's/^+\.\([a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*\)$/\1/p' | sort -u > "$_xt" 2>/dev/null &&
 		[ "$(wc -l < "$_xt")" -ge 50 ]; then
 		mv -f "$_xt" "$EXTRA_ADS" 2>/dev/null || rm -f "$_xt"

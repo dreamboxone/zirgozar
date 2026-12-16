@@ -1443,7 +1443,7 @@ remote_size() {
 	case "$1" in
 		https://*) set -- --proto "=https" --proto-redir "=https" --tlsv1.2 "$1" ;;
 	esac
-	curl -fsSLI --connect-timeout 10 --max-time 30 "$@" 2>/dev/null |
+	curl -q -fsSLI --connect-timeout 10 --max-time 30 "$@" 2>/dev/null |
 		tr -d '\r' |
 		awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }'
 	return 0
@@ -1558,7 +1558,7 @@ download_checked() {
 		https://*) set -- "$@" --proto "=https" --proto-redir "=https" --tlsv1.2 ;;
 	esac
 	for _dl_try in "$_url" $(mirrors_for "$_url"); do
-		if curl -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+		if curl -q -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			--retry "${ZGZ_CORE_DOWNLOAD_RETRIES:-2}" "$@" -o "$_dl_part" "$_dl_try"; then
 			_dl_ok=1
 			[ "$_dl_try" = "$_url" ] || log "$_url was unreachable - took it from $_dl_try instead"
@@ -2955,11 +2955,17 @@ ensure_kmods_feed() {
 	candidate="$(kmods_feed)" || { say_message "The matching kernel repository could not be determined. Package sources were left unchanged."; return 1; }
 	index="$ZGZ_RUN/kmods-index.$$"
 	# GET follows redirects and verifies an actual signed index, not just HEAD.
-	http="$(curl -fsSL --connect-timeout 8 --max-time 30 --retry 1 -w '%{http_code}' -o "$index" "$candidate" 2>"$ZGZ_RUN/kmods-fetch.log")" || code=$?
+	# Preserve an explicitly configured HTTP mirror, but never downgrade HTTPS.
+	case "$candidate" in
+		https://*) set -- --proto '=https' --proto-redir '=https' --tlsv1.2 ;;
+		http://*) set -- --proto '=http,https' --proto-redir '=http,https' --tlsv1.2 ;;
+		*) return 1 ;;
+	esac
+	http="$(curl -q -fsSL "$@" --connect-timeout 8 --max-time 30 --retry 1 -w '%{http_code}' -o "$index" "$candidate" 2>"$ZGZ_RUN/kmods-fetch.log")" || code=$?
 	case "$candidate:$code:$http" in
 		https://downloads.openwrt.org/*:6:*|https://downloads.openwrt.org/*:7:*|https://downloads.openwrt.org/*:28:*|https://downloads.openwrt.org/*:22:5??|https://downloads.openwrt.org/*:22:404)
 			code=0
-			http="$(curl --proto '=https' -fsSL --connect-timeout 8 --max-time 30 --retry 1 -w '%{http_code}' -o "$index" "https://mirror-03.infra.openwrt.org/${candidate#https://downloads.openwrt.org/}" 2>>"$ZGZ_RUN/kmods-fetch.log")" || code=$?
+			http="$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --connect-timeout 8 --max-time 30 --retry 1 -w '%{http_code}' -o "$index" "https://mirror-03.infra.openwrt.org/${candidate#https://downloads.openwrt.org/}" 2>>"$ZGZ_RUN/kmods-fetch.log")" || code=$?
 			;;
 	esac
 	if [ "$code" != 0 ]; then

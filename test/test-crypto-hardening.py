@@ -4,6 +4,11 @@
 """Regression checks for secure transport and server configuration creation."""
 from pathlib import Path
 import re
+import shlex
+import ssl
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
 import tempfile
 
@@ -11,7 +16,7 @@ root = Path(__file__).resolve().parents[1]
 files = root / "package/zirgozar/files"
 for name in ("zgz-cores", "zgz-delta"):
     source = (files / name).read_text()
-    calls = re.findall(r"curl -fsSL[^\n]*", source)
+    calls = re.findall(r"curl -q -fsSL[^\n]*", source)
     assert calls, name
     assert all("--proto '=https' --proto-redir '=https' --tlsv1.2" in line for line in calls), name
 
@@ -44,3 +49,63 @@ assert "option test_url 'https://www.gstatic.com/generate_204'" in (files / "zir
 nodes = (root / "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js").read_text()
 assert "o.default = 'https://www.gstatic.com/generate_204';" in nodes
 print("HTTPS probe defaults match across UCI, LuCI and runtime paths")
+
+# Run the actual fixed HTTPS option prefix used by the core downloader against
+# local TLS and plaintext fixtures. No public network or real credential needed.
+flags = shlex.split(re.search(r"curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1\.2",
+                             (files / "zgz-cores").read_text()).group())
+received = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        received.append((self.server.server_port, self.headers.get("Authorization")))
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{plain.server_port}/target")
+        else:
+            self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *_args):
+        pass
+
+
+with tempfile.TemporaryDirectory() as work:
+    directory = Path(work)
+    cert, key = directory / "cert.pem", directory / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-days", "1", "-subj", "/CN=localhost", "-addext",
+                    "subjectAltName=DNS:localhost", "-keyout", str(key),
+                    "-out", str(cert)], check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    (directory / ".curlrc").write_text("insecure\n")
+    env = dict(os.environ, HOME=work, CURL_HOME=work, XDG_CONFIG_HOME=work)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as plain, \
+            ThreadingHTTPServer(("127.0.0.1", 0), Handler) as secure:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(cert, key)
+        secure.socket = context.wrap_socket(secure.socket, server_side=True)
+        for server in (plain, secure):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def fetch(host, path, *extra):
+                return subprocess.run(flags + ["--noproxy", "*", "--connect-timeout", "3",
+                                              "--max-time", "5", "--resolve",
+                                              f"localhost:{secure.server_port}:127.0.0.1",
+                                              "-H", "Authorization: Bearer synthetic-fixture",
+                                              *extra, f"https://{host}:{secure.server_port}{path}"],
+                                      env=env, capture_output=True, check=False).returncode
+
+            assert fetch("localhost", "/") == 60 and not received
+            assert fetch("127.0.0.1", "/", "--cacert", str(cert)) == 60 and not received
+            assert fetch("localhost", "/", "--cacert", str(cert)) == 0
+            assert received == [(secure.server_port, "Bearer synthetic-fixture")]
+            assert fetch("localhost", "/redirect", "--cacert", str(cert)) != 0
+            assert received == [(secure.server_port, "Bearer synthetic-fixture")] * 2
+        finally:
+            secure.shutdown()
+            plain.shutdown()
+print("Live TLS: untrusted certificate, hostname mismatch and HTTP downgrade rejected; trusted TLS 1.2 accepted")
