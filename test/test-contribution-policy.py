@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Zirgozar contributors
 """Exercise certification and tag verification in disposable Git repositories."""
+import copy
 import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,6 +72,64 @@ class PolicyTests(unittest.TestCase):
             dco.check('--all', head)
         with self.assertRaises(ValueError):
             dco.check(self.base, self.base)
+
+    def test_verified_dependabot_alias(self):
+        self.git('config', 'user.name', 'dependabot[bot]')
+        self.git('config', 'user.email', '49699333+dependabot[bot]@users.noreply.github.com')
+        head = self.commit('Dependency update\n\nSigned-off-by: ' + dco.BOT_SIGNER)
+        metadata = {
+            'sha': head,
+            'author': {'id': 49699333, 'login': 'dependabot[bot]', 'type': 'Bot'},
+            'committer': {'id': 19864447, 'login': 'web-flow'},
+            'commit': {
+                'author': {'name': 'dependabot[bot]',
+                           'email': '49699333+dependabot[bot]@users.noreply.github.com'},
+                'committer': {'name': 'GitHub', 'email': 'noreply@github.com'},
+                'verification': {'verified': True, 'reason': 'valid'},
+            },
+        }
+        env = {'GITHUB_REPOSITORY': 'fixture/project', 'DCO_GITHUB_TOKEN': 'fixture',
+               'DCO_PR_AUTHOR_ID': '49699333', 'DCO_PR_HEAD_REPO': 'fixture/project'}
+        with patch.dict(os.environ, env, clear=True):
+            with patch.object(dco, 'github_commit', return_value=metadata) as api:
+                dco.check(self.base, head)
+                api.assert_called_once_with('fixture/project', head, 'fixture')
+                self.assertFalse(dco.verified_dependabot(head, dco.BOT_AUTHOR, []))
+                self.assertFalse(dco.verified_dependabot(head, 'Other <other@example.invalid>',
+                                                          [dco.BOT_SIGNER]))
+            for path, value in (
+                (('sha',), 'a' * 40),
+                (('author', 'id'), 1),
+                (('author', 'type'), 'User'),
+                (('author', 'login'), 'other[bot]'),
+                (('committer', 'id'), 1),
+                (('commit', 'committer', 'email'), 'other@example.invalid'),
+                (('commit', 'author', 'email'), 'other@example.invalid'),
+                (('commit', 'verification', 'verified'), False),
+                (('commit', 'verification', 'reason'), 'unknown_key'),
+            ):
+                forged = copy.deepcopy(metadata)
+                target = forged
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                with patch.object(dco, 'github_commit', return_value=forged):
+                    with self.assertRaises(ValueError):
+                        dco.check(self.base, head)
+            with patch.object(dco, 'github_commit', side_effect=OSError('unavailable')):
+                with self.assertRaises(ValueError):
+                    dco.check(self.base, head)
+            with patch.object(dco, 'github_commit', return_value={}):
+                with self.assertRaises(ValueError):
+                    dco.check(self.base, head)
+            for key, value in (('DCO_PR_AUTHOR_ID', '1'),
+                               ('DCO_PR_HEAD_REPO', 'other/project'),
+                               ('DCO_GITHUB_TOKEN', '')):
+                with patch.dict(os.environ, {key: value}):
+                    with patch.object(dco, 'github_commit') as api:
+                        with self.assertRaises(ValueError):
+                            dco.check(self.base, head)
+                        api.assert_not_called()
 
     def test_signed_tag(self):
         home = Path(self.tmp.name) / 'gnupg'

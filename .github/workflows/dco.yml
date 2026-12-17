@@ -21,6 +21,9 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DCO_PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+          DCO_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          DCO_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -eu
           git fetch --no-tags origin "$HEAD_SHA"
