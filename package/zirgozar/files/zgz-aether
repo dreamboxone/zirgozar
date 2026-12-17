@@ -145,7 +145,7 @@ if [ "$MODE" = test ]; then
 	trap cleanup_test EXIT
 	trap 'exit 1' INT TERM
 	umask 077
-	mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run" "$TEST_RUN/tests"
+	mkdir -p "$WORK/config" "$WORK/delta" "$WORK/bin" "$WORK/etc" "$WORK/run" "$TEST_RUN/tests"
 	printf '%s\n' "$SID" > "$LOCK/sid"
 	test_stage preparing
 	cat > "$WORK/etc/bridge.json"
@@ -165,7 +165,7 @@ if [ "$MODE" = test ]; then
 	: > "$TEST_RUN/aether-url-$SID.log"
 	UCI_BIN="$(command -v uci)"
 	uci export zirgozar > "$WORK/config/zirgozar"
-	printf '#!/bin/sh\nexec "%s" -c "%s/config" "$@"\n' "$UCI_BIN" "$WORK" > "$WORK/bin/uci"
+	printf '#!/bin/sh\nexec "%s" -c "%s/config" -P "%s/delta" "$@"\n' "$UCI_BIN" "$WORK" "$WORK" > "$WORK/bin/uci"
 	chmod 700 "$WORK/bin/uci"
 	export PATH="$WORK/bin:$PATH" ZGZ_ETC="$WORK/etc" ZGZ_RUN="$WORK/run" ZGZ_LOG="$WORK/test.log"
 	. "$ZGZ_LIB/zgz-common.sh"
@@ -173,7 +173,7 @@ if [ "$MODE" = test ]; then
 	uci set zirgozar.config.bridge_port=24920
 	uci set zirgozar.config.aether_aux_port=24921
 	uci set zirgozar.config.aether_upstream_port=24922
-	uci commit zirgozar
+	# Temporary UCI changes remain in the private delta directory.
 	TEST_STATE="$ZGZ_ETC/aether/$ID"
 	mkdir -p "$TEST_STATE"
 	NODE="$ZGZ_ETC/bridge.json"
@@ -195,7 +195,7 @@ if [ "$MODE" = test ]; then
 			if [ -d "$REAL_STATE/$ID" ]; then cp -R "$REAL_STATE/$ID/." "$TEST_STATE/"; fi
 			;;
 	esac
-	printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24920}}' > "$ZGZ_ETC/best.json"
+	printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24920},"streamSettings":{"network":"tcp"}}' > "$ZGZ_ETC/best.json"
 	"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/full.json" 2> "$WORK/build.log" || { echo -2; exit 0; }
 	printf '{"log":{"loglevel":"warning"},"inbounds":[{"tag":"aether-via","listen":"127.0.0.1","port":24922,"protocol":"socks","settings":{"udp":true}}],"outbounds":%s,"dns":%s,"routing":%s}' \
 		"$(jsonfilter -i "$WORK/full.json" -e '@.outbounds')" "$(jsonfilter -i "$WORK/full.json" -e '@.dns')" "$(jsonfilter -i "$WORK/full.json" -e '@.routing')" > "$WORK/upstream.json"

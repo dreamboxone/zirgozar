@@ -512,9 +512,21 @@ function blankNode() {
 		alter_id: '0', vmess_security: 'auto', ss_method: 'aes-128-gcm', uot: '0', insecure: '0',
 		warp_mode: 'warp', warp_country: 'AT', warp_scan: '1', warp_noize: 'off', warp_mt: 'h2',
 		aether_protocol: 'masque', aether_transport: 'h2', aether_ip: 'v4', aether_scan: 'balanced',
-		aether_sni: 'chatgpt.com', aether_psiphon: 'chain', aether_region: 'DE',
+		aether_sni: 'chatgpt.com', aether_psiphon: 'chain', aether_exit_loc: '', aether_region: '',
 		snell_version: '4', oc_flavor: 'anyconnect', naive_quic: '0'
 	};
+}
+
+// LuCI may skip writing a default or empty value. Use the actual active
+// country widgets before serializing the form for Save or Endpoint Scan.
+function readAetherCountries(map, sid, fields) {
+	if (fields.proto != 'aether') return;
+	['exit_loc', 'region'].forEach(function(k) {
+		var option = (map.lookupOption('_aether_' + k, sid) || [])[0];
+		if (!option || !option.isActive(sid)) return;
+		var value = option.formvalue(sid);
+		if (typeof value == 'string') fields['aether_' + k] = value == 'auto' ? '' : value;
+	});
 }
 
 /* And back together. */
@@ -533,6 +545,7 @@ function buildLink(f, name) {
 	if (p == '_iface') return 'interface://config' + frag;
 	if (p == 'aether') {
 		AETHER_FIELDS.forEach(function(k) { q[k] = f['aether_' + k] || ''; });
+		['exit_loc', 'region'].forEach(function(k) { if (q[k] == 'auto') q[k] = ''; });
 		q.protocol = q.protocol || 'wg'; q.scan = q.scan || 'balanced';
 		q.ip = q.ip || 'v4'; q.transport = q.transport || 'h3';
 		return 'aether://' + (f.aether_endpoint || '') + '?' + buildQuery(q) + frag;
@@ -1400,7 +1413,15 @@ return view.extend({
 				if (k == 'gateway') x.description = _('Send web traffic through the organization gateway, including its filtering and logging.');
 				if (k == 'route_direct') x.description = _('Matching destinations bypass Aether. Router traffic rules still apply before Aether.');
 				if (k == 'exit_loc' || k == 'region') {
-					x.value('', _('Auto'));
+					// A non-empty UI sentinel keeps Auto selectable in a LuCI combobox.
+					// The stored/share-link value remains empty, not the sentinel.
+					x.default = 'auto';
+					x.rmempty = true;
+					x.retain = true;
+					x.cfgvalue = function() { return f['aether_' + k] || 'auto'; };
+					x.write = function() { var value = arguments[1]; f['aether_' + k] = value == 'auto' ? '' : value || ''; };
+					x.remove = function() { f['aether_' + k] = ''; };
+					x.value('auto', _('Auto'));
 					[ ['DE', 'Germany'], ['SE', 'Sweden'], ['FI', 'Finland'], ['NL', 'Netherlands'],
 						['FR', 'France'], ['GB', 'United Kingdom'], ['US', 'United States'], ['CA', 'Canada'],
 						['TR', 'Turkey'], ['JP', 'Japan'], ['SG', 'Singapore'] ].forEach(function(c) {
@@ -1412,7 +1433,7 @@ return view.extend({
 						x.placeholder = 'DE,SE / !IR,AZ,RU';
 						x.description = _('Exit country filter, not a country changer. Empty accepts any country. DE,SE accepts only Germany or Sweden; !IR,AZ,RU rejects these countries. You can enter comma-separated two-letter country codes. If no allowed exit is found, the tunnel will not connect.');
 						x.validate = function(section, value) {
-							return !value || /^!?[A-Z]{2}(,[A-Z]{2})*$/.test(value) || _('Use uppercase two-letter country codes separated by commas, optionally starting with !.');
+							return !value || value == 'auto' || /^!?[A-Z]{2}(,[A-Z]{2})*$/.test(value) || _('Use uppercase two-letter country codes separated by commas, optionally starting with !.');
 						};
 					} else {
 						var countryNames = typeof Intl.DisplayNames === 'function' ?
@@ -1422,7 +1443,7 @@ return view.extend({
 						});
 						x.description = _('Requests a Psiphon exit country. Empty selects automatically. You can enter another uppercase two-letter country code; availability depends on Psiphon servers.');
 						x.validate = function(section, value) {
-							return !value || /^[A-Z]{2}$/.test(value) || _('Use one uppercase two-letter country code, such as DE.');
+							return !value || value == 'auto' || /^[A-Z]{2}$/.test(value) || _('Use one uppercase two-letter country code, such as DE.');
 						};
 					}
 				}
@@ -2295,6 +2316,7 @@ return view.extend({
 			var parse = m.parse;
 			m.parse = function() {
 				return parse.apply(this, arguments).then(function() {
+					readAetherCountries(m, sid, f);
 					var built = buildLink(f, uci.get('zirgozar', sid, 'name') || f.name || '');
 					if (built) uci.set('zirgozar', sid, 'link', built);
 					/* A profile has no #name: its comment or its server names it. */

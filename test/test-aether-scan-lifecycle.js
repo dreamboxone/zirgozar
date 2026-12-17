@@ -100,6 +100,13 @@ async function main() {
     assert.equal(fields.aether_inner,'192.0.2.4:443'); assert.equal(fields.aether_outer,'192.0.2.3:443');
     assert.deepEqual(updates,[['_aether_outer','192.0.2.3:443']]); assert.deepEqual(events,['change']);
     assert.throws(() => s.api.applyEndpoints(map,'fixture',fields,result,'masque'),/protocol changed/);
+    const masqueFields = {proto:'aether',aether_protocol:'masque',aether_sni:'old.example,new.example'};
+    s.api.applyEndpoints(map,'fixture',masqueFields,{endpoint:'192.0.2.1:443',sni:'new.example'},'masque');
+    assert.equal(masqueFields.aether_sni,'new.example,old.example');
+    const pending = setup([{...progress,candidate:{endpoint:'192.0.2.1:443'}}]);
+    await pending.start();
+    assert.match(pending.status(),/waiting for the WARP tunnel/);
+    assert.equal(pending.applied.length,0);
     console.log('Aether scans: polling, cancellation, navigation, delayed start, RPC errors and endpoint application passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
