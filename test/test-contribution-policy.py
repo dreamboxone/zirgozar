@@ -76,7 +76,9 @@ class PolicyTests(unittest.TestCase):
     def test_verified_dependabot_alias(self):
         self.git('config', 'user.name', 'dependabot[bot]')
         self.git('config', 'user.email', '49699333+dependabot[bot]@users.noreply.github.com')
-        head = self.commit('Dependency update\n\nSigned-off-by: ' + dco.BOT_SIGNER)
+        head = self.commit('Dependency update\n\n---\nupdated-dependencies:\n'
+                           '- dependency-name: actions/deploy-pages\n'
+                           '  dependency-version: 5.0.1\n...\n\nSigned-off-by: ' + dco.BOT_SIGNER)
         metadata = {
             'sha': head,
             'author': {'id': 49699333, 'login': 'dependabot[bot]', 'type': 'Bot'},
