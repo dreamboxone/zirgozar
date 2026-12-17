@@ -27,7 +27,7 @@ class PolicyTests(unittest.TestCase):
     def test_workflow_trust_boundaries(self):
         workflow = (ROOT / '.github/workflows/dco.yml').read_text()
         self.assertIn('pull_request_target:', workflow)
-        self.assertIn('ref: ${{ github.event.pull_request.base.sha }}', workflow)
+        self.assertIn('ref: ${{ github.sha }}', workflow)
         self.assertIn('persist-credentials: false', workflow)
         self.assertIn('contents: read', workflow)
         self.assertNotIn('contents: write', workflow)
