@@ -14,6 +14,28 @@ alive() {
 	if [ -r "/proc/$_pid/cmdline" ] && tr '\000' ' ' < "/proc/$_pid/cmdline" | grep -Fq -- "$0 run $SID"; then return 0; fi
 	return 1
 }
+scan_https_ready() {
+	_code="$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 --noproxy '' \
+		--proxy socks5h://127.0.0.1:24923 --connect-timeout 5 --max-time 10 \
+		-sS -o /dev/null -w '%{http_code}' -- https://www.gstatic.com/generate_204 2>/dev/null)" || return 1
+	[ "$_code" = 204 ]
+}
+scan_verify_candidate() {
+	if ! ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.before" 2>/dev/null; then
+		: > "$DIR/probe"; return 1
+	fi
+	printf checking > "$DIR/probe"
+	# A successful request must belong to the same serving generation, not a
+	# new connection selected while curl was waiting on a held SOCKS port.
+	if scan_https_ready && kill -0 "$AP" 2>/dev/null && kill -0 "$XP" 2>/dev/null &&
+		ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.after" 2>/dev/null &&
+		cmp -s "$DIR/ready.before" "$DIR/ready.after" &&
+		ucode -e 'import {readfile} from "fs"; printf("%J\n",json(readfile(ARGV[0])).result);' "$DIR/ready.before" > "$DIR/result.new"; then
+		return 0
+	fi
+	printf failed > "$DIR/probe"
+	return 1
+}
 case "$MODE" in
 	status)
 		if [ -d "$DIR" ] && ! alive; then
@@ -41,7 +63,7 @@ case "$MODE" in
 		if [ "$(wc -c < "$DIR/draft.json")" -gt 65536 ]; then
 			rm -f "$LOCK/pid"; rmdir "$LOCK"; printf '{"ok":false,"error":"The Aether draft is too large."}\n'; exit 1
 		fi
-		printf starting > "$DIR/state"; : > "$DIR/message"; : > "$DIR/aether.log"; : > "$DIR/result.json"; : > "$DIR/build.log"
+		printf starting > "$DIR/state"; : > "$DIR/message"; : > "$DIR/aether.log"; : > "$DIR/result.json"; : > "$DIR/build.log"; : > "$DIR/probe"
 		if command -v setsid >/dev/null 2>&1; then
 			setsid "$0" run "$SID" </dev/null >"$DIR/worker.log" 2>&1 &
 		else
@@ -125,16 +147,18 @@ printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":2492
 mv -f "$WORK/scan.json" "$ZGZ_ETC/bridge.json"
 ucode -e 'import {readfile} from "fs"; let d=json(readfile(ARGV[0])); printf("%J",{log:{loglevel:"warning"},inbounds:[{tag:"aether-via",listen:"127.0.0.1",port:24924,protocol:"socks",settings:{udp:true}}],outbounds:d.outbounds,dns:d.dns,routing:d.routing});' "$WORK/full.json" > "$WORK/upstream.json"
 X="$(find_xray "$WORK/upstream.json")" || fail_scan 'No compatible Xray is available for this Aether entry.'
-"$ZGZ_LIB/zgz-aether" check >> "$DIR/build.log" 2>&1 || fail_scan 'The Aether draft contains unsupported settings.'
+ZGZ_AETHER_SCAN=1 "$ZGZ_LIB/zgz-aether" check >> "$DIR/build.log" 2>&1 || fail_scan 'The Aether draft contains unsupported settings.'
 "$X" run -config "$WORK/upstream.json" > "$DIR/upstream.log" 2>&1 & XP=$!
-"$ZGZ_LIB/zgz-aether" run > "$DIR/aether.log" 2>&1 & AP=$!
+ZGZ_AETHER_SCAN=1 "$ZGZ_LIB/zgz-aether" run > "$DIR/aether.log" 2>&1 & AP=$!
 printf running > "$DIR/state"
 DEADLINE=$(( $(date +%s) + 480 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then fail_scan 'Aether stopped before a working endpoint was found.'; fi
-	# Endpoint discovery ends when the WARP tunnel serves its own SOCKS.
-	# URL Test, not this scan, verifies the complete configured exit chain.
-	if ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" endpoints > "$DIR/result.new" 2>/dev/null; then
+	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then
+		_reason="$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" diagnostic stopped)"
+		fail_scan "$_reason"
+	fi
+	# Verify HTTPS through WARP itself; URL Test still checks the full exit chain.
+	if scan_verify_candidate; then
 		mv -f "$DIR/result.new" "$DIR/result.json"
 		mkdir -p "$ORIGINAL_ETC/aether/$SID"
 		for _key in "$ZGZ_ETC/aether/$SID"/identity*.toml; do

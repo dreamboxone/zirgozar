@@ -48,7 +48,11 @@ for name in ("zgz-test", "zgz-openvpn", "zgz-l2tp", "zgz-warp", "zgz-pppvpn",
 assert "option test_url 'https://www.gstatic.com/generate_204'" in (files / "zirgozar.config").read_text()
 nodes = (root / "package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js").read_text()
 assert "o.default = 'https://www.gstatic.com/generate_204';" in nodes
-assert "cfg test_url" not in (files / "zgz-aether-scan").read_text(), "endpoint discovery must not wait on URL Test"
+assert "cfg test_url" not in (files / "zgz-aether-scan").read_text(), "endpoint discovery must not depend on the complete exit-chain URL Test"
+scan = (files / "zgz-aether-scan").read_text()
+assert "--proxy socks5h://127.0.0.1:24923" in scan
+assert "--noproxy ''" in scan
+assert '[ "$_code" = 204 ]' in scan
 print("HTTPS probe defaults match across UCI, LuCI and runtime paths")
 
 # Run the actual fixed HTTPS option prefix used by the core downloader against

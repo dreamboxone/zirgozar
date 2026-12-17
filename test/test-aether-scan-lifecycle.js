@@ -107,6 +107,9 @@ async function main() {
     await pending.start();
     assert.match(pending.status(),/waiting for the WARP tunnel/);
     assert.equal(pending.applied.length,0);
+    const checking = setup([{...progress,candidate:result,checking_https:true}]);
+    await checking.start(); assert.match(checking.status(),/checking HTTPS/);
+    assert.equal(checking.applied.length,0);
     console.log('Aether scans: polling, cancellation, navigation, delayed start, RPC errors and endpoint application passed');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

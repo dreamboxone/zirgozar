@@ -121,6 +121,10 @@ var aetherStageLabels = {
 	request: 'Aether tunnel ready. Testing the URL',
 	startup_failed: 'Aether tunnel did not become ready',
 	request_failed: 'Aether test URL did not respond',
+	tls_failed: 'Aether certificate pin verification failed during the test.',
+	registration_failed: 'Aether account registration did not complete.',
+	carrier_failed: 'The Aether entry carrier did not become ready.',
+	country_failed: 'Aether endpoints were found, but the requested exit country was not accepted.',
 	cancelled: 'Aether test cancelled'
 };
 
