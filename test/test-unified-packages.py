@@ -88,8 +88,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     command(args.apk, 'mkpkg', '--info', 'name:zgz-test-dependencies', '--info', 'version:1-r1',
             '--info', 'arch:' + args.arch, '--info', 'provides:' + deps, '--files', empty, '--output', dependency)
     main_apk = DIST / f'zirgozar-{version}.apk'
-    compat_apk = DIST / f'luci-app-zirgozar-{version}.apk'
-    assert 1024 <= compat_apk.stat().st_size < 32768, 'Old downloaders require at least 1024 bytes'
+    assert {p.name for p in DIST.glob('*.apk')} == {main_apk.name}
+    assert {p.name for p in DIST.glob('*.ipk')} == {f'zirgozar_{version}_{args.arch}.ipk'}
     prefix = [args.apk, '--root', work / 'apk-root', '--arch', args.arch, '--allow-untrusted',
               '--no-scripts', '--no-network']
     command(*prefix, '--initdb', 'add', dependency, old_package('zirgozar', 'apk'),
@@ -98,14 +98,18 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     config.write_text('user settings preserved\n')
     command(*prefix, 'add', '--upgrade', main_apk)
     assert (work / 'apk-root' / ui).read_bytes() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
-    command(*prefix, 'add', '--upgrade', compat_apk)
     assert config.read_text() == 'user settings preserved\n'
+    # Check ownership immediately after the real upgrade, not only after a
+    # later fixture overwrites the UI. Replaces may leave legacy metadata.
+    installed = command(*prefix, 'info')
+    if 'luci-app-zirgozar' in installed.splitlines():
+        command(*prefix, 'del', 'luci-app-zirgozar')
     assert (work / 'apk-root' / ui).read_bytes() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
+    assert config.read_text() == 'user settings preserved\n'
     command(*prefix, 'add', '--upgrade', old_package('zirgozar', 'apk', '9999-r1'))
-    command(*prefix, 'del', 'luci-app-zirgozar')
-    assert (work / 'apk-root' / ui).exists(), 'Removing compatibility package must not remove UI'
-    print('PASS: real apk split-to-unified upgrade, settings and ownership after shim removal')
-    print('PASS: compatibility package does not pin or block a later main-only upgrade')
+    assert (work / 'apk-root' / ui).exists(), 'Later main-only upgrade must retain UI'
+    print('PASS: real apk split-to-unified upgrade, settings and ownership after old UI package removal')
+    print('PASS: a subsequent main-only upgrade keeps the migrated UI')
     fresh_root = work / 'apk-fresh'
     fresh = [args.apk, '--root', fresh_root, '--arch', args.arch, '--no-scripts', '--no-network']
     release_key = (ROOT / 'build/keys/zirgozar.pem').read_bytes()
@@ -170,9 +174,12 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
         config.write_text('user settings preserved\n')
         output = command(*opkg, 'install', DIST / f'zirgozar_{version}_{args.arch}.ipk')
         assert (opkg_root / ui).read_bytes() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes(), output
-        command(*opkg, 'install', DIST / f'luci-app-zirgozar_{version}_all.ipk')
+        assert config.read_text() == 'user settings preserved\n'
+        installed = command(*opkg, 'list-installed')
+        if any(line.startswith('luci-app-zirgozar - ') for line in installed.splitlines()):
+            command(*opkg, 'remove', 'luci-app-zirgozar')
+        assert (opkg_root / ui).read_bytes() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
         assert config.read_text() == 'user settings preserved\n'
         command(*opkg, 'install', old_package('zirgozar', 'ipk', '9999-r1'))
-        command(*opkg, 'remove', 'luci-app-zirgozar')
         assert (opkg_root / ui).read_bytes() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
-        print('PASS: real opkg split-to-unified upgrade, settings and ownership after shim removal')
+        print('PASS: real opkg split-to-unified upgrade, settings and ownership after old UI package removal')

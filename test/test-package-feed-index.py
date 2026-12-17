@@ -31,7 +31,7 @@ class IndexTest(unittest.TestCase):
         self.arch = "x86_64"
         self.index = self.directory / "Packages"
         entries = []
-        for name, arch in (("zirgozar", self.arch), ("luci-app-zirgozar", "all")):
+        for name, arch in (("zirgozar", self.arch),):
             filename = f"{name}_{self.version}_{arch}.ipk"
             data = filename.encode()
             (self.directory / filename).write_bytes(data)
@@ -59,7 +59,7 @@ class IndexTest(unittest.TestCase):
             self.check()
 
     def test_missing_entry(self):
-        self.index.write_text(self.valid.split("\n\n")[0])
+        self.index.write_text("")
         with self.assertRaises(ValueError):
             self.check()
 
@@ -89,7 +89,7 @@ class ApkRetrievalTest(unittest.TestCase):
         self.index = self.directory / "packages.adb"
         self.index.touch()
         self.arch = "x86_64"
-        self.names = ("zirgozar-1.0.0-r1.apk", "luci-app-zirgozar-1.0.0-r1.apk")
+        self.names = ("zirgozar-1.0.0-r1.apk",)
         for name in self.names:
             (self.directory / name).write_bytes(name.encode())
 
@@ -154,9 +154,7 @@ class BuildOrchestrationTest(unittest.TestCase):
             setattr(self.args, name, path)
         (self.release / "zirgozar.pem").write_bytes(self.args.apk_public_key.read_bytes())
         for name in (f"zirgozar-{self.version}.{self.arch}.apk",
-                     f"zirgozar_{self.version}_{self.arch}.ipk",
-                     f"luci-app-zirgozar-{self.version}.apk",
-                     f"luci-app-zirgozar_{self.version}_all.ipk"):
+                     f"zirgozar_{self.version}_{self.arch}.ipk"):
             (self.release / name).write_bytes(name.encode())
         self.manifest = self.release / "SHA256SUMS"
         self.manifest.write_text("".join(
@@ -188,7 +186,7 @@ class BuildOrchestrationTest(unittest.TestCase):
                 (dest / package.name).write_bytes(package.read_bytes())
         elif args[0] == "env":
             entries = []
-            for name, arch in (("zirgozar", self.arch), ("luci-app-zirgozar", "all")):
+            for name, arch in (("zirgozar", self.arch),):
                 filename = f"{name}_{self.version}_{arch}.ipk"
                 package = cwd / filename
                 entries.append(f"Package: {name}\nVersion: {self.version}\nArchitecture: {arch}\n"

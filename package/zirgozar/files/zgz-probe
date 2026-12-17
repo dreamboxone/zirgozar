@@ -726,6 +726,12 @@ select_row() (
 		"$_tag" "$_label" "$_proto" "$_host" "$_port" "$_ms" "$(date -u +%s)" \
 		"$(count "$ZGZ_CANDIDATES")" "$(count "$ALIVE")" "$_msub" > "$ZGZ_RUN/meta.new"
 	printf 'section=%s\n' "$_selected_section" >> "$ZGZ_RUN/meta.new"
+        case "${3:-}" in
+                sub:*)
+                        _selection_hash="$(printf '%s' "$3" | sha256sum)" || return 1
+                        printf 'selection_sha256=%s\n' "${_selection_hash%% *}" >> "$ZGZ_RUN/meta.new"
+                        ;;
+        esac
 	write_if_changed "$ZGZ_RUN/meta.new" "$ZGZ_BEST_META" || true
 	rm -f "$ZGZ_RUN/meta.new"
 	if [ "$_local_credential" = 0 ] && wireguard_local_cached; then

@@ -24,7 +24,7 @@ BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
 VERSION = "1.0.0-r1"
 ARCHES = ["x86_64", "arm_cortex-a7_neon-vfpv4"]
-NAMES = ["zirgozar", "luci-app-zirgozar"]
+NAMES = ["zirgozar"]
 
 
 def archive(files):
@@ -115,7 +115,7 @@ def exercise_apk_upgrade(args, work, source, key, public_key, arch):
     options = (args.apk, "--root", root, "--arch", arch,
                "--no-network", "--repositories-file", "/dev/null",
                "--repository", index.as_uri())
-    BUILDER.run(*options, "add", "--no-scripts", "--initdb", "luci-app-zirgozar")
+    BUILDER.run(*options, "add", "--no-scripts", "--initdb", "zirgozar")
     config = root / "etc/zirgozar-feed-fixture.conf"
     assert config.read_bytes() == f"default {VERSION}\n".encode()
     config.write_bytes(b"user configuration\n")
@@ -125,12 +125,6 @@ def exercise_apk_upgrade(args, work, source, key, public_key, arch):
         old.unlink()
     apk(directory / f"zirgozar-{version}.apk", args.apk, key,
         work, "zirgozar", arch, version)
-    # The common package has a distinct fixture workdir for each upgrade
-    # repository but retains noarch package metadata.
-    common_work = work / f"common-upgrade-{arch}"
-    common_work.mkdir()
-    apk(directory / f"luci-app-zirgozar-{version}.apk", args.apk, key,
-        common_work, "luci-app-zirgozar", "noarch", version)
     index.unlink()
     BUILDER.run(args.apk, "--keys-dir", keyring, "mkndx", "--sign-key", key,
                 "--pkgname-spec", "${name}-${version}.apk",
@@ -183,7 +177,7 @@ def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
 
     root = prepare("trusted", ipk_pub, fingerprint)
     BUILDER.run(*command(root, "update"))
-    BUILDER.run(*command(root, "install", "luci-app-zirgozar"))
+    BUILDER.run(*command(root, "install", "zirgozar"))
     for name in NAMES:
         assert (root / "usr/share" / name / "fixture").read_bytes() == b"fixture\n"
     config = root / "etc/zirgozar-feed-fixture.conf"
@@ -196,8 +190,6 @@ def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
     for old in directory.glob("*.ipk"):
         old.unlink()
     ipk(directory / f"zirgozar_{version}_x86_64.ipk", "zirgozar", "x86_64", version)
-    ipk(directory / f"luci-app-zirgozar_{version}_all.ipk",
-        "luci-app-zirgozar", "all", version)
     index = directory / "Packages"
     mkhash = shutil.which("mkhash")
     assert mkhash
@@ -212,7 +204,7 @@ def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
     BUILDER.run(args.usign, "-S", "-m", index, "-s", ipk_key,
                 "-x", directory / "Packages.sig")
     BUILDER.run(*command(root, "update"))
-    BUILDER.run(*command(root, "upgrade", "zirgozar", "luci-app-zirgozar"))
+    BUILDER.run(*command(root, "upgrade", "zirgozar"))
     status = subprocess.check_output(
         [str(a) for a in command(root, "status", "zirgozar")], text=True)
     assert f"Version: {version}" in status
@@ -227,7 +219,7 @@ def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
         # Even if update reports a warning rather than a failure, the
         # rejected index must not permit installation in this fresh root.
         subprocess.run([str(a) for a in command(root, "update")], check=False)
-        reject(*command(root, "install", "luci-app-zirgozar"))
+        reject(*command(root, "install", "zirgozar"))
         assert not (root / "usr/share/zirgozar/fixture").exists()
 
     root = prepare("altered-package", ipk_pub, fingerprint)
@@ -254,9 +246,6 @@ def exercise(args, work):
         apk(release / f"zirgozar-{VERSION}.{arch}.apk", args.apk,
             apk_key, work, "zirgozar", arch)
         ipk(release / f"zirgozar_{VERSION}_{arch}.ipk", "zirgozar", arch)
-    apk(release / f"luci-app-zirgozar-{VERSION}.apk", args.apk,
-        apk_key, work, "luci-app-zirgozar", "noarch")
-    ipk(release / f"luci-app-zirgozar_{VERSION}_all.ipk", "luci-app-zirgozar", "all")
     manifest = release / "SHA256SUMS"
     manifest.write_text("".join(
         f"{BUILDER.STAGING.digest(p)}  {p.name}\n" for p in sorted(release.iterdir())
@@ -315,8 +304,8 @@ def exercise(args, work):
         (trusted / "zirgozar.pem").write_bytes(apk_pub.read_bytes())
         reject(args.apk, "--keys-dir", trusted, "verify", altered_apk)
 
-        # A fresh native database must resolve the compatibility package
-        # and its dependency from the signed repository, without scripts.
+        # A fresh native database must install the sole application package
+        # from the signed repository, without scripts.
         def install_from(index, label, public_key, expected_success, arch):
             root = work / f"install-{arch}-{label}"
             keys = root / "etc/apk/keys"
@@ -326,7 +315,7 @@ def exercise(args, work):
                 args.apk, "--root", root, "--arch", arch, "--no-scripts",
                 "--no-network", "--repositories-file", "/dev/null",
                 "--repository", index.as_uri(), "add", "--initdb",
-                "luci-app-zirgozar",
+                "zirgozar",
             )
             if expected_success:
                 BUILDER.run(*command)

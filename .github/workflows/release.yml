@@ -881,16 +881,10 @@ jobs:
           [ "$want" = "$got" ] || { echo "::error::version is $got, expected $want"; exit 1; }
           echo "== the packaged version is $got"
 
-          # The main package owns the complete UI. The old package name is
-          # kept only as a compatibility package without UI files.
-          rm -rf verifyl && mkdir -p verifyl/apk verifyl/ipk
-          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verifyl/apk --no-chown dist/luci-app-zirgozar-*.apk
-          tar -xzf dist/luci-app-zirgozar_*_all.ipk -C verifyl/ipk
-          mkdir -p verifyl/ipk/data && tar -xzf verifyl/ipk/data.tar.gz -C verifyl/ipk/data
-          for base in verifyl/apk verifyl/ipk/data; do
-            test ! -e "$base/www"
-            test ! -e "$base/usr/share/luci"
-          done
+          # Only the main package is published; it owns the complete UI.
+          test "$(find dist -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+          test "$(find dist -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
+          test -z "$(find dist -maxdepth 1 -name 'luci-app-zirgozar*' -print -quit)"
           for base in verify/apk verify/ipk/data; do
             test -s "$base/usr/share/luci/menu.d/luci-app-zirgozar.json"
             test -s "$base/usr/share/rpcd/acl.d/luci-app-zirgozar.json"
@@ -942,7 +936,7 @@ jobs:
           mkdir -p "$smoke"
           version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
           cp "dist/zirgozar-$version.apk" "$smoke/zirgozar-$version.x86_64.apk"
-          cp dist/luci-app-zirgozar-*.apk dist/*.ipk "$smoke/"
+          cp dist/*.ipk "$smoke/"
           sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
           /usr/bin/python3 build/generate-sbom.py "$smoke" --smoke-arch x86_64 --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
 
@@ -1027,15 +1021,11 @@ jobs:
               echo "::error::Missing APK or IPK packages for $arch"
               exit 1
             }
-            for f in "$dir"/*.apk; do
-              base=$(basename "$f" .apk)
-              case "$base" in
-                luci-app-*) cp -f "$f" "release/$base.apk" ;;   # noarch, one copy
-                *)          cp -f "$f" "release/$base.$arch.apk" ;;
-              esac
-            done
-            # .ipk filenames already carry the architecture
-            for f in "$dir"/*.ipk; do cp -f "$f" "release/$(basename "$f")"; done
+            version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
+            test "$(find "$dir" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+            test "$(find "$dir" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
+            cp "$dir/zirgozar-$version.apk" "release/zirgozar-$version.$arch.apk"
+            cp "$dir/zirgozar_${version}_${arch}.ipk" release/
           done
           ls -l release/
           cp build/keys/zirgozar.pem release/zirgozar.pem

@@ -36,7 +36,7 @@ def check_ipk_index(index, directory, version, arch):
         if name in entries:
             raise ValueError("Duplicate IPK package")
         entries[name] = fields
-    expected = {"zirgozar": arch, "luci-app-zirgozar": "all"}
+    expected = {"zirgozar": arch}
     if set(entries) != set(expected):
         raise ValueError("Incomplete IPK index")
     for name, pkg_arch in expected.items():
@@ -65,7 +65,7 @@ def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work):
     downloaded = work / f"apk-download-{arch}"
     downloaded.mkdir()
     run(*options, "fetch", "--output", downloaded,
-        "zirgozar", "luci-app-zirgozar")
+        "zirgozar")
     expected = {p.name: STAGING.digest(p) for p in directory.glob("*.apk")}
     actual = {p.name: STAGING.digest(p) for p in downloaded.iterdir()
               if p.is_file() and not p.is_symlink()}

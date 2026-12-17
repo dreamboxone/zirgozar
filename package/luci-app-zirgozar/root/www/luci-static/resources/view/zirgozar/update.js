@@ -175,7 +175,15 @@ function actBtn(text, tone, key, fn, ico, d) {
 
 function downloadProgress(d) {
 	if (!d.job) return -1;
-	if (d.job === 'Updating Zirgozar' && /^(installing|restarting|finalizing)$/.test(d.self_phase)) return 100;
+	if (d.job === 'Updating Zirgozar') {
+		if (/^ok /.test(d.self || '')) return 100;
+		if (/^error /.test(d.self || '')) return -1;
+		if (d.self_phase === 'preparing') return 90;
+		if (d.self_phase === 'installing') return 95;
+		if (d.self_phase === 'restarting') return 98;
+		if (d.self_phase === 'finalizing') return 99;
+		return typeof d.progress === 'number' && d.progress >= 0 ? Math.min(d.progress, 90) : -1;
+	}
 	return typeof d.progress === 'number' && d.progress >= 0 ? Math.min(d.progress, 100) : -1;
 }
 

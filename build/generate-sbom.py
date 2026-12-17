@@ -326,10 +326,6 @@ def expected_packages(version, architectures):
     for arch in architectures:
         result.append((f"zirgozar-{version}.{arch}.apk", "zirgozar", arch, "apk"))
         result.append((f"zirgozar_{version}_{arch}.ipk", "zirgozar", arch, "ipk"))
-    result.extend([
-        (f"luci-app-zirgozar-{version}.apk", "luci-app-zirgozar", "noarch", "apk"),
-        (f"luci-app-zirgozar_{version}_all.ipk", "luci-app-zirgozar", "all", "ipk"),
-    ])
     return result
 
 
@@ -373,16 +369,6 @@ def build_bom(directory, version, architectures, requirements, license_id,
         bundled[arch] = embedded_components(data, arch, version)
         main_refs[arch] = "artifact:" + ipk_name
 
-    compat_requirement = f"zirgozar (>= {version})"
-    compat_ipk = directory / f"luci-app-zirgozar_{version}_all.ipk"
-    read_ipk(compat_ipk, "luci-app-zirgozar", version, "all", [compat_requirement])
-    compat_ref = "openwrt:requirement:zirgozar"
-    components.append(component(compat_ref, "zirgozar", properties=[
-        prop("relationship", "compatibility package dependency"),
-        prop("versionConstraint", ">=" + version),
-        prop("versionStatus", "selected by target package manager"),
-    ]))
-
     for filename, name, arch, fmt in packages:
         ref = "artifact:" + filename
         evidence = ("IPK control metadata" if fmt == "ipk" else
@@ -393,14 +379,11 @@ def build_bom(directory, version, architectures, requirements, license_id,
                              prop("packageName", name), prop("architecture", arch),
                              prop("format", fmt), prop("dependencyEvidence", evidence),
                          ])
-        if name == "zirgozar":
-            if fmt == "ipk":
-                item["components"] = bundled[arch]
-            else:
-                item["properties"].append(prop("embeddedComponentEvidence", main_refs[arch]))
-            dependencies.append({"ref": ref, "dependsOn": dep_refs})
+        if fmt == "ipk":
+            item["components"] = bundled[arch]
         else:
-            dependencies.append({"ref": ref, "dependsOn": [compat_ref]})
+            item["properties"].append(prop("embeddedComponentEvidence", main_refs[arch]))
+        dependencies.append({"ref": ref, "dependsOn": dep_refs})
         components.append(item)
 
     for name, tag, repo, binary, source in cores:
