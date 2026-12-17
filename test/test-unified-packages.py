@@ -90,8 +90,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     main_apk = DIST / f'zirgozar-{version}.apk'
     assert {p.name for p in DIST.glob('*.apk')} == {main_apk.name}
     assert {p.name for p in DIST.glob('*.ipk')} == {f'zirgozar_{version}_{args.arch}.ipk'}
-    prefix = [args.apk, '--root', work / 'apk-root', '--arch', args.arch, '--allow-untrusted',
-              '--no-scripts', '--no-network']
+    query_prefix = [args.apk, '--root', work / 'apk-root', '--arch', args.arch, '--no-network']
+    prefix = [*query_prefix, '--allow-untrusted', '--no-scripts']
     command(*prefix, '--initdb', 'add', dependency, old_package('zirgozar', 'apk'),
             old_package('luci-app-zirgozar', 'apk'))
     config = work / 'apk-root/etc/config/zirgozar'
@@ -101,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-managers-') as directory:
     assert config.read_text() == 'user settings preserved\n'
     # Check ownership immediately after the real upgrade, not only after a
     # later fixture overwrites the UI. Replaces may leave legacy metadata.
-    installed = command(*prefix, 'info')
+    installed = command(*query_prefix, 'info')
     if 'luci-app-zirgozar' in installed.splitlines():
         command(*prefix, 'del', 'luci-app-zirgozar')
     assert (work / 'apk-root' / ui).read_bytes() == (ROOT / 'package/luci-app-zirgozar/root' / ui).read_bytes()
