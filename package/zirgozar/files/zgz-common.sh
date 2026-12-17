@@ -1524,7 +1524,7 @@ space_for() {
 # would have checked the space on the wrong disk and filled flash anyway -
 # and only replaces the destination once the whole thing has arrived.
 download_checked() {
-	local _dl_mirror="${4:-}" _dl_rc
+	_dl_mirror="${4:-}"
 	_url="$1"
 	_dest="$2"
 	_size="${3:-}"

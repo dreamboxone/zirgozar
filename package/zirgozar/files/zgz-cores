@@ -1446,25 +1446,25 @@ self_log_failure() {
 }
 
 self_download_package() {
-	local url="$1" key="$2" name want mirror
-	name="${url##*/}"
-	want="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
-	[ "${#want}" = 64 ] || return 1
+	_self_dl_url="$1" _self_dl_key="$2"
+	_self_dl_name="${_self_dl_url##*/}"
+	_self_dl_want="$(awk -v n="$_self_dl_name" '$2 == n || $2 == "*" n { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
+	[ "${#_self_dl_want}" = 64 ] || return 1
 	if [ -x "$ZGZ_LIB/zgz-delta" ] &&
-	   "$ZGZ_LIB/zgz-delta" fetch "$url" "$SELF_DIR/$name" "$want" "$SELF_DIR/SHA256SUMS" "$key"; then
-		log "update: reused cached package ranges for $name"
+	   "$ZGZ_LIB/zgz-delta" fetch "$_self_dl_url" "$SELF_DIR/$_self_dl_name" "$_self_dl_want" "$SELF_DIR/SHA256SUMS" "$_self_dl_key"; then
+		log "update: reused cached package ranges for $_self_dl_name"
 	else
-		mirror="$(self_mirror_url "$url")"
-		download_checked "$url" "$SELF_DIR/$name" '' "$mirror" || return 1
+		_self_dl_mirror="$(self_mirror_url "$_self_dl_url")"
+		download_checked "$_self_dl_url" "$SELF_DIR/$_self_dl_name" '' "$_self_dl_mirror" || return 1
 	fi
-	[ "$(sha256sum "$SELF_DIR/$name" | awk '{ print $1 }')" = "$want" ] || return 1
+	[ "$(sha256sum "$SELF_DIR/$_self_dl_name" | awk '{ print $1 }')" = "$_self_dl_want" ] || return 1
 }
 
 # The signed project feed contains byte-identical release packages. Use its
 # architecture-specific path only for the exact asset named by the release
 # manifest; the caller still checks that original manifest's SHA256.
 self_mirror_url() {
-	local url="$1" version arch name path
+	url="$1"
 	case "$url" in https://github.com/dreamboxone/zirgozar/releases/download/v*) ;; *) return 0 ;; esac
 	path="${url#https://github.com/dreamboxone/zirgozar/releases/download/v}"
 	version="${path%%/*}"

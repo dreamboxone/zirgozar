@@ -119,7 +119,7 @@ const manualCalls = [];
 new Function('s','form','pui','ui','E','_','nodeAct','uci',consentHelpers + manualActions)(
 	mockSection, { GridSection: { prototype: { renderRowActions: () => ({ querySelector: () => actionBox }) } } },
 	{ icon: name => ({icon: name}) }, { createHandlerFn: (_, fn) => fn },
-	(tag, attrs, children) => ({ attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'manual-a' }
+	(tag, attrs, children) => ({ tag, attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'manual-a' }
 );
 mockSection.renderRowActions('manual-a');
 

@@ -156,15 +156,14 @@ done
 echo "== the versions agree"
 V_INC=$(sed -n 's/^VERSION=//p' "$ROOT/build/packages.inc.sh")
 R_INC=$(sed -n 's/^RELEASE=//p' "$ROOT/build/packages.inc.sh")
-for mk in package/zirgozar/Makefile; do
-	V=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$mk")
-	R=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$mk")
-	if [ "$V" = "$V_INC" ] && [ "$R" = "$R_INC" ]; then
-		ok "$mk is $V-r$R"
-	else
-		bad "$mk is $V-r$R but packages.inc.sh says $V_INC-r$R_INC"
-	fi
-done
+mk=package/zirgozar/Makefile
+V=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$mk")
+R=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$mk")
+if [ "$V" = "$V_INC" ] && [ "$R" = "$R_INC" ]; then
+	ok "$mk is $V-r$R"
+else
+	bad "$mk is $V-r$R but packages.inc.sh says $V_INC-r$R_INC"
+fi
 
 echo "== settings the scripts read all have a default in the shipped config"
 CONF="$ROOT/package/zirgozar/files/zirgozar.config"
@@ -577,9 +576,8 @@ fi
 
 echo "== one version everywhere"
 _pv="$(sed -n 's/^VERSION=//p' "$ROOT/build/packages.inc.sh")-r$(sed -n 's/^RELEASE=//p' "$ROOT/build/packages.inc.sh")"
-for mk in "$ROOT/package/zirgozar/Makefile"; do
-	check "$(sed -n 's/^PKG_VERSION:=//p' "$mk")-r$(sed -n 's/^PKG_RELEASE:=//p' "$mk")" "$_pv" "$(basename "$(dirname "$mk")") Makefile is $_pv"
-done
+mk="$ROOT/package/zirgozar/Makefile"
+check "$(sed -n 's/^PKG_VERSION:=//p' "$mk")-r$(sed -n 's/^PKG_RELEASE:=//p' "$mk")" "$_pv" "$(basename "$(dirname "$mk")") Makefile is $_pv"
 # The web pages compare this with the installed version; left behind, every
 # visit reloads them once more.
 check "$(sed -n "s/^var BUILD = '\(.*\)';$/\1/p" "$ROOT/package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js")" "$_pv" "ui.js BUILD is $_pv"

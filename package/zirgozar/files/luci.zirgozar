@@ -60,11 +60,10 @@ node_selection_in_effect() {
 		        [ ! -s "$ZGZ_MESSAGE" ] || return 1
 		        case "$1" in
 		                sub:*)
-                                local selection_hash
-                                selection_hash="$(printf '%s' "$1" | sha256sum)" || return 1
-                                selection_hash="${selection_hash%% *}"
-                                [ -n "$selection_hash" ] &&
-                                        [ "$(sed -n 's/^selection_sha256=//p' "$ZGZ_RUN/active.meta" 2>/dev/null)" = "$selection_hash" ]
+                                _node_selection_hash="$(printf '%s' "$1" | sha256sum)" || return 1
+                                _node_selection_hash="${_node_selection_hash%% *}"
+                                [ -n "$_node_selection_hash" ] &&
+                                        [ "$(sed -n 's/^selection_sha256=//p' "$ZGZ_RUN/active.meta" 2>/dev/null)" = "$_node_selection_hash" ]
                                 return $?
                                 ;;
 		        esac

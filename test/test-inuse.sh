@@ -70,7 +70,7 @@ common="$RIG_SRC/package/zirgozar/files/zgz-common.sh"
 } > "$work/common-selection.sh"
 . "$work/common-selection.sh"
 
-ZGZ_LOCAL_WG_MARK="$work/local-wg.mark"
+export ZGZ_LOCAL_WG_MARK="$work/local-wg.mark"
 
 # Keep diagnostics inside the test environment.
 warn() { printf '%s\n' "$*" >&2; }
