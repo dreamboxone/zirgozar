@@ -1064,11 +1064,9 @@ return view.extend({
 						return nodeAct(ev.currentTarget, 'top_node', section_id, true);
 					})
 				}, _('To Top')),
-				/* Not for the node Basic Settings already names. */
+				/* A saved node may not be active yet. The backend decides whether a reload is needed. */
 				E('button', {
 					'class': 'btn cbi-button cbi-button-positive',
-					'disabled': uci.get('zirgozar', 'config', 'node') == section_id ? '' : null,
-					'title': uci.get('zirgozar', 'config', 'node') == section_id ? _('This is the node in use.') : null,
 					'click': function(ev) {
 						var b = ev.currentTarget;
 						if (b.disabled) return;

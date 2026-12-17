@@ -60,11 +60,8 @@ class InventoryTests(unittest.TestCase):
         self.requirements = ["dnsmasq-full", "nftables"]
         self.main_ipk = self.directory / f"zirgozar_{VERSION}_{ARCH}.ipk"
         self.main_ipk.write_bytes(ipk("zirgozar", ARCH, self.requirements, self.payload))
-        (self.directory / f"luci-app-zirgozar_{VERSION}_all.ipk").write_bytes(
-            ipk("luci-app-zirgozar", "all", [f"zirgozar (>= {VERSION})"], {}))
         self.main_apk = self.directory / f"zirgozar-{VERSION}.{ARCH}.apk"
         self.main_apk.write_bytes(b"test apk")
-        (self.directory / f"luci-app-zirgozar-{VERSION}.apk").write_bytes(b"compat apk")
         self.go = patch.object(sbom, "go_build_info", return_value=("go1.26.10", []))
         self.go.start()
         self.addCleanup(self.go.stop)
@@ -100,7 +97,7 @@ class InventoryTests(unittest.TestCase):
         self.assertIn(sbom.prop("licenseNoticeSHA256", sbom.digest(b"MIT notices")), hev["properties"])
         self.assertTrue(hev["externalReferences"][1]["url"].endswith(
             "/releases/download/2.15.0/hev-socks5-tproxy-linux-x86_64"))
-        self.assertEqual(len(bom["dependencies"]), 4)
+        self.assertEqual(len(bom["dependencies"]), 2)
 
     def test_invalid_hev_binary_or_missing_notice(self):
         for file in (sbom.HEV, sbom.HEV_NOTICE):

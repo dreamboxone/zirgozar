@@ -1446,17 +1446,40 @@ self_log_failure() {
 }
 
 self_download_package() {
-	local url="$1" key="$2" name want
-	name="${url##*/}"
-	want="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
-	[ "${#want}" = 64 ] || return 1
+	_self_dl_url="$1" _self_dl_key="$2"
+	_self_dl_name="${_self_dl_url##*/}"
+	_self_dl_want="$(awk -v n="$_self_dl_name" '$2 == n || $2 == "*" n { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
+	[ "${#_self_dl_want}" = 64 ] || return 1
 	if [ -x "$ZGZ_LIB/zgz-delta" ] &&
-	   "$ZGZ_LIB/zgz-delta" fetch "$url" "$SELF_DIR/$name" "$want" "$SELF_DIR/SHA256SUMS" "$key"; then
-		log "update: reused cached package ranges for $name"
+	   "$ZGZ_LIB/zgz-delta" fetch "$_self_dl_url" "$SELF_DIR/$_self_dl_name" "$_self_dl_want" "$SELF_DIR/SHA256SUMS" "$_self_dl_key"; then
+		log "update: reused cached package ranges for $_self_dl_name"
 	else
-		download_checked "$url" "$SELF_DIR/$name" || return 1
+		_self_dl_mirror="$(self_mirror_url "$_self_dl_url")"
+		download_checked "$_self_dl_url" "$SELF_DIR/$_self_dl_name" '' "$_self_dl_mirror" || return 1
 	fi
-	[ "$(sha256sum "$SELF_DIR/$name" | awk '{ print $1 }')" = "$want" ] || return 1
+	[ "$(sha256sum "$SELF_DIR/$_self_dl_name" | awk '{ print $1 }')" = "$_self_dl_want" ] || return 1
+}
+
+# The signed project feed contains byte-identical release packages. Use its
+# architecture-specific path only for the exact asset named by the release
+# manifest; the caller still checks that original manifest's SHA256.
+self_mirror_url() {
+	url="$1"
+	case "$url" in https://github.com/dreamboxone/zirgozar/releases/download/v*) ;; *) return 0 ;; esac
+	path="${url#https://github.com/dreamboxone/zirgozar/releases/download/v}"
+	version="${path%%/*}"
+	name="${path#*/}"
+	printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || return 0
+	arch="$(openwrt_arch)"
+	case "$arch" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
+	case "$name" in
+		"zirgozar-$version.$arch.apk") path="openwrt-25.12/$arch/zirgozar-$version.apk" ;;
+		"zirgozar_${version}_$arch.ipk") path="openwrt-24.10/$arch/$name" ;;
+		"luci-app-zirgozar-$version.apk") path="openwrt-25.12/$arch/$name" ;;
+		"luci-app-zirgozar_${version}_all.ipk") path="openwrt-24.10/$arch/$name" ;;
+		*) return 0 ;;
+	esac
+	printf 'https://dreamboxone.github.io/zirgozar/%s\n' "$path"
 }
 
 self_seed_package() {
@@ -1591,14 +1614,39 @@ $_b/$_n"
 	fi
 	space_for $((_psize * 3)) / || { self_fail "Not enough room."; return 1; }
 
-	log "update: installing with $_pm"
-	echo installing > "$ZGZ_RUN/self-update-phase"
+	# Existing installations also need new dependencies introduced by later
+	# releases. Refresh signed indexes before handing the local package to
+	# the native resolver, even if dnsmasq-full is already installed.
+	echo preparing > "$ZGZ_RUN/self-update-phase"
+	log "update: refreshing package repositories"
+	if ! pkg_refresh "$_pm" "$SELF_DIR/log" partial; then
+		self_fail "Could not refresh package repositories. The Log page has the details."
+		return 1
+	fi
 	if ! { case "$_pm" in apk) apk info -e dnsmasq-full ;; *) opkg list-installed dnsmasq-full ;; esac; } 2>/dev/null | grep -q .; then
-		pkg_refresh "$_pm" "$SELF_DIR/log" partial && install_dnsmasq_full "$_pm" >>"$SELF_DIR/log" 2>&1 || {
+		install_dnsmasq_full "$_pm" >>"$SELF_DIR/log" 2>&1 || {
 			self_log_failure "$_pm dnsmasq-full setup" "$?"
 			self_fail "Could not install dnsmasq-full. See the dependency installation log."; return 1;
 		}
 	fi
+	# Resolve the complete dependency graph before allowing a package upgrade
+	# to change the installed application. No forced dependencies or global
+	# firmware upgrade; both managers resolve the local asset's own metadata.
+	_rc=0
+	case "$_pm" in
+		apk) pkg_network apk --simulate add "$@" >>"$SELF_DIR/log" 2>&1 || _rc=$? ;;
+		opkg) pkg_network opkg --noaction install "$@" >>"$SELF_DIR/log" 2>&1 || _rc=$? ;;
+	esac
+	if [ "$_rc" != 0 ]; then
+		self_log_failure "$_pm dependency check" "$_rc"
+		self_fail "The required packages could not be resolved. The Log page has the details."
+		return 1
+	fi
+	if grep -q '^Retrying with the OpenWrt infrastructure mirror' "$SELF_DIR/log"; then
+		log "update: using the OpenWrt infrastructure mirror for dependencies"
+	fi
+	log "update: installing with $_pm"
+	echo installing > "$ZGZ_RUN/self-update-phase"
 	# Capture a failed transaction so the package manager error is reported.
 	_rc=0
 	if [ "$_pm" = "apk" ]; then
@@ -1630,6 +1678,12 @@ $_b/$_n"
 		fi
 	done
 
+	_now="$(zgz_version)"
+	if [ "$_now" != "$_new" ]; then
+		self_fail "The installed version does not match the requested release."
+		return 1
+	fi
+
 	# An upgrade may stop the tunnel on its way through. The main switch
 	# decides whether it comes back, as it does at boot.
 	echo restarting > "$ZGZ_RUN/self-update-phase"
@@ -1645,7 +1699,6 @@ $_b/$_n"
 		self_seed_package "$_luci" luci
 	fi
 	rm -rf "$SELF_DIR"
-	_now="$(zgz_version)"
 	printf 'ok %s\n' "$_now" > "$SELF_RESULT"
 	rm -f "$ZGZ_RUN/self-update-phase"
 	log "update: now version $_now"

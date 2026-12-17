@@ -62,6 +62,17 @@ endpoint. Other architectures and physical routers were not independently
 tested against the public endpoint. Publication does not by itself establish
 recognition by the OpenSSF Scorecard Packaging check.
 
+## Single-package release layout (5.9.26-r4)
+
+Each architecture directory contains one application package and its native
+signed repository metadata. The application package contains the complete
+LuCI interface. No new `luci-app-zirgozar` compatibility artifact is built or
+published. Earlier snapshots and historical verification results are unchanged.
+For an older updater that requires a separate UI asset, upgrade using the
+installation script in the README without first removing the existing package.
+The current build and feed checks reject unexpected package assets. Native
+migration and signed installation checks remain required before publication.
+
 ## Maintainer prerequisites
 
 Use the host apk executable from an authenticated OpenWrt 25.12 SDK and

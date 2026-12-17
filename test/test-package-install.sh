@@ -89,6 +89,7 @@ if command -v pkg_lock >/dev/null 2>&1; then
  printf '. "%s"\npkg_lock\n' "$audit_root/common" > "$audit_root/contender"
  rc=0; sh "$audit_root/contender" 2>/dev/null || rc=$?
  check "$rc" 1 'concurrent package transaction is rejected'
+ : > "$ZGZ_RUN/package.lock/mirror"
  pkg_unlock
  check "$([ -d "$ZGZ_RUN/package.lock" ] && echo yes || echo no)" no 'transaction lock is released'
 else

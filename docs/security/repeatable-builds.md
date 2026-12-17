@@ -50,3 +50,10 @@ The ARM soft-float builders use `build/archive-softfloat.sh` for their generated
 The Aether source archive includes the pinned, unmodified upstream Git tree plus the reviewed build patch, Go flag helper and application instructions under `zirgozar-build/`. The tar normalization uses the existing deterministic archive helper. This records the actual local build modifications; it does not establish independent binary reproduction.
 
 The WSL checks at `3d69d2a` passed `test/test-softfloat-go-flags.sh` and `test/test-repeatable-softfloat-archives.sh`. This confirms the local Go symbol/metadata fixtures and deterministic archive fixtures, including rejection of invalid SOURCE_DATE_EPOCH. Neither test runs the complete upstream ARM cross-build or compares independently built release binaries.
+
+### Single-package layout (5.9.26-r4)
+
+The current comparison requires exactly one APK and one IPK per architecture
+in each independent build root. Historical comparisons of separate
+compatibility artifacts above apply to earlier layouts. Signing, signature
+verification, input authentication and byte-for-byte comparison are retained.

@@ -197,6 +197,8 @@ install the `zirgozar` package, then press
 
 Run this command as `root` on the router. The [installer](install.sh) runs with OpenWrt's default shell; Bash is not required. It detects the firmware version, package manager and architecture, then installs or upgrades the latest release. On APK systems it installs the signing key when needed after checking its pinned SHA-256 checksum. No separate key import is needed.
 
+Starting with 5.9.26-r4, only the `zirgozar` package is published for each architecture and package format. LuCI is included. If an older in-app updater requires a separate `luci-app-zirgozar` asset, use the installation script below to upgrade the existing installation. Do not remove the existing package or configuration first.
+
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```

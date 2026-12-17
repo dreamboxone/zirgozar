@@ -234,8 +234,12 @@ async function test() {
 
 	fa.render(data({job:'Updating Zirgozar', self_phase:'downloading', progress:42}));
 	assert.equal(label(fa.button('app','download')), '42٪');
-	fa.render(data({job:'Updating Zirgozar', self_phase:'finalizing', progress:-1}));
-	assert.equal(label(fa.button('app','download')), '100٪');
+	for (const [phase, pct] of [['preparing',90], ['installing',95], ['restarting',98], ['finalizing',99]]) {
+        fa.render(data({job:'Updating Zirgozar', self_phase:phase, progress:-1}));
+        assert.equal(label(fa.button('app','download')), pct + '٪');
+    }
+    fa.render(data({job:'Updating Zirgozar', self_phase:'downloading', progress:100}));
+    assert.equal(label(fa.button('app','download')), '90٪');
 	const completed = data({self:'ok 5.9.19-r1'});
 	completed.cores.app = {...completed.cores.app, version:'5.9.19-r1', update:false};
 	fa.render(completed);

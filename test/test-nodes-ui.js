@@ -119,9 +119,14 @@ const manualCalls = [];
 new Function('s','form','pui','ui','E','_','nodeAct','uci',consentHelpers + manualActions)(
 	mockSection, { GridSection: { prototype: { renderRowActions: () => ({ querySelector: () => actionBox }) } } },
 	{ icon: name => ({icon: name}) }, { createHandlerFn: (_, fn) => fn },
-	(tag, attrs, children) => ({ attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'another-node' }
+	(tag, attrs, children) => ({ tag, attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'manual-a' }
 );
 mockSection.renderRowActions('manual-a');
+
+const manualUse = actionBox.children.find(child => child.children === 'Use');
+assert.ok(manualUse, 'saved node offers Use');
+assert.equal(manualUse.attrs.disabled, undefined, 'saved node remains eligible for retry');
+
 assert.ok(actionBox.children.some(child => child.children === 'Security approval'));
 const manualCopy = actionBox.children.find(child => child.attrs?.['aria-label'] === 'Copy');
 assert.deepEqual(manualCopy.children, {icon: 'copy'});

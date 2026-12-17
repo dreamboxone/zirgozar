@@ -156,15 +156,14 @@ done
 echo "== the versions agree"
 V_INC=$(sed -n 's/^VERSION=//p' "$ROOT/build/packages.inc.sh")
 R_INC=$(sed -n 's/^RELEASE=//p' "$ROOT/build/packages.inc.sh")
-for mk in package/zirgozar/Makefile package/luci-app-zirgozar/Makefile; do
-	V=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$mk")
-	R=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$mk")
-	if [ "$V" = "$V_INC" ] && [ "$R" = "$R_INC" ]; then
-		ok "$mk is $V-r$R"
-	else
-		bad "$mk is $V-r$R but packages.inc.sh says $V_INC-r$R_INC"
-	fi
-done
+mk=package/zirgozar/Makefile
+V=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$mk")
+R=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$mk")
+if [ "$V" = "$V_INC" ] && [ "$R" = "$R_INC" ]; then
+	ok "$mk is $V-r$R"
+else
+	bad "$mk is $V-r$R but packages.inc.sh says $V_INC-r$R_INC"
+fi
 
 echo "== settings the scripts read all have a default in the shipped config"
 CONF="$ROOT/package/zirgozar/files/zirgozar.config"
@@ -258,9 +257,8 @@ echo "== the staged web package contains every application module"
 	. "$ROOT/build/packages.inc.sh"
 	printf 'exit 0\n' > "$_stage/zirgozar.postinst"
 	stage_luci_assets "$_stage" "$ROOT"
-	stage_luci "$_stage" "$ROOT"
-	[ ! -e "$_stage/luci-app-zirgozar/www" ] || exit 1
-	cmp -s "$ROOT/LICENSE" "$_stage/luci-app-zirgozar/usr/share/doc/luci-app-zirgozar/LICENSE" || exit 1
+	[ ! -e "$_stage/luci-app-zirgozar" ] || exit 1
+	[ ! -e "$ROOT/package/luci-app-zirgozar/Makefile" ] || exit 1
 	for _file in $LUCI_FILES; do
 		cmp -s "$ROOT/package/luci-app-zirgozar/root/$_file" "$_stage/zirgozar/$_file" || exit 1
 	done
@@ -578,9 +576,8 @@ fi
 
 echo "== one version everywhere"
 _pv="$(sed -n 's/^VERSION=//p' "$ROOT/build/packages.inc.sh")-r$(sed -n 's/^RELEASE=//p' "$ROOT/build/packages.inc.sh")"
-for mk in "$ROOT/package/zirgozar/Makefile" "$ROOT/package/luci-app-zirgozar/Makefile"; do
-	check "$(sed -n 's/^PKG_VERSION:=//p' "$mk")-r$(sed -n 's/^PKG_RELEASE:=//p' "$mk")" "$_pv" "$(basename "$(dirname "$mk")") Makefile is $_pv"
-done
+mk="$ROOT/package/zirgozar/Makefile"
+check "$(sed -n 's/^PKG_VERSION:=//p' "$mk")-r$(sed -n 's/^PKG_RELEASE:=//p' "$mk")" "$_pv" "$(basename "$(dirname "$mk")") Makefile is $_pv"
 # The web pages compare this with the installed version; left behind, every
 # visit reloads them once more.
 check "$(sed -n "s/^var BUILD = '\(.*\)';$/\1/p" "$ROOT/package/luci-app-zirgozar/root/www/luci-static/resources/zirgozar/ui.js")" "$_pv" "ui.js BUILD is $_pv"

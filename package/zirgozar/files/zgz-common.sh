@@ -1517,13 +1517,14 @@ space_for() {
 	return 0
 }
 
-# download_checked <url> <destination> [expected-bytes]
+# download_checked <url> <destination> [expected-bytes] [release-mirror]
 #
 # Downloads beside the destination so that the temporary file and the final
 # one share a filesystem - a download into /tmp that is then moved to /etc
 # would have checked the space on the wrong disk and filled flash anyway -
 # and only replaces the destination once the whole thing has arrived.
 download_checked() {
+	_dl_mirror="${4:-}"
 	_url="$1"
 	_dest="$2"
 	_size="${3:-}"
@@ -1557,14 +1558,22 @@ download_checked() {
 	case "$_url" in
 		https://*) set -- "$@" --proto "=https" --proto-redir "=https" --tlsv1.2 ;;
 	esac
-	for _dl_try in "$_url" $(mirrors_for "$_url"); do
+	for _dl_try in "$_url" $(mirrors_for "$_url") ${_dl_mirror:+"$_dl_mirror"}; do
+		_dl_rc=0
 		if curl -q -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			--retry "${ZGZ_CORE_DOWNLOAD_RETRIES:-2}" "$@" -o "$_dl_part" "$_dl_try"; then
 			_dl_ok=1
 			[ "$_dl_try" = "$_url" ] || log "$_url was unreachable - took it from $_dl_try instead"
 			break
+		else
+			_dl_rc=$?
 		fi
 		rm -f "$_dl_part"
+		# An explicit release mirror is only a transport fallback. Do not
+		# switch after TLS, certificate, write, or other non-network errors.
+		if [ -n "$_dl_mirror" ]; then
+			case "$_dl_rc" in 5|6|7|18|22|28|52|55|56) ;; *) break ;; esac
+		fi
 	done
 	rm -f "$ZGZ_RUN/download"
 	# Said in a sentence of its own, without the address, so that it can be
@@ -3059,7 +3068,7 @@ pkg_lock() {
 
 pkg_unlock() {
 	if [ "${ZGZ_PACKAGE_LOCKED:-0}" = 1 ] && [ "$(cat "$ZGZ_RUN/package.lock/pid" 2>/dev/null)" = "$$" ]; then
-		rm -f "$ZGZ_RUN/package.lock/pid"
+		rm -f "$ZGZ_RUN/package.lock/pid" "$ZGZ_RUN/package.lock/mirror"
 		rmdir "$ZGZ_RUN/package.lock" 2>/dev/null || true
 	fi
 	return 0

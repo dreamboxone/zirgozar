@@ -11,7 +11,7 @@
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
 VERSION=5.9.26
-RELEASE=3
+RELEASE=4
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -35,10 +35,8 @@ MAINTAINER="routekernel <https://t.me/routekernel1>"
 # install alongside it would be worse still.
 ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat"
 export ZGZ_DEPS
-LUCI_DEPS="zirgozar"
 
 ZGZ_DESC="Transparent proxy client for OpenWrt built on Xray, for Iran. Reads its server list every quarter of an hour, sifts a hundred servers with one handshake each and then measures only the ones that answered, ten at a time, until it finds one fast enough. Optional Iran routing split, per-day traffic accounting, and both nftables and iptables."
-LUCI_DESC="Compatibility package for older updaters; the web interface is included in zirgozar."
 
 # Every quarter of an hour for the list, every five minutes for the counters.
 #
@@ -388,11 +386,4 @@ postinst_step 40 /usr/libexec/zgz-rpc ensure
 postinst_step 15 /etc/init.d/uhttpd restart
 exit 0
 EOF
-}
-
-# Old updaters require this filename and reject downloads below 1024 bytes.
-# Include the license rather than padding; it carries no application files.
-stage_luci() {
-	install -d "$1/luci-app-zirgozar/usr/share/doc/luci-app-zirgozar"
-	install -m 0644 "$2/LICENSE" "$1/luci-app-zirgozar/usr/share/doc/luci-app-zirgozar/LICENSE"
 }

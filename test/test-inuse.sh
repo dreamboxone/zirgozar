@@ -61,6 +61,22 @@ ALIVE="$work/alive.tsv"
 ZGZ_LIB="$work/lib"
 ZGZ_OUT_MARK=255
 ZGZ_OVPN_DEV=zgzovpn
+
+# Load the production helpers used by the selection writer.
+common="$RIG_SRC/package/zirgozar/files/zgz-common.sh"
+{
+        sed -n '/^wireguard_local_cached() {/,/^}/p' "$common"
+        sed -n '/^private_generate() (/,/^)/p' "$common"
+} > "$work/common-selection.sh"
+. "$work/common-selection.sh"
+
+export ZGZ_LOCAL_WG_MARK="$work/local-wg.mark"
+
+# Keep diagnostics inside the test environment.
+warn() { printf '%s\n' "$*" >&2; }
+
+command -v wireguard_local_cached >/dev/null
+command -v private_generate >/dev/null
 mkdir -p "$ZGZ_LIB"
 printf '#!/bin/sh\necho second\n' > "$ZGZ_LIB/zgz-nodes"
 chmod +x "$ZGZ_LIB/zgz-nodes"
@@ -83,5 +99,14 @@ for proto in vless vmess trojan shadowsocks wireguard aether hysteria2 openvpn w
  check "$(sed -n 's/^section=//p' "$ZGZ_BEST_META")" second "$proto automatic selection records its origin"
 done
 select_row "$record" 0 'sub:list:node'
+
+selection_hash="$(printf '%s' 'sub:list:node' | sha256sum)"
+selection_hash="${selection_hash%% *}"
+[ "$(sed -n 's/^selection_sha256=//p' "$ZGZ_BEST_META")" = "$selection_hash" ] || {
+        echo 'FAIL: subscription selection identity was not saved'
+        exit 1
+}
+echo 'PASS: subscription selection identity saved'
+
 check "$(sed -n 's/^section=//p' "$ZGZ_BEST_META")" '' 'subscription references are not manual section names'
 rig_report
