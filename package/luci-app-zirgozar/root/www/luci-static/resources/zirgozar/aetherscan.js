@@ -15,6 +15,12 @@ function applyEndpoints(map, sid, fields, result, protocol) {
 		? { endpoint: result.endpoint || '' }
 		: { outer: result.outer || '' };
 	if ((protocol == 'gool' || protocol == 'mim') && result.inner) values.inner = result.inner;
+	if (result.sni && ['masque', 'mim', 'wg-over-masque'].indexOf(protocol) >= 0) {
+		var names = String(fields.aether_sni || '').split(',').map(function(name) { return name.trim(); });
+		values.sni = [result.sni].concat(names.filter(function(name) {
+			return name && name != 'auto' && name != result.sni;
+		})).join(',');
+	}
 	Object.keys(values).forEach(function(key) {
 		fields['aether_' + key] = values[key];
 		var options = map.lookupOption('_aether_' + key, sid), field = options && options[0] && options[0].getUIElement(sid);
@@ -31,7 +37,7 @@ function open(draft, apply) {
 	var endpoints = E('bdi', { dir: 'ltr', style: 'display:block;white-space:pre-wrap' });
 	var log = E('pre', { dir: 'ltr', style: 'max-height:260px;overflow:auto;white-space:pre-wrap;text-align:left' });
 	var box = E('div', {}, [
-		E('p', {}, _('The scan tests the current form without saving it. A working result is applied to the form automatically; save the config to keep it.')),
+		E('p', {}, _('The scan verifies HTTPS through WARP without saving the form. Tor or Psiphon inside WARP is tested separately by URL Test.')),
 		status, endpoints, log
 	]);
 	function stopPolling() { closed = true; if (timer) window.clearTimeout(timer); }
@@ -58,11 +64,17 @@ function open(draft, apply) {
 		if (response.state == 'found') {
 			found = response.result; protocol = response.protocol;
 			endpoints.textContent = [ found.endpoint, found.outer, found.inner ].filter(Boolean).join('\n');
-			try { apply(found, protocol); status.textContent = _('Endpoints applied to form. Save the config to keep them.'); }
+			try { apply(found, protocol); status.textContent = _('HTTPS verified through WARP. Save the config and use URL Test to verify the complete connection.'); }
 			catch (e) { showError(e); }
 		} else if (response.state == 'cancelled') status.textContent = _('Aether scan cancelled.');
 		else if (response.state == 'error') status.textContent = _(response.message || 'Aether scan failed.');
-		else status.textContent = _('Scanning and testing Aether endpoints…');
+		else {
+			status.textContent = _('Scanning and testing Aether endpoints…');
+			if (response.checking_https)
+				status.textContent = _('WARP tunnel ready; checking HTTPS through the tunnel.');
+			else if (response.candidate && (response.candidate.endpoint || response.candidate.outer))
+				status.textContent = _('Aether endpoint found; waiting for the WARP tunnel to become ready.');
+		}
 		if (running) timer = window.setTimeout(poll, 1500);
 	}
 	function poll() {

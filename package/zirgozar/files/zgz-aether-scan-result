@@ -1,41 +1,135 @@
 #!/usr/bin/ucode
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
-import { readfile } from 'fs';
+import { readfile, writefile } from 'fs';
 let dir = ARGV[0];
 function text(name) { return trim(readfile(dir + '/' + name) || ''); }
+
+// Derive a discovery-only payload in the private worker directory.
+// Keep entry carriers and country policy; remove exit carriers and pinned peers.
+if (ARGV[1] == 'prepare') {
+	let d = json(readfile(dir + '/work/payload.json'));
+	if (type(d) != 'object' || d.type != 'aether' ||
+	    !(d.protocol in ['wg', 'masque', 'gool', 'mim', 'wg-over-masque']) ||
+	    d.tor == 'only' || d.psiphon == 'only') exit(1);
+	if (d.tor == 'chain') d.tor = 'off';
+	if (d.psiphon == 'chain') d.psiphon = 'off';
+	d.endpoint = ''; d.outer = '';
+	if (d.h2_peer) d.h2_peer = '';
+	if (d.protocol != 'wg-over-masque') d.inner = '';
+	d.quick_reconnect = '0'; d.log_level = 'info'; d.data_check = '1';
+	let raw = sprintf('%J', d), compact = '', quoted = false, escaped = false;
+	for (let i = 0; i < length(raw); i++) {
+		let ch = substr(raw, i, 1);
+		if (quoted) {
+			compact += ch;
+			if (escaped) escaped = false;
+			else if (ch == '\\') escaped = true;
+			else if (ch == '"') quoted = false;
+		} else if (ch == '"') {
+			quoted = true; compact += ch;
+		} else if (ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r') compact += ch;
+	}
+	writefile(dir + '/work/scan.json', compact);
+	writefile(dir + '/protocol', d.protocol);
+	exit(0);
+}
+
 let log = readfile(dir + '/aether.log') || '';
-let proto = text('protocol'), found = {};
+let proto = text('protocol'), candidate = {}, found = {}, sni = '';
+let hadCandidate = false, countryRejected = false, hadReady = false;
+let lineNumber = 0, generation = 0, failure = 'startup_failed';
 function endpoint(value) {
-	return value && match(value, /^(\[[0-9a-fA-F:]+\]|[0-9.]+):[0-9]+$/) ? value : null;
+	if (!value) return null;
+	let m = match(value, /^(\[[0-9a-fA-F:]+\]|[0-9.]+|[0-9a-fA-F:]+:[0-9a-fA-F:]*):([0-9]+)$/);
+	if (!m || int(m[2]) < 1 || int(m[2]) > 65535) return null;
+	let host = m[1];
+	if (match(host, /^[0-9.]+$/)) {
+		let parts = split(host, '.');
+		if (length(parts) != 4) return null;
+		for (let part in parts) if (!match(part, /^[0-9]{1,3}$/) || int(part) > 255) return null;
+	} else if (substr(host, 0, 1) != '[') host = '[' + host + ']';
+	return host + ':' + m[2];
+}
+function remember(value) {
+	candidate = value; found = {}; hadCandidate = true;
 }
 for (let line in split(log, '\n')) {
-	let m;
-	if (proto == 'masque') {
-		m = match(line, /selected MASQUE gateway (\S+)/);
-		if (m && endpoint(m[1])) found = { endpoint: m[1] };
-	} else if (proto == 'wg') {
-		m = match(line, /selected WireGuard endpoint (\S+)/);
-		if (m && endpoint(m[1])) found = { endpoint: m[1] };
+	let m, first, second;
+	lineNumber++;
+	if (match(line, /tls pin: (the gateway's key .* is none of the keys|no peer certificate|failed to compute SPKI)/))
+		failure = 'tls_failed';
+	if (match(line, /api: registration:|registering the gool wireguard identity/))
+		failure = 'registration_failed';
+	if (match(line, /(psiphon|tor) did not come up in time|\[handoff\] .* came to nothing/))
+		failure = 'carrier_failed';
+	if (match(line, /socks5 server listening on 127\.0\.0\.1:24920([[:space:]]|$)|(psiphon|tor) is ready;.*leaves through/))
+		failure = 'startup_failed';
+	// A refused or ended tunnel must not be certified by a later unrelated log.
+	if (match(line, /exit location \S+ rejected/)) {
+		countryRejected = true; failure = 'country_failed'; candidate = {}; found = {}; continue;
+	}
+	if (match(line, /tunnel (ended|closed)|exit location changed|no usable .* (gateway|endpoint) found|hunting for a working/)) {
+		candidate = {}; found = {}; continue;
+	}
+	m = match(line, /the scan reached gateways only with the server name ([A-Za-z0-9.-]+)([; ]|$)/);
+	if (m && length(m[1]) <= 253) sni = m[1];
+
+	if (proto == 'masque' || proto == 'wg') {
+		m = proto == 'masque' ? match(line, /selected MASQUE gateway (\S+)/)
+			: match(line, /selected WireGuard endpoint (\S+)/);
+		// The actual peer is named again when a previously selected peer is retried.
+		if (!m) m = match(line, /using cloudflare edge (\S+)/);
+		if (m && (first = endpoint(m[1]))) remember({ endpoint: first });
 	} else if (proto == 'wg-over-masque') {
 		m = match(line, /gool ready: masque (\S+) carries wireguard (\S+)/);
-		if (m && endpoint(m[1])) found = { outer: m[1] };
-	} else {
+		if (m && (first = endpoint(m[1])) && endpoint(m[2])) remember({ outer: first });
+	} else if (proto == 'mim' || proto == 'gool') {
 		m = proto == 'mim'
 			? match(line, /masque-in-masque ready: (\S+) \(outer\) and (\S+) \(inner\)/)
 			: match(line, /using cloudflare edge (\S+) \(outer\) and (\S+) \(inner\)/);
-		if (m && endpoint(m[1]) && endpoint(m[2])) found = { outer: m[1], inner: m[2] };
+		if (m && (first = endpoint(m[1])) && (second = endpoint(m[2])))
+			remember({ outer: first, inner: second });
+	}
+	// The core emits this from its serving loop after tunnel validation and
+	// exit-location settlement, not when it merely binds a TCP listener.
+	if (match(line, /socks5 server listening on 127\.0\.0\.1:24923([[:space:]]|$)/) &&
+	    (candidate.endpoint || candidate.outer)) {
+		found = { ...candidate };
+		if (sni && proto in ['masque', 'mim', 'wg-over-masque']) found.sni = sni;
+		countryRejected = false; hadReady = true; generation = lineNumber; failure = 'startup_failed';
 	}
 }
 let state = text('state') || 'idle';
+if (ARGV[1] == 'failure') {
+	print(failure); exit(0);
+}
+if (ARGV[1] == 'snapshot') {
+	if (!found.endpoint && !found.outer) exit(1);
+	printf('%J\n', { result: found, generation: generation }); exit(0);
+}
 if (ARGV[1] == 'endpoints') {
 	if (!found.endpoint && !found.outer) exit(1);
 	printf('%J\n', found); exit(0);
+}
+if (ARGV[1] == 'diagnostic') {
+	if ((found.endpoint || found.outer) && text('probe') == 'failed')
+		print('The WARP tunnel became ready, but the HTTPS probe did not return HTTP 204.');
+	else if (failure == 'tls_failed') print('Aether certificate pin verification failed during the test.');
+	else if (failure == 'registration_failed') print('Aether account registration did not complete.');
+	else if (failure == 'carrier_failed') print('The Aether entry carrier did not become ready.');
+	else if (countryRejected || failure == 'country_failed') print('Aether endpoints were found, but the requested exit country was not accepted.');
+	else if (hadReady) print('The WARP tunnel became ready, but the HTTPS probe did not return HTTP 204.');
+	else if (hadCandidate) print('Aether endpoints were found, but the WARP tunnel did not become ready.');
+	else if (ARGV[2] == 'stopped') print('Aether stopped before a working endpoint was found.');
+	else print('No Aether endpoint was found before the scan timed out.');
+	exit(0);
 }
 let saved;
 try { saved = json(text('result.json')); } catch (e) { saved = {}; }
 printf('%J\n', {
 	ok: true, state: state, running: state == 'starting' || state == 'running',
-	protocol: proto, result: saved || {},
+	protocol: proto, result: saved || {}, candidate: candidate,
+	checking_https: (found.endpoint || found.outer) && text('probe') != '',
 	message: text('message'), log: join('\n', slice(split(substr(log, -8192), '\n'), -10))
 });

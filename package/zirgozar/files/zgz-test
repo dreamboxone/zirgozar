@@ -568,7 +568,7 @@ cmd_json() {
 	for _f in "$DIR"/*.url.stage; do
 		[ -f "$_f" ] || continue
 		_v="$(cat "$_f" 2>/dev/null)"
-		case "$_v" in preparing|active|starting|request|done|startup_failed|request_failed|cancelled) : ;; *) continue ;; esac
+		case "$_v" in preparing|active|starting|request|done|startup_failed|request_failed|tls_failed|registration_failed|carrier_failed|country_failed|cancelled) : ;; *) continue ;; esac
 		[ "$_first" = 1 ] || printf ','
 		printf '"%s":"%s"' "$(json_escape "$(basename "$_f" .stage)")" "$_v"
 		_first=0

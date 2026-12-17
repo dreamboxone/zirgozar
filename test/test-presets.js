@@ -125,6 +125,6 @@ const autoScan = new Function('baseclass', 'rpc', 'ui', 'i18n', 'E', 'window', s
 autoScan.open({sid:'node'}, (result, protocol) => {automatic={result,protocol};}).then(()=>{
  assert.equal(automatic.result.endpoint,'162.159.198.201:443');
  assert.equal(automatic.protocol,'masque');
- assert.match(modal.children[1].textContent,/applied to form/);
+ assert.match(modal.children[1].textContent,/HTTPS verified through WARP/);
  console.log('Successful endpoint scans automatically fill the form without saving it');
 }).catch(error=>{console.error(error);process.exitCode=1;});
