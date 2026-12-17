@@ -87,7 +87,7 @@ def check(base, head):
         author = git('show', '-s', '--format=%an <%ae>', commit).strip()
         message = git('show', '-s', '--format=%B', commit)
         trailers = subprocess.check_output(
-            ['git', 'interpret-trailers', '--parse'], input=message, text=True)
+            ['git', 'interpret-trailers', '--parse', '--no-divider'], input=message, text=True)
         signers = [line.partition(':')[2].strip() for line in trailers.splitlines()
                    if line.partition(':')[0].lower() == 'signed-off-by']
         valid_author = re.fullmatch(r'[^<>\n]+ <[^<>\s]+@[^<>\s]+>', author)
