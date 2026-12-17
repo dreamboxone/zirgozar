@@ -173,7 +173,7 @@ jobs:
 
       - name: Set up Go for the Amnezia importer
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -689,7 +689,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go for the Amnezia importer
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -993,7 +993,7 @@ jobs:
           done <<< "$arch_list"
 
       - name: Set up Go for the ARM soft-float build
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # The pinned Psiphon TLS fork checks the Go TLS struct layout at startup.
           go-version: '1.22.10'

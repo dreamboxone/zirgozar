@@ -26,7 +26,7 @@ jobs:
           # from an earlier commit, just like the security workflow.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ !inputs.skip_runtime }}
         with:
           go-version: stable
