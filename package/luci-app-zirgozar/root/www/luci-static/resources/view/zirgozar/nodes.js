@@ -121,6 +121,10 @@ var aetherStageLabels = {
 	request: 'Aether tunnel ready. Testing the URL',
 	startup_failed: 'Aether tunnel did not become ready',
 	request_failed: 'Aether test URL did not respond',
+	tls_failed: 'Aether certificate pin verification failed during the test.',
+	registration_failed: 'Aether account registration did not complete.',
+	carrier_failed: 'The Aether entry carrier did not become ready.',
+	country_failed: 'Aether endpoints were found, but the requested exit country was not accepted.',
 	cancelled: 'Aether test cancelled'
 };
 
@@ -1060,11 +1064,9 @@ return view.extend({
 						return nodeAct(ev.currentTarget, 'top_node', section_id, true);
 					})
 				}, _('To Top')),
-				/* Not for the node Basic Settings already names. */
+				/* A saved node may not be active yet. The backend decides whether a reload is needed. */
 				E('button', {
 					'class': 'btn cbi-button cbi-button-positive',
-					'disabled': uci.get('zirgozar', 'config', 'node') == section_id ? '' : null,
-					'title': uci.get('zirgozar', 'config', 'node') == section_id ? _('This is the node in use.') : null,
 					'click': function(ev) {
 						var b = ev.currentTarget;
 						if (b.disabled) return;
@@ -1124,7 +1126,7 @@ return view.extend({
 		o.value('https://www.gstatic.com/generate_204', 'Gstatic');
 		o.value('https://www.google.com/generate_204', 'Google');
 		o.value('https://www.youtube.com/generate_204', 'YouTube');
-		o.default = 'http://www.gstatic.com/generate_204';
+		o.default = 'https://www.gstatic.com/generate_204';
 		o.rmempty = false;
 		o.validate = function(section, value) {
 			if (value && !/^https?:\/\/\S+$/.test(value))

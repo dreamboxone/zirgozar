@@ -162,13 +162,13 @@ lx_url_ms() (
 	ready=0
 	for attempt in 1 2 3 4 5; do
 		kill -0 "$pid" 2>/dev/null || break
-		if curl -fsS --max-time 1 -H "Authorization: Bearer $secret" http://127.0.0.1:24902/admin/status > "$work/status" 2>/dev/null &&
+		if curl -q -fsS --noproxy '*' --proto '=http' --max-time 1 -H "Authorization: Bearer $secret" http://127.0.0.1:24902/admin/status > "$work/status" 2>/dev/null &&
 		   grep -qi 'started' "$work/status"; then ready=1; break; fi
 		sleep 1
 	done
 	[ "$ready" = 1 ] || exit 2
 	rc=0
-	bounded 20 "$core" api connection-test "$(cfg test_url 'http://www.gstatic.com/generate_204')" \
+	bounded 20 "$core" api connection-test "$(cfg test_url 'https://www.gstatic.com/generate_204')" \
 		--url http://127.0.0.1:24902 --secret "$secret" --outbound out --fresh --depth http --timeout 15000 --max-bytes 1024 \
 		> "$work/trace" 2>&1 || rc=$?
 	# An API failure is not a measurement of the node; retain the old test.
@@ -256,16 +256,16 @@ EOF
 	sleep 1
 
 	_ms=0
-	if _t="$(curl -s -o /dev/null -x "socks5h://127.0.0.1:$PORT" \
+	if _t="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -s -o /dev/null -x "socks5h://127.0.0.1:$PORT" \
 		--connect-timeout 8 --max-time 8 \
-		-w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"
+		-w '%{time_total}' "$(cfg test_url 'https://www.gstatic.com/generate_204')" 2>/dev/null)"
 	then
 		_ms="$(awk -v t="$_t" 'BEGIN { m = int(t * 1000 + 0.5); if (t > 0 && m < 1) m = 1; printf "%d", m }')"
 		# Asked a second time: the first request pays for opening the tunnel -
 		# a WireGuard handshake is most of it - and the second is the round
 		# trip through the node and nothing else.
 		if [ "${URL_REPEAT:-0}" = "1" ]; then
-			if _t="$(curl -s -o /dev/null -x "socks5h://127.0.0.1:$PORT" 				--connect-timeout 8 --max-time 8 				-w '%{time_total}' "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null)"
+			if _t="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -s -o /dev/null -x "socks5h://127.0.0.1:$PORT" 				--connect-timeout 8 --max-time 8 				-w '%{time_total}' "$(cfg test_url 'https://www.gstatic.com/generate_204')" 2>/dev/null)"
 			then
 				_ms="$(awk -v t="$_t" 'BEGIN { m = int(t * 1000 + 0.5); if (t > 0 && m < 1) m = 1; printf "%d", m }')"
 			fi
@@ -312,17 +312,17 @@ endpoint_url_ms() (
 	fi
 	pid=$!
 	sleep 2
-	target="$(cfg test_url 'http://www.gstatic.com/generate_204')"
+	target="$(cfg test_url 'https://www.gstatic.com/generate_204')"
 	attempt=0
 	while [ "$attempt" -lt 20 ]; do
 		before="$(wc -c < "$work/run.log")"
-		if time="$(curl -fsS -o /dev/null --socks5-hostname 127.0.0.1:24901 --connect-timeout 8 --max-time 15 -w '%{time_total}' "$target" 2>/dev/null)"; then
+		if time="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null --socks5-hostname 127.0.0.1:24901 --connect-timeout 8 --max-time 15 -w '%{time_total}' "$target" 2>/dev/null)"; then
 			awk -v t="$time" 'BEGIN { m=int(t*1000+0.5); print (m<1 ? 1 : m) }'; exit 0
 		fi
-		# Some gateways refuse the stock plaintext probe. Explicit user URLs
-		# remain authoritative, with one HTTPS control for the default.
-		if [ "$target" = 'http://www.gstatic.com/generate_204' ] &&
-		   time="$(curl -fsS -o /dev/null --socks5-hostname 127.0.0.1:24901 --connect-timeout 8 --max-time 15 -w '%{time_total}' https://www.google.com/generate_204 2>/dev/null)"; then
+		# The stock probe has an alternate HTTPS endpoint. Preserve the
+		# legacy stock HTTP setting for existing configurations.
+		if { [ "$target" = 'https://www.gstatic.com/generate_204' ] || [ "$target" = 'http://www.gstatic.com/generate_204' ]; } &&
+		   time="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null --socks5-hostname 127.0.0.1:24901 --connect-timeout 8 --max-time 15 -w '%{time_total}' https://www.google.com/generate_204 2>/dev/null)"; then
 			awk -v t="$time" 'BEGIN { m=int(t*1000+0.5); print (m<1 ? 1 : m) }'; exit 0
 		fi
 		# The SOCKS listener can open before endpoint authentication finishes.
@@ -410,15 +410,15 @@ cmd_live() {
 	[ "$_sp" != 0 ] || { cmd_current; return $?; }
 	case "$_sp" in ''|*[!0-9]*) echo 0; return 1 ;; esac
 	[ "$_sp" -ge 1 ] && [ "$_sp" -le 65535 ] || { echo 0; return 1; }
-	_probe_urls="$(cfg test_url 'http://www.gstatic.com/generate_204')"
-	if [ "$_probe_urls" = 'http://www.gstatic.com/generate_204' ]; then
+	_probe_urls="$(cfg test_url 'https://www.gstatic.com/generate_204')"
+	if [ "$_probe_urls" = 'https://www.gstatic.com/generate_204' ] || [ "$_probe_urls" = 'http://www.gstatic.com/generate_204' ]; then
 		case "$(bridge_type)" in
 			ikev2) _probe_urls='https://www.gstatic.com/generate_204 https://www.google.com/generate_204' ;;
 			openconnect|hysteria2) _probe_urls="$_probe_urls https://www.google.com/generate_204" ;;
 		esac
 	fi
 	for _probe_url in $_probe_urls; do
-	if _time="$(curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_sp" \
+	if _time="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null --socks5-hostname "127.0.0.1:$_sp" \
 		--connect-timeout 5 --max-time 10 -w '%{time_total}' \
 		"$_probe_url" 2>/dev/null)"; then
 		awk -v t="$_time" 'BEGIN { m=int(t*1000+0.5); print (m<1 ? 1 : m) }'
@@ -443,7 +443,7 @@ cmd_connectivity() {
 		''|0|*[!0-9]*) : ;;
 		*)
 			if [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; then
-				code="$(curl -fsS -o /dev/null --socks5-hostname "127.0.0.1:$port" \
+				code="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -fsS -o /dev/null --socks5-hostname "127.0.0.1:$port" \
 					--connect-timeout 5 --max-time 10 -w '%{http_code}' \
 					https://www.google.com/generate_204 2>/dev/null)" &&
 					[ "$code" = 204 ] && result=1
@@ -461,7 +461,7 @@ cmd_connectivity() {
 
 wan_isp_lookup() {
 	local family="$1" device="$2" source="$3" url="$4" response
-	response="$(curl -q "$family" -fsS --noproxy '*' --interface "if!$device" \
+	response="$(curl -q "$family" -fsS --proto '=https' --proto-redir '=https' --tlsv1.2 --noproxy '*' --interface "if!$device" \
 		--connect-timeout 4 --max-time 6 --max-filesize 4096 "$url" 2>/dev/null)" || return 1
 	ucode -e '
 		let data = json(ARGV[0]);
@@ -511,7 +511,7 @@ cmd_exit() {
 	_tr=""
 	case "$_sp" in
 		''|*[!0-9]*) : ;;
-		*) _tr="$(curl -s --connect-timeout 8 --max-time 12 --socks5-hostname "127.0.0.1:$_sp" \
+		*) _tr="$(curl -q -s --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 8 --max-time 12 --socks5-hostname "127.0.0.1:$_sp" \
 			https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)" || _tr="" ;;
 	esac
 	_cc="$(printf '%s\n' "$_tr" | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p' | head -1)"
@@ -568,7 +568,7 @@ cmd_json() {
 	for _f in "$DIR"/*.url.stage; do
 		[ -f "$_f" ] || continue
 		_v="$(cat "$_f" 2>/dev/null)"
-		case "$_v" in preparing|active|starting|request|done|startup_failed|request_failed|cancelled) : ;; *) continue ;; esac
+		case "$_v" in preparing|active|starting|request|done|startup_failed|request_failed|tls_failed|registration_failed|carrier_failed|country_failed|cancelled) : ;; *) continue ;; esac
 		[ "$_first" = 1 ] || printf ','
 		printf '"%s":"%s"' "$(json_escape "$(basename "$_f" .stage)")" "$_v"
 		_first=0

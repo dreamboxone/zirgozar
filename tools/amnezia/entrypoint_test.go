@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Zirgozar contributors
 package main
 
 import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -60,5 +62,29 @@ func TestOfflineCLI(t *testing.T) {
 	data, err := os.ReadFile(out.Name())
 	if err != nil || strings.TrimSpace(string(data)) != strings.TrimSpace(profile) {
 		t.Fatalf("offline CLI did not return the expected fixture profile: %v", err)
+	}
+}
+
+func TestCLIForwarderCheckAndTrace(t *testing.T) {
+	oldArgs, oldErr := os.Args, os.Stderr
+	defer func() {
+		os.Args, os.Stderr = oldArgs, oldErr
+	}()
+	os.Args = []string{"zgz-amnezia", "dns-forward", "check"}
+	main()
+	output, err := os.CreateTemp(t.TempDir(), "trace-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	os.Stderr = output
+	t.Setenv("ZGZ_AMNEZIA_TRACE", "")
+	trace("fixture", errors.New("hidden"))
+	t.Setenv("ZGZ_AMNEZIA_TRACE", "1")
+	trace("fixture", nil)
+	trace("fixture", errors.New("diagnostic"))
+	data, err := os.ReadFile(output.Name())
+	if err != nil || string(data) != "fixture: ok\nfixture: diagnostic\n" {
+		t.Fatalf("unexpected trace output: %q, %v", data, err)
 	}
 }

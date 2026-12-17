@@ -116,6 +116,7 @@ uci() {
 rpc_action=use_node rpc_arg=manual method_action </dev/null
 check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'Use asks for reload on a running tunnel'
 check "$(cat "$ZGZ_STATUS")" ready 'Use keeps the current tunnel ready during validation'
+printf '%s\n' 'section=manual' 'protocol=vless' > "$ZGZ_RUN/active.meta"
 rpc_action=use_node rpc_arg=manual method_action </dev/null
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 1 'using the same active node does not queue another reload'
 say_message 'last apply failed'
@@ -148,4 +149,91 @@ check "$rpc_error" 'Invalid Amnezia verification request.' 'Amnezia import rejec
 rpc_error=''
 rpc_action=aether_scan_start rpc_arg='{}' method_action </dev/null
 check "$rpc_error" 'Invalid Aether account identifier.' 'Aether scan rejects missing account identifier'
+
+# A saved selection is not necessarily the running selection.
+rig_set enabled 1
+rig_set node manual
+rig_set crypto_policy compatibility
+clear_message
+say_status ready
+
+printf '%s\n' 'section=other' 'protocol=ikev2' > "$ZGZ_RUN/active.meta"
+
+if node_selection_in_effect manual; then
+        bad 'saved selection incorrectly treated as active'
+else
+        ok 'saved and active node mismatch detected'
+fi
+
+printf '%s\n' 'section=manual' 'protocol=vless' > "$ZGZ_RUN/active.meta"
+
+if node_selection_in_effect manual; then
+        ok 'matching active selection recognized'
+else
+        bad 'matching active selection not recognized'
+fi
+
+
+# Missing runtime identity must not imply successful activation.
+rm -f "$ZGZ_RUN/active.meta"
+
+if node_selection_in_effect manual; then
+        bad 'missing active identity treated as active'
+else
+        ok 'missing active identity rejected'
+fi
+
+# A saved but inactive node must be eligible for retry.
+printf '%s\n' 'section=other' 'protocol=ikev2' > "$ZGZ_RUN/active.meta"
+: > "$RIG/detached"
+
+rpc_action=use_node rpc_arg=manual method_action </dev/null
+
+check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'mismatched active selection queues reload'
+
+# A matching active node does not need another reload.
+printf '%s\n' 'section=manual' 'protocol=vless' > "$ZGZ_RUN/active.meta"
+
+rpc_action=use_node rpc_arg=manual method_action </dev/null
+
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 1 'matching active selection avoids duplicate reload'
+
+
+# A subscription reference must match the active selection.
+ref='sub:s1:vless|example.com|443|Tracked'
+rig_set enabled 1
+rig_set node "$ref"
+clear_message
+say_status ready
+
+hash="$(printf '%s' "$ref" | sha256sum)"
+hash="${hash%% *}"
+
+printf '%s\n' 'section=other' 'protocol=ikev2' > "$ZGZ_RUN/active.meta"
+
+if node_selection_in_effect "$ref"; then
+        bad 'inactive subscription treated as active'
+else
+        ok 'subscription selection mismatch detected'
+fi
+
+: > "$RIG/detached"
+rpc_error=''
+rpc_action=pick rpc_arg=tracked method_action </dev/null
+
+check "$rpc_error" '' 'subscription retry accepted'
+check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'inactive subscription queues reload'
+
+printf '%s\n' 'section=' "selection_sha256=$hash" > "$ZGZ_RUN/active.meta"
+
+if node_selection_in_effect "$ref"; then
+        ok 'active subscription identity recognized'
+else
+        bad 'active subscription identity rejected'
+fi
+
+rpc_action=pick rpc_arg=tracked method_action </dev/null
+
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 1 'active subscription avoids duplicate reload'
+
 rig_report

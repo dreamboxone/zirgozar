@@ -18,6 +18,43 @@ The automated tests live in [test/](test/) and [tools/amnezia/](tools/amnezia/).
 
 Transport fixtures explicitly use Compatibility to exercise all supported protocols. Run `sh test/test-crypto-policy.sh` and `sh test/test-legacy-consent.sh` to verify the shipped Review default and Strict enforcement. Changes to outbound execution must preserve checks on cached selections, routing members and provisioning. See the [persistent cryptography policy](docs/security/cryptography.md#persistent-cryptography-policy).
 
+## Contribution certification and independent review
+
+New contributions after adoption of this policy on master require the
+[Developer Certificate of Origin, version 1.1](https://developercertificate.org/).
+Read the complete certificate before personally certifying a contribution.
+Each new commit must have a `Signed-off-by: Full Name <email>` trailer matching
+its author identity. `git commit --signoff` adds that certification; it is a
+legal declaration, separate from a cryptographic signature. Use an identity
+you are entitled to use and an address where you can be contacted (a configured
+GitHub noreply address is acceptable). Never sign for someone else or add a
+certification without their authorization. Preserve upstream attribution and
+existing certifications when forwarding contributions.
+
+The `Contribution certification / dco` check validates all commits reachable
+from the proposed head but absent from the target branch, including merge
+commits. There are no bot or maintainer exemptions. Validation of the trailer
+does not prove legal ownership. Maintainers must investigate disputed rights.
+Historical commits and published tags are not rewritten. If an unsigned commit
+has already been published, submit a fresh, correctly certified replacement
+branch with a new commit containing the proposed change; do not force-push or
+rewrite shared history. Contributors alone may make their certification.
+
+Every change requires **two independent human reviewer approvals**, from people
+other than the author, and successful relevant checks before merge. Reviewers
+check correctness, security boundaries, compatibility and configuration
+preservation, tests, warning reports, accessibility, licensing and provenance.
+Resolve requests for changes and obtain renewed approvals after material edits.
+Do not bypass branch protection. The administrator must require the DCO status
+check and two approvals in master's rules. The target-branch workflow runs only
+trusted code; it takes effect after merge. Adoption does not certify earlier
+contributions, including the policy-adoption change itself.
+
+Small first contributions include reproducing a documented defect with a
+synthetic fixture, improving English/Persian error help, and testing keyboard
+navigation using [the accessibility checklist](docs/accessibility.md). Confirm
+the task in an issue before making a larger change.
+
 ## فارسی
 
 [مدل حاکمیت پروژه](GOVERNANCE.md)، [آیین رفتار](CODE_OF_CONDUCT.md) و [نقشه راه](ROADMAP.md) را مطالعه کنید.

@@ -98,7 +98,14 @@ function element(tag, attrs, children) {
 }
 
 const source = fs.readFileSync(path.join(resources, 'zirgozar/ui.js'), 'utf8');
-const matchHeight = new Function(source.slice(source.indexOf('function matchControlHeight('), source.indexOf('\nfunction hero(')) + '\nreturn matchControlHeight;')();
+const { capture } = require('./luci-helpers.cjs');
+function sharedHelpers(names, dependencies = {}) {
+    return capture(source, names, {
+        baseclass: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) },
+        i18n: { tr: value => value }, navigation: { mount() {}, navigate() {} }, ...dependencies
+    });
+}
+const { matchControlHeight: matchHeight } = sharedHelpers(['matchControlHeight']);
 let headerHeight = 58, headerWrites = 0;
 const languageControl = { style: { height: '', setProperty(name, value, priority) { assert.equal(name, 'height'); assert.equal(priority, 'important'); this.height = value; headerWrites++; } } };
 const themeControl = { getBoundingClientRect: () => ({ height: headerHeight }) };
@@ -142,16 +149,14 @@ assert.equal(render({ keylist: ['node-a'], default: ['node-a'] }, undefined)
 console.log('Config checkbox rendering passed: missing, empty, populated and default choices');
 
 // A missing or stale preference follows LuCI; explicit choices remain intact.
-const modeSource = source.match(/function themeMode\(\) \{[\s\S]*?\n\}/)[0];
 for (const [saved, expected] of [[null, 'auto'], ['auto', 'auto'], ['old', 'auto'], ['dark', 'dark'], ['light', 'light']]) {
-	const mode = new Function('localStorage', modeSource + '; return themeMode();');
-	assert.equal(mode({ getItem: () => saved }), expected);
+    const { themeMode } = sharedHelpers(['themeMode'], { localStorage: { getItem: () => saved } });
+    assert.equal(themeMode(), expected);
 }
-assert.equal(new Function('localStorage', modeSource + '; return themeMode();')({
-	getItem: () => { throw new Error('Storage unavailable'); }
-}), 'auto');
+assert.equal(sharedHelpers(['themeMode'], { localStorage: {
+    getItem: () => { throw new Error('Storage unavailable'); }
+} }).themeMode(), 'auto');
 console.log('Theme preferences passed: follow by default, explicit modes and unavailable storage');
-const followSource = source.match(/function followTheme\(root\) \{[\s\S]*?\n\}/)[0];
 function themedElement() {
 	const classes = new Set(), properties = new Map();
 	return { isConnected: true, parentElement: null,
@@ -163,14 +168,16 @@ let hostDark = false, preference = 'auto', removedThemeTimer = false;
 let modernColor = null, modernPixels = [255, 255, 255, 255];
 const themeBody = themedElement(), themeRoot = themedElement();
 themeRoot.parentElement = themeBody;
-const synchronize = new Function('E', 'document', 'getComputedStyle', 'themeMode', 'secondTimer',
-	followSource + '; return followTheme;')(
-	() => themedElement(), { body: themeBody, querySelector: () => null,
-		createElement: () => ({ getContext: () => ({ fillRect() {}, getImageData: () => ({ data: modernPixels }) }) }) },
-	() => ({ backgroundColor: modernColor || (hostDark ? 'rgb(24, 24, 24)' : 'rgb(255, 255, 255)'),
-		color: hostDark ? 'rgb(240, 240, 240)' : 'rgb(30, 30, 30)', borderTopColor: 'rgb(90, 90, 90)',
-		borderRadius: '16px', padding: '0px', boxShadow: 'none', fontSize: '14px', fontWeight: '400', fontFamily: 'sans-serif' }),
-	() => preference, { add() {}, remove() { removedThemeTimer = true; } })(themeRoot);
+const synchronize = sharedHelpers(['followTheme'], {
+    E: () => themedElement(),
+    document: { body: themeBody, querySelector: () => null,
+        createElement: () => ({ getContext: () => ({ fillRect() {}, getImageData: () => ({ data: modernPixels }) }) }) },
+    getComputedStyle: () => ({ backgroundColor: modernColor || (hostDark ? 'rgb(24, 24, 24)' : 'rgb(255, 255, 255)'),
+        color: hostDark ? 'rgb(240, 240, 240)' : 'rgb(30, 30, 30)', borderTopColor: 'rgb(90, 90, 90)',
+        borderRadius: '16px', padding: '0px', boxShadow: 'none', fontSize: '14px', fontWeight: '400', fontFamily: 'sans-serif' }),
+    localStorage: { getItem: () => preference },
+    window: { setInterval: () => 1, clearInterval: id => { assert.equal(id, 1); removedThemeTimer = true; } }
+}).followTheme(themeRoot);
 synchronize();
 assert.ok(themeRoot.classList.contains('mk-follow'));
 assert.ok(!themeRoot.classList.contains('mk-dark'));
@@ -196,14 +203,14 @@ assert.ok(!themeBody.classList.contains('pwp-dark'));
 console.log('Theme synchronization passed: host changes, modal colours, manual opt-out and navigation cleanup');
 function paletteTheme(panel, text, accent, onAccent) {
 	const root = themedElement(); root.parentElement = themedElement();
-	const sync = new Function('E', 'document', 'getComputedStyle', 'themeMode', 'secondTimer',
-		followSource + '; return followTheme;')(
-		(tag, attrs) => Object.assign(themedElement(), { attrs }),
-		{ body: themedElement() },
-		node => Object.assign({ backgroundColor: panel, color: text, borderTopColor: text,
-			borderRadius: '12px', padding: '16px', boxShadow: 'none', fontSize: '14px', fontWeight: '500', fontFamily: 'sans-serif' },
-			node.attrs?.style?.includes('--brand') ? { backgroundColor: accent, color: onAccent } : {}),
-		() => 'auto', { add() {} })(root);
+    const sync = sharedHelpers(['followTheme'], {
+        E: (tag, attrs) => { assert.equal(typeof tag, 'string'); return Object.assign(themedElement(), { attrs }); },
+        document: { body: themedElement() },
+        getComputedStyle: node => Object.assign({ backgroundColor: panel, color: text, borderTopColor: text,
+            borderRadius: '12px', padding: '16px', boxShadow: 'none', fontSize: '14px', fontWeight: '500', fontFamily: 'sans-serif' },
+            node.attrs?.style?.includes('--brand') ? { backgroundColor: accent, color: onAccent } : {}),
+        localStorage: { getItem: () => 'auto' }, window: { setInterval: () => 1 }
+    }).followTheme(root);
 	sync();
 	return name => root.style.getPropertyValue('--zgz-' + name);
 }
@@ -224,29 +231,30 @@ assert.equal(ui.uptimeText(null), '-');
 assert.equal(ui.uptimeText(-1), '-');
 
 // Entering the app in a new session must not reload an already current UI.
-const freshenSource = source.match(/function freshen\(installed, stamp\) \{[\s\S]*?\n\}/)[0];
+const { BUILD: installedBuild, OWN_FILES: ownedFiles } = sharedHelpers(['BUILD','OWN_FILES']);
+const reloadRequests = ownedFiles.length + 1;
 async function cacheCase(installed, stamp, seen, repeats = 1) {
 	const local = new Map(seen ? [['zirgozar-ui', seen]] : []), session = new Map();
 	const storage = map => ({ getItem: key => map.get(key) || null,
 		setItem: (key, value) => map.set(key, value) });
 	let fetched = 0, reloaded = 0;
-	const freshen = new Function('BUILD', 'OWN_FILES', 'window', 'L', 'fetch', 'location',
-		freshenSource + '; return freshen;')('5.7.19-r3', ['zirgozar/ui'],
-		{ localStorage: storage(local), sessionStorage: storage(session) },
-		{ env: { base_url: '/resources', resource_version: 'test' }, resource: file => file },
-		() => { fetched++; return Promise.resolve({ ok: true }); },
-		{ reload: () => { reloaded++; } });
+    const { freshen } = sharedHelpers(['freshen'], {
+        window: { localStorage: storage(local), sessionStorage: storage(session) },
+        L: { env: { base_url: '/resources', resource_version: 'test' }, resource: file => file },
+        fetch: () => { fetched++; return Promise.resolve({ ok: true }); },
+        location: { reload: () => { reloaded++; } }
+    });
 	for (let i = 0; i < repeats; i++) freshen(installed, stamp);
 	await new Promise(resolve => setImmediate(resolve));
 	return { fetched, reloaded };
 }
 (async () => {
-	assert.deepEqual(await cacheCase('5.7.19-r3', 'same', 'same'), { fetched: 0, reloaded: 0 });
-	assert.deepEqual(await cacheCase('5.7.19-3', 'same', 'same'), { fetched: 0, reloaded: 0 });
-	assert.deepEqual(await cacheCase('5.7.19-r4', 'same', 'same'), { fetched: 2, reloaded: 1 });
-	assert.deepEqual(await cacheCase('5.7.19-r3', 'new', 'old', 2), { fetched: 2, reloaded: 1 });
-	assert.deepEqual(await cacheCase('5.7.19-r3', 'first', null, 2), { fetched: 2, reloaded: 1 });
-	assert.deepEqual(await cacheCase('5.7.19-r4', 'first', null, 2), { fetched: 2, reloaded: 1 });
+	assert.deepEqual(await cacheCase(installedBuild, 'same', 'same'), { fetched: 0, reloaded: 0 });
+	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, '-$1'), 'same', 'same'), { fetched: 0, reloaded: 0 });
+	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, (match, n) => { assert.equal(match, '-r' + n); return '-r' + (Number(n) + 1); }), 'same', 'same'), { fetched: reloadRequests, reloaded: 1 });
+	assert.deepEqual(await cacheCase(installedBuild, 'new', 'old', 2), { fetched: reloadRequests, reloaded: 1 });
+	assert.deepEqual(await cacheCase(installedBuild, 'first', null, 2), { fetched: reloadRequests, reloaded: 1 });
+	assert.deepEqual(await cacheCase(installedBuild.replace(/-r(\d+)$/, (match, n) => { assert.equal(match, '-r' + n); return '-r' + (Number(n) + 1); }), 'first', null, 2), { fetched: reloadRequests, reloaded: 1 });
 	assert.deepEqual(await cacheCase('', '', null), { fetched: 0, reloaded: 0 });
 	console.log('UI cache refresh passed: first fingerprint, updates and hotpatches reload once');
 	let now = 0, tick, reads = 0, removed = false;

@@ -59,6 +59,7 @@ for bad in "# $feed" 'https://downloads.openwrt.org/releases/25.12.6/targets/ipq
  check "$actual" "$feed" 'commented or wrong ABI feed is not accepted as valid'
 done
 check "$(grep -c -- '-fsSL' "$audit_root/curl-calls")" 1 'repository check uses GET with redirects'
+check "$(grep -c -- '^-q -fsSL --proto =https --proto-redir =https --tlsv1.2 ' "$audit_root/curl-calls")" 1 'HTTPS kernel feed rejects plaintext downgrade and curlrc overrides'
 printf '%s\n' "$feed" > "$ZGZ_APK_ROOT/repositories.d/distfeeds.list"
 rm -f "$ZGZ_APK_ROOT/repositories.d/zirgozar-kmods.list"
 rc=0; install_openvpn || rc=$?
@@ -88,6 +89,7 @@ if command -v pkg_lock >/dev/null 2>&1; then
  printf '. "%s"\npkg_lock\n' "$audit_root/common" > "$audit_root/contender"
  rc=0; sh "$audit_root/contender" 2>/dev/null || rc=$?
  check "$rc" 1 'concurrent package transaction is rejected'
+ : > "$ZGZ_RUN/package.lock/mirror"
  pkg_unlock
  check "$([ -d "$ZGZ_RUN/package.lock" ] && echo yes || echo no)" no 'transaction lock is released'
 else

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Compile standalone ucode scripts and collect parser lint on fixed fixtures."""
 import json
 import os

@@ -188,6 +188,7 @@ if '-w' in args: print(status,end='')
     runner.write_text('''#!/bin/sh
 set -eu
 log() { :; }
+openwrt_arch() { echo x86_64; }
 download_checked() { echo FULL_DOWNLOAD; cp "$DELTA_RELEASE/${1##*/}" "$2"; }
 ''' + functions + '\nself_download_package "$1" main\n')
     updater_env = dict(env, SELF_DIR=str(download_dir))

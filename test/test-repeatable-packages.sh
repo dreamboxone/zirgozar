@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Compare both package formats for a matrix architecture using real,
 # already authenticated public release inputs and a disposable signing key.
 set -eu
@@ -34,8 +35,8 @@ for copy in first second; do
         ZGZ_APK_SIGN_KEY="$work/test-sign.pem" \
         sh "$work/$copy/build/build-apk.sh" "$arch" "$apk"
     python3 "$work/$copy/build/package-chunks.py" "$work/$copy/dist"
-    test "$(find "$work/$copy/dist" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 2
-    test "$(find "$work/$copy/dist" -maxdepth 1 -name '*.apk' | wc -l)" -eq 2
+    test "$(find "$work/$copy/dist" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
+    test "$(find "$work/$copy/dist" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
     for package in "$work/$copy/dist/"*.apk; do
         "$apk" --keys-dir "$work/keys" verify "$package"
     done

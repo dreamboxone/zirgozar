@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Inventory ShellCheck warning-level findings and reject new occurrences."""
 import argparse
 from collections import Counter

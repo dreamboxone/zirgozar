@@ -59,7 +59,7 @@ REJECTED="$ZGZ_RUN/rejected"
 
 # What a test request is measured against: small, fast, unauthenticated, and
 # a 204 with no body when the whole path worked.
-TEST_URL="$(cfg test_url 'http://www.gstatic.com/generate_204')"
+TEST_URL="$(cfg test_url 'https://www.gstatic.com/generate_204')"
 SIFT_TIMEOUT="$(cfg sift_timeout 2)"
 # Enforce the RAM ceiling even for values saved by older versions or via UCI.
 PROBE_LIMIT="$(probe_parallel_limit)"
@@ -439,7 +439,7 @@ run_batch() {
 		(
 			# curl exits zero only when the whole request completed, so a
 			# non-zero exit is exactly the "this route does not work" signal.
-			if _ms="$(curl -s -o /dev/null \
+			if _ms="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -s -o /dev/null \
 				-x "socks5h://127.0.0.1:$_port" \
 				--connect-timeout "$TEST_TIMEOUT" --max-time "$TEST_TIMEOUT" \
 				-w '%{time_total}' "$TEST_URL" 2>/dev/null)"
@@ -726,6 +726,12 @@ select_row() (
 		"$_tag" "$_label" "$_proto" "$_host" "$_port" "$_ms" "$(date -u +%s)" \
 		"$(count "$ZGZ_CANDIDATES")" "$(count "$ALIVE")" "$_msub" > "$ZGZ_RUN/meta.new"
 	printf 'section=%s\n' "$_selected_section" >> "$ZGZ_RUN/meta.new"
+        case "${3:-}" in
+                sub:*)
+                        _selection_hash="$(printf '%s' "$3" | sha256sum)" || return 1
+                        printf 'selection_sha256=%s\n' "${_selection_hash%% *}" >> "$ZGZ_RUN/meta.new"
+                        ;;
+        esac
 	write_if_changed "$ZGZ_RUN/meta.new" "$ZGZ_BEST_META" || true
 	rm -f "$ZGZ_RUN/meta.new"
 	if [ "$_local_credential" = 0 ] && wireguard_local_cached; then

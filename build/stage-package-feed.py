@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Stage native feed inputs from an independently authenticated release.
 
 This tool does not sign, publish, or modify an existing feed. Before calling
@@ -43,9 +44,7 @@ def stage(release, output, version, arches):
     if release == output.resolve() or release in output.resolve().parents:
         raise ValueError("Output must not be inside the release directory")
     records = read_manifest(release / "SHA256SUMS")
-    common_apk = f"luci-app-zirgozar-{version}.apk"
-    common_ipk = f"luci-app-zirgozar_{version}_all.ipk"
-    expected = {common_apk, common_ipk, "zirgozar.pem"}
+    expected = {"zirgozar.pem"}
     for arch in arches:
         expected.update({f"zirgozar-{version}.{arch}.apk",
                          f"zirgozar_{version}_{arch}.ipk"})
@@ -78,10 +77,8 @@ def stage(release, output, version, arches):
             ipk.mkdir(parents=True)
             copy_checked(f"zirgozar-{version}.{arch}.apk",
                          apk / f"zirgozar-{version}.apk")
-            copy_checked(common_apk, apk / common_apk)
             copy_checked(f"zirgozar_{version}_{arch}.ipk",
                          ipk / f"zirgozar_{version}_{arch}.ipk")
-            copy_checked(common_ipk, ipk / common_ipk)
         if output.exists() or output.is_symlink():
             raise ValueError("Output appeared while staging")
         root.rename(output)

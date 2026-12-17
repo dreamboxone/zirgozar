@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js'), 'utf8');
+const { capture } = require('./luci-helpers.cjs');
 const consentHelpers = source.slice(source.indexOf('function legacyConsent('), source.indexOf('function pill('));
 assert.ok(consentHelpers.includes('function legacyApprovalButton('));
 const render = source.slice(source.indexOf('var nodeSnapshot'), source.indexOf('\nreturn view.extend('));
@@ -76,13 +77,15 @@ buttonElements.find(e => e.children === 'Copy').attrs.click({currentTarget:{disa
 }).catch(error => { console.error(error); process.exitCode=1; });
 
 const fields = [];
-const makeForm = new Function('E', '_', helpers + '\nreturn nodeRecordForm;')(
-	(tag, attrs, children) => {
+const { nodeRecordForm: makeForm } = capture(source, ['nodeRecordForm'], {
+	view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) },
+	nodelink: {}, i18n: { tr: text => text },
+	E: (tag, attrs, children) => {
 		const element = { tag, attrs, children };
 		if (attrs && attrs.class === 'cbi-value') fields.push({ name: children[0].children, input: children[1].children });
 		return element;
-	}, text => text
-);
+	}
+});
 const config = { protocol:'trojan', settings:{ servers:[{address:'example.com',port:443,password:'old'}] }, streamSettings:{network:'tcp',security:'tls',tlsSettings:{serverName:'example.com'}}, custom:{keep:true, values:[1,2,3]} };
 const editor = makeForm(['n0','Example','trojan','example.com','443',JSON.stringify(config)].join('\t'));
 fields.find(f => f.name === 'Password').input.value = 'new-password';
@@ -116,9 +119,14 @@ const manualCalls = [];
 new Function('s','form','pui','ui','E','_','nodeAct','uci',consentHelpers + manualActions)(
 	mockSection, { GridSection: { prototype: { renderRowActions: () => ({ querySelector: () => actionBox }) } } },
 	{ icon: name => ({icon: name}) }, { createHandlerFn: (_, fn) => fn },
-	(tag, attrs, children) => ({ attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'another-node' }
+	(tag, attrs, children) => ({ tag, attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'manual-a' }
 );
 mockSection.renderRowActions('manual-a');
+
+const manualUse = actionBox.children.find(child => child.children === 'Use');
+assert.ok(manualUse, 'saved node offers Use');
+assert.equal(manualUse.attrs.disabled, undefined, 'saved node remains eligible for retry');
+
 assert.ok(actionBox.children.some(child => child.children === 'Security approval'));
 const manualCopy = actionBox.children.find(child => child.attrs?.['aria-label'] === 'Copy');
 assert.deepEqual(manualCopy.children, {icon: 'copy'});

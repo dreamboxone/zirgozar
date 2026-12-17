@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 # Install the latest Zirgozar release on OpenWrt (BusyBox ash or Bash).
 set -eu
 

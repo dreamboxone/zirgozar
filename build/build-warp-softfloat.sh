@@ -1,7 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 
 set -eu
+umask 022
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=$1
@@ -40,11 +42,12 @@ test "$(git -C "$src" rev-parse HEAD)" = "$commit"
 (
 	cd "$src"
 	GOTOOLCHAIN="$toolchain" go mod vendor
+	cp "$root/build/go-softfloat-build.sh" go-softfloat-build.sh
 	cat > build-arm-softfloat.sh <<'SH'
 #!/bin/sh
 set -eu
-GOTOOLCHAIN="$1" CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 go build -mod=vendor -trimpath \
-	-ldflags "-s -w $5 -X main.version=$2" -o "$3" "./cmd/$4"
+GOTOOLCHAIN="$1" CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 \
+	sh ./go-softfloat-build.sh "$5 -X main.version=$2" -mod=vendor -trimpath -o "$3" "./cmd/$4"
 SH
 	sh build-arm-softfloat.sh "$toolchain" "$tag" "$dist/$name" "$name" "$link_flags"
 	cp "$license" "$dist/"
@@ -56,7 +59,7 @@ archive="$output/${name}_linux-arm-softfloat.zip"
 	cd "$dist"
 	test "$(qemu-arm -cpu arm926 "./$name" version 2>&1)" = "$tag"
 	test "$(qemu-arm -cpu cortex-a9,vfp=off,vfp-d32=off,neon=off "./$name" version 2>&1)" = "$tag"
-	zip -q "$archive" "$name" "$license" LICENSE.psiphon
+	sh "$root/build/archive-softfloat.sh" zip "$archive" "$dist" "$name" "$license" LICENSE.psiphon
 )
-tar --exclude=.git -czf "$output/${name}_arm-softfloat-source.tar.gz" -C "$work" "$name"
+sh "$root/build/archive-softfloat.sh" tar "$output/${name}_arm-softfloat-source.tar.gz" "$work" "$name"
 printf 'SHA2-256= %s\n' "$(sha256sum "$archive" | cut -d ' ' -f 1)" > "$archive.dgst"

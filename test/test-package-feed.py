@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 """Unit tests for package-feed staging; no production signing keys required."""
 import contextlib
 import hashlib
@@ -29,10 +30,7 @@ class FeedStagingTest(unittest.TestCase):
         self.output = self.root / "feed"
         self.version = "5.9.21-r3"
         self.arches = ["x86_64", "arm_cortex-a7_neon-vfpv4"]
-        self.names = [
-            "zirgozar.pem", f"luci-app-zirgozar-{self.version}.apk",
-            f"luci-app-zirgozar_{self.version}_all.ipk",
-        ]
+        self.names = ["zirgozar.pem"]
         for arch in self.arches:
             self.names += [f"zirgozar-{self.version}.{arch}.apk",
                            f"zirgozar_{self.version}_{arch}.ipk"]
@@ -58,11 +56,20 @@ class FeedStagingTest(unittest.TestCase):
         for arch in self.arches:
             apk = self.output / "openwrt-25.12" / arch
             ipk = self.output / "openwrt-24.10" / arch
-            self.assertEqual(len(list(apk.iterdir())), 2)
-            self.assertEqual(len(list(ipk.iterdir())), 2)
+            self.assertEqual(len(list(apk.iterdir())), 1)
+            self.assertEqual(len(list(ipk.iterdir())), 1)
             self.assertEqual((apk / f"zirgozar-{self.version}.apk").read_bytes(),
                              (self.release / f"zirgozar-{self.version}.{arch}.apk").read_bytes())
-            self.assertTrue((ipk / f"luci-app-zirgozar_{self.version}_all.ipk").is_file())
+            self.assertTrue((ipk / f"zirgozar_{self.version}_{arch}.ipk").is_file())
+
+    def test_compatibility_asset_rejected(self):
+        name = f"luci-app-zirgozar-{self.version}.apk"
+        self.names.append(name)
+        (self.release / name).write_bytes(b"obsolete package")
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "expected matrix"):
+            self.stage()
+        self.assertFalse(self.output.exists())
 
     def test_modified_package_rejected(self):
         (self.release / self.names[-1]).write_bytes(b"modified")

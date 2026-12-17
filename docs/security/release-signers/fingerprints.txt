@@ -1,0 +1,2 @@
+# Approved full OpenPGP primary fingerprints, one per line.
+A76EA42FAA24BDB8263C682AAA41BA49154D9AA3

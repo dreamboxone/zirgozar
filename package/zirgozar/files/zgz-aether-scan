@@ -14,6 +14,28 @@ alive() {
 	if [ -r "/proc/$_pid/cmdline" ] && tr '\000' ' ' < "/proc/$_pid/cmdline" | grep -Fq -- "$0 run $SID"; then return 0; fi
 	return 1
 }
+scan_https_ready() {
+	_code="$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 --noproxy '' \
+		--proxy socks5h://127.0.0.1:24923 --connect-timeout 5 --max-time 10 \
+		-sS -o /dev/null -w '%{http_code}' -- https://www.gstatic.com/generate_204 2>/dev/null)" || return 1
+	[ "$_code" = 204 ]
+}
+scan_verify_candidate() {
+	if ! ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.before" 2>/dev/null; then
+		: > "$DIR/probe"; return 1
+	fi
+	printf checking > "$DIR/probe"
+	# A successful request must belong to the same serving generation, not a
+	# new connection selected while curl was waiting on a held SOCKS port.
+	if scan_https_ready && kill -0 "$AP" 2>/dev/null && kill -0 "$XP" 2>/dev/null &&
+		ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.after" 2>/dev/null &&
+		cmp -s "$DIR/ready.before" "$DIR/ready.after" &&
+		ucode -e 'import {readfile} from "fs"; printf("%J\n",json(readfile(ARGV[0])).result);' "$DIR/ready.before" > "$DIR/result.new"; then
+		return 0
+	fi
+	printf failed > "$DIR/probe"
+	return 1
+}
 case "$MODE" in
 	status)
 		if [ -d "$DIR" ] && ! alive; then
@@ -41,7 +63,7 @@ case "$MODE" in
 		if [ "$(wc -c < "$DIR/draft.json")" -gt 65536 ]; then
 			rm -f "$LOCK/pid"; rmdir "$LOCK"; printf '{"ok":false,"error":"The Aether draft is too large."}\n'; exit 1
 		fi
-		printf starting > "$DIR/state"; : > "$DIR/message"; : > "$DIR/aether.log"; : > "$DIR/result.json"
+		printf starting > "$DIR/state"; : > "$DIR/message"; : > "$DIR/aether.log"; : > "$DIR/result.json"; : > "$DIR/build.log"; : > "$DIR/probe"
 		if command -v setsid >/dev/null 2>&1; then
 			setsid "$0" run "$SID" </dev/null >"$DIR/worker.log" 2>&1 &
 		else
@@ -74,7 +96,7 @@ trap cleanup EXIT
 trap 'printf cancelled > "$DIR/state"; exit 0' INT TERM
 fail_scan() { printf '%s' "$1" > "$DIR/message"; printf error > "$DIR/state"; exit 1; }
 umask 077
-mkdir -p "$WORK/config" "$WORK/bin" "$WORK/etc" "$WORK/run"
+mkdir -p "$WORK/config" "$WORK/delta" "$WORK/bin" "$WORK/etc" "$WORK/run"
 for _sockets in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
 	[ -r "$_sockets" ] || continue
 	if awk '$2 ~ /:615[BCD]$/ && ($4=="0A" || $4=="07") { found=1 } END { exit !found }' "$_sockets"; then
@@ -83,7 +105,7 @@ for _sockets in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
 done
 UCI_BIN="$(command -v uci)"
 uci export zirgozar > "$WORK/config/zirgozar"
-printf '#!/bin/sh\nexec "%s" -c "%s/config" "$@"\n' "$UCI_BIN" "$WORK" > "$WORK/bin/uci"
+printf '#!/bin/sh\nexec "%s" -c "%s/config" -P "%s/delta" "$@"\n' "$UCI_BIN" "$WORK" "$WORK" > "$WORK/bin/uci"
 chmod 700 "$WORK/bin/uci"
 export PATH="$WORK/bin:$PATH" ZGZ_ETC="$WORK/etc" ZGZ_RUN="$WORK/run" ZGZ_LOG="$DIR/build.log"
 export ZGZ_CONFIG_JSON="$WORK/config.json" ZGZ_BRIDGE_JSON="$WORK/bridge-core.json"
@@ -92,6 +114,9 @@ read_draft() { ucode -e 'import {readfile} from "fs"; let d=json(readfile(ARGV[0
 LINK="$(read_draft link)" || fail_scan 'Invalid Aether draft.'
 case "$LINK" in aether://*) : ;; *) fail_scan 'The draft is not an Aether config.' ;; esac
 uci set "zirgozar.$SID=node"; uci set "zirgozar.$SID.link=$LINK"
+# The current form, not a stored record, is the source of the scan draft.
+uci -q delete "zirgozar.$SID.record" || true
+uci -q delete "zirgozar.$SID.xray_full_profile" || true
 uci set "zirgozar.$SID.enabled=1"
 uci set "zirgozar.config.node=$SID"
 EXIT_NODE="$(read_draft exit_node)"; EXIT_NODE="${EXIT_NODE:-_direct}"
@@ -100,36 +125,40 @@ uci set "zirgozar.$SID.aether_exit_node=$EXIT_NODE"
 uci set "zirgozar.$SID.aether_exit_finalmask=$(read_draft fm)"
 uci set "zirgozar.$SID.aether_exit_dial_mode=$(read_draft dialMode)"
 for _pair in bridge_port:24923 aether_upstream_port:24924 aether_aux_port:24925; do uci set "zirgozar.config.${_pair%:*}=${_pair#*:}"; done
-uci commit zirgozar
+# Temporary UCI changes remain in the private delta directory.
 node_records "$SID" 1 | cut -f6- > "$WORK/payload.json"
 [ -s "$WORK/payload.json" ] || fail_scan 'The Aether config could not be read.'
-ucode -e '
-import {readfile,writefile} from "fs";
-let d=json(readfile(ARGV[0]));
-if(d.type!="aether") exit(1);
-if(d.tor=="only" || d.psiphon=="only") exit(1);
-d.endpoint=""; d.outer="";
-if(d.protocol!="wg-over-masque") d.inner="";
-d.quick_reconnect="0"; d.log_level="info";
-let raw=sprintf("%J",d), compact="", quoted=false, escaped=false;
-for(let i=0;i<length(raw);i++){let ch=substr(raw,i,1); if(quoted){compact+=ch; if(escaped) escaped=false; else if(ch=="\\") escaped=true; else if(ch=="\"") quoted=false;}else if(ch=="\""){quoted=true; compact+=ch;}else if(ch!=" " && ch!="\t" && ch!="\n" && ch!="\r") compact+=ch;}
-writefile(ARGV[1],compact); writefile(ARGV[2],d.protocol);
-' "$WORK/payload.json" "$ZGZ_ETC/bridge.json" "$DIR/protocol" || fail_scan 'The draft is not an Aether config.'
+# Authorize the exact original payload before creating a temporary derivative.
+# mkconfig sees the approved original and the generated loopback adapter;
+# the derived scan payload is never added to either consent store.
+if ! legacy_require "$(cat "$WORK/payload.json")"; then
+	if [ "$(crypto_policy)" = strict ]; then
+		fail_scan 'Strict policy does not allow compatibility approvals.'
+	fi
+	fail_scan 'Save the Aether configuration and approve it on the Configs page before scanning.'
+fi
+ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" prepare || fail_scan 'The draft is not an Aether config or has no WARP tunnel to scan.'
+cp "$WORK/payload.json" "$ZGZ_ETC/bridge.json"
 mkdir -p "$ZGZ_ETC/aether/$SID"
 if [ -d "$ORIGINAL_ETC/aether/$SID" ]; then cp -R "$ORIGINAL_ETC/aether/$SID/." "$ZGZ_ETC/aether/$SID/"; fi
-printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923}}' > "$ZGZ_ETC/best.json"
+printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923},"streamSettings":{"network":"tcp"}}' > "$ZGZ_ETC/best.json"
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/full.json" 2>> "$DIR/build.log" || fail_scan 'The scan configuration could not be built.'
+# Only the fixed, locally derived scan payload is used to launch Aether.
+mv -f "$WORK/scan.json" "$ZGZ_ETC/bridge.json"
 ucode -e 'import {readfile} from "fs"; let d=json(readfile(ARGV[0])); printf("%J",{log:{loglevel:"warning"},inbounds:[{tag:"aether-via",listen:"127.0.0.1",port:24924,protocol:"socks",settings:{udp:true}}],outbounds:d.outbounds,dns:d.dns,routing:d.routing});' "$WORK/full.json" > "$WORK/upstream.json"
 X="$(find_xray "$WORK/upstream.json")" || fail_scan 'No compatible Xray is available for this Aether entry.'
-"$ZGZ_LIB/zgz-aether" check >> "$DIR/build.log" 2>&1 || fail_scan 'The Aether draft contains unsupported settings.'
+ZGZ_AETHER_SCAN=1 "$ZGZ_LIB/zgz-aether" check >> "$DIR/build.log" 2>&1 || fail_scan 'The Aether draft contains unsupported settings.'
 "$X" run -config "$WORK/upstream.json" > "$DIR/upstream.log" 2>&1 & XP=$!
-"$ZGZ_LIB/zgz-aether" run > "$DIR/aether.log" 2>&1 & AP=$!
+ZGZ_AETHER_SCAN=1 "$ZGZ_LIB/zgz-aether" run > "$DIR/aether.log" 2>&1 & AP=$!
 printf running > "$DIR/state"
 DEADLINE=$(( $(date +%s) + 480 ))
 while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then fail_scan 'Aether stopped before a working endpoint was found.'; fi
-	if ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" endpoints > "$DIR/result.new" 2>/dev/null &&
-	   curl -fsS -o /dev/null -x socks5h://127.0.0.1:24923 --connect-timeout 3 --max-time 5 "$(cfg test_url 'http://www.gstatic.com/generate_204')" 2>/dev/null; then
+	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null; then
+		_reason="$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" diagnostic stopped)"
+		fail_scan "$_reason"
+	fi
+	# Verify HTTPS through WARP itself; URL Test still checks the full exit chain.
+	if scan_verify_candidate; then
 		mv -f "$DIR/result.new" "$DIR/result.json"
 		mkdir -p "$ORIGINAL_ETC/aether/$SID"
 		for _key in "$ZGZ_ETC/aether/$SID"/identity*.toml; do
@@ -140,4 +169,4 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
 	fi
 	sleep 1
 done
-fail_scan 'No working Aether endpoint was found before the scan timed out.'
+fail_scan "$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" diagnostic)"

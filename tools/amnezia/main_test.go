@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha512"
@@ -384,5 +385,110 @@ func TestHTTPForwardSecrecyPolicy(t *testing.T) {
 				t.Fatalf("accepted=%v, expected=%v: %v", err == nil, tc.accepted, err)
 			}
 		})
+	}
+}
+
+func TestPremiumExportAndRefresh(t *testing.T) {
+	profileText := strings.ReplaceAll(testProfile, "$WIREGUARD_CLIENT_PRIVATE_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	m := native(profileText)
+	m["api_config"] = object{"service_type": "amnezia-premium", "service_protocol": "awg", "user_country_code": "ir",
+		"public_key": object{"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
+	m["auth_data"] = object{"api_key": "fixture-only"}
+	link := vpn(m, true)
+	dir := t.TempDir()
+	got, err := resolve(context.Background(), link, dir, true, gateway{})
+	if err != nil || got != profileText {
+		t.Fatalf("offline premium export failed: %v", err)
+	}
+	path := accountPath(dir, link)
+	a, loaded, err := loadAccount(path)
+	if err != nil || !loaded || a.PrivateKey != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" {
+		t.Fatalf("export identity was not retained: %v", err)
+	}
+	a.Expires = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	a.Config["api_config"].(map[string]any)["server_country_code"] = "fi"
+	if err := saveAccount(path, a); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZGZ_AMNEZIA_CAPTCHA_SOLUTION", "")
+	server, key := fakeGateway(t, func(payload object) (int, object) {
+		if text(payload, "service_type") != "amnezia-premium" || text(payload, "server_country_code") != "fi" ||
+			text(obj(payload["auth_data"]), "api_key") != "fixture-only" {
+			t.Error("refresh lost service selection or fixture authentication")
+		}
+		result := native(testProfile)
+		result["server_country_code"] = "se"
+		return 201, object{"http_status": 201, "config": vpn(result, false)}
+	})
+	g := gateway{allowEnvelope: true, client: server.Client(), key: key, endpoint: server.URL}
+	got, err = resolve(context.Background(), link, dir, false, g)
+	if err != nil || !strings.HasPrefix(got, "# AmneziaWG\n") || !strings.Contains(got, profileText) {
+		t.Fatalf("premium renewal failed: %v", err)
+	}
+	renewed, loaded, err := loadAccount(path)
+	if err != nil || !loaded || renewed.PrivateKey != a.PrivateKey ||
+		text(obj(renewed.Config["auth_data"]), "api_key") != "fixture-only" ||
+		text(obj(renewed.Config["api_config"]), "server_country_code") != "se" {
+		t.Fatalf("renewal lost cached identity or metadata: %v", err)
+	}
+	if cached, err := resolve(context.Background(), link, dir, true, gateway{}); err != nil || cached != got {
+		t.Fatalf("renewed profile required online access: %v", err)
+	}
+}
+
+func TestGatewayMalformedKeyAndFallbackLists(t *testing.T) {
+	for _, key := range [][]byte{nil, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("invalid")})} {
+		if _, err := (gateway{allowEnvelope: true, key: key}).post(context.Background(), "v1/config", object{}, "amnezia-free", "ir"); err == nil {
+			t.Fatal("malformed gateway key accepted")
+		}
+	}
+	ec, err := x509.MarshalPKIXPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (gateway{allowEnvelope: true, key: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: ec})}).post(context.Background(), "v1/config", object{}, "amnezia-free", "ir"); err == nil {
+		t.Fatal("non-RSA gateway key accepted")
+	}
+	server, key := fakeGateway(t, func(object) (int, object) { return 200, object{"http_status": 200} })
+	direct := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("not an encrypted response"))
+	}))
+	defer direct.Close()
+	h := sha512.Sum512(key)
+	seal := func(value string) string {
+		b, err := cbc([]byte(value), h[:32], h[32:48], false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(b)
+	}
+	relays, err := json.Marshal([]string{"http://example.invalid", "https://user:fixture@example.invalid", "https://", direct.URL, direct.URL, server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	badJSON := seal("{invalid")
+	goodJSON := seal(string(relays))
+	store := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/bad-base64/"):
+			_, _ = w.Write([]byte("!"))
+		case strings.HasPrefix(r.URL.Path, "/bad-cipher/"):
+			_, _ = w.Write([]byte("YQ=="))
+		case strings.HasPrefix(r.URL.Path, "/bad-json/"):
+			_, _ = w.Write([]byte(badJSON))
+		default:
+			_, _ = w.Write([]byte(goodJSON))
+		}
+	}))
+	defer store.Close()
+	g := gateway{allowEnvelope: true, client: server.Client(), key: key, endpoint: direct.URL,
+		stores: []string{store.URL + "/bad-base64/", store.URL + "/bad-cipher/", store.URL + "/bad-json/", store.URL + "/valid/"}}
+	result, err := g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir")
+	if err != nil || result["http_status"] != float64(200) {
+		t.Fatalf("valid local fallback not reached after malformed lists: %v", err)
+	}
+	g.stores = g.stores[:3]
+	if _, err := g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir"); err == nil || !strings.Contains(err.Error(), "unreachable") {
+		t.Fatalf("malformed-only fallbacks did not fail closed: %v", err)
 	}
 }

@@ -77,7 +77,6 @@ sha256() {
 # finalize <name> <arch> <depends> <description>
 finalize() {
 	name="$1"; arch="$2"; deps="$3"; desc="$4"
-	[ "$name" != luci-app-zirgozar ] || deps="zirgozar>=$PKGVER"
 	idir="$WORK/$name"
 	adir="$WORK/admin-$name"
 	mkdir -p "$idir/lib/apk/packages" "$adir"
@@ -181,10 +180,6 @@ stage_luci_assets "$WORK" "$ROOT"
 install -D -m 0644 "$ROOT/build/keys/zirgozar.pem" "$WORK/zirgozar/etc/apk/keys/zirgozar.pem"
 finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
 
-stage_luci "$WORK" "$ROOT"
-# OpenWrt spells an architecture independent package "all" in the Makefile and
-# "noarch" in the package metadata; package-pack.mk does the same translation
-finalize luci-app-zirgozar noarch "$LUCI_DEPS" "$LUCI_DESC"
 
 echo
 echo ">>> packages in $DIST"

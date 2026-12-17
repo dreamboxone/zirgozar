@@ -26,7 +26,7 @@ trap 'exit 1' HUP INT TERM
 for record in A AAAA; do
 	# The fixed IP avoids resolving the bootstrap resolver itself. TLS still
 	# verifies dns.google, and the request uses only the live SOCKS listener.
-	if ! curl -fsS --noproxy '' --socks5-hostname "127.0.0.1:$port" \
+	if ! curl -q -fsS --tlsv1.2 --proto-redir '=https' --noproxy '' --socks5-hostname "127.0.0.1:$port" \
 		--connect-to dns.google:443:8.8.8.8:443 --connect-timeout 5 --max-time 8 \
 		--max-filesize 65536 --proto '=https' \
 		"https://dns.google/resolve?name=$host&type=$record" > "$work/answer" 2>/dev/null; then continue; fi

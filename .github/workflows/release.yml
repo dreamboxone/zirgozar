@@ -8,7 +8,7 @@
 # Run CI once per pull request update, master push or explicit dispatch.
 # To publish packages, push the tag matching VERSION and RELEASE in build/packages.inc.sh:
 #
-#     git tag v1.0.0-r1 && git push origin v1.0.0-r1
+# See docs/security/signed-tags.md for offline signing and verification.
 
 name: Build and release packages
 
@@ -52,6 +52,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Load trusted release signing policy
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          path: .release-policy
+          persist-credentials: false
+      - name: Verify release tag before builds
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          git fetch --no-tags origin master:refs/remotes/origin/master
+          python3 .release-policy/.github/scripts/verify-release-tag.py "$RELEASE_TAG" "$GITHUB_SHA" .release-policy/docs/security/release-signers
       - name: Test CI scope selection
         run: python3 test/test-ci-scope.py
       - name: Select CI scope
@@ -158,7 +173,7 @@ jobs:
 
       - name: Set up Go for the Amnezia importer
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -674,7 +689,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go for the Amnezia importer
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -866,16 +881,10 @@ jobs:
           [ "$want" = "$got" ] || { echo "::error::version is $got, expected $want"; exit 1; }
           echo "== the packaged version is $got"
 
-          # The main package owns the complete UI. The old package name is
-          # kept only as a compatibility package without UI files.
-          rm -rf verifyl && mkdir -p verifyl/apk verifyl/ipk
-          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verifyl/apk --no-chown dist/luci-app-zirgozar-*.apk
-          tar -xzf dist/luci-app-zirgozar_*_all.ipk -C verifyl/ipk
-          mkdir -p verifyl/ipk/data && tar -xzf verifyl/ipk/data.tar.gz -C verifyl/ipk/data
-          for base in verifyl/apk verifyl/ipk/data; do
-            test ! -e "$base/www"
-            test ! -e "$base/usr/share/luci"
-          done
+          # Only the main package is published; it owns the complete UI.
+          test "$(find dist -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+          test "$(find dist -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
+          test -z "$(find dist -maxdepth 1 -name 'luci-app-zirgozar*' -print -quit)"
           for base in verify/apk verify/ipk/data; do
             test -s "$base/usr/share/luci/menu.d/luci-app-zirgozar.json"
             test -s "$base/usr/share/rpcd/acl.d/luci-app-zirgozar.json"
@@ -927,7 +936,7 @@ jobs:
           mkdir -p "$smoke"
           version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
           cp "dist/zirgozar-$version.apk" "$smoke/zirgozar-$version.x86_64.apk"
-          cp dist/luci-app-zirgozar-*.apk dist/*.ipk "$smoke/"
+          cp dist/*.ipk "$smoke/"
           sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
           /usr/bin/python3 build/generate-sbom.py "$smoke" --smoke-arch x86_64 --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
 
@@ -984,7 +993,7 @@ jobs:
           done <<< "$arch_list"
 
       - name: Set up Go for the ARM soft-float build
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # The pinned Psiphon TLS fork checks the Go TLS struct layout at startup.
           go-version: '1.22.10'
@@ -1012,15 +1021,11 @@ jobs:
               echo "::error::Missing APK or IPK packages for $arch"
               exit 1
             }
-            for f in "$dir"/*.apk; do
-              base=$(basename "$f" .apk)
-              case "$base" in
-                luci-app-*) cp -f "$f" "release/$base.apk" ;;   # noarch, one copy
-                *)          cp -f "$f" "release/$base.$arch.apk" ;;
-              esac
-            done
-            # .ipk filenames already carry the architecture
-            for f in "$dir"/*.ipk; do cp -f "$f" "release/$(basename "$f")"; done
+            version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
+            test "$(find "$dir" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+            test "$(find "$dir" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
+            cp "$dir/zirgozar-$version.apk" "release/zirgozar-$version.$arch.apk"
+            cp "$dir/zirgozar_${version}_${arch}.ipk" release/
           done
           ls -l release/
           cp build/keys/zirgozar.pem release/zirgozar.pem

@@ -147,3 +147,27 @@ not an independent audit or a verified public release.
 The Amnezia helper also stages its verification challenge through the same private atomic file writer as account documents. The parent must be administrator-controlled. This avoids overwriting a link target or retaining a previous readable file mode; it is not separation of all provider credentials from account metadata.
 
 The optional fixed-only WireGuard client reference keeps its private and optional preshared keys outside the UCI link and checks exact public configuration binding before resolving them. Automatic probing and ordinary export do not resolve this reference. A private runtime/selected configuration still contains the actual key; explicit stop/restart and coordinated peer updates are required for rotation and revocation. See [credential storage and limitations](credential-storage-review.md#optional-separate-wireguard-client-credentials).
+
+## Connectivity probe defaults
+
+Fresh configurations and runtime fallback values use `https://www.gstatic.com/generate_204`. The stock probe's alternate endpoint (where supported) is also HTTPS. External curl URL measurements explicitly require TLS 1.2 or newer for TLS connections, ignore curl startup configuration, and restrict redirect protocols to HTTPS. Explicitly configured HTTP probe URLs, including existing saved stock HTTP values, remain compatible; the package does not silently overwrite user settings. TCP reachability measurements and local loopback control APIs are distinct from authenticated external URL tests. Delegated engine requests still require their own verification audit. This scoped change does not establish project-wide `crypto_used_network`, `crypto_tls12`, `crypto_certificate_verification`, or `crypto_verification_private` compliance. Regression evidence: `test/test-crypto-hardening.py`, `test/test-openconnect.sh`, `test/test-connectivity.sh`, and the real-core `test/test-probe.sh`; CI and deployed-router verification are required before attestation.
+
+## Additional transfer and credential-boundary hardening
+
+Core and delta retrieval, shared downloads and size checks, HTTPS kernel-feed
+retrieval (including the official mirror retry), ad-rule downloads, DoH
+bootstrap, WAN ISP and exit metadata queries now ignore curl startup files.
+The fixed HTTPS paths require TLS 1.2 or newer and disallow HTTP redirects.
+Explicitly configured HTTP mirrors remain supported; signed kernel-index
+verification is still mandatory. The local sing-box-lx status API carrying a
+short-lived bearer token explicitly bypasses environmental proxies and curl
+startup files; its HTTP transport is restricted to the existing loopback URL.
+
+Regression coverage: `test/test-crypto-hardening.py` executes the shipped
+core-download flag prefix against local trusted and untrusted TLS servers,
+a wrong-hostname case and a plaintext redirect trap with a synthetic
+Authorization header. `test/test-dns-bootstrap.sh` and
+`test/test-package-install.sh` verify the relevant call-site restrictions.
+These tests do not establish delegated-engine certificate verification,
+project-wide encrypted DNS, credential separation or universal PFS. Existing
+settings and protocol choices are unchanged; no release is implied.

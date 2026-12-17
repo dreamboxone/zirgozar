@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
@@ -54,6 +55,32 @@ touch "$STARTED_FLAG"
 restart() { : > "$RIG/policy-restarted"; }
 reload_service
 [ -f "$RIG/policy-restarted" ] && ok 'revocation restarts old instances before validating replacement settings' || bad 'revocation left old instances running'
+# The two isolated Aether helpers must use the same narrow loopback adapter
+# shape as a live selection, while retaining exact original-payload consent.
+rig_set crypto_policy review
+rig_set bridge_port 24923
+original='{"type":"aether","id":"fixture","protocol":"masque","endpoint":"192.0.2.1:443","psiphon":"chain"}'
+printf '%s\n' "$original" > "$ZGZ_ETC/bridge.json"
+printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923},"streamSettings":{"network":"tcp"}}' > "$ZGZ_BEST"
+if crypto_selected_allowed; then bad 'unapproved Aether scan accepted'; else ok 'unapproved Aether scan denied'; fi
+legacy_approve "$original" "$(legacy_digest "$(legacy_reason "$original")" "$original")" 1 || exit 1
+crypto_selected_allowed && ok 'approved original with generated scan adapter accepted' || bad 'approved scan blocked'
+derived='{"type":"aether","id":"fixture","protocol":"masque","endpoint":"","psiphon":"off"}'
+if legacy_allowed "$derived"; then bad 'derived scan payload inherited approval'; else ok 'scan derivative is not granted persistent consent'; fi
+printf '%s\n' "$derived" > "$ZGZ_ETC/bridge.json"
+if crypto_selected_allowed; then bad 'unapproved scan derivative used for config generation'; else ok 'config generation still requires exact original consent'; fi
+printf '%s\n' "$original" > "$ZGZ_ETC/bridge.json"
+printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24924},"streamSettings":{"network":"tcp"}}' > "$ZGZ_BEST"
+if crypto_selected_allowed; then bad 'wrong adapter port accepted'; else ok 'wrong adapter port rejected'; fi
+printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923}}' > "$ZGZ_BEST"
+if crypto_selected_allowed; then bad 'incomplete adapter accepted'; else ok 'incomplete adapter rejected'; fi
+rig_set bridge_port 24920
+printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24920},"streamSettings":{"network":"tcp"}}' > "$ZGZ_BEST"
+crypto_selected_allowed && ok 'approved original with generated URL-test adapter accepted' || bad 'approved URL-test blocked'
+rig_set crypto_policy strict
+if crypto_selected_allowed; then bad 'strict accepted Aether scan'; else ok 'strict denies unreviewed Aether'; fi
+rig_set crypto_policy compatibility
+crypto_selected_allowed && ok 'compatibility still works for Aether' || bad 'compatibility failed'
 rig_set crypto_policy invalid
 check "$(crypto_policy)" strict 'unknown policies fail closed'
 rig_report

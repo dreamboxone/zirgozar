@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 name: Test coverage
 on:
   workflow_call:
@@ -24,27 +26,39 @@ jobs:
           # from an earlier commit, just like the security workflow.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ !inputs.skip_runtime }}
         with:
           go-version: stable
           cache: false
       - name: Install coverage test tools
         if: ${{ !inputs.skip_runtime }}
-        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static python3-coverage python3-jsonschema
-      - name: Measure Go statement coverage
+        run: sudo -E sh build/ci-install-apt.sh gawk busybox-static python3-coverage python3-jsonschema zip unzip
+      - name: Rehearse developer setup in a clean Ubuntu container
         if: ${{ !inputs.skip_runtime }}
-        shell: bash
+        timeout-minutes: 12
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/zirgozar-coverage"
-          cd tools/amnezia
-          go test -race -covermode=atomic -coverprofile="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" ./...
-          go tool cover -func="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" | tee "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt"
-          go tool cover -html="$RUNNER_TEMP/zirgozar-coverage/amnezia.out" -o "$RUNNER_TEMP/zirgozar-coverage/amnezia.html"
-          printf '## Amnezia Go statement coverage\n\n```\n' >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/zirgozar-coverage/amnezia.txt" >> "$GITHUB_STEP_SUMMARY"
-          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+          set -eu
+          # Rehearse on changes to the setup path or on explicit manual runs.
+          # The regular tests remain in their existing jobs.
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] &&
+             git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+             git diff --quiet "$BASE_SHA" HEAD -- test/dev-quickstart.sh .github/workflows/coverage.yml docs/development.md; then
+            echo 'Development setup unchanged.'
+            exit 0
+          fi
+          start=$(date +%s)
+          docker run --rm --volume "$PWD:/src:ro" --workdir /src \
+            --env DEBIAN_FRONTEND=noninteractive \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory \
+            --env GIT_CONFIG_VALUE_0=/src \
+            ubuntu:24.04 sh test/dev-quickstart.sh --install
+          printf 'Clean Ubuntu development smoke setup: %s seconds\n' "$(($(date +%s) - start))" >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure scoped source coverage
+        if: ${{ !inputs.skip_runtime }}
+        run: bash test/run-coverage.sh "$RUNNER_TEMP/zirgozar-coverage"
       - name: Check caller-controlled Go debug flags
         if: ${{ !inputs.skip_runtime }}
         run: |
@@ -55,45 +69,12 @@ jobs:
           ZGZ_GO_LDFLAGS='' sh build/build-amnezia.sh x86_64
           go tool nm prebuilt/x86_64/zgz-amnezia > "$RUNNER_TEMP/zirgozar-coverage/amnezia-explicit-debug.txt"
           grep -q ' T main.main$' "$RUNNER_TEMP/zirgozar-coverage/amnezia-explicit-debug.txt"
-      - name: Measure scoped Python build-tool coverage
+      - name: Check supplemental Go linker flags and debug symbols
         if: ${{ !inputs.skip_runtime }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          export COVERAGE_FILE="$RUNNER_TEMP/zirgozar-coverage/python.data"
-          for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py test/test-language-warnings.py test/test-package-feed.py test/test-package-feed-index.py test/test-verify-sdk.py test/test-release-inputs.py; do
-            /usr/bin/python3 -m coverage run --append --source=build --branch "$test"
-          done
-          /usr/bin/python3 -m coverage report -m | tee "$RUNNER_TEMP/zirgozar-coverage/python.txt"
-          /usr/bin/python3 -m coverage json -o "$RUNNER_TEMP/zirgozar-coverage/python.json"
-          /usr/bin/python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json, os
-          from pathlib import Path
-          totals = json.loads((Path(os.environ["RUNNER_TEMP"]) / "zirgozar-coverage/python.json").read_text())["totals"]
-          statements, branches = totals["num_statements"], totals["num_branches"]
-          print("## Python build-tool coverage")
-          print(f"Statements: {totals['covered_lines']}/{statements} ({100 * totals['covered_lines']/statements:.1f}%)")
-          if branches:
-              print(f"Branches: {totals['covered_branches']}/{branches} ({100 * totals['covered_branches']/branches:.1f}%)")
-          print("Scope: build/ Python modules, not the entire project.")
-          PY
-      - name: Measure AWK parser function coverage
+        run: sh test/test-softfloat-go-flags.sh
+      - name: Verify supplemental archive repeatability
         if: ${{ !inputs.skip_runtime }}
-        run: python3 test/coverage-parser.py "$RUNNER_TEMP/zirgozar-coverage"
-      - name: Measure LuCI JavaScript function and statement coverage
-        if: ${{ !inputs.skip_runtime }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          (cd .github/ci-coverage && npm ci --ignore-scripts --no-audit --no-fund)
-          mkdir -p "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-luci-statements"
-          for test in test/test-ui.js test/test-amnezia-ui.js test/test-direct-rules-ui.js test/test-subs-ui.js test/test-wifi-mac-validation.js test/test-home-ui.js test/test-status-ui.js test/test-nodes-ui.js test/test-routing-ui.js test/test-balancing-ui.js test/test-aether-ui.js test/test-transport-ui.js test/test-ikev2-form.js test/test-server-ui.js test/test-geoview-ui.js test/test-node-labels.js test/test-toml.js test/test-update-check.js test/test-navigation.js test/test-i18n.js test/test-presets.js test/test-status-freshness.js test/test-checksites.js; do
-            NODE_V8_COVERAGE="$RUNNER_TEMP/zirgozar-v8" node --require ./test/coverage-luci.cjs "$test"
-            ZGZ_LUCI_STATEMENTS="$RUNNER_TEMP/zirgozar-luci-statements" node --require ./test/coverage-luci.cjs "$test"
-          done
-          python3 test/coverage-luci.py "$RUNNER_TEMP/zirgozar-v8" "$RUNNER_TEMP/zirgozar-coverage"
-          ZGZ_LUCI_STATEMENTS="$RUNNER_TEMP/zirgozar-luci-statements" node test/coverage-luci.cjs \
-            "$RUNNER_TEMP/zirgozar-coverage/luci-statements.json"
+        run: sh test/test-repeatable-softfloat-archives.sh
       - name: Upload coverage reports
         if: ${{ !inputs.skip_runtime && (!cancelled()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

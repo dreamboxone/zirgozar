@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
 'use strict';
 'require baseclass';
 'require dom';
@@ -72,6 +73,12 @@ function display(instance) {
 		if (frame) { frame.setAttribute('data-load-ms', String(loaded - started)); frame.setAttribute('data-render-ms', String(Date.now() - loaded)); }
 		dirty = false;
 		busy(false);
+		// A replaced view must have a focus destination after client navigation.
+		var content = vp.querySelector('.zgz-page-content');
+		if (pending && content) {
+			content.setAttribute('tabindex', '-1');
+			content.focus();
+		}
 		var destination = route(window.location.href);
 		if (destination) markTabs(destination);
 		currentURL = window.location.href;

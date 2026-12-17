@@ -1,14 +1,18 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Zirgozar contributors */
+const { element, find, settle } = require('./view-fixture.cjs');
+const { capture } = require('./luci-helpers.cjs');
 const fs=require('fs'),assert=require('node:assert/strict'),net=require('net');
 const path=require('path');
 const file=path.join(__dirname,'../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/settings.js');
-const source=fs.readFileSync(file,'utf8').split('\nreturn view.extend(')[0];
+const source=fs.readFileSync(file,'utf8');
 async function run(){
  let response=()=>Promise.resolve({ok:true,ip:'203.0.113.5'});
  let data={remote_dns_doh:'https://8.8.8.8/dns-query'},requests=[];
  const uci={get:(...args)=>data[args[2]],set:(...args)=>data[args[2]]=args[3],unset:(...args)=>delete data[args[2]]};
  const rpc={declare:()=>(action,url)=>{requests.push([action,url]);return response();}};
- const api=new Function('rpc','i18n','uci','form','validation',source+'\nreturn {remoteDohFields,remoteTlsFields};')(rpc,{tr:v=>v},uci,{Value:1,ListValue:2},{parseIPv4:v=>net.isIP(v)===4,parseIPv6:v=>net.isIP(v)===6});
- function section(){const fields={};const s={formvalue:(sid,k)=>fields[k].formvalue(sid),taboption:(...args)=>{const key=args[2];const o={section:s,choices:[],value(v,l){this.choices.push([v,l]);},depends(){},cfgvalue:()=>data[key],formvalue(){return this.current===undefined?this.cfgvalue('config'):this.current;},getUIElement(){return {setValue:v=>{this.current=v;},triggerValidation(){}};},parse(){return this.validate?this.validate('config',this.formvalue('config')):true;},isActive:()=>true};fields[key]=o;return o;}};return s;}
+ const api=capture(source,['remoteDohFields','remoteTlsFields','dohValidate','dohParts'],{view:{extend:v=>v},rpc,E:element,i18n:{tr:v=>v},uci,form:{Value:1,ListValue:2},validation:{parseIPv4:v=>net.isIP(v)===4,parseIPv6:v=>net.isIP(v)===6}});
+ function section(){const fields={};const s={formvalue:(sid,k)=>fields[k].formvalue(sid),taboption:(...args)=>{const key=args[2];const o={section:s,choices:[],value(v,l){this.choices.push([v,l]);},depends(){},cfgvalue:()=>data[key],formvalue(){return this.current===undefined?this.cfgvalue('config'):this.current;},getUIElement(){return {setValue:v=>{this.current=v;},triggerValidation(){}};},parse(){return this.validate?this.validate('config',this.formvalue('config')):true;},isActive(){return !this.inactive;},renderWidget(){return this.asyncWidget?Promise.resolve(element('input')):element('input');}};fields[key]=o;return o;}};return s;}
  let doh=api.remoteDohFields(section());
  assert(doh.provider.choices.some(p=>p[0]==='https://dns.malw.link/dns-query'));
  await doh.provider.onchange(null,'config','https://dns.malw.link/dns-query');
@@ -34,6 +38,54 @@ async function run(){
  response=()=>Promise.resolve({ok:false,error:'Could not find the bootstrap IP. Enter it manually.'});
  doh.endpoint.current='https://failed.example/dns-query';doh.bootstrap.current='';
  await assert.rejects(doh.endpoint.parse('config'),/Could not find/);
+
+ // Invalid or unverified endpoints must never trigger the tunnel resolver.
+ for(const url of ['', 'not a URL','http://dns.example/query','https://user:pass@dns.example/query','https://dns.example/query#fragment','https://dns.example/a b','https://dns.example/a,b'])
+  assert.notEqual(api.dohValidate(url,'192.0.2.1'),true,url);
+ assert.equal(api.dohValidate('https://[2001:db8::1]/dns-query',''),true);
+ assert.notEqual(api.dohValidate('https://dns.example/dns-query',''),true);
+ assert.notEqual(api.dohValidate('https://192.0.2.1/dns-query','not-an-ip'),true);
+ assert.deepEqual(api.dohParts(' https://dns.example/query , 192.0.2.1 '),{url:'https://dns.example/query',bootstrap:'192.0.2.1'});
+ data.remote_dns_doh='https://dns.example/query,192.0.2.1';
+ data.remote_dns_doh_custom='https://other.example/query,192.0.2.2';
+ doh=api.remoteDohFields(section());
+ assert.equal(doh.provider.cfgvalue('config'),'_custom');
+ assert(doh.provider.choices.some(p=>p[0]===data.remote_dns_doh_custom));
+ doh.provider.write('config','_custom');assert.equal(data.remote_dns_doh,'https://dns.example/query,192.0.2.1');
+ doh.provider.write('config','https://8.8.8.8/dns-query');assert.equal(data.remote_dns_doh,'https://8.8.8.8/dns-query');
+ doh.endpoint.current='https://dns.example/query';doh.bootstrap.current='192.0.2.1';
+ doh.endpoint.write('config',doh.endpoint.current);
+ assert.deepEqual(data.remote_dns_doh_custom,['https://other.example/query,192.0.2.2','https://dns.example/query,192.0.2.1']);
+ doh.endpoint.write('config',doh.endpoint.current);assert.equal(data.remote_dns_doh_custom.length,2);
+ assert.equal(doh.bootstrap.validate('config',''),true);
+ assert.equal(doh.bootstrap.validate('config','2001:db8::1'),true);
+ assert.notEqual(doh.bootstrap.validate('config','bad'),true);
+ const widget=await doh.bootstrap.renderWidget('config'),btn=find(widget,n=>n.tag==='button'),notice=find(widget,n=>n.attrs.role==='status');
+ let done;response=()=>new Promise(r=>{done=r;});
+ const before=requests.length;btn.attrs.click();
+ assert.equal(btn.disabled,true);assert.match(notice.textContent,/Finding/);
+ const waiting=doh.resolve('config',true);assert.equal(requests.length,before+1);
+ done({ok:true,ip:'192.0.2.3'});await waiting;
+ assert.equal(doh.bootstrap.current,'192.0.2.3');assert.match(notice.textContent,/192\.0\.2\.3/);assert.equal(btn.disabled,false);
+ response=()=>Promise.resolve({ok:true,ip:'invalid'});
+ btn.attrs.click();await settle();assert.match(notice.textContent,/Could not find/);assert.equal(btn.disabled,false);
+ doh.bootstrap.readonly=true;doh.bootstrap.asyncWidget=true;
+ const readonly=await doh.bootstrap.renderWidget('config');assert.equal(find(readonly,n=>n.tag==='button').attrs.disabled,'');
+ doh.endpoint.inactive=true;const n=requests.length;await doh.endpoint.parse('config');assert.equal(requests.length,n);
+ doh.endpoint.inactive=false;doh.provider.current='https://dns.malw.link/dns-query';doh.endpoint.current='https://8.8.8.8/dns-query';
+ await doh.endpoint.onchange(null,'config');assert.equal(doh.provider.current,'_custom');
+ assert.equal(requests.length,n);
+ doh.endpoint.current='http://dns.example/query';await assert.rejects(doh.resolve('config'),/Invalid HTTPS/);assert.equal(requests.length,n);
+ tls=api.remoteTlsFields(section());
+ await tls.provider.onchange(null,'config','google');
+ assert.equal(tls.address.current,'8.8.8.8');assert.equal(tls.bootstrap.current,'8.8.8.8');assert.equal(tls.certificate.current,'dns.google');
+ tls.address.write('config','2001:db8::1');assert.equal(data.remote_dns_tls,'2001:db8::1');assert.equal(data.remote_dns_tls_hostname,undefined);
+ assert.notEqual(tls.address.validate('config','https://bad.example'),true);
+ tls.address.current='custom.example';tls.bootstrap.current='';tls.certificate.current='manual.example';tls.certificate.onchange();
+ response=()=>Promise.resolve({ok:true,ip:'192.0.2.4'});await tls.address.onchange(null,'config');
+ assert.equal(tls.certificate.current,'manual.example');assert.equal(tls.bootstrap.current,'192.0.2.4');
+ tls.address.write('config','custom.example');assert.equal(data.remote_dns_tls_hostname,'custom.example');
+ data.remote_dns_tls_server_name='manual.example';assert.equal(tls.provider.cfgvalue('config'),'_custom');
  assert(requests.every(r=>r[0]==='doh_bootstrap'));
  console.log('Custom DNS: Malw DoH/DoT presets, automatic bootstrap, hostname preservation and manual IP passed');
 }

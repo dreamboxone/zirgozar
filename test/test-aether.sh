@@ -154,6 +154,19 @@ for arg in --opener stun --nat64 NL,GB --handshake-via DE --masque-sni one.examp
 done
 if grep -Fxq -- '--insecure' "$ZGZ_RUN/aether-argv"; then bad 'link disabled certificate verification'; fi
 ok 'Aether 2.5 options reach the core without trusting insecure links'
+echo '--route-block --route-direct' >> "$ZGZ_RUN/aether-help"
+rig_set a1.link 'aether://?protocol=masque&transport=h3&route_block=blocked.example&route_direct=www.gstatic.com'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" run
+if grep -Fxq -- '--route-direct' "$ZGZ_RUN/aether-argv"; then ok 'normal connections retain direct routing'; else bad 'normal connections lost direct routing'; fi
+ZGZ_AETHER_SCAN=1 AETHER_ROUTE_DIRECT=example.org AETHER_ROUTES_FILE=/tmp/unused "$ZGZ_LIB/zgz-aether" run
+if grep -Fxq -- 'blocked.example' "$ZGZ_RUN/aether-argv" &&
+ ! grep -Fxq -- '--route-direct' "$ZGZ_RUN/aether-argv" &&
+ ! grep -Eq '^AETHER_(ROUTE_DIRECT|ROUTES_FILE)=' "$ZGZ_RUN/aether-env"; then
+ ok 'scan measures the tunnel while retaining block rules'
+else
+ bad 'scan could bypass the tunnel or drop block rules'
+fi
 for LINK in 'aether://?startup_secs=bad' 'aether://?route_sniff=2' 'aether://?routes=%2Fetc%2Fzirgozar%2F..%2Fshadow' 'aether://?psiphon_servers=%2Fetc%2Fzirgozar%2F..%2Fshadow'; do
  rig_set a1.link "$LINK"
  "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1

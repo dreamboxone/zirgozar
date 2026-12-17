@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 name: Security checks
 on:
   workflow_call:
@@ -16,6 +18,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test contribution and release policy enforcement
+        run: python3 test/test-contribution-policy.py
+      - name: Check tracked source notices
+        run: python3 test/source-notices.py --check "$RUNNER_TEMP/zirgozar-source-notices.json"
+      - name: Upload source notice inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-source-notices
+          path: ${{ runner.temp }}/zirgozar-source-notices.json
+          retention-days: 30
       - name: Install ShellCheck
         run: sudo apt-get update -qq && sudo apt-get install -y shellcheck busybox-static
       - name: Scan shell scripts (error severity)
@@ -95,7 +108,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
       - name: Set up Go for static analysis
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
           cache: false
@@ -220,3 +233,20 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
           format: table
+      - name: Test upstream advisory monitoring
+        if: ${{ !cancelled() }}
+        run: python3 test/test-upstream-advisories.py
+      - name: Monitor public upstream engine advisories
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build/check-upstream-advisories.py "$RUNNER_TEMP/zirgozar-upstream-advisories.json"
+      - name: Upload upstream advisory inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-upstream-advisories
+          path: ${{ runner.temp }}/zirgozar-upstream-advisories.json
+          if-no-files-found: warn
+          retention-days: 30

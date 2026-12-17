@@ -4,6 +4,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { capture } = require('./luci-helpers.cjs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/update.js'), 'utf8');
 const body = source.slice(source.indexOf('function checking('), source.indexOf('\nfunction checkUpdate('));
@@ -68,13 +69,14 @@ function descendants(el) {
 
 function mockPage(language = 'en', complete = false) {
 	const E = (tag, attrs, content) => new Element(tag, attrs, content);
-	const app = E('div', {}), cores = E('div', {});
+	const app = E('div', {}), cores = E('div', {}), deps = E('div', {});
+	let now = 100000, reply = {}, reloads = 0;
 	const calls = [], timers = [];
 	const window = { localStorage: { setItem() {} }, setTimeout(fn) { timers.push(fn); return timers.length; } };
 	const document = {
-		getElementById: id => ({'pwp-app':app, 'pwp-cores':cores})[id],
-		querySelector: selector => app.querySelector(selector) || cores.querySelector(selector),
-		querySelectorAll: selector => [...descendants(app), ...descendants(cores)].filter(el =>
+		getElementById: id => ({'pwp-app':app, 'pwp-cores':cores, 'zgz-deps':deps})[id],
+		querySelector: selector => app.querySelector(selector) || cores.querySelector(selector) || deps.querySelector(selector),
+		querySelectorAll: selector => [...descendants(app), ...descendants(cores), ...descendants(deps)].filter(el =>
 			selector === '.pwp-vsel' ? el.tag === 'select' : el.tag === 'button')
 	};
 	const i18n = { tr: key => key, get: () => language, dir: () => language === 'fa' ? 'rtl' : 'ltr',
@@ -91,7 +93,7 @@ function mockPage(language = 'en', complete = false) {
 	let state, refresh;
 	const rpc = { declare: def => (...args) => {
 		calls.push([def.method, ...args]);
-		return Promise.resolve(def.method === 'system' ? state : {});
+		return reply instanceof Error && def.method !== 'system' ? Promise.reject(reply) : Promise.resolve(def.method === 'system' ? state : reply);
 	} };
 	const L = {url: () => '/log'};
 	const updater = complete ? new Function('E', 'i18n', 'pui', 'rpc', 'window', 'document', 'L',
@@ -103,13 +105,14 @@ function mockPage(language = 'en', complete = false) {
 			}
 		}, {get: () => language, load: async () => 'zirgozar'},
 		{add: (callback, interval) => { assert.equal(interval, 10); refresh = callback; }})
-		: new Function('E','i18n','pui','rpc','window','document','L',
-		source.slice(0, source.indexOf('return view.extend(')) +
-		'return {render, latestLxVersions, latestXrayVersions, finishCheck: () => { checkAsked = 0; }};'
-		)(E, i18n, pui, rpc, window, document, L);
+		: capture(source, ['render','latestLxVersions','latestXrayVersions','renderDeps','checking','working','jobKey','checkUpdate','act','noteFor','downloadProgress','noRoom'], {
+            E,i18n,pui,rpc,window,document,L,view:{extend:definition=>definition},
+            Date:{now:()=>now},location:{reload(){reloads++;}}
+        });
 	const row = (key) => key === 'app' ? app.firstChild : cores.querySelector('[data-note="' + key + '"]').parent;
 	const button = (key, icon) => descendants(row(key)).find(el => el.tag === 'button' && el.dataset.icon === icon);
-	return { ...updater, row, button, app, cores, calls, timers,
+	return { ...updater, row, button, app, cores, deps, calls, timers, document,
+        finishCheck:()=>{now+=5001;}, advance:ms=>{now+=ms;}, respond:value=>{reply=value;}, reloads:()=>reloads,
 		refresh: next => { state = next; return refresh(); } };
 }
 
@@ -231,8 +234,12 @@ async function test() {
 
 	fa.render(data({job:'Updating Zirgozar', self_phase:'downloading', progress:42}));
 	assert.equal(label(fa.button('app','download')), '42٪');
-	fa.render(data({job:'Updating Zirgozar', self_phase:'finalizing', progress:-1}));
-	assert.equal(label(fa.button('app','download')), '100٪');
+	for (const [phase, pct] of [['preparing',90], ['installing',95], ['restarting',98], ['finalizing',99]]) {
+        fa.render(data({job:'Updating Zirgozar', self_phase:phase, progress:-1}));
+        assert.equal(label(fa.button('app','download')), pct + '٪');
+    }
+    fa.render(data({job:'Updating Zirgozar', self_phase:'downloading', progress:100}));
+    assert.equal(label(fa.button('app','download')), '90٪');
 	const completed = data({self:'ok 5.9.19-r1'});
 	completed.cores.app = {...completed.cores.app, version:'5.9.19-r1', update:false};
 	fa.render(completed);
@@ -264,6 +271,65 @@ async function test() {
 	assert.ok(!batch.cores.textContent.includes('Cores installed:'));
 	batch.render(data({core_batch_result:['haproxy error Package not found.', 'install 1 1']}));
 	assert.match(batch.cores.textContent, /Package not found/);
+
+    const health = mockPage();
+    health.renderDeps({pending:true},{});
+    assert.match(health.deps.textContent,/Waiting for the router/);
+    const ready={can:{tproxy:true,policy_routing:true,https:true},backend:'nft',missing:[]};
+    health.renderDeps(ready,{});
+    assert.match(health.deps.textContent,/Everything is ready/);
+    const details=()=>descendants(health.deps).find(e=>e.tag==='button'&&/details/i.test(e.textContent));
+    details().attrs.click();
+    assert.match(health.deps.textContent,/the kernel can redirect traffic/);
+    assert.match(health.deps.textContent,/nftables/);
+    const failure={can:{},backend:'ipt',missing:['ip-full','curl'],https_code:60};
+    health.renderDeps(failure,{});
+    assert.match(health.deps.textContent,/certificate could not be verified/);
+    assert.match(health.deps.textContent,/iptables/);
+    assert.match(health.deps.textContent,/ip-full curl/);
+    for(const [code,message] of [[5,/proxy hostname/],[6,/router DNS/],[7,/could not connect/],[22,/HTTP error/],[28,/timed out/],[35,/TLS handshake/],[77,/CA certificate file/],[127,/curl is unavailable/],[99,/does not establish/]]) {
+        health.renderDeps({...failure,backend:'',https_code:code},{});
+        assert.match(health.deps.textContent,message);
+    }
+    const install=()=>descendants(health.deps).find(e=>e.dataset.key==='deps');
+    health.respond({error:'No storage'});
+    await install().attrs.click();
+    assert.deepEqual(health.calls.at(-1),['action','deps_install','']);
+    assert.match(health.noteFor('deps').textContent,/No storage/);
+    health.respond(new Error('RPC failed'));
+    await health.checkUpdate('app')();
+    assert.match(health.noteFor('app').textContent,/RPC failed/);
+    assert.equal(health.working({}),0);
+    health.respond({});
+    await health.checkUpdate('all-cores')();
+    assert.deepEqual(health.calls.at(-1),['action','cores_latest','all-cores']);
+    assert.ok(health.checking({},'core:openvpn'));
+    assert.ok(!health.checking({},'app'));
+    health.advance(6000);assert.ok(!health.working({}));
+    health.render(data({deps:ready,deps_result:'ok'}));
+    assert.match(health.deps.textContent,/Package installation finished/);
+    health.render(data({deps:ready,deps_result:'error unavailable',self:'error room 1024 256',core_result:'openvpn room 0 128'}));
+    assert.match(health.deps.textContent,/Dependency installation failed.*unavailable/);
+    assert.match(notes(health,'app'),/1024 needed, 256 free/);
+    assert.match(notes(health,'core:openvpn'),/128 free/);
+    const protectedCore={name:'sing-box',installed:true,ours:false,arch_ok:true,version:'1.0'};
+    const unsupportedCore={name:'aether',arch_ok:false};
+    health.render(data({},[protectedCore,unsupportedCore]));
+    assert.match(health.row('core:sing-box').textContent,/installed by another package/);
+    assert.equal(health.button('core:sing-box','trash'),undefined);
+    assert.match(health.row('core:aether').textContent,/no build for this router/);
+    assert.equal(actions(health.row('core:aether')).length,0);
+    const selected=health.cores.children[0];
+    health.document.activeElement={classList:{contains:c=>c==='pwp-vsel'}};
+    health.render(data());
+    assert.equal(health.cores.children[0],selected);
+    health.document.activeElement=null;
+    health.render(data());
+    assert.notEqual(health.cores.children[0],selected);
+    assert.equal(health.downloadProgress({job:'Installing xray',progress:120}),100);
+    assert.equal(health.downloadProgress({job:'Installing xray',progress:'25'}),-1);
+    console.log('Updater dependency capabilities, HTTPS failures, protected cores and batch checking passed');
+
 	console.log('Updater rows: single version badge and install button, exact release selection, in-button progress, and failure messages passed');
 }
 

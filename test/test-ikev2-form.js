@@ -3,14 +3,14 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = '../package/luci-app-zirgozar/root/www/luci-static/resources/';
 const source = fs.readFileSync(path.join(__dirname, root, 'view/zirgozar/node.js'), 'utf8');
-const api = new Function('rpc', 'i18n', source.slice(0, source.indexOf('\nreturn view.extend(')) + '\nreturn { parseLink, buildLink };')(
-	{ declare: () => () => Promise.resolve({}) }, { tr: s => s });
+const api = capture(source, ["parseLink","buildLink"], { view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value } });
 const upload = fs.readFileSync(path.join(__dirname, root, 'zirgozar/nodelink.js'), 'utf8');
-const certificatePEM = new Function(upload.slice(upload.indexOf('function certificatePEM('), upload.indexOf('\nfunction withBrowse(')) + '\nreturn certificatePEM;')();
+const { certificatePEM } = capture(upload, ['certificatePEM'], { baseclass: { extend: value => value }, i18n: { tr: value => value } });
 const der = Uint8Array.from([0x30, 3, 2, 1, 0]);
 const pem = certificatePEM(der.buffer);
 assert.deepEqual(Buffer.from(pem.split('\n')[1], 'base64'), Buffer.from(der));

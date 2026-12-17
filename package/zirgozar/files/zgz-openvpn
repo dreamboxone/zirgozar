@@ -79,13 +79,13 @@ measure() {
 	[ "$port" != "$authority" ] || port="$default"
 	address="$(resolve_direct "$host" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
 	[ -n "$address" ] || return 1
-	elapsed="$(curl -4 -fsS --noproxy '' --socks5 127.0.0.1:24902 \
+	elapsed="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -4 -fsS --noproxy '' --socks5 127.0.0.1:24902 \
 		--resolve "$host:$port:$address" --connect-timeout 8 --max-time 15 \
 		-o /dev/null -w '%{time_total}' "$url" 2>/dev/null)" || return 1
 	awk -v t="$elapsed" 'BEGIN { print (t > 0 ? (t*1000 < 1 ? 1 : int(t*1000+0.5)) : 0) }'
 }
-url="$(cfg test_url 'http://www.gstatic.com/generate_204')"
+url="$(cfg test_url 'https://www.gstatic.com/generate_204')"
 if measure "$url"; then exit 0; fi
-if [ "$url" = 'http://www.gstatic.com/generate_204' ] && measure https://www.google.com/generate_204; then exit 0; fi
+if { [ "$url" = 'https://www.gstatic.com/generate_204' ] || [ "$url" = 'http://www.gstatic.com/generate_204' ]; } && measure https://www.google.com/generate_204; then exit 0; fi
 echo 0
 exit 1

@@ -36,7 +36,7 @@ The diagram is conceptual; it is not a packet-by-packet description of every rou
 
 ## Deployment and updates
 
-Zirgozar operates on OpenWrt with elevated privileges and relies on the firmware's network stack, access control, package manager, kernel and service management. The main package includes the UI; a compatibility package supports older updaters. Optional engines may be installed or selected separately. Package contents and runtime-installed components must be distinguished in any dependency inventory.
+Zirgozar operates on OpenWrt with elevated privileges and relies on the firmware's network stack, access control, package manager, kernel and service management. The main package includes the UI. Starting with 5.9.26-r4, separate compatibility package publication is discontinued; older updaters that require it must use the documented installation script. Optional engines may be installed or selected separately. Package contents and runtime-installed components must be distinguished in any dependency inventory.
 
 Distribution uses APK and IPK packages. Native APK verification, authenticated package feed indexes and signed release provenance are distinct mechanisms. Review [verification instructions](verification.md) before installation and updates.
 

@@ -108,7 +108,7 @@ wanted() {
 	if [ "$(cfg_bool balancing_enable 0 2>/dev/null || echo 0)" = 1 ] && ! command -v haproxy >/dev/null 2>&1; then echo haproxy; fi
 	echo "dnsmasq-full curl ca-bundle ip-full"
 	case "$(firewall_backend)" in
-		nft) echo "kmod-nft-tproxy kmod-nft-socket" ;;
+		nft) echo "kmod-nft-tproxy kmod-nft-socket kmod-nft-fib" ;;
 		ipt) echo "iptables-mod-tproxy iptables-mod-conntrack-extra" ;;
 	esac
 	# only needed to install a core later, so not worth failing over

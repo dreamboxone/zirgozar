@@ -77,11 +77,7 @@ finalize() {
 		echo "Package: $name"
 		[ "$name" != zirgozar ] || echo 'Replaces: luci-app-zirgozar'
 		echo "Version: $PKGVER"
-		if [ "$name" = luci-app-zirgozar ]; then
-			echo "Depends: zirgozar (>= $PKGVER)"
-		else
-			echo "Depends: $deps" | sed 's/ /, /g; s/Depends:, /Depends: /'
-		fi
+		echo "Depends: $deps" | sed 's/ /, /g; s/Depends:, /Depends: /'
 		echo "Source: $URL"
 		echo "SourceName: $name"
 		echo "License: $LICENSE"
@@ -142,9 +138,6 @@ stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$AR
 stage_luci_assets "$WORK" "$ROOT"
 finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
 
-stage_luci "$WORK" "$ROOT"
-# opkg spells an architecture independent package "all"
-finalize luci-app-zirgozar all "$LUCI_DEPS" "$LUCI_DESC"
 
 echo
 echo ">>> packages in $DIST"

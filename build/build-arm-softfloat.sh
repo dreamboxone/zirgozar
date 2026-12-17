@@ -1,7 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
 
 set -eu
+umask 022
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=$1
@@ -40,14 +42,14 @@ if [ "$name" = sing-box-lx ]; then
 	# Cronet's prebuilt ARM library needs VFP.
 	tags=$(make -s -f Makefile.lx lx-print-tags)
 	tags=$(printf '%s\n' "$tags" | sed 's/with_naive_outbound,//')
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7,softfloat go build -mod=readonly -trimpath \
-		-tags "$tags" -ldflags "-X github.com/sagernet/sing-box/constant.Version=${tag#v} -checklinkname=0 -s -w -buildid=" \
-		-o "$dist/sing-box" ./cmd/sing-box
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7,softfloat \
+		sh "$root/build/go-softfloat-build.sh" "-X github.com/sagernet/sing-box/constant.Version=${tag#v} -checklinkname=0 -buildid=" \
+		-mod=readonly -trimpath -tags "$tags" -o "$dist/sing-box" ./cmd/sing-box
 	cp LICENSE "$dist/"
 	qemu-arm -cpu "$cpu" "$dist/sing-box" version | grep -F "sing-box version ${tag#v}"
 	archive="$output/$base.tar.gz"
-	tar -czf "$archive" -C "$work" "$base"
-	tar --exclude=.git -czf "$output/${name}_arm-softfloat-source.tar.gz" -C "$work" "$name"
+	sh "$root/build/archive-softfloat.sh" tar "$archive" "$work" "$base"
+	sh "$root/build/archive-softfloat.sh" tar "$output/${name}_arm-softfloat-source.tar.gz" "$work" "$name"
 else
 	target=armv7-unknown-linux-musleabi
 	sdk=openwrt-toolchain-25.12.5-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
@@ -74,7 +76,7 @@ else
 	export AR_armv7_unknown_linux_musleabi="$compiler-ar"
 	sysroot=${compiler%/bin/*}
 	export BINDGEN_EXTRA_CLANG_ARGS_armv7_unknown_linux_musleabi="--target=$target --sysroot=$sysroot -isystem$sysroot/include"
-	export RUSTFLAGS='--cfg libc_unstable_musl_v1_2_3'
+	export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg libc_unstable_musl_v1_2_3"
 	export CMAKE_TOOLCHAIN_FILE_armv7_unknown_linux_musleabi="$work/arm.cmake"
 	cat > "$CMAKE_TOOLCHAIN_FILE_armv7_unknown_linux_musleabi" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)
@@ -90,6 +92,10 @@ EOF
 	cp "${CARGO_TARGET_DIR:-target}/$target/release/aether" "$dist/"
 	qemu-arm -cpu "$cpu" "$dist/aether" --version | grep -F "${tag#v}"
 	qemu-arm -cpu "$cpu" "$dist/aether" --help | grep -F -- '--gool-peer'
+	# Apply only to the pinned upstream tree; reject incompatible changes.
+	git -C "$src" apply --check "$root/build/aether-transport-flags.patch"
+	git -C "$src" apply "$root/build/aether-transport-flags.patch"
+	export ZGZ_GO_BUILDER="$root/build/go-softfloat-build.sh"
 	GOTOOLCHAIN=go1.26.10 bash ../pt-build.sh linux arm "$dist/pt" 7,softfloat "$dist/LICENSES"
 	GOTOOLCHAIN=go1.26.10 bash ../psiphon-build.sh linux arm "$dist/pt" 7,softfloat "$dist/LICENSES"
 	cp ../LICENSE "$dist/LICENSES/aether-LICENSE.txt"
@@ -97,8 +103,23 @@ EOF
 	qemu-arm -cpu "$cpu" "$dist/pt/lyrebird" -version
 	qemu-arm -cpu "$cpu" "$dist/pt/psiphon-tunnel-core" -version
 	archive="$output/aether-linux-arm-softfloat.tar.gz"
-	tar -czf "$archive" -C "$dist" aether pt LICENSES
-	git -C "$src" archive --format=tar.gz --prefix="$name/" HEAD > "$output/${name}_arm-softfloat-source.tar.gz"
+	sh "$root/build/archive-softfloat.sh" tar "$archive" "$dist" aether pt LICENSES
+	# Include the exact original revision and the local build modifications.
+	# Do not archive the compiler caches or downloaded dependencies.
+	mkdir -p "$work/export/$name/zirgozar-build"
+	git -C "$src" archive --format=tar HEAD > "$work/upstream.tar"
+	tar -xf "$work/upstream.tar" -C "$work/export/$name"
+	cp "$root/build/aether-transport-flags.patch" "$root/build/go-softfloat-build.sh" "$work/export/$name/zirgozar-build/"
+	printf '%s\n' "$commit" > "$work/export/$name/zirgozar-build/upstream-commit"
+	cat > "$work/export/$name/zirgozar-build/README.txt" <<'NOTICE'
+The source above is the unmodified upstream Git revision recorded in
+upstream-commit. Zirgozar's ARM Linux build applies aether-transport-flags.patch
+from the source root using git apply, then sets ZGZ_GO_BUILDER to the absolute
+path of zirgozar-build/go-softfloat-build.sh when invoking pt-build.sh and
+psiphon-build.sh. See the Zirgozar build-arm-softfloat.sh build instructions.
+The patch preserves upstream licensing and notice generation.
+NOTICE
+	sh "$root/build/archive-softfloat.sh" tar "$output/${name}_arm-softfloat-source.tar.gz" "$work/export" "$name"
 fi
 
 (cd "$output" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")

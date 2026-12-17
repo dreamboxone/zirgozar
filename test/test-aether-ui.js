@@ -4,14 +4,12 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
+const { capture } = require('./luci-helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/node.js'), 'utf8');
-const offset = source.indexOf('\nreturn view.extend(');
-assert.ok(offset > 0);
-const api = new Function('rpc', 'i18n', source.slice(0, offset) + '\nreturn { parseLink, buildLink, blankNode, AETHER_FIELDS };')(
-	{ declare: () => () => Promise.resolve({}) }, { tr: value => value });
-const exitNodes = new Function(source.slice(source.indexOf('function aetherExitNodes('), source.indexOf('\nfunction parseLink(')) + '\nreturn aetherExitNodes;')();
+const api = capture(source, ["parseLink","buildLink","blankNode","AETHER_FIELDS","aetherExitNodes","readAetherCountries"], { view: { extend: value => value }, rpc: { declare: () => () => Promise.resolve({}) }, i18n: { tr: value => value } });
+const exitNodes = api.aetherExitNodes;
 assert.deepEqual(exitNodes([
 	{ '.name': 'v1', name: 'Saved VLESS', link: 'vless://id@example.com:443' },
 	{ '.name': 'wg1', link: '[Interface]\nPrivateKey = key\n[Peer]\nPublicKey = peer' },
@@ -103,7 +101,7 @@ assert.deepEqual([
 	newAether.aether_protocol, newAether.aether_transport, newAether.aether_scan,
 	newAether.aether_ip, newAether.aether_sni, newAether.aether_psiphon, newAether.aether_region,
 	newAether.aether_endpoint
-], ['masque', 'h2', 'balanced', 'v4', 'chatgpt.com', 'chain', 'DE', '']);
+], ['masque', 'h2', 'balanced', 'v4', 'chatgpt.com', 'chain', '', '']);
 const saved = api.parseLink('aether://?protocol=masque&psiphon=off&region=NL');
 assert.match(api.buildLink(saved, ''), /[?&]psiphon=off&region=NL/);
 assert.deepEqual(options.aether_region.dependency, ['_proto', 'aether']);
@@ -113,3 +111,32 @@ const roundTrip = api.parseLink(api.buildLink(modern, 'Modern'));
 assert.deepEqual([roundTrip.aether_handshake_via, roundTrip.aether_opener, roundTrip.aether_nat64, roundTrip.aether_sni],
 	['DE', 'stun', 'NL,GB', 'one.example,two.example']);
 assert.equal(api.parseLink('aether://?protocol=warp').aether_protocol, 'wg');
+
+assert.equal(newAether.aether_exit_loc, '');
+const country = api.parseLink('aether://?protocol=masque&exit_loc=DE&region=DE');
+assert.equal(country.aether_exit_loc, 'DE');
+assert.match(api.buildLink(country, ''), /[?&]exit_loc=DE/);
+for (const value of ['', 'auto']) {
+	const cleared = api.buildLink({...country,aether_exit_loc:value,aether_region:value}, '');
+	assert.doesNotMatch(cleared, /[?&](exit_loc|region)=/);
+}
+assert.equal(options.aether_exit_loc.default, 'auto');
+assert.equal(options.aether_region.default, 'auto');
+assert.equal(options.aether_exit_loc.validate('fixture','auto'), true);
+assert.equal(options.aether_region.validate('fixture','auto'), true);
+console.log('Aether country defaults and explicit reset to Auto passed');
+
+const draft = api.parseLink('aether://?protocol=masque&exit_loc=DE&region=DE');
+const countryMap = (exit, region, advanced = true) => ({lookupOption: key => [{
+	isActive: () => key === '_aether_region' || advanced,
+	formvalue: () => key === '_aether_exit_loc' ? exit : region
+}]});
+api.readAetherCountries(countryMap('auto','auto'), 'fixture', draft);
+assert.doesNotMatch(api.buildLink(draft, ''), /[?&](exit_loc|region)=/);
+api.readAetherCountries(countryMap('SE','NL'), 'fixture', draft);
+assert.match(api.buildLink(draft, ''), /[?&]exit_loc=SE/);
+assert.match(api.buildLink(draft, ''), /[?&]region=NL/);
+api.readAetherCountries(countryMap('auto','auto',false), 'fixture', draft);
+assert.match(api.buildLink(draft, ''), /[?&]exit_loc=SE/);
+assert.doesNotMatch(api.buildLink(draft, ''), /[?&]region=/);
+console.log('Unsaved active country widgets replace stale values without clearing hidden country policy');

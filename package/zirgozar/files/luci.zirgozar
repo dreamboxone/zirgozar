@@ -56,7 +56,19 @@ node_selection_in_effect() {
 	[ "$(cfg node '')" = "$1" ] && [ "$(cfg_bool enabled 0)" = 1 ] || return 1
 	case "$(cat "$ZGZ_STATUS" 2>/dev/null)" in
 		starting|selecting) return 0 ;;
-		ready) [ ! -s "$ZGZ_MESSAGE" ] ;;
+		ready)
+		        [ ! -s "$ZGZ_MESSAGE" ] || return 1
+		        case "$1" in
+		                sub:*)
+                                _node_selection_hash="$(printf '%s' "$1" | sha256sum)" || return 1
+                                _node_selection_hash="${_node_selection_hash%% *}"
+                                [ -n "$_node_selection_hash" ] &&
+                                        [ "$(sed -n 's/^selection_sha256=//p' "$ZGZ_RUN/active.meta" 2>/dev/null)" = "$_node_selection_hash" ]
+                                return $?
+                                ;;
+		        esac
+		        [ "$(sed -n 's/^section=//p' "$ZGZ_RUN/active.meta" 2>/dev/null)" = "$1" ]
+		        ;;
 		*) return 1 ;;
 	esac
 }
