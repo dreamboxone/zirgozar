@@ -142,7 +142,7 @@ measure() {
 	_ip="$(resolve_direct "$_host" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
 	[ -n "$_ip" ] || { echo 0; return 1; }
 	if [ "$KIND" = tcp ]; then
-		_t="$(curl -4 -sS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
+		_t="$(curl -q -4 -sS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
 			--connect-timeout 8 --max-time 10 -o /dev/null -w '%{time_connect}' "$_url" 2>/dev/null)" || true
 	else
 		_t="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -4 -fsS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \

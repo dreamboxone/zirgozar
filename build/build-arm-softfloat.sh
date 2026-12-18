@@ -55,7 +55,7 @@ else
 	sdk=openwrt-toolchain-25.12.5-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
 	for attempt in 1 2 3 4; do
 		status=0
-		curl -fsSL --http1.1 --connect-timeout 20 --max-time 180 --continue-at - \
+		curl -q -fsSL --http1.1 --connect-timeout 20 --max-time 180 --continue-at - \
 			"https://downloads.openwrt.org/releases/25.12.5/targets/bcm53xx/generic/$sdk" -o "$work/$sdk" || status=$?
 		[ "$status" -ne 0 ] || break
 		[ "$attempt" -lt 4 ] || exit "$status"

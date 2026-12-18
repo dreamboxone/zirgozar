@@ -9,7 +9,7 @@ base=https://raw.githubusercontent.com/CycloneDX/specification/55343ba19dee1785a
 fetch() {
     name="$1"
     expected="$2"
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 \
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 \
         "$base/$name" -o "$dest/$name"
     test "$(git hash-object --no-filters "$dest/$name")" = "$expected"
 }

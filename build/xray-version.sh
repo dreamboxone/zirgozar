@@ -6,12 +6,12 @@ set -eu
 
 version="${XRAY_VERSION:-}"
 if [ -z "$version" ]; then
-	version="$(curl -fsSL --connect-timeout 15 --max-time 45 --retry 3 \
+	version="$(curl -q -fsSL --connect-timeout 15 --max-time 45 --retry 3 \
 		-o /dev/null -w '%{url_effective}' \
 		https://github.com/XTLS/Xray-core/releases/latest 2>/dev/null |
 		sed -n 's|^https://github.com/XTLS/Xray-core/releases/tag/\([^/?#]*\)$|\1|p')" || version=''
 	if [ -z "$version" ]; then
-		version="$(curl -fsSL --connect-timeout 15 --max-time 45 --retry 3 \
+		version="$(curl -q -fsSL --connect-timeout 15 --max-time 45 --retry 3 \
 			https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null |
 			sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)" || version=''
 	fi

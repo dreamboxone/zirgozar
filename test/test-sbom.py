@@ -166,6 +166,61 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Review runtime core inventory"):
             sbom.runtime_components(root, [])
 
+    def test_sstp_release_inventory(self):
+        names = sbom.sstp_assets(ROOT)
+        self.assertEqual(len(names), 52)
+        self.assertEqual(len(set(names)), 52)
+
+        for name in names:
+            (self.directory / name).write_bytes(b"fixture SSTP package")
+
+        source_archive = self.directory / "sstp-client-1.0.22-r3-source.tar.gz"
+        source_archive.write_bytes(b"fixture SSTP source")
+
+        bom = sbom.build_bom(
+            self.directory, VERSION, [ARCH], self.requirements,
+            "AGPL-3.0-or-later", REVISION, smoke=True, sstp=names,
+        )
+
+        components = {item["bom-ref"]: item for item in bom["components"]}
+
+        for name in names:
+            item = components["artifact:" + name]
+            self.assertEqual(item["version"], "1.0.22-r3")
+            self.assertEqual(item["scope"], "optional")
+            self.assertEqual(
+                item["licenses"],
+                [{"license": {"id": "GPL-2.0-or-later"}}],
+            )
+            self.assertEqual(
+                item["hashes"],
+                sbom.hashes(sbom.file_digest(self.directory / name)),
+            )
+
+        source = components["artifact:" + source_archive.name]
+        self.assertEqual(
+            source["hashes"],
+            sbom.hashes(sbom.file_digest(source_archive)),
+        )
+
+        source_archive.unlink()
+
+        with self.assertRaisesRegex(ValueError, "missing="):
+            sbom.build_bom(
+                self.directory, VERSION, [ARCH], self.requirements,
+                "AGPL-3.0-or-later", REVISION, smoke=True, sstp=names,
+            )
+
+        source_archive.write_bytes(b"fixture SSTP source")
+
+        (self.directory / names[0]).unlink()
+
+        with self.assertRaisesRegex(ValueError, "missing="):
+            sbom.build_bom(
+                self.directory, VERSION, [ARCH], self.requirements,
+                "AGPL-3.0-or-later", REVISION, smoke=True, sstp=names,
+            )
+
     def test_optional_core_archives(self):
         cores = [("core", "v1.0", "https://example.org/core", "core.zip", "core-source.tar.gz")]
         (self.directory / "core.zip").write_bytes(b"core")

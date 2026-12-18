@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+"""Exercise the SSTP release helpers without network access or SDK builds."""
+
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1] / "build"
+
+
+def module(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / f"{name}.py")
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+TARGETS = module("build-sstp-targets")
+COLLECT = module("collect-sstp")
+FETCH = module("fetch-sstp-sdk")
+PREPARE = module("prepare-sstp")
+
+
+class SstpHelperTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_build_plan_and_cli(self):
+        plan = TARGETS.build_plan("x86_64")
+        self.assertEqual(len(plan), 2)
+        with self.assertRaisesRegex(ValueError, "Unknown architecture"):
+            TARGETS.build_plan("invalid")
+        with patch.object(sys, "argv", ["build-sstp-targets.py", "x86_64", "--plan"]):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                TARGETS.main()
+        self.assertIn("x86_64", output.getvalue())
+        with patch.object(sys, "argv", ["build-sstp-targets.py", "x86_64"]):
+            with self.assertRaises(SystemExit):
+                TARGETS.main()
+
+    def test_build_archives_and_duplicate_guard(self):
+        output = self.root / "out"
+        downloads = self.root / "downloads"
+        archives = []
+        calls = []
+
+        def fake_check_output(command, **_):
+            archive = self.root / "sdk.tar"
+            archive.write_bytes(b"sdk")
+            archives.append(archive)
+            return str(archive) + "\n"
+
+        def fake_run(command, **_):
+            calls.append(command)
+            if command[0] == "sh":
+                sdk = Path(command[2])
+                arch = command[3]
+                release = command[5]
+                packages = sdk / "bin/packages" / arch / "packages"
+                packages.mkdir(parents=True)
+                if release == "25.12.6":
+                    name = f"sstp-client-{TARGETS.VERSION}.apk"
+                else:
+                    name = f"sstp-client_{TARGETS.VERSION}_{arch}.ipk"
+                (packages / name).write_bytes(b"package")
+
+        with patch.object(TARGETS.subprocess, "check_output", side_effect=fake_check_output), \
+             patch.object(TARGETS.subprocess, "run", side_effect=fake_run):
+            TARGETS.build("x86_64", output, downloads)
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                TARGETS.build("x86_64", output, downloads)
+        self.assertEqual(len(list(output.iterdir())), 2)
+        self.assertTrue(any(c[0] == "tar" for c in calls))
+        self.assertTrue(archives)
+
+    def test_collect_matrix_and_rejections(self):
+        expected = COLLECT.expected_assets()
+        self.assertEqual(len(expected), 30)
+        artifacts = self.root / "artifacts"
+        output = self.root / "out"
+        output.mkdir()
+        for arch, names in expected.items():
+            source = artifacts / f"zirgozar-packages-{arch}" / "sstp"
+            source.mkdir(parents=True)
+            for name in names:
+                (source / name).write_bytes(b"package")
+        COLLECT.collect(artifacts, output)
+        self.assertEqual(len(list(output.iterdir())), 52)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            COLLECT.collect(artifacts, output)
+        output2 = self.root / "out2"
+        output2.mkdir()
+        arch = next(a for a, names in expected.items() if names)
+        source = artifacts / f"zirgozar-packages-{arch}" / "sstp"
+        name = next(iter(expected[arch]))
+        (source / name).write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "Empty"):
+            COLLECT.collect(artifacts, output2)
+        (source / name).unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            COLLECT.collect(artifacts, output2)
+        (source / name).symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError, "Invalid artifact"):
+            COLLECT.collect(artifacts, output2)
+
+    def test_sdk_manifest_and_fetch(self):
+        release = "25.12.6"
+        arch = "x86_64"
+        entry = json.loads((ROOT / "sstp-sdk-lock.json").read_text())[release][arch]
+        name = entry["filename"]
+        digest = entry["sha256"]
+        manifest = f"{digest}  {name}\n"
+        self.assertEqual(FETCH.select_sdk(manifest, release, entry["target"]), name)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            FETCH.select_sdk("", release, entry["target"])
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            FETCH.select_sdk(manifest * 2, release, entry["target"])
+
+        downloaded = []
+        def fake_fetch(url, destination):
+            downloaded.append(url)
+            if url.endswith("/sha256sums"):
+                destination.write_text(manifest)
+            elif url.endswith("/sha256sums.asc"):
+                destination.write_text("signature")
+            else:
+                destination.write_bytes(b"archive")
+
+        verifier = dict(FETCH.VERIFIER)
+        verifier["verify_signature"] = lambda *_: None
+        verifier["expected_digest"] = lambda *_: digest
+        verifier["verify"] = lambda *_: None
+        args = ["fetch-sstp-sdk.py", release, arch, "--output-dir", str(self.root)]
+        with patch.object(FETCH, "fetch", side_effect=fake_fetch), \
+             patch.object(FETCH, "VERIFIER", verifier), \
+             patch.object(sys, "argv", args), \
+             contextlib.redirect_stdout(io.StringIO()) as stdout:
+            FETCH.main()
+            FETCH.main()
+        self.assertIn(str(self.root / name), stdout.getvalue())
+        self.assertEqual(sum(url.endswith(name) for url in downloaded), 1)
+        args = ["fetch-sstp-sdk.py", release, arch, "--metadata-only"]
+        with patch.object(FETCH, "fetch", side_effect=fake_fetch), \
+             patch.object(FETCH, "VERIFIER", verifier), \
+             patch.object(sys, "argv", args), \
+             contextlib.redirect_stdout(io.StringIO()) as stdout:
+            FETCH.main()
+        self.assertIn(digest, stdout.getvalue())
+        args = ["fetch-sstp-sdk.py", release, "invalid", "--metadata-only"]
+        with patch.object(sys, "argv", args), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                FETCH.main()
+
+    def test_prepare_recipe(self):
+        recipe = self.root / "sstp-client"
+        proto = recipe / "files/lib/netifd/proto/sstp.sh"
+        proto.parent.mkdir(parents=True)
+        proto.write_text("sstp-client \\\n  --cert-warn \\\n  --url address\n")
+        makefile = recipe / "Makefile"
+        makefile.write_text(
+            "PKG_NAME:=sstp-client\n"
+            "PKG_VERSION:=1.0.20\n"
+            "PKG_RELEASE:=1\n"
+            "PKG_HASH:=9150c96c61c71aa3fd0ac7c2b95f60cecb8bf761febb07e00e34794c47eac9fa\n"
+            "PKG_SOURCE_URL:=https://old.example/\n"
+            "/etc/ppp/chap-secrets\n"
+        )
+        (recipe / "patches").mkdir()
+        secrets = recipe / "files/etc/ppp/chap-secrets"
+        secrets.parent.mkdir(parents=True)
+        secrets.write_text("unsafe")
+        PREPARE.prepare(recipe)
+        self.assertIn("PKG_VERSION:=1.0.22", makefile.read_text())
+        self.assertNotIn("--cert-warn", proto.read_text())
+        self.assertFalse(secrets.exists())
+        self.assertTrue((recipe / "patches/300-enforce-tls-verification.patch").is_file())
+        makefile.write_text(makefile.read_text().replace("PKG_NAME:=sstp-client", "PKG_NAME:=wrong"))
+        with self.assertRaisesRegex(ValueError, "Unsupported upstream"):
+            PREPARE.prepare(recipe)
+
+    def test_replace_field_guard(self):
+        self.assertEqual(PREPARE.replace_field("PKG_VERSION:=old\n", "PKG_VERSION", "new"),
+                         "PKG_VERSION:=new\n")
+        with self.assertRaisesRegex(ValueError, "Unexpected recipe field"):
+            PREPARE.replace_field("", "PKG_VERSION", "new")
+
+
+    def test_cli_entrypoints(self):
+        cases = [
+            ("build-sstp-targets.py", ["x86_64", "--plan"], None),
+            ("collect-sstp.py", [str(self.root), str(self.root / "out")], ValueError),
+            ("fetch-sstp-sdk.py", ["25.12.6", "invalid", "--metadata-only"], SystemExit),
+            ("prepare-sstp.py", [str(self.root / "missing")], FileNotFoundError),
+        ]
+        for script, args, failure in cases:
+            with self.subTest(script=script), patch.object(sys, "argv", [script, *args]), \
+                 contextlib.redirect_stdout(io.StringIO()), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                if failure:
+                    with self.assertRaises(failure):
+                        runpy.run_path(str(ROOT / script), run_name="__main__")
+                else:
+                    runpy.run_path(str(ROOT / script), run_name="__main__")
+
+    def test_collect_invalid_layout(self):
+        artifacts = self.root / "artifacts"
+        output = self.root / "out"
+        output.mkdir()
+        with self.assertRaisesRegex(ValueError, "Missing architecture"):
+            COLLECT.collect(artifacts, output)
+        arch = next(iter(COLLECT.expected_assets()))
+        directory = artifacts / f"zirgozar-packages-{arch}"
+        directory.mkdir(parents=True)
+        (directory / "sstp").write_text("not a directory")
+        with self.assertRaisesRegex(ValueError, "Invalid SSTP artifact"):
+            COLLECT.collect(artifacts, output)
+        (directory / "sstp").unlink()
+        (directory / "sstp").symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError, "Invalid SSTP directory"):
+            COLLECT.collect(artifacts, output)
+
+    def test_sdk_fetch_invocation(self):
+        path = self.root / "download"
+        with patch.object(FETCH.subprocess, "run") as run:
+            FETCH.fetch("https://example.invalid/sdk", path)
+        command = run.call_args.args[0]
+        self.assertIn("--proto-redir", command)
+        self.assertEqual(command[-1], "https://example.invalid/sdk")
+
+    def test_prepare_rejects_warning_fallback(self):
+        recipe = self.root / "recipe"
+        proto = recipe / "files/lib/netifd/proto/sstp.sh"
+        proto.parent.mkdir(parents=True)
+        proto.write_text("sstp-client --cert-warn\n")
+        (recipe / "patches").mkdir()
+        (recipe / "Makefile").write_text(
+            "PKG_NAME:=sstp-client\nPKG_VERSION:=1.0.20\nPKG_RELEASE:=1\n"
+            "PKG_HASH:=9150c96c61c71aa3fd0ac7c2b95f60cecb8bf761febb07e00e34794c47eac9fa\n"
+            "PKG_SOURCE_URL:=https://old.example/\n"
+        )
+        with self.assertRaisesRegex(ValueError, "certificate-warning"):
+            PREPARE.prepare(recipe)
+
+
+
+    def test_build_cli_and_manifest_mismatch(self):
+        args = ["build-sstp-targets.py", "x86_64", "--output",
+                str(self.root / "out"), "--downloads", str(self.root / "downloads")]
+        with patch.object(sys, "argv", args), patch.object(TARGETS, "build") as build:
+            TARGETS.main()
+        build.assert_called_once()
+        manifest = self.root / "sstp-sdk-targets.json"
+        lock = self.root / "sstp-sdk-lock.json"
+        manifest.write_text(json.dumps({"25.12.6": {"x86_64": "target/name"},
+                                        "24.10.6": {"x86_64": None}}))
+        lock.write_text(json.dumps({"25.12.6": {"x86_64": {"target": "other/name"}},
+                                    "24.10.6": {"x86_64": {}}}))
+        with patch.object(TARGETS, "ROOT", self.root):
+            with self.assertRaisesRegex(ValueError, "target mismatch"):
+                TARGETS.build_plan("x86_64")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

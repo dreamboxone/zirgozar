@@ -1,0 +1,8 @@
+--- a/src/sstp-option.c
++++ b/src/sstp-option.c
+@@ -116,4 +116,5 @@
+ {
+     printf("%s version %s\n", PACKAGE_NAME, PACKAGE_VERSION);
++    printf("Zirgozar TLS policy: 1\n");
+     exit(0);
+ }

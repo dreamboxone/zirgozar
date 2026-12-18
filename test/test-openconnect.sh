@@ -87,22 +87,36 @@ check "$result" 0 'OpenConnect fallback does not change other protocols'
 # candidate probes and the native engine, without weakening other servers.
 if [ -n "$REAL_UCODE" ]; then
 	pin='pin-sha256:Oy/sb1sK7ypwJrJMDDhHMumz4HX+8qYJQC6oZlCPGHA='
-	for scenario in known explicit other port insecure; do
+	for scenario in known explicit other port insecure nested; do
 		case "$scenario" in
 			known) node='{"type":"openconnect","server":"ir.farhany.net","port":2050}' ;;
 			explicit) node='{"type":"openconnect","server":"ir.farhany.net","port":2050,"fingerprint":"pin-sha256:custom"}' ;;
 			other) node='{"type":"openconnect","server":"example.org","port":2050}' ;;
 			port) node='{"type":"openconnect","server":"ir.farhany.net","port":443}' ;;
+			nested) node='{"type":"openconnect","server":"example.org","port":443,"tls_options":{"insecure":true}}' ;;
 			insecure) node='{"type":"openconnect","server":"ir.farhany.net","port":2050,"insecure":true}' ;;
 		esac
 		printf '%s\n' "$node" > "$RIG/run/trust-node.json"
 		if "$REAL_UCODE" "$RIG_SRC/package/zirgozar/files/zgz-sbconfig" mode=bridge bridge="$RIG/run/trust-node.json" > "$RIG/run/trust-config.json"; then
 			case "$scenario" in
+				insecure|nested) bad 'OpenConnect accepted a TLS bypass' ;;
 				known) grep -q "$pin" "$RIG/run/trust-config.json" && ok 'known OpenConnect server gets its verified pin automatically' || bad 'known server has no pin' ;;
 				explicit) grep -q 'pin-sha256:custom' "$RIG/run/trust-config.json" && ok 'explicit server pin takes priority' || bad 'explicit pin replaced' ;;
 				*) if grep -q "$pin" "$RIG/run/trust-config.json"; then bad "built-in pin incorrectly applied: $scenario"; else ok "built-in pin does not override $scenario"; fi ;;
 			esac
+		elif [ "$scenario" = insecure ] || [ "$scenario" = nested ]; then
+			ok 'OpenConnect refuses unverified authentication'
 		else bad "OpenConnect trust translation: $scenario"; fi
+	done
+	for node in '{"type":"hysteria2","server":"example.org","port":443,"insecure":true}' \
+		'{"type":"trusttunnel","native":{"type":"trusttunnel","tls":{"insecure":true}}}' \
+		'{"type":"hysteria2","realm":"realm+http://fixture@example.org/test"}'; do
+		printf '%s\n' "$node" > "$RIG/run/trust-node.json"
+		if "$REAL_UCODE" "$RIG_SRC/package/zirgozar/files/zgz-sbconfig" mode=bridge lxcore=1 bridge="$RIG/run/trust-node.json" > "$RIG/run/trust-config.json" 2>/dev/null; then
+			bad "unsafe HTTP authentication rendered"
+		else
+			ok "unsafe HTTP authentication rejected"
+		fi
 	done
 fi
 

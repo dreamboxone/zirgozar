@@ -4,6 +4,38 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 export RIG
+
+
+# Exercise the shipped version and TLS policy checks.
+(
+ . "$RIG/lib/zgz-common.sh"
+ sstpc() { printf '%s\n' "$TEST_VERSION"; }
+
+ for VERSION in 1.0.19 1.0.20 1.0.21; do
+  TEST_VERSION="$(printf 'sstp-client version %s\nZirgozar TLS policy: 1' "$VERSION")"
+  if sstp_secure_version; then exit 1; fi
+ done
+
+ for VERSION in 1.0.22 1.0.23 1.1.0; do
+  TEST_VERSION="sstp-client version $VERSION"
+  if sstp_secure_version; then exit 1; fi
+
+  TEST_VERSION="$(printf 'sstp-client version %s\nZirgozar TLS policy: 1' "$VERSION")"
+  sstp_secure_version || exit 1
+ done
+
+ for TEST_VERSION in '' 'unknown' 'sstp-client version 1.0.22-rc1'; do
+  if sstp_secure_version; then exit 1; fi
+ done
+
+ TEST_VERSION="$(printf 'sstp-client version 1.0.22\nZirgozar TLS policy: 0')"
+ if sstp_secure_version; then exit 1; fi
+
+ sstpc() { return 1; }
+ if sstp_secure_version; then exit 1; fi
+ exit 0
+) && ok 'SSTP rejects obsolete, unknown and failed version checks' ||
+ bad 'SSTP secure version gate failed'
 cat > "$RIG/bin/sstpc" <<'CLIENT'
 #!/bin/sh
 printf '%s\n' "$*" > "$RIG/client.args"
@@ -47,6 +79,12 @@ run_connect() (
   eval "$(sed -n '/^connect() {/,/^}/p' "$RIG/lib/zgz-pppvpn")"
  fi
  connect || exit 1
+
+ if [ "$kind" = sstp ]; then
+  grep -Fq -- '--ca-cert /etc/ssl/certs/ca-certificates.crt' "$RIG/client.args" || exit 1
+  grep -Fq -- '--host vpn.example' "$RIG/client.args" || exit 1
+  if grep -Fq -- '--cert-warn' "$RIG/client.args"; then exit 1; fi
+ fi
  if [ "$family" = 6 ]; then
   grep -q '2001:db8::1' "$RIG/relay.args" || exit 1
   if [ "$kind" = l2tp ]; then

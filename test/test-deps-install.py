@@ -45,7 +45,7 @@ install_dnsmasq_full() { bounded 180 opkg install dnsmasq-full; }
 ''')
     common = source.with_name('zgz-common.sh').read_text()
     helpers = '\n'.join(re.search(r'^' + name + r'\(\) \{[\s\S]*?^\}', common, re.M).group(0)
-                        for name in ['pkg_lock', 'pkg_unlock', 'pkg_failure', 'pkg_exec', 'pkg_network', 'pkg_refresh'])
+                        for name in ['pkg_lock', 'pkg_unlock', 'pkg_failure', 'pkg_exec', 'pkg_network', 'pkg_refresh', 'sstp_secure_version'])
     with (root / 'zgz-common.sh').open('a') as stream:
         stream.write('\n' + helpers + '\n')
     (root / 'uci').write_text('#!/bin/sh\nexit 0\n')
@@ -108,6 +108,31 @@ exit 1
 
     functions = root / 'deps-functions'
     functions.write_text(source.read_text().split('case "${1:-check}" in', 1)[0])
+    probe = subprocess.run(['sh', '-c', '''
+. "$TEST_ROOT/deps-functions"
+pkg_manager() { echo opkg; }
+opkg() { echo "sstp-client - 1.0.22"; }
+
+sstpc() { echo "sstp-client version 1.0.22"; }
+if installed sstp-client; then exit 1; fi
+
+sstpc() {
+    echo "sstp-client version 1.0.22"
+    echo "Zirgozar TLS policy: 1"
+}
+installed sstp-client || exit 1
+
+sstpc() {
+    echo "sstp-client version 1.0.22"
+    echo "Zirgozar TLS policy: 0"
+}
+if installed sstp-client; then exit 1; fi
+
+exit 0
+'''], env=env)
+    assert probe.returncode == 0
+    assert '--force-overwrite' not in source.read_text()
+    print('SSTP dependency: unpatched clients rejected; reviewed policy accepted')
     protocol_packages = {
         'l2tp://user:pass@example.com': {'xl2tpd', 'ppp-mod-pppol2tp', 'ucode-mod-socket'},
         'l2tp+ipsec://user:pass@example.com?psk=test': {'xl2tpd', 'ppp-mod-pppol2tp', 'ucode-mod-socket', 'strongswan-default', 'strongswan-swanctl'},

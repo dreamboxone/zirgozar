@@ -97,6 +97,10 @@ xray_profile_command() (
 
 singbox_config() {
 	_type="$(jget type)"
+	if [ "$_type" = hysteria2 ] && [ "$(jbool insecure)" = true ]; then
+		warn "Hysteria2 authentication requires verified TLS"
+		return 1
+	fi
 	# An OpenVPN profile has too many parts - certificates, keys, a wrapped
 	# control channel - for a line of shell to build; zgz-sbconfig does it, and
 	# decrypts the key on the way.
@@ -224,6 +228,10 @@ is_mihomo_type() {
 # Mihomo, for one server: a mixed port on loopback and everything to it.
 ssr_config() {
 	is_mihomo_type || return 1
+	if [ "$(jget type)" = trusttunnel ] && [ "$(jbool insecure)" = true ]; then
+		warn "TrustTunnel authentication requires verified TLS"
+		return 1
+	fi
 	mkdir -p "$ZGZ_RUN/mihomo"
 	{
 		printf 'mixed-port: %s\nbind-address: 127.0.0.1\nallow-lan: false\n' "$PORT"
@@ -260,7 +268,6 @@ ssr_config() {
 			trusttunnel)
 				printf '    username: %s\n    password: %s\n' "$(yq "$(jget username)")" "$(yq "$(jget password)")"
 				[ -z "$(jget sni)" ] || printf '    sni: %s\n' "$(yq "$(jget sni)")"
-				[ "$(jbool insecure)" = false ] || printf '    skip-cert-verify: true\n'
 				[ "$(jbool quic)" = false ] || printf '    quic: true\n'
 				;;
 		esac

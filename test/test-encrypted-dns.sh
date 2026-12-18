@@ -544,7 +544,7 @@ rig_set direct_dns ''
 (
 	. "$RIG/lib/zgz-common.sh"
 
-	sed -n '/^sub_curl() (/,/^)/p' \
+	sed -n '/^sub_private() {/,/^)/p' \
 		"$RIG/lib/zgz-nodes" > "$RIG/work/sub-curl.sh"
 
 	. "$RIG/work/sub-curl.sh"

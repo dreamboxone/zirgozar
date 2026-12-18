@@ -21,7 +21,7 @@ def run(*args, cwd=None, stdout=None):
                           check=True, stdin=subprocess.DEVNULL)
 
 
-def check_ipk_index(index, directory, version, arch):
+def check_ipk_index(index, directory, version, arch, package_name="zirgozar"):
     entries = {}
     for stanza in index.read_text(encoding="utf-8").strip().split("\n\n"):
         fields = {}
@@ -36,7 +36,7 @@ def check_ipk_index(index, directory, version, arch):
         if name in entries:
             raise ValueError("Duplicate IPK package")
         entries[name] = fields
-    expected = {"zirgozar": arch}
+    expected = {package_name: arch}
     if set(entries) != set(expected):
         raise ValueError("Incomplete IPK index")
     for name, pkg_arch in expected.items():
@@ -51,7 +51,8 @@ def check_ipk_index(index, directory, version, arch):
             raise ValueError(f"Incorrect IPK index metadata: {name}")
 
 
-def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work):
+def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work,
+                        package_name="zirgozar"):
     """Resolve and retrieve the actual files through the native repository."""
     options = (apk, "--root", apk_root, "--arch", arch,
                "--repositories-file", "/dev/null", "--repository",
@@ -65,7 +66,7 @@ def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work):
     downloaded = work / f"apk-download-{arch}"
     downloaded.mkdir()
     run(*options, "fetch", "--output", downloaded,
-        "zirgozar")
+        package_name)
     expected = {p.name: STAGING.digest(p) for p in directory.glob("*.apk")}
     actual = {p.name: STAGING.digest(p) for p in downloaded.iterdir()
               if p.is_file() and not p.is_symlink()}
@@ -170,6 +171,72 @@ def build(args):
                 "-x", ipk_dir / "Packages.sig")
             run(usign, "-V", "-m", index, "-p", ipk_pub,
                 "-x", ipk_dir / "Packages.sig")
+        # Supplemental SSTP feeds are isolated by exact OpenWrt release.
+        sstp_work = work / "sstp"
+        sstp_work.mkdir()
+
+        for arch in sorted(args.arch):
+            apk_dir = feed / "openwrt-25.12.6" / arch
+
+            if apk_dir.is_dir():
+                package = apk_dir / "sstp-client-1.0.22-r3.apk"
+
+                if not package.is_file():
+                    raise ValueError("Missing SSTP APK")
+
+                run(apk, "--keys-dir", keyring, "verify", package)
+
+                run(apk, "--keys-dir", keyring, "mkndx",
+                    "--sign-key", apk_key,
+                    "--pkgname-spec", "${name}-${version}.apk",
+                    "--output", "packages.adb",
+                    package.name, cwd=apk_dir)
+
+                index = apk_dir / "packages.adb"
+
+                if not index.is_file() or not index.stat().st_size:
+                    raise ValueError("Missing SSTP APK index")
+
+                apk_root = sstp_work / f"apk-root-{arch}"
+                root_keys = apk_root / "etc/apk/keys"
+                root_keys.mkdir(parents=True)
+                shutil.copyfile(apk_pub, root_keys / "zirgozar.pem")
+
+                check_apk_downloads(
+                    apk, apk_root, index, apk_dir,
+                    keyring, arch, sstp_work, "sstp-client",
+                )
+
+            ipk_dir = feed / "openwrt-24.10.6" / arch
+
+            if ipk_dir.is_dir():
+                index = ipk_dir / "Packages"
+
+                with index.open("wb") as stream:
+                    run("env", f"MKHASH={mkhash}", "bash",
+                        ipkg_index, ".", cwd=ipk_dir, stdout=stream)
+
+                check_ipk_index(
+                    index, ipk_dir, "1.0.22-r3", arch, "sstp-client",
+                )
+
+                if (64 + index.stat().st_size) % 128 in (110, 111):
+                    with index.open("ab") as stream:
+                        stream.write(b"\\n\\n")
+
+                with (ipk_dir / "Packages.gz").open("wb") as compressed:
+                    with gzip.GzipFile(
+                        filename="", mode="wb", fileobj=compressed,
+                        compresslevel=9, mtime=0,
+                    ) as stream:
+                        stream.write(index.read_bytes())
+
+                run(usign, "-S", "-m", index, "-s", ipk_key,
+                    "-x", ipk_dir / "Packages.sig")
+
+                run(usign, "-V", "-m", index, "-p", ipk_pub,
+                    "-x", ipk_dir / "Packages.sig")
+
         shutil.copyfile(ipk_pub, feed / "zirgozar-usign.pub")
         if output.exists() or output.is_symlink():
             raise ValueError("Output appeared while building")

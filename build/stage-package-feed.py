@@ -9,6 +9,7 @@ it, verify SHA256SUMS against the official GitHub build attestation.
 import argparse
 import hashlib
 import re
+import runpy
 import shutil
 import tempfile
 from pathlib import Path
@@ -27,6 +28,43 @@ def read_manifest(path):
             raise ValueError("Invalid or duplicate checksum entry")
         records[match[2]] = match[1]
     return records
+
+
+def sstp_feed_assets(arches, records):
+    source = "sstp-client-1.0.22-r3-source.tar.gz"
+
+    # Historical releases did not distribute supplemental SSTP packages.
+    if source not in records:
+        return {}
+
+    collector = runpy.run_path(
+        str(Path(__file__).with_name("collect-sstp.py"))
+    )
+    expected = collector["expected_assets"]()
+
+    if set(arches) != set(expected):
+        raise ValueError("Incomplete SSTP architecture matrix")
+
+    result = {}
+
+    for arch, names in expected.items():
+        for name in names:
+            if name.endswith(".apk"):
+                destination = (
+                    Path("openwrt-25.12.6") / arch
+                    / "sstp-client-1.0.22-r3.apk"
+                )
+            elif name.endswith(".ipk"):
+                destination = (
+                    Path("openwrt-24.10.6") / arch
+                    / f"sstp-client_1.0.22-r3_{arch}.ipk"
+                )
+            else:
+                raise ValueError("Unsupported SSTP package format")
+
+            result[name] = destination
+
+    return result
 
 
 def stage(release, output, version, arches):
@@ -48,6 +86,8 @@ def stage(release, output, version, arches):
     for arch in arches:
         expected.update({f"zirgozar-{version}.{arch}.apk",
                          f"zirgozar_{version}_{arch}.ipk"})
+    supplemental = sstp_feed_assets(arches, records)
+    expected.update(supplemental)
     packages = {n for n in records if n.endswith((".apk", ".ipk"))}
     if packages != expected - {"zirgozar.pem"}:
         raise ValueError("Release packages do not match the expected matrix")
@@ -79,6 +119,11 @@ def stage(release, output, version, arches):
                          apk / f"zirgozar-{version}.apk")
             copy_checked(f"zirgozar_{version}_{arch}.ipk",
                          ipk / f"zirgozar_{version}_{arch}.ipk")
+        for name, relative in sorted(supplemental.items()):
+            destination = root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            copy_checked(name, destination)
+
         if output.exists() or output.is_symlink():
             raise ValueError("Output appeared while staging")
         root.rename(output)
