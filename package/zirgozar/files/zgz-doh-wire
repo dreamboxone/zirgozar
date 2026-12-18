@@ -1,0 +1,229 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+
+import { readfile } from 'fs';
+
+function require(ok) {
+    if (!ok)
+        exit(1);
+}
+
+function word(n) {
+    return chr((n >> 8) & 255, n & 255);
+}
+
+function hostname(s) {
+    require(type(s) == 'string');
+    if (substr(s, -1) == '.')
+        s = substr(s, 0, length(s) - 1);
+
+    require(length(s) > 0 && length(s) <= 253);
+
+    for (let label in split(s, '.'))
+        require(match(label, /^[A-Za-z0-9_-]{1,63}$/));
+
+    return lc(s);
+}
+
+let mode = ARGV[0];
+let host = hostname(ARGV[1]);
+let family = ARGV[2];
+require(family == 'A' || family == 'AAAA');
+
+let qtype = family == 'A' ? 1 : 28;
+let question = '';
+
+for (let label in split(host, '.'))
+    question += chr(length(label)) + label;
+
+question += chr(0) + word(qtype) + word(1);
+
+if (mode == 'query') {
+    print(word(0) + word(0x0100) +
+          word(1) + word(0) + word(0) + word(0) +
+          question);
+    exit(0);
+}
+
+require(mode == 'parse');
+
+let data = readfile(ARGV[3], 65536);
+
+require(type(data) == 'string');
+require(length(data) >= 12 && length(data) <= 65535);
+
+function byte(pos) {
+    require(pos >= 0 && pos < length(data));
+    return ord(data, pos);
+}
+
+function u16(pos) {
+    return (byte(pos) << 8) | byte(pos + 1);
+}
+
+// Decode a DNS name while bounding compression pointers and expansion.
+function dnsname(start) {
+    let pos = start;
+    let next = -1;
+    let labels = [];
+    let total = 1;
+
+    for (let steps = 0; steps < 128; steps++) {
+        let n = byte(pos);
+
+        if (n == 0) {
+            if (next < 0)
+                next = pos + 1;
+
+            return [lc(join('.', labels)), next];
+        }
+
+        if ((n & 192) == 192) {
+            let target = ((n & 63) << 8) | byte(pos + 1);
+            require(target >= 12 && target < pos);
+
+            if (next < 0)
+                next = pos + 2;
+
+            pos = target;
+            continue;
+        }
+
+        require(n <= 63);
+        require(pos + 1 + n <= length(data));
+
+        let label = substr(data, pos + 1, n);
+
+        require(match(label, /^[A-Za-z0-9_*-]+$/));
+
+        total += n + 1;
+        require(total <= 255);
+
+        push(labels, label);
+        pos += n + 1;
+    }
+
+    exit(1);
+}
+
+let flags = u16(2);
+let rcode = flags & 15;
+
+require(u16(0) == 0);
+require((flags & 0xf800) == 0x8000);
+require(!(flags & 0x0200));
+require(rcode == 0 || rcode == 3);
+require(u16(4) == 1);
+
+let an = u16(6);
+let ns = u16(8);
+let ar = u16(10);
+
+require(an + ns + ar <= 2048);
+
+let q = dnsname(12);
+let pos = q[1];
+
+require(q[0] == host);
+require(u16(pos) == qtype);
+require(u16(pos + 2) == 1);
+
+pos += 4;
+
+let records = [];
+
+for (let i = 0; i < an + ns + ar; i++) {
+    let owner = dnsname(pos);
+    pos = owner[1];
+
+    require(pos + 10 <= length(data));
+
+    let kind = u16(pos);
+    let klass = u16(pos + 2);
+    let size = u16(pos + 8);
+
+    pos += 10;
+    require(pos + size <= length(data));
+
+    if (i < an && klass == 1) {
+        if (kind == 5) {
+            let alias = dnsname(pos);
+            require(alias[1] == pos + size);
+
+            push(records, {
+                owner: owner[0],
+                kind: kind,
+                value: alias[0]
+            });
+        }
+
+        if (kind == 1 || kind == 28) {
+            require(size == (kind == 1 ? 4 : 16));
+
+            let parts = [];
+
+            if (kind == 1) {
+                for (let j = 0; j < 4; j++)
+                    push(parts, sprintf('%d', byte(pos + j)));
+            } else {
+                for (let j = 0; j < 16; j += 2)
+                    push(parts, sprintf('%x', u16(pos + j)));
+            }
+
+            push(records, {
+                owner: owner[0],
+                kind: kind,
+                value: join(kind == 1 ? '.' : ':', parts)
+            });
+        }
+    }
+
+    pos += size;
+}
+
+require(pos == length(data));
+
+// NXDOMAIN is a valid negative response, not an address.
+if (rcode == 3)
+    exit(0);
+
+// Only accept addresses belonging to the requested name or its CNAME chain.
+let current = host;
+let visited = [];
+
+for (let depth = 0; depth < 16; depth++) {
+    for (let previous in visited)
+        require(previous != current);
+
+    push(visited, current);
+
+    let alias = null;
+    let addresses = [];
+
+    for (let record in records) {
+        if (record.owner != current)
+            continue;
+
+        if (record.kind == 5) {
+            require(alias == null || alias == record.value);
+            alias = record.value;
+        }
+
+        if (record.kind == qtype)
+            push(addresses, record.value);
+    }
+
+    if (alias != null) {
+        require(length(addresses) == 0);
+        current = alias;
+        continue;
+    }
+
+    for (let address in addresses)
+        printf('%s\n', address);
+
+    exit(0);
+}
+
+exit(1);

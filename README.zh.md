@@ -285,7 +285,7 @@ Kill switch 使用独立 nftables 表 `zirgozar_ks` 或 iptables 链 `ZGZ_KS`。
 | 选项 / 键 | 默认及作用 |
 |---|---|
 | Name lookups / `dns_mode` | Through dnsmasq：隔离解析器只以上游隧道 DNS 解析，导入本地/DHCP 名称而不导入系统上游；租约更新约 5 秒可见。Straight into the tunnel 不保留本地域名；Leave alone 不修改 DNS。 |
-| Direct DNS Protocol / `direct_dns_protocol` | Auto：路由器上游，其次运营商；用于直连目的地及配置服务器自身域名。 |
+| Direct DNS Protocol / `direct_dns_protocol` | 安全自动：经过身份验证的 DoH，不回退到明文 DNS。兼容自动保留原有行为。 |
 | Direct DNS / `direct_dns` | UDP/TCP 解析器，格式 `IP` 或 `IP:53`。选用的解析器可看到直连域名查询。 |
 | Direct Query Strategy / `direct_dns_query_strategy` | `UseIPv4`；直连查询的地址族。 |
 | Remote DNS Protocol / `remote_dns_protocol` | TCP；另有 UDP、DoH、DoT，DoQ/DoH3 需 sing-box。许多免费配置不承载 UDP。 |

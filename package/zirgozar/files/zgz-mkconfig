@@ -1435,23 +1435,16 @@ for country in $route_countries; do
 	direct_names="${direct_names:+$direct_names,}\"geosite:$(direct_country_geosite "$country")\""
 done
 
-if [ "$dd_proto" = "tcp" ]; then
-	_tcp_host="$dd_addr"
-	case "$_tcp_host" in *:*) _tcp_host="[$_tcp_host]" ;; esac
-	direct_server="\"address\":\"tcp://$_tcp_host:$dd_port\""
-elif [ "$(cfg direct_dns_protocol '')" = udp ] && [ "$(cfg_bool direct_dns_native_udp 0)" = 1 ]; then
-	# The core's local UDP socket does not carry Zirgozar's bypass mark.
-	[ "$dd_port" -eq 53 ] 2>/dev/null || config_error 'Xray local UDP DNS requires port 53.'
-	_udp_host="$dd_addr"
-	case "$_udp_host" in
-		\[*\]) ;;
-		*:*) _udp_host="[$_udp_host]" ;;
-	esac
-	dd_port=53
-	direct_server="\"address\":\"udp+local://$_udp_host:$dd_port\""
-else
-	direct_server="\"address\":\"$dd_addr\",\"port\":$dd_port"
+direct_native_udp=0
+if [ "$(cfg direct_dns_protocol '')" = udp ] &&
+	[ "$(cfg_bool direct_dns_native_udp 0)" = 1 ]; then
+	[ "$dd_port" = 53 ] || config_error 'Xray local UDP DNS requires port 53.'
+	direct_native_udp=1
 fi
+
+direct_server="$(direct_dns_xray_fields "$dd_record" "$direct_native_udp")" ||
+	config_error 'Invalid Direct DNS transport.'
+
 dns_servers=""
 
 # A node added by hand may name the resolver its own server name is looked up

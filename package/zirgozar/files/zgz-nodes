@@ -120,11 +120,52 @@ proxy_ready() {
 }
 
 sub_curl() {
+	local _sc_secure=0 _sc_record _sc_proto
+	local _sc_ip _sc_port _sc_provider _sc_name _sc_path
+
 	_sc_u="$1"; _sc_o="$2"; _sc_c="$3"; _sc_m="$4"; _sc_r="$5"; _sc_w="${6:-}"
 	set --
+
+	# Protect DNS lookups, including names introduced by redirects.
+	case "$_sc_w" in
+		direct|plain)
+			case "$(cfg direct_dns_protocol '')" in
+				auto_secure|doh)
+					_sc_record="$(direct_dns_record)" ||
+						return 1
+
+					IFS=' ' read -r _sc_proto _sc_ip _sc_port <<EOF
+$_sc_record
+EOF
+
+					[ "$_sc_proto" = doh ] ||
+						return 1
+
+					_sc_provider="$(direct_doh_provider "$_sc_ip")" ||
+						return 1
+
+					IFS=' ' read -r _sc_ip _sc_name _sc_path <<EOF
+$_sc_provider
+EOF
+
+					set -- --noproxy '*' \
+						--doh-url "https://$_sc_name$_sc_path" \
+						--resolve "$_sc_name:443:$_sc_ip" \
+						--no-doh-insecure \
+						--tlsv1.2 \
+						--proto '=http,https' \
+						--proto-redir '=http,https'
+
+					_sc_secure=1
+					;;
+			esac
+			;;
+	esac
+
+	if [ "$_sc_secure" = 0 ]; then
 	case "$_sc_w" in
 		proxy)
-			set -- -x "socks5h://127.0.0.1:$(cfg node_socks_port '')"
+			set -- --noproxy '' -x "socks5h://127.0.0.1:$(cfg node_socks_port '')"
 			;;
 		direct)
 			_sc_h="${_sc_u#*://}"; _sc_h="${_sc_h%%/*}"; _sc_h="${_sc_h%%\?*}"; _sc_h="${_sc_h##*@}"
@@ -139,6 +180,8 @@ sub_curl() {
 			fi
 			;;
 	esac
+	fi
+
 	if [ -n "$SUB_UA" ] && [ "$SUB_UA" != "curl" ]; then
 		set -- "$@" -A "$SUB_UA"
 	fi
@@ -161,8 +204,8 @@ sub_curl() {
 	fi
 	# A provider that hands the list out only to a signed-in browser.
 	[ -z "$SUB_COOKIE" ] || set -- "$@" -H "Cookie: $SUB_COOKIE"
-	curl -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
-		-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" "$_sc_u" 2>/dev/null
+	curl -q -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
+		-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
 }
 
 # What is left of the allowance and when it runs out, from the

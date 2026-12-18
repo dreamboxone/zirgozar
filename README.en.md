@@ -423,7 +423,7 @@ a **Remote DNS** for everything that goes through the tunnel.
 | Option | In the file | Default | What it does |
 |---|---|---|---|
 | **Name lookups** | `dns_mode` | Through dnsmasq | *Through dnsmasq* runs an isolated resolver whose only upstream is the tunnel DNS. Local records and DHCP names are imported without importing system upstream servers; lease changes appear within five seconds. *Straight into the tunnel* resolves outside names and loses the ones on your own network. *Leave alone* does not touch DNS at all |
-| **Direct DNS Protocol** | `direct_dns_protocol` | Auto | Direct DNS answers for everything that goes straight out, and for the names of the configs themselves — which can never be looked up through the tunnel they are the way into. Auto uses the router's own upstream, then the ISP's |
+| **Direct DNS Protocol** | `direct_dns_protocol` | Auto Secure | Selects an authenticated DoH resolver without plaintext fallback. Auto Compatible preserves the existing router/ISP DNS behavior |
 | **Direct DNS** | `direct_dns` | — | With UDP or TCP above: the resolver, `1.2.3.4` or `1.2.3.4:53`. Iranian public resolvers are offered; picking one means it sees every name that goes straight out |
 | **Direct Query Strategy** | `direct_dns_query_strategy` | UseIPv4 | Which address families to ask the direct resolver for |
 | **Remote DNS Protocol** | `remote_dns_protocol` | TCP | TCP, UDP, DoH or DoT; DoQ and DoH3 additionally require sing-box. TCP is the default because a great many free configs carry no UDP, and a lookup sent as UDP through one of them is simply lost |

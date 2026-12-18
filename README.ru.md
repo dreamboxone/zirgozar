@@ -285,7 +285,7 @@ Kill switch использует таблицу nftables `zirgozar_ks` или ц
 | Настройка / ключ | Значение и назначение |
 |---|---|
 | Name lookups / `dns_mode` | Through dnsmasq: изолированный резолвер с единственным upstream через туннель, локальными/DHCP-именами без системных upstream; изменения аренды появляются примерно за 5 секунд. Straight into the tunnel теряет локальные имена; Leave alone не меняет DNS. |
-| Direct DNS Protocol / `direct_dns_protocol` | Auto: upstream роутера, затем провайдер; прямые назначения и домены серверов конфигураций. |
+| Direct DNS Protocol / `direct_dns_protocol` | Безопасный авто: проверенный DoH без перехода на открытый DNS. Совместимый режим сохраняет прежнее поведение. |
 | Direct DNS / `direct_dns` | Для UDP/TCP: `IP` или `IP:53`. Этот резолвер видит прямые запросы. |
 | Direct Query Strategy / `direct_dns_query_strategy` | `UseIPv4`; семейство адресов. |
 | Remote DNS Protocol / `remote_dns_protocol` | TCP; также UDP/DoH/DoT, DoQ/DoH3 требуют sing-box. Многие бесплатные конфигурации не передают UDP. |

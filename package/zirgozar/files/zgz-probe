@@ -111,14 +111,21 @@ tcp_ms() {
 	case "$_h" in
 		*:*) _h="[$_h]" ;;   # a bare IPv6 literal needs brackets in a URL
 		*[!0-9.]*)
-			_ip="$(resolve_direct "$_h")" || _ip=""
-			[ -n "$_ip" ] && _resolve="$_h:$2:$_ip"
+			if direct_dns_plain_allowed; then
+				_ip="$(resolve_direct "$_h")" || _ip=""
+			else
+				_ip="$(resolve_direct_all "$_h" | awk 'NR==1 {print}')" ||
+					_ip=""
+				[ -n "$_ip" ] || { echo 0; return 0; }
+			fi
+			case "$_ip" in *:*) _ip="[$_ip]" ;; esac
+			[ -z "$_ip" ] || _resolve="$_h:$2:$_ip"
 			;;
 	esac
 	# What follows the handshake does not matter: a TLS or proxy port that
 	# closes on, or never answers, a plain HTTP request is still reachable,
 	# and curl then fails with the connect time already written.
-	_t="$(curl -s -o /dev/null ${_resolve:+--resolve "$_resolve"} \
+	_t="$(curl -q --noproxy '*' -s -o /dev/null ${_resolve:+--resolve "$_resolve"} \
 		--connect-timeout "$SIFT_TIMEOUT" --max-time "$SIFT_TIMEOUT" \
 		-w '%{time_connect}' "http://$_h:$2/" 2>/dev/null)" || true
 	case "$_t" in ''|*[!0-9.]*) echo 0; return 0 ;; esac
@@ -130,7 +137,13 @@ tcp_ms() {
 }
 
 icmp_ms() {
-	if ! _o="$(ping -c 1 -W "$SIFT_TIMEOUT" -q "$1" 2>/dev/null)"; then
+	local _target="$1"
+	if ! direct_dns_plain_allowed; then
+		_target="$(resolve_direct_all "$1" | awk 'NR==1 {print}')" ||
+			_target=""
+		[ -n "$_target" ] || { echo 0; return 0; }
+	fi
+	if ! _o="$(ping -c 1 -W "$SIFT_TIMEOUT" -q "$_target" 2>/dev/null)"; then
 		echo 0
 		return 0
 	fi
@@ -285,18 +298,16 @@ decorated() {
 # whose node has just died - and the plain way out that resolver is reached
 # through.
 measure_dns() {
-	set -- ${ZGZ_DDNS:-$(direct_dns)}
-	if [ "$1" = "tcp" ]; then
-		printf '"dns":{"tag":"dns-module","servers":[{"address":"tcp://%s:%s"}],"queryStrategy":"%s"}' "$2" "$3" "$(node_domain_strategy)"
-	else
-		printf '"dns":{"tag":"dns-module","servers":[{"address":"%s","port":%s}],"queryStrategy":"%s"}' "$2" "$3" "$(node_domain_strategy)"
-	fi
+	local _fields
+	_fields="$(direct_dns_xray_fields "${ZGZ_DDNS:-$(direct_dns)}")" || return 1
+	printf '"dns":{"tag":"dns-module","servers":[{%s}],"queryStrategy":"%s"}' "$_fields" "$(node_domain_strategy)"
 }
 
 # Everything the batch needs, in one small Xray: one SOCKS inbound per server,
 # that server's outbound behind it, and a routing rule joining the two.
 build_batch_config() {
-	local batch_dependencies
+	local batch_dependencies batch_dns
+	batch_dns="$(measure_dns)" || return 1
 	_list="$1"
 	decorated "$_list" > "$_list.dec"
 	batch_dependencies="$(chain_outbounds "$(cut -f6- "$_list.dec")")" || return 1
@@ -321,7 +332,7 @@ build_batch_config() {
 		printf '%s\n' "$batch_dependencies" | while read -r _co; do
 			[ -n "$_co" ] && printf ',%s' "$_co"
 		done
-		printf ',{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],%s,"routing":{"rules":[' "$(measure_dns)"
+		printf ',{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],%s,"routing":{"rules":[' "$batch_dns"
 		printf '{"type":"field","inboundTag":["dns-module"],"outboundTag":"direct"}'
 		while IFS="	" read -r tag label proto host port payload; do
 			[ -n "$tag" ] || continue
@@ -355,6 +366,8 @@ kill_stale_tester() {
 # the bad ones are written down. Ten extra checks, only ever on a batch that
 # was already going to be lost, and never again for the same server.
 prune_batch() {
+	local batch_dns
+	batch_dns="$(measure_dns)" || return 1
 	_list="$1"
 	_kept="$_list.kept"
 	: > "$_kept"
@@ -366,7 +379,7 @@ prune_batch() {
 		printf '{"log":{"loglevel":"none"},"outbounds":[%s%s,{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],%s}' \
 			"$(printf '%s' "$_one" | sed 's/^{/{"tag":"one",/')" \
 			"$(printf '%s\n' "$_one_dependencies" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)" \
-			"$(measure_dns)" > "$ZGZ_RUN/one.json"
+			"$batch_dns" > "$ZGZ_RUN/one.json"
 		if test_core "$ZGZ_RUN/one.json" >/dev/null 2>&1; then
 			printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tag" "$label" "$proto" "$host" "$port" "$payload" >> "$_kept"
 		else
@@ -402,7 +415,7 @@ run_batch() {
 	[ -s "$_list" ] || return 0
 	# Measured by the core the tunnel runs on - see test_core.
 	if ! build_batch_config "$_list" || ! _xray="$(test_core "$TEST_CFG")"; then
-		prune_batch "$_list"
+		prune_batch "$_list" || return 1
 		if [ ! -s "$_list" ]; then
 			warn "no server in this batch can be used by any core on this router"
 			return 1

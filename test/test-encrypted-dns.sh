@@ -31,6 +31,140 @@ extra'; do
  done
 ) && ok 'Direct DNS tuple treats input literally and validates ports' ||
  bad 'Direct DNS tuple accepted malformed data'
+(
+ . "$RIG/lib/zgz-common.sh"
+ [ "$(direct_dns_xray_fields 'doh 1.1.1.1 443')" = '"address":"https://1.1.1.1/dns-query"' ] || exit 1
+ [ "$(direct_dns_xray_fields 'udp 192.0.2.53 53')" = '"address":"192.0.2.53","port":53' ] || exit 1
+ [ "$(direct_dns_xray_fields 'tcp 2001:db8::53 53')" = '"address":"tcp://[2001:db8::53]:53"' ] || exit 1
+ [ "$(direct_dns_xray_fields 'udp 192.0.2.53 53' 1)" = '"address":"udp+local://192.0.2.53:53"' ] || exit 1
+
+ for fixture in 'doh 1.1.1.1 53' 'doh 192.0.2.53 443' 'http 1.1.1.1 80'; do
+  if direct_dns_xray_fields "$fixture" >/dev/null 2>&1; then
+   exit 1
+  fi
+ done
+) && ok 'Shared DNS transport fields preserve legacy and encrypted transports' ||
+ bad 'Shared DNS transport fields are incorrect'
+
+(
+ . "$RIG/lib/zgz-common.sh"
+
+ [ "$(direct_doh_providers | wc -l | tr -d ' ')" = 8 ] || exit 1
+
+ [ "$(direct_doh_provider 1.1.1.1)" = '1.1.1.1 cloudflare-dns.com /dns-query' ] || exit 1
+
+ [ "$(direct_doh_provider 8.8.8.8)" = '8.8.8.8 dns.google /dns-query' ] || exit 1
+
+ if direct_doh_provider 192.0.2.1 >/dev/null; then
+  exit 1
+ fi
+) && ok 'DoH provider registry validates known endpoints' ||
+ bad 'DoH provider registry is invalid'
+
+(
+	. "$RIG/lib/zgz-common.sh"
+
+	export ZGZ_RUN="$RIG/run/doh-cache-test"
+	mkdir -p "$ZGZ_RUN" || exit 1
+
+	direct_doh_query() (
+		_ip="$1"
+		_host="$2"
+		_family="$3"
+		_timing="${4:-}"
+
+		printf '%s %s %s\n' \
+			"$_ip" "$_host" "$_family" \
+			>> "$ZGZ_RUN/query.calls"
+
+		[ ! -e "$ZGZ_RUN/all-blocked" ] ||
+			return 1
+
+		case "$_ip" in
+			1.1.1.1)
+				[ ! -e "$ZGZ_RUN/cloudflare-blocked" ] ||
+					return 1
+				_time=0.100
+				;;
+			8.8.8.8)
+				_time=0.200
+				;;
+			*)
+				return 1
+				;;
+		esac
+
+		[ -z "$_timing" ] ||
+			printf '%s\n' "$_time" > "$_timing"
+
+		[ "$_host" != negative.example ] || return 0
+
+		case "$_family" in
+			A) echo 192.0.2.10 ;;
+			AAAA) echo 2001:db8::10 ;;
+			*) return 1 ;;
+		esac
+	)
+
+	nslookup() {
+		touch "$ZGZ_RUN/plain-dns-leak"
+		return 1
+	}
+
+	[ "$(direct_doh_choose)" = 1.1.1.1 ] || exit 1
+
+	[ "$(direct_doh_cached)" = 1.1.1.1 ] || exit 1
+
+	_before="$(wc -l < "$ZGZ_RUN/query.calls")"
+
+	[ "$(direct_doh_choose)" = 1.1.1.1 ] || exit 1
+
+	[ "$(wc -l < "$ZGZ_RUN/query.calls")" = "$_before" ] ||
+		exit 1
+
+	_answer="$(direct_doh_auto_all bootstrap.example)" ||
+		exit 1
+
+	printf '%s\n' "$_answer" |
+		grep -Fxq 192.0.2.10 || exit 1
+
+	printf '%s\n' "$_answer" |
+		grep -Fxq 2001:db8::10 || exit 1
+
+	touch "$ZGZ_RUN/cloudflare-blocked"
+
+	_answer="$(direct_doh_auto_all bootstrap.example)" ||
+		exit 1
+
+	[ -n "$_answer" ] || exit 1
+
+	[ "$(direct_doh_cached)" = 8.8.8.8 ] || exit 1
+
+	_answer="$(direct_doh_auto_all negative.example)" ||
+		exit 1
+
+	[ -z "$_answer" ] || exit 1
+
+	[ "$(direct_doh_cached)" = 8.8.8.8 ] || exit 1
+
+	touch "$ZGZ_RUN/all-blocked"
+
+	if direct_doh_auto_all bootstrap.example; then
+		exit 1
+	fi
+
+	[ ! -e "$ZGZ_RUN/direct-doh.selected" ] || exit 1
+	[ ! -e "$ZGZ_RUN/plain-dns-leak" ] || exit 1
+
+	printf '%s\n' 192.0.2.99 > "$ZGZ_RUN/direct-doh.selected"
+
+	if direct_doh_cached >/dev/null; then
+		exit 1
+	fi
+
+) && ok 'Encrypted DNS cache and failover' ||
+ bad 'Encrypted DNS cache or failover failed'
+
 rig_set direct_dns_protocol udp
 for endpoint in '192.0.2.*' 'a"b' '192.0.2.53#65536' '192.0.2.53#0'; do
  rig_set direct_dns "$endpoint"
@@ -211,4 +345,279 @@ PYCODE
   case "$?" in 0) ok 'native TLS DNS checks' ;; 77) echo '  skip - native TLS sockets unavailable in this runtime' ;; *) bad 'native TLS DNS checks failed' ;; esac
  fi
 else echo '  skip - native DNS translation needs ucode'; fi
+
+echo "== Automatic secure Direct DNS"
+
+rig_clear
+rig_set direct_dns_protocol auto_secure
+rig_set direct_domain example.com
+rig_set remote_dns_protocol tcp
+rig_set route_ir 0
+
+for ip in \
+    1.1.1.1 1.0.0.1 \
+    8.8.8.8 8.8.4.4 \
+    9.9.9.10 149.112.112.10 \
+    94.140.14.140 94.140.14.141
+do
+    printf '%s\n' "$ip" > "$ZGZ_RUN/direct-doh.selected"
+
+    if make_config &&
+        python3 - "$RIG/work/config.json" "$ip" <<'PYCODE'
+import json
+import sys
+
+c = json.load(open(sys.argv[1]))
+ip = sys.argv[2]
+
+s = next(
+    x for x in c["dns"]["servers"]
+    if x.get("tag") == "dns-direct"
+)
+
+assert s["address"] == f"https://{ip}/dns-query"
+assert s["skipFallback"] is True
+assert s["finalQuery"] is True
+
+r = next(
+    r for r in c["routing"]["rules"]
+    if r.get("inboundTag") == ["dns-direct"]
+)
+
+assert r["outboundTag"] == "direct"
+PYCODE
+    then
+        ok "Auto Secure: Xray configuration uses $ip"
+    else
+        bad "Auto Secure: incorrect Xray configuration for $ip"
+    fi
+
+    if ZGZ_FOR_SINGBOX=1 make_config &&
+        ucode "$RIG/lib/zgz-sbconfig" level=none \
+            < "$RIG/work/config.json" \
+            > "$RIG/work/auto-secure-native.json" &&
+        python3 - "$RIG/work/auto-secure-native.json" "$ip" <<'PYCODE'
+import json
+import sys
+
+c = json.load(open(sys.argv[1]))
+ip = sys.argv[2]
+
+s = next(
+    x for x in c["dns"]["servers"]
+    if x.get("tag") == "dns-direct"
+)
+
+assert s["type"] == "https"
+assert s["server"] == ip
+assert s["path"] == "/dns-query"
+assert s["tls"]["enabled"] is True
+assert s["tls"]["server_name"] == ip
+assert s["tls"]["insecure"] is False
+assert s["tls"]["min_version"] == "1.2"
+assert s.get("detour", "direct") == "direct"
+PYCODE
+    then
+        ok "Auto Secure: sing-box configuration uses $ip"
+    else
+        bad "Auto Secure: incorrect sing-box configuration for $ip"
+    fi
+done
+
+(
+    . "$RIG/lib/zgz-common.sh"
+
+    rm -f "$ZGZ_RUN/direct-doh.selected"
+
+    direct_doh_select() {
+        return 1
+    }
+
+    nslookup() {
+        touch "$ZGZ_RUN/auto-secure-leak"
+        return 1
+    }
+
+    if direct_dns_record >/dev/null; then
+        exit 1
+    fi
+
+    if direct_dns_plain_allowed; then
+        exit 1
+    fi
+
+    if resolve_direct_all bootstrap.example; then
+        exit 1
+    fi
+
+    [ ! -e "$ZGZ_RUN/auto-secure-leak" ]
+
+) && ok 'Auto Secure fails closed when all providers are unavailable' ||
+ bad 'Auto Secure allowed an unsafe resolver fallback'
+
+rig_set direct_dns_protocol ''
+rig_set direct_dns ''
+
+
+(
+	. "$RIG/lib/zgz-common.sh"
+
+	export ZGZ_RUN="$RIG/run/doh-concurrent"
+	mkdir -p "$ZGZ_RUN" || exit 1
+
+	direct_doh_select() {
+		echo scan >> "$ZGZ_RUN/scans"
+		sleep 1
+		echo 8.8.8.8
+	}
+
+	pids=""
+
+	for n in 1 2 3 4 5 6; do
+		direct_doh_choose > "$ZGZ_RUN/result.$n" &
+		pids="$pids $!"
+	done
+
+	for pid in $pids; do
+		wait "$pid" || exit 1
+	done
+
+	for n in 1 2 3 4 5 6; do
+		[ "$(cat "$ZGZ_RUN/result.$n")" = 8.8.8.8 ] ||
+			exit 1
+	done
+
+	[ "$(wc -l < "$ZGZ_RUN/scans")" -eq 1 ] ||
+		exit 1
+
+) && ok 'Concurrent DoH selection is serialized' ||
+ bad 'Concurrent DoH callers launched redundant scans'
+
+(
+	. "$RIG/lib/zgz-common.sh"
+
+	export ZGZ_RUN="$RIG/run/doh-cooldown"
+	mkdir -p "$ZGZ_RUN" || exit 1
+
+	direct_doh_uptime() {
+		cat "$ZGZ_RUN/clock"
+	}
+
+	direct_doh_select() {
+		echo scan >> "$ZGZ_RUN/scans"
+		[ -e "$ZGZ_RUN/recovered" ] || return 1
+		echo 9.9.9.10
+	}
+
+	echo 100 > "$ZGZ_RUN/clock"
+
+	if direct_doh_choose; then exit 1; fi
+	if direct_doh_choose; then exit 1; fi
+
+	echo 109 > "$ZGZ_RUN/clock"
+
+	if direct_doh_choose; then exit 1; fi
+
+	[ "$(wc -l < "$ZGZ_RUN/scans")" -eq 1 ] ||
+		exit 1
+
+	echo 110 > "$ZGZ_RUN/clock"
+	touch "$ZGZ_RUN/recovered"
+
+	[ "$(direct_doh_choose)" = 9.9.9.10 ] ||
+		exit 1
+
+	[ "$(wc -l < "$ZGZ_RUN/scans")" -eq 2 ] ||
+		exit 1
+
+	[ ! -e "$ZGZ_RUN/direct-doh.failed" ]
+
+) && ok 'DoH outage cooldown prevents repeated scans and permits recovery' ||
+ bad 'DoH outage cooldown or recovery failed'
+
+
+(
+	. "$RIG/lib/zgz-common.sh"
+
+	sed -n '/^sub_curl() {/,/^}/p' \
+		"$RIG/lib/zgz-nodes" > "$RIG/work/sub-curl.sh"
+
+	. "$RIG/work/sub-curl.sh"
+
+	SUB_UA=""
+	SUB_HWID=0
+	SUB_COOKIE=""
+	SUB_HDR="$RIG/work/subscription.headers"
+
+	curl() {
+		printf '%s\n' "$@" > "$RIG/work/curl.args"
+	}
+
+	resolve_direct() {
+		touch "$RIG/work/unexpected-resolver"
+		return 1
+	}
+
+	direct_dns_record() {
+		[ ! -e "$RIG/work/doh-blocked" ] ||
+			return 1
+
+		echo 'doh 8.8.8.8 443'
+	}
+
+	rig_set direct_dns_protocol auto_secure
+
+	for way in direct plain; do
+		sub_curl https://subscription.example/list \
+			"$RIG/work/body" 8 30 0 "$way" ||
+			exit 1
+
+		for arg in \
+			--doh-url \
+			https://dns.google/dns-query \
+			dns.google:443:8.8.8.8 \
+			--no-doh-insecure \
+			--tlsv1.2 \
+			--proto-redir \
+			-q
+		do
+			grep -Fxq -- "$arg" "$RIG/work/curl.args" ||
+				exit 1
+		done
+	done
+
+	[ ! -e "$RIG/work/unexpected-resolver" ] ||
+		exit 1
+
+	rig_set node_socks_port 1080
+
+	sub_curl https://subscription.example/list \
+		"$RIG/work/body" 8 30 0 proxy ||
+		exit 1
+
+	grep -Fxq 'socks5h://127.0.0.1:1080' \
+		"$RIG/work/curl.args" || exit 1
+
+	if grep -Fxq -- '--doh-url' "$RIG/work/curl.args"; then
+		exit 1
+	fi
+
+	touch "$RIG/work/doh-blocked"
+	rm -f "$RIG/work/curl.args"
+
+	for way in direct plain; do
+		if sub_curl https://subscription.example/list \
+			"$RIG/work/body" 8 30 0 "$way"; then
+			exit 1
+		fi
+	done
+
+	[ ! -e "$RIG/work/curl.args" ] || exit 1
+	[ ! -e "$RIG/work/unexpected-resolver" ]
+
+) && ok 'Secure subscription downloads use pinned DoH without plaintext fallback' ||
+ bad 'Subscription DNS protection failed'
+
+rig_set direct_dns_protocol ''
+
 rig_report
