@@ -39,11 +39,7 @@ with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
                     "-days", "1", "-subj", "/CN=resolver.test", "-addext",
                     "subjectAltName=DNS:resolver.test,DNS:fetch.test,DNS:next.test,DNS:fetch.ir,DNS:next.ir", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True)
-    tls_server_protocol = getattr(ssl, "PROTOCOL_TLS_SERVER")
-    context_factory = getattr(ssl, "SSLContext")
-    context = context_factory(tls_server_protocol)
-    # Keep the fixture explicit for static analyzers as well as runtime policy.
-    context.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
     queries, leaks, errors = [], [], []
