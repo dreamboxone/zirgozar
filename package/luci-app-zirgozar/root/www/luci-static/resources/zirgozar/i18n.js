@@ -1454,9 +1454,9 @@ var FA = {
 	'Maintain': 'نگهداری',
 
 	'Direct DNS Protocol': 'پروتکل DNS مستقیم',
-	"Auto Secure (recommended)": "خودکار امن (پیشنهادی)",
-	"Auto Compatible": "خودکار سازگار",
-	"Auto Secure selects an authenticated DoH resolver. Auto Compatible preserves the router or ISP DNS behavior. Secure mode does not fall back to plaintext DNS.": "حالت امن یک DNS رمزنگاری‌شده با گواهی معتبر انتخاب می‌کند. حالت سازگار از DNS روتر یا اینترنت‌دهنده استفاده می‌کند. حالت امن به DNS معمولی بازنمی‌گردد.",
+	'Auto Secure (recommended)': 'خودکار امن (پیشنهادی)',
+	'Auto Compatible': 'خودکار سازگار',
+	'Auto Secure selects an authenticated DoH resolver. Auto Compatible preserves the router or ISP DNS behavior. Secure mode does not fall back to plaintext DNS.': 'حالت امن یک DNS رمزنگاری‌شده با گواهی معتبر انتخاب می‌کند. حالت سازگار از DNS روتر یا اینترنت‌دهنده استفاده می‌کند. حالت امن به DNS معمولی بازنمی‌گردد.',
 	'Direct DNS answers for everything that goes straight out, and for the names of the nodes themselves — which can never be looked up through the tunnel they are the way into. Auto uses the router’s own upstream, then the ISP’s.':
 		'DNS مستقیم برای سایت‌هایی است که بدون فیلترشکن باز می‌شوند، و برای پیدا کردن آدرس خود سرورهای کانفیگ. «خودکار» از DNS اینترنت روتر استفاده می‌کند.',
 	'Direct DNS': 'DNS مستقیم',

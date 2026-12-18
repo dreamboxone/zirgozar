@@ -2222,7 +2222,6 @@ EOF
 
 # Plain resolver fallback is restricted to validated legacy transports.
 direct_dns_plain_allowed() (
-	local _record
 	[ "$(cfg direct_dns_protocol '')" != auto_secure ] ||
 		return 1
 	_record="$(direct_dns_record "${ZGZ_DDNS:-$(direct_dns)}")" ||
@@ -2235,9 +2234,8 @@ direct_dns_plain_allowed() (
 
 # RFC 8484 exchange using an authenticated, fixed bootstrap address.
 direct_doh_query() (
-	local _ip="$1" _host="$2" _family="$3"
-	local _timing="${4:-}" _provider _name _path
-	local _work _meta _answer _elapsed
+	_ip="$1"; _host="$2"; _family="$3"
+	_timing="${4:-}"
 
 	_provider="$(direct_doh_provider "$_ip")" || return 1
 
@@ -2301,8 +2299,8 @@ EOF
 
 # Resolve both address families without a plaintext fallback.
 direct_dns_doh_all() (
-	local _host="$1" _ip="${2:-1.1.1.1}"
-	local _family _answer _ok=0
+	_host="$1"; _ip="${2:-1.1.1.1}"
+	_ok=0
 
 	for _family in A AAAA; do
 		if _answer="$(direct_doh_query \
@@ -2319,9 +2317,8 @@ direct_dns_doh_all() (
 # Measure only authenticated resolvers that return a usable DNS answer.
 # Limit parallel exchanges to four to protect small routers.
 direct_doh_select() (
-	local _excluded="${1:-}"
-	local _work _ip _name _path _pids='' _count=0
-	local _pid _selected
+	_excluded="${1:-}"
+	_pids=''; _count=0
 
 	umask 077
 
@@ -2382,7 +2379,6 @@ EOF
 
 # The selected public resolver is retained only in volatile storage.
 direct_doh_cached() (
-	local _ip
 
 	[ -s "$ZGZ_RUN/direct-doh.selected" ] || return 1
 
@@ -2417,8 +2413,8 @@ direct_doh_uptime() {
 }
 
 direct_doh_choose() (
-	local _excluded="${1:-}" _ip _tmp
-	local _attempt=0 _now _failed
+	_excluded="${1:-}"
+	_attempt=0
 
 	umask 077
 
@@ -2491,7 +2487,7 @@ direct_doh_choose() (
 # A valid negative DNS response must not trigger provider switching.
 # Retry only when the authenticated DNS exchange itself fails.
 direct_doh_auto_all() (
-	local _host="$1" _ip _answer
+	_host="$1"
 
 	_ip="$(direct_doh_choose)" || return 1
 
@@ -2511,8 +2507,7 @@ direct_doh_auto_all() (
 
 # One name, resolved through the direct resolver rather than the router's own
 # - see above for why. Prints the first IPv4 address, or nothing.
-resolve_direct_all() {
-	local _rd_s _rd_answer _rd_record _rd_ip
+resolve_direct_all() (
 	case "$1" in
 		'') return 1 ;;
 		*:*)
@@ -2565,7 +2560,7 @@ resolve_direct_all() {
 				    ($i ~ /:/ && $i ~ /^[0-9A-Fa-f:.]+$/)) print $i
 		}'
 	return 0
-}
+)
 
 resolve_direct() {
 	resolve_direct_all "$1" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found=1 }'

@@ -652,7 +652,6 @@ local_doh_ips() {
 }
 
 local_doh_nft_return() (
-	local _ip
 	for _ip in $(local_doh_ips); do
 		printf '\t\tip daddr %s tcp dport 443 counter return\n' "$_ip"
 	done
@@ -660,7 +659,7 @@ local_doh_nft_return() (
 )
 
 local_doh_ipt_return() (
-	local _table="$1" _chain="$2" _ip
+	_table="$1"; _chain="$2"
 	for _ip in $(local_doh_ips); do
 		ipt_must -t "$_table" -A "$_chain" \
 			-p tcp -d "$_ip" --dport 443 -j RETURN ||

@@ -136,8 +136,8 @@ tcp_ms() {
 	return 0
 }
 
-icmp_ms() {
-	local _target="$1"
+icmp_ms() (
+	_target="$1"
 	if ! direct_dns_plain_allowed; then
 		_target="$(resolve_direct_all "$1" | awk 'NR==1 {print}')" ||
 			_target=""
@@ -155,7 +155,7 @@ icmp_ms() {
 	[ -n "$_v" ] && [ "$_v" -gt 0 ] 2>/dev/null || _v=1
 	echo "$_v"
 	return 0
-}
+)
 
 sift_one() {
 	_tag="$1"; _host="$2"; _port="$3"; _proto="${4:-}"; _chained="${5:-0}"
@@ -297,16 +297,15 @@ decorated() {
 # connected is the tunnel, and while this runs is quite possibly a tunnel
 # whose node has just died - and the plain way out that resolver is reached
 # through.
-measure_dns() {
-	local _fields
+measure_dns() (
 	_fields="$(direct_dns_xray_fields "${ZGZ_DDNS:-$(direct_dns)}")" || return 1
 	printf '"dns":{"tag":"dns-module","servers":[{%s}],"queryStrategy":"%s"}' "$_fields" "$(node_domain_strategy)"
-}
+)
 
 # Everything the batch needs, in one small Xray: one SOCKS inbound per server,
 # that server's outbound behind it, and a routing rule joining the two.
 build_batch_config() {
-	local batch_dependencies batch_dns
+	local batch_dependencies
 	batch_dns="$(measure_dns)" || return 1
 	_list="$1"
 	decorated "$_list" > "$_list.dec"
@@ -366,7 +365,6 @@ kill_stale_tester() {
 # the bad ones are written down. Ten extra checks, only ever on a batch that
 # was already going to be lost, and never again for the same server.
 prune_batch() {
-	local batch_dns
 	batch_dns="$(measure_dns)" || return 1
 	_list="$1"
 	_kept="$_list.kept"

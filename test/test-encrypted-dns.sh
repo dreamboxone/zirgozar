@@ -539,15 +539,15 @@ rig_set direct_dns ''
 (
 	. "$RIG/lib/zgz-common.sh"
 
-	sed -n '/^sub_curl() {/,/^}/p' \
+	sed -n '/^sub_curl() (/,/^)/p' \
 		"$RIG/lib/zgz-nodes" > "$RIG/work/sub-curl.sh"
 
 	. "$RIG/work/sub-curl.sh"
 
-	SUB_UA=""
-	SUB_HWID=0
-	SUB_COOKIE=""
-	SUB_HDR="$RIG/work/subscription.headers"
+	export SUB_UA=""
+	export SUB_HWID=0
+	export SUB_COOKIE=""
+	export SUB_HDR="$RIG/work/subscription.headers"
 
 	curl() {
 		printf '%s\n' "$@" > "$RIG/work/curl.args"

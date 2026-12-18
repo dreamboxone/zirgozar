@@ -119,9 +119,8 @@ proxy_ready() {
 	tunnel_running
 }
 
-sub_curl() {
-	local _sc_secure=0 _sc_record _sc_proto
-	local _sc_ip _sc_port _sc_provider _sc_name _sc_path
+sub_curl() (
+	_sc_secure=0
 
 	_sc_u="$1"; _sc_o="$2"; _sc_c="$3"; _sc_m="$4"; _sc_r="$5"; _sc_w="${6:-}"
 	set --
@@ -206,7 +205,7 @@ EOF
 	[ -z "$SUB_COOKIE" ] || set -- "$@" -H "Cookie: $SUB_COOKIE"
 	curl -q -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
 		-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
-}
+)
 
 # What is left of the allowance and when it runs out, from the
 # subscription-userinfo header most panels send: "upload=..; download=..;
