@@ -54,7 +54,7 @@ def main():
     pairs = [dict(line.split(": ", 1) for line in subprocess.check_output(
         [str(args.core), "generate", "wg-keypair"], text=True).splitlines()) for _ in range(2)]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.bind(("0.0.0.0", 0))
+        probe.bind((str(args.server_address), 0))
         udp = probe.getsockname()[1]
 
     class Fixture(BaseHTTPRequestHandler):

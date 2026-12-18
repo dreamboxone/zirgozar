@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
                     "-days", "1", "-subj", "/CN=resolver.test", "-addext",
                     "subjectAltName=DNS:resolver.test,DNS:fetch.test,DNS:next.test,DNS:fetch.ir,DNS:next.ir", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
     queries, leaks, errors = [], [], []
