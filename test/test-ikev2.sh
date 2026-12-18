@@ -35,6 +35,19 @@ echo "$count" > "$ZGZ_RUN/stats.count"
 SH
 chmod +x "$RIG/bin/nslookup" "$RIG/bin/sleep" "$RIG/bin/swanctl"
 
+rig_set direct_dns_protocol udp
+rig_set direct_dns 192.0.2.53
+
+(
+ export ZGZ_DDNS='doh 1.1.1.1 443'
+ : > "$ZGZ_RUN/dns.calls"
+ if resolve_ikev2 test.example >/dev/null; then
+  exit 1
+ fi
+ [ ! -s "$ZGZ_RUN/dns.calls" ]
+) && ok 'Encrypted IKEv2 lookup never falls back to plaintext DNS' ||
+ bad 'Encrypted IKEv2 lookup leaked to the router resolver'
+
 check "$(resolve_ikev2 test.example)" 192.0.2.20 'unresponsive WAN DNS falls back to the existing router resolver'
 check "$(cat "$ZGZ_RUN/dns.calls")" 127.0.0.1 'fallback uses the configured router resolver, not a new public provider'
 printf '192.0.2.10\n' > "$ZGZ_RUN/direct.answer"

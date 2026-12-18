@@ -901,10 +901,12 @@ return view.extend({
 		o.default = 'dnsmasq';
 
 		o = s.taboption('dns', form.ListValue, 'direct_dns_protocol', _('Direct DNS Protocol'),
-			_('Direct DNS answers for everything that goes straight out, and for the names of the nodes themselves — which can never be looked up through the tunnel they are the way into. Auto uses the router’s own upstream, then the ISP’s.'));
-		o.value('', _('Auto'));
+			_('Auto Secure selects an authenticated DoH resolver. Auto Compatible preserves the router or ISP DNS behavior. Secure mode does not fall back to plaintext DNS.'));
+		o.value('auto_secure', _('Auto Secure (recommended)'));
+		o.value('', _('Auto Compatible'));
 		o.value('udp', 'UDP');
 		o.value('tcp', 'TCP');
+		o.default = '';
 
 		o = s.taboption('dns', form.Value, 'direct_dns', _('Direct DNS'));
 		o.datatype = 'or(ipaddr,ipaddrport(1))';

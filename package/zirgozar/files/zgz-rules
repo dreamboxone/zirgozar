@@ -637,6 +637,37 @@ NFT
 # The router's own traffic, in a table of its own so that it can be taken
 # out and put back while a node is being measured without touching anything
 # the LAN depends on.
+# Direct DoH bootstrap must not depend on localhost interception.
+# Only the fixed resolver endpoints and their HTTPS port are exempt.
+local_doh_ips() {
+	case "$(cfg direct_dns_protocol '')" in
+		auto_secure)
+			direct_doh_providers | awk '{ print $1 }'
+			;;
+		doh)
+			printf '%s\n' 1.1.1.1
+			;;
+	esac
+	return 0
+}
+
+local_doh_nft_return() (
+	for _ip in $(local_doh_ips); do
+		printf '\t\tip daddr %s tcp dport 443 counter return\n' "$_ip"
+	done
+	return 0
+)
+
+local_doh_ipt_return() (
+	_table="$1"; _chain="$2"
+	for _ip in $(local_doh_ips); do
+		ipt_must -t "$_table" -A "$_chain" \
+			-p tcp -d "$_ip" --dport 443 -j RETURN ||
+			return 1
+	done
+	return 0
+)
+
 nft_local_ruleset() {
 	_v4set=""
 	for _c in $RESERVED_V4; do
@@ -659,6 +690,7 @@ $([ -n "$_lex" ] && printf '\tset exclude {\n\t\ttype ipv4_addr\n\t\tflags inter
 		type route hook output priority mangle; policy accept;
 
 		meta mark & 0xff == $BYPASS return
+$(local_doh_nft_return)
 		# Tailscale marks its own packets - the ones to its coordination server,
 		# its relays and its peers - so that they do not follow its own routes.
 		# Sent into the tunnel they would arrive from somewhere else and the
@@ -679,6 +711,7 @@ $(if [ "$tcp_way" = "redirect" ]; then
 	printf '\t# leaves, rather than routed back in.\n'
 	printf '\tchain output_nat {\n\t\ttype nat hook output priority -100; policy accept;\n\n'
 	printf '\t\tmeta mark & 0xff == %s return\n' "$BYPASS"
+	local_doh_nft_return
 	printf '\t\tmeta mark & 0xff0000 == 0x80000 return\n'
 	printf '\t\tmeta nfproto ipv6 return\n'
 	printf '\t\tmeta l4proto tcp th dport 53 return\n'
@@ -1034,6 +1067,7 @@ ipt_local_up() {
 	ipt_local_down
 	ipt -t mangle -N ZGZ_OUT
 	ipt -t mangle -A ZGZ_OUT -m mark --mark "$BYPASS/0xff" -j RETURN
+	local_doh_ipt_return mangle ZGZ_OUT || return 1
 	ipt -t mangle -A ZGZ_OUT -m mark --mark 0x80000/0xff0000 -j RETURN
 	ipt -t mangle -A ZGZ_OUT -m conntrack --ctdir REPLY -j RETURN
 	ipt -t mangle -A ZGZ_OUT -p tcp --dport 53 -j RETURN
@@ -1046,6 +1080,7 @@ ipt_local_up() {
 	if [ "$tcp_way" = "redirect" ]; then
 		ipt -t nat -N ZGZ_ONAT
 		ipt -t nat -A ZGZ_ONAT -m mark --mark "$BYPASS/0xff" -j RETURN
+		local_doh_ipt_return nat ZGZ_ONAT || return 1
 		ipt -t nat -A ZGZ_ONAT -m mark --mark 0x80000/0xff0000 -j RETURN
 		ipt -t nat -A ZGZ_ONAT -p tcp --dport 53 -j RETURN
 		for _c in $RESERVED_V4 $(direct_ips) $(local_exclusions); do

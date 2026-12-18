@@ -86,8 +86,9 @@ wait_ipsec() {
 # the router's existing resolver and is bounded even while a tunnel is down.
 resolve_ikev2() {
 	local address
-	address="$(resolve_direct "$1" | head -1)"
+	address="$(resolve_direct "$1")" || address=""
 	if [ -n "$address" ]; then printf '%s\n' "$address"; return 0; fi
+	direct_dns_plain_allowed || return 1
 	bounded 4 nslookup "$1" 127.0.0.1 2>/dev/null | awk '
 		/^Name:/ { answer=1; next }
 		answer && /^Address/ { for (i=2; i<=NF; i++)

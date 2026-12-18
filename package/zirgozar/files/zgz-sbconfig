@@ -1232,6 +1232,14 @@ function dns_server(sv) {
 		if (bootstrap) {
 			o.tls = { enabled: true, server_name: o.server, insecure: false };
 			o.server = type(bootstrap) == 'array' ? bootstrap[0] : bootstrap;
+		} else if (o.type == 'https' &&
+		           match(o.server, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)) {
+			o.tls = {
+				enabled: true,
+				server_name: o.server,
+				insecure: false,
+				min_version: '1.2'
+			};
 		}
 	}
 	if (via && via != 'direct' && via != 'block')

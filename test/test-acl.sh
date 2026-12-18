@@ -201,6 +201,76 @@ if grep -qF 'meta l4proto { tcp, udp } meta mark set' "$WORK/local.nft" && ! gre
 else
 	bad "TPROXY: both routed back in, as before"
 fi
+echo "== encrypted Direct DNS routing"
+
+rig_set direct_dns_protocol auto_secure
+
+for mode in redirect tproxy; do
+	rig_set tcp_proxy_way "$mode"
+
+	sh "$RIG/lib/zgz-rules" dump-local > "$WORK/doh-local.nft"
+
+	case "$mode" in
+		redirect) expected=16 ;;
+		tproxy) expected=8 ;;
+	esac
+
+	count="$(grep -Ec 'ip daddr [0-9.]+ tcp dport 443 counter return' "$WORK/doh-local.nft" || true)"
+
+	check "$count" "$expected" "$mode: all public DoH endpoints bypass local interception"
+
+	for ip in \
+		1.1.1.1 1.0.0.1 \
+		8.8.8.8 8.8.4.4 \
+		9.9.9.10 149.112.112.10 \
+		94.140.14.140 94.140.14.141
+	do
+		if grep -Fq "ip daddr $ip tcp dport 443 counter return" "$WORK/doh-local.nft"; then
+			ok "$mode: $ip has a scoped HTTPS exception"
+		else
+			bad "$mode: missing DoH exception for $ip"
+		fi
+	done
+
+	sh "$RIG/lib/zgz-rules" dump > "$WORK/doh-lan.nft"
+
+	if grep -Eq 'ip daddr [0-9.]+ tcp dport 443 counter return' "$WORK/doh-lan.nft"; then
+		bad "$mode: unexpected LAN DoH bypass"
+	else
+		ok "$mode: LAN interception remains unchanged"
+	fi
+
+	if command -v nft >/dev/null 2>&1; then
+		nft --check --file "$WORK/doh-local.nft" >/dev/null 2>&1 &&
+			ok "$mode: nft accepts encrypted DNS rules" ||
+			bad "$mode: nft rejected encrypted DNS rules"
+	fi
+done
+
+rig_set tcp_proxy_way tproxy
+rig_set direct_dns_protocol doh
+
+sh "$RIG/lib/zgz-rules" dump-local > "$WORK/doh-local.nft"
+
+check "$(grep -Ec 'ip daddr [0-9.]+ tcp dport 443 counter return' "$WORK/doh-local.nft" || true)" \
+	1 'Explicit DoH creates only its configured bootstrap exception'
+
+for proto in udp tcp ''; do
+	rig_set direct_dns_protocol "$proto"
+	rig_set direct_dns 192.0.2.53
+
+	sh "$RIG/lib/zgz-rules" dump-local > "$WORK/doh-local.nft"
+
+	if grep -Eq 'ip daddr [0-9.]+ tcp dport 443 counter return' "$WORK/doh-local.nft"; then
+		bad "Legacy DNS $proto created an unexpected HTTPS bypass"
+	else
+		ok "Legacy DNS $proto preserves existing routing"
+	fi
+done
+
+rig_set direct_dns_protocol ''
+rig_set direct_dns ''
+
 rig_set localhost_proxy 0
 
 echo "== the core"

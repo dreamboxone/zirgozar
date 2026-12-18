@@ -2081,6 +2081,28 @@ EOF
 	printf '%s %s %s\n' "$_idt_proto" "$_idt_addr" "$_idt_port"
 }
 
+# Public DoH endpoints with fixed bootstrap addresses.
+# Certificate verification uses the corresponding provider hostname.
+direct_doh_providers() {
+	cat <<'EOF'
+1.1.1.1 cloudflare-dns.com /dns-query
+1.0.0.1 cloudflare-dns.com /dns-query
+8.8.8.8 dns.google /dns-query
+8.8.4.4 dns.google /dns-query
+9.9.9.10 dns10.quad9.net /dns-query
+149.112.112.10 dns10.quad9.net /dns-query
+94.140.14.140 unfiltered.adguard-dns.com /dns-query
+94.140.14.141 unfiltered.adguard-dns.com /dns-query
+EOF
+}
+
+direct_doh_provider() {
+	direct_doh_providers | awk -v ip="$1" '
+		$1 == ip { print; found=1 }
+		END { exit !found }
+	'
+}
+
 direct_dns() {
 	_dd_p="$(cfg direct_dns_protocol '')"
 	_dd_v="$(cfg direct_dns '')"
@@ -2090,6 +2112,15 @@ direct_dns() {
 		[ -n "$_dd_v" ] && _dd_p=udp
 	fi
 	case "$_dd_p" in
+		auto_secure)
+			_dd_a="$(direct_doh_choose)" || return 1
+			printf 'doh %s 443\n' "$_dd_a"
+			return 0
+			;;
+		doh)
+			echo "doh 1.1.1.1 443"
+			return 0
+			;;
 		udp|tcp)
 			if [ -n "$_dd_v" ]; then
 				_dd_a="${_dd_v%%#*}"; _dd_port="53"
@@ -2136,14 +2167,18 @@ direct_dns() {
 # Reject malformed records instead of expanding glob characters as filenames
 # or interpolating untrusted delimiters into JSON. Keep hostname compatibility.
 direct_dns_record() (
-	_record="$(direct_dns)" || return 1
+	if [ "$#" -gt 0 ]; then
+		_record="$1"
+	else
+		_record="$(direct_dns)" || return 1
+	fi
 	case "$_record" in *'
 '*) return 1 ;; esac
 	IFS=' ' read -r _proto _addr _port _extra <<EOF
 $_record
 EOF
 	[ -z "$_extra" ] || return 1
-	case "$_proto" in tcp|udp) ;; *) return 1 ;; esac
+	case "$_proto" in tcp|udp|doh) ;; *) return 1 ;; esac
 	case "$_addr" in \[*\]) _addr="${_addr#\[}"; _addr="${_addr%\]}" ;; esac
 	case "$_addr" in ''|*[!A-Za-z0-9._:%-]*) return 1 ;; esac
 	case "$_port" in ''|*[!0-9]*) return 1 ;; esac
@@ -2151,13 +2186,328 @@ EOF
 	while [ "${_port#0}" != "$_port" ]; do _port="${_port#0}"; done
 	[ -n "$_port" ] && [ "${#_port}" -le 5 ] || return 1
 	[ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || return 1
+	if [ "$_proto" = doh ]; then
+		[ "$_port" = 443 ] || return 1
+		direct_doh_provider "$_addr" >/dev/null || return 1
+	fi
 	printf '%s %s %s\n' "$_proto" "$_addr" "$_port"
+)
+
+# Shared DNS transport fields for tunnel and measurement configurations.
+direct_dns_xray_fields() (
+	_record="$(direct_dns_record "$1")" || return 1
+	IFS=' ' read -r _proto _addr _port <<EOF
+$_record
+EOF
+	case "$_proto" in
+		doh)
+			printf '"address":"https://%s/dns-query"' "$_addr"
+			;;
+		tcp)
+			case "$_addr" in *:*) _addr="[$_addr]" ;; esac
+			printf '"address":"tcp://%s:%s"' "$_addr" "$_port"
+			;;
+		udp)
+			if [ "${2:-0}" = 1 ]; then
+				[ "$_port" = 53 ] || return 1
+				case "$_addr" in *:*) _addr="[$_addr]" ;; esac
+				printf '"address":"udp+local://%s:53"' "$_addr"
+			else
+				printf '"address":"%s","port":%s' "$_addr" "$_port"
+			fi
+			;;
+		*) return 1 ;;
+	esac
+)
+
+# Plain resolver fallback is restricted to validated legacy transports.
+direct_dns_plain_allowed() (
+	[ "$(cfg direct_dns_protocol '')" != auto_secure ] ||
+		return 1
+	_record="$(direct_dns_record "${ZGZ_DDNS:-$(direct_dns)}")" ||
+		return 1
+	case "$_record" in
+		udp\ *|tcp\ *) return 0 ;;
+		*) return 1 ;;
+	esac
+)
+
+# RFC 8484 exchange using an authenticated, fixed bootstrap address.
+direct_doh_query() (
+	_ip="$1"; _host="$2"; _family="$3"
+	_timing="${4:-}"
+
+	_provider="$(direct_doh_provider "$_ip")" || return 1
+
+	IFS=' ' read -r _ip _name _path <<EOF
+$_provider
+EOF
+
+	umask 077
+	_work="$(mktemp -d "$ZGZ_RUN/direct-doh.XXXXXX")" ||
+		return 1
+
+	trap 'rm -rf "$_work"' EXIT
+	trap 'exit 1' HUP INT TERM
+
+	ucode "$ZGZ_LIB/zgz-doh-wire" query \
+		"$_host" "$_family" > "$_work/query" ||
+		return 1
+
+	_meta="$(LC_ALL=C curl -q -fsS \
+		--noproxy '*' \
+		--proto '=https' \
+		--proto-redir '=https' \
+		--tlsv1.2 \
+		--resolve "$_name:443:$_ip" \
+		--connect-timeout 4 \
+		--max-time 6 \
+		--max-filesize 65535 \
+		-H 'accept: application/dns-message' \
+		-H 'content-type: application/dns-message' \
+		--data-binary "@$_work/query" \
+		-o "$_work/answer" \
+		-w '%{http_code}\n%{content_type}\n%{time_total}' \
+		"https://$_name$_path" 2>/dev/null)" ||
+		return 1
+
+	printf '%s\n' "$_meta" | awk '
+		NR == 1 { status = ($0 == "200") }
+		NR == 2 {
+			split(tolower($0), mime, ";")
+			valid = (mime[1] == "application/dns-message")
+		}
+		NR == 3 {
+			timing = ($0 ~ /^[0-9]+[.][0-9]+$/)
+		}
+		END { exit !(NR == 3 && status && valid && timing) }
+	' || return 1
+
+	_answer="$(ucode "$ZGZ_LIB/zgz-doh-wire" parse \
+		"$_host" "$_family" "$_work/answer" \
+		2>/dev/null)" || return 1
+
+	if [ -n "$_timing" ]; then
+		_elapsed="$(printf '%s\n' "$_meta" | sed -n '3p')"
+		printf '%s\n' "$_elapsed" > "$_timing" ||
+			return 1
+	fi
+
+	[ -z "$_answer" ] || printf '%s\n' "$_answer"
+	return 0
+)
+
+# Resolve both address families without a plaintext fallback.
+direct_dns_doh_all() (
+	_host="$1"; _ip="${2:-1.1.1.1}"
+	_ok=0
+
+	for _family in A AAAA; do
+		if _answer="$(direct_doh_query \
+			"$_ip" "$_host" "$_family")"; then
+			_ok=1
+			[ -z "$_answer" ] ||
+				printf '%s\n' "$_answer"
+		fi
+	done
+
+	[ "$_ok" = 1 ]
+)
+
+# Measure only authenticated resolvers that return a usable DNS answer.
+# Limit parallel exchanges to four to protect small routers.
+direct_doh_select() (
+	_excluded="${1:-}"
+	_pids=''; _count=0
+
+	umask 077
+
+	_work="$(mktemp -d "$ZGZ_RUN/doh-select.XXXXXX")" ||
+		return 1
+
+	trap 'rm -rf "$_work"' EXIT
+	trap 'exit 1' HUP INT TERM
+
+	while IFS=' ' read -r _ip _name _path; do
+		[ -n "$_ip" ] || continue
+		[ "$_ip" != "$_excluded" ] || continue
+
+		(
+			_answer="$(direct_doh_query \
+				"$_ip" example.com A \
+				"$_work/$_ip.time")" || exit 1
+
+			[ -n "$_answer" ] || exit 1
+
+			printf '%s %s\n' \
+				"$(cat "$_work/$_ip.time")" \
+				"$_ip" > "$_work/$_ip.ok"
+		) &
+
+		_pids="$_pids $!"
+		_count=$((_count + 1))
+
+		if [ "$_count" -ge 4 ]; then
+			for _pid in $_pids; do
+				wait "$_pid" || true
+			done
+			_pids=''
+			_count=0
+		fi
+	done <<EOF
+$(direct_doh_providers)
+EOF
+
+	for _pid in $_pids; do
+		wait "$_pid" || true
+	done
+
+	_selected="$(
+		for _result in "$_work"/*.ok; do
+			[ -f "$_result" ] || continue
+			cat "$_result"
+		done | sort -n | awk 'NR == 1 { print $2 }'
+	)"
+
+	[ -n "$_selected" ] || return 1
+
+	direct_doh_provider "$_selected" >/dev/null ||
+		return 1
+
+	printf '%s\n' "$_selected"
+)
+
+# The selected public resolver is retained only in volatile storage.
+direct_doh_cached() (
+
+	[ -s "$ZGZ_RUN/direct-doh.selected" ] || return 1
+
+	_ip="$(cat "$ZGZ_RUN/direct-doh.selected")" ||
+		return 1
+
+	case "$_ip" in
+		''|*[!0-9.]*) return 1 ;;
+	esac
+
+	direct_doh_provider "$_ip" >/dev/null ||
+		return 1
+
+	printf '%s\n' "$_ip"
+)
+
+# Publish a validated selection atomically. Never reuse a failed endpoint
+# during the same recovery attempt.
+# Serialize provider selection across parallel bootstrap callers.
+# The shell retains the locked file descriptor until this operation ends.
+direct_doh_lock_fd() {
+	ucode -e '
+		import { fdopen } from "fs";
+		let f = fdopen(9, "a");
+		exit(f && f.lock("xn") ? 0 : 1);
+	' 2>/dev/null
+}
+
+# Monotonic time is independent of the router's wall clock and NTP.
+direct_doh_uptime() {
+	awk 'NR == 1 { print int($1) }' /proc/uptime
+}
+
+direct_doh_choose() (
+	_excluded="${1:-}"
+	_attempt=0
+
+	umask 077
+
+	exec 9>>"$ZGZ_RUN/direct-doh.lock" || return 1
+
+	while ! direct_doh_lock_fd; do
+		_attempt=$((_attempt + 1))
+		[ "$_attempt" -lt 25 ] || return 1
+		sleep 1
+	done
+
+	# Recheck after acquiring the lock: another caller may already
+	# have completed the selection or replaced the failed resolver.
+	_ip="$(direct_doh_cached)" || _ip=""
+
+	if [ -n "$_ip" ] && [ "$_ip" != "$_excluded" ]; then
+		printf '%s\n' "$_ip"
+		return 0
+	fi
+
+	_now="$(direct_doh_uptime)" || return 1
+	case "$_now" in ''|*[!0-9]*) return 1 ;; esac
+
+	_failed="$(cat "$ZGZ_RUN/direct-doh.failed" 2>/dev/null)" ||
+		_failed=""
+
+	case "$_failed" in
+		''|*[!0-9]*) : ;;
+		*)
+			if [ "${#_failed}" -le 12 ] &&
+			   [ "$_now" -ge "$_failed" ] &&
+			   [ "$((_now - _failed))" -lt 10 ]; then
+				return 1
+			fi
+			;;
+	esac
+
+	if ! _ip="$(direct_doh_select "$_excluded")"; then
+		rm -f "$ZGZ_RUN/direct-doh.selected"
+
+		_now="$(direct_doh_uptime)" || return 1
+
+		printf '%s\n' "$_now" \
+			> "$ZGZ_RUN/direct-doh.failed"
+
+		return 1
+	fi
+
+	direct_doh_provider "$_ip" >/dev/null ||
+		return 1
+
+	[ "$_ip" != "$_excluded" ] || return 1
+
+	_tmp="$(mktemp "$ZGZ_RUN/direct-doh.selected.XXXXXX")" ||
+		return 1
+
+	trap 'rm -f "$_tmp"' EXIT
+	trap 'exit 1' HUP INT TERM
+
+	printf '%s\n' "$_ip" > "$_tmp" || return 1
+
+	mv -f "$_tmp" "$ZGZ_RUN/direct-doh.selected" ||
+		return 1
+
+	rm -f "$ZGZ_RUN/direct-doh.failed"
+
+	printf '%s\n' "$_ip"
+)
+
+# A valid negative DNS response must not trigger provider switching.
+# Retry only when the authenticated DNS exchange itself fails.
+direct_doh_auto_all() (
+	_host="$1"
+
+	_ip="$(direct_doh_choose)" || return 1
+
+	if _answer="$(direct_dns_doh_all "$_host" "$_ip")"; then
+		[ -z "$_answer" ] || printf '%s\n' "$_answer"
+		return 0
+	fi
+
+	_ip="$(direct_doh_choose "$_ip")" || return 1
+
+	_answer="$(direct_dns_doh_all "$_host" "$_ip")" ||
+		return 1
+
+	[ -z "$_answer" ] || printf '%s\n' "$_answer"
+	return 0
 )
 
 # One name, resolved through the direct resolver rather than the router's own
 # - see above for why. Prints the first IPv4 address, or nothing.
-resolve_direct_all() {
-	local _rd_s _rd_answer
+resolve_direct_all() (
 	case "$1" in
 		'') return 1 ;;
 		*:*)
@@ -2166,7 +2516,25 @@ resolve_direct_all() {
 		*[!0-9.]*) : ;;
 		*) echo "$1"; return 0 ;;
 	esac
-	set -- "$1" ${ZGZ_DDNS:-$(direct_dns)}
+	if [ "$(cfg direct_dns_protocol '')" = auto_secure ]; then
+		direct_doh_auto_all "$1"
+		return $?
+	fi
+
+	_rd_record="$(direct_dns_record "${ZGZ_DDNS:-$(direct_dns)}")" ||
+		return 1
+
+	case "$_rd_record" in
+		doh|doh\ *)
+			direct_dns_record "$_rd_record" >/dev/null ||
+				return 1
+			_rd_ip="$(printf '%s\n' "$_rd_record" | awk '{print $2}')"
+			direct_dns_doh_all "$1" "$_rd_ip"
+			return $?
+			;;
+	esac
+
+	set -- "$1" $_rd_record
 	[ -n "${3:-}" ] || return 1
 	# busybox nslookup takes the server as its second argument, with its port
 	# after a colon; the answer section is everything after the server's own
@@ -2192,10 +2560,10 @@ resolve_direct_all() {
 				    ($i ~ /:/ && $i ~ /^[0-9A-Fa-f:.]+$/)) print $i
 		}'
 	return 0
-}
+)
 
 resolve_direct() {
-	resolve_direct_all "$1" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print; exit }'
+	resolve_direct_all "$1" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found=1 }'
 }
 
 # IPv4-only tunnel clients can carry their unchanged TCP/UDP exchange over
