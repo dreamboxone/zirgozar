@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
                     "subjectAltName=DNS:resolver.test,DNS:fetch.test,DNS:next.test,DNS:fetch.ir,DNS:next.ir", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True)
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    # Keep the fixture explicit for static analyzers as well as runtime policy.
+    context.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cert, key)
     queries, leaks, errors = [], [], []
