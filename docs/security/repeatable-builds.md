@@ -14,7 +14,7 @@ The IPK builder normalizes tar ordering, timestamps, owner/group metadata and gz
 
 ## Signed APK repeatability
 
-The APK builder sets SOURCE_DATE_EPOCH and normalizes staged file and script timestamps before apk mkpkg. The APK repeatability test uses two independent source roots and build caches, the same SDK apk binary and a fresh disposable RSA key shared only by the two test builds. It verifies all signatures after package normalization, compares main and compatibility packages byte for byte for x86_64 and ARM, and checks that the noarch packages match. The real release key is never passed into this test. The x86_64 build job runs it using the already downloaded SDK; no second SDK download or additional workflow is required.
+The APK builder sets SOURCE_DATE_EPOCH and normalizes staged file and script timestamps before apk mkpkg. The APK repeatability test uses two independent source roots and build caches, the same SDK apk binary and a fresh disposable RSA key shared only by the two test builds. It verifies signatures after package normalization and compares the current single package byte for byte for x86_64 and ARM. The real release key is never passed into this test. The x86_64 build job uses the integrated package comparison with its already downloaded SDK; the focused APK test remains available for local checks.
 
     sudo -E sh test/test-repeatable-apk.sh /path/to/sdk/staging_dir/host/bin/apk
 

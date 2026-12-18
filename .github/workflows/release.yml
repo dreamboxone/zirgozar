@@ -30,8 +30,8 @@ concurrency:
 
 
 env:
-  OPENWRT_RELEASE: '25.12.5'
-  SDK_TARGET: 'ipq40xx/generic'      # only the host apk tool is taken from it
+  OPENWRT_RELEASE: '25.12.6'
+  SDK_TARGET: 'ipq40xx/chromium'     # only the host apk tool is taken from it
 
 jobs:
   # Select independent checks, representative packages, or the full matrix.
@@ -296,10 +296,13 @@ jobs:
       - name: Compile shipped ucode and inventory AWK diagnostics
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         shell: bash
+        env:
+          WARNING_BASE: ${{ github.event.pull_request.base.sha || 'e852c9dcf7c295c307cc57265e49b691b2791709' }}
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/zirgozar-native-language-warnings"
           mkdir -p "$report"
+          python3 test/test-native-language-warnings.py
           python3 build/check-native-languages.py "$report"
       - name: Test persistent cryptography policy and legacy consent
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}

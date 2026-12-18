@@ -1,5 +1,58 @@
 # OpenSSF Silver and Gold: stage-two audit
 
+## Silver MUST follow-up (2026-12-18)
+
+The live Silver assessment for project 17989 remains at 75%. This follow-up
+lists only criteria currently marked Unmet whose text contains MUST. It uses
+the merged `e852c9d` source as its baseline. [Push run 50150396106](https://github.com/dreamboxone/zirgozar/actions/runs/50150396106)
+passed its selected source-security, test and fuzz jobs, but its coverage and
+package-build jobs reused prior validation under the CI scope rule. The
+[PR #111 coverage run](https://github.com/dreamboxone/zirgozar/actions/runs/49760858609/job/153295292186)
+is the recorded source-coverage measurement; it does not measure shell or
+ucode statements. A passed job is evidence only for the checks it actually ran.
+
+| Unmet MUST criterion | Existing CI/source evidence | Work still needed before Met |
+| --- | --- | --- |
+| `coding_standards_enforced` | Security CI runs gofmt, ShellCheck, ESLint and Ruff with warning inventories. The native-language job now rejects new AWK lint warnings relative to the trusted base and compiles standalone ucode. | Define any additional enforceable AWK/ucode style rules; resolve or explicitly bound retained findings. Compilation is not a full ucode style check. |
+| `build_standard_variables` | Go flag fixtures and supplemental builder tests run in coverage CI. | Trace caller compiler/linker flags through the actual Aether ARM Cargo/CMake/native dependency build and verify them in captured invocations. |
+| `build_repeatable` | Package matrix compares normalized signed APK/IPK outputs. The local 25.12.6 SDK check below repeats both APK architectures. | Identify every supplemental core input and compare its final result from the same authenticated source/toolchain inputs; preserve any necessary nondeterministic provenance separately. |
+| `installation_development_quick` | `test/dev-quickstart.sh --check` passed in WSL on this baseline; coverage CI has a clean Ubuntu container rehearsal for setup changes. | Rehearse installation of the complete development and integration environment, including SDK, core fixtures and relevant privileged tests, from published instructions. |
+| `external_dependencies` | CycloneDX release inventory, package manifest and optional-engine list are machine-readable. | Account for actual installed OpenWrt packages, build-only inputs and transitive dependencies without inventing their versions; publish the resulting complete inventory. |
+| `dependency_monitoring` | Weekly Trivy and upstream repository advisory checks run in security CI. | Correlate findings with actual optional-engine, vendored, OpenWrt package and firmware versions; record applicability and remediation decisions. |
+| `updateable_reused_components` | HEV has pinned version/hash; the SBOM identifies client-manager, smol-toml and bundled fonts. | Document and test update paths for each embedded component and its relevant transitive dependencies. |
+| `regression_tests_added50` | Regression tests are required in CONTRIBUTING and examples are listed in `regression-evidence.md`. | Enumerate every distinct bug fixed from 2026-06-18 through 2026-12-18, including direct commits, then count those with an automated regression test. |
+| `test_statement_coverage80` | PR #111 reports Go, Python and LuCI statement coverage above 80%; parser function entry is reported separately. | Measure shell, AWK and ucode statements where a suitable FLOSS tool exists, or document why a selected language cannot be measured. Do not average incompatible metrics. |
+| `crypto_weaknesses` | Review/Strict policy gates weak optional tunnels; WireGuard is the default trusted allowlist. | Establish that no default security mechanism depends on the provider RSA PKCS#1 v1.5/AES-CBC envelope or another known seriously weak mode, with default-path tests. |
+| `crypto_certificate_verification` | Go importer validates TLS chains; secure download paths have negative tests. | Inventory every default TLS path through delegated engines, imports, redirects and subresources; reject invalid certificates in live negative tests. |
+| `crypto_verification_private` | Go importer verifies TLS before sending requests. | Verify that no default fallback or delegated path sends private headers or credentials before certificate validation. |
+| `crypto_credential_agility` | Separate key-file references exist for some WireGuard/IKEv2 modes. | Separate credentials from metadata for remaining outbound and Amnezia profiles, then test rotation, backup, restore and rollback. |
+| `input_validation` | Parser fuzzing and numerous RPC/UI negative tests run in CI. | Complete a trust-boundary inventory and rejection tests for every restricted RPC, UCI, import, archive, custom-profile and engine-output input. |
+
+The local SDK was updated to OpenWrt 25.12.6 ipq40xx/chromium, matching the
+Google WiFi test router's OpenWrt release and architecture. Its archive digest
+`4226c554ae78bf9ade6b6f282dc5961d0e4f56209b4970db3a87c1363b60eda2`
+was checked against OpenWrt's signed manifest using the pinned project key.
+The x86/64 25.12.6 SDK digest
+`1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc`
+was also taken from a verified signed manifest. The single-package APK
+comparison test was corrected for the current package layout. With the new
+SDK, it verified signatures and compared two independent synthetic-input
+builds byte for byte for x86_64 and arm_cortex-a7_neon-vfpv4. These local
+comparisons do not reproduce the entire published release. No router settings
+were changed during the read-only version/package inventory.
+
+The three persistent tunnel policies already address part of
+`crypto_weaknesses`: the shipped `crypto_policy=review` allows only the reviewed
+WireGuard outbound without per-configuration approval; Strict excludes all
+unreviewed outbounds even with an older approval; Compatibility requires an
+administrator's persistent selection. `test/test-crypto-policy.sh` checks
+these paths, including cached selections, chains and balancing members.
+This policy controls whether a tunnel may run. It does not move credentials
+out of mixed account documents and therefore cannot satisfy
+`crypto_credential_agility` by itself. The provider-controlled Amnezia
+envelope is not selected automatically by the default policy; its separately
+approved provisioning path still needs an explicit criterion-level decision.
+
 Audit date: 2026-12-16. Source baseline: merged master
 `5916429477de7e42af98930e61a577503ff00467` ([PR #111](https://github.com/dreamboxone/zirgozar/pull/111)).
 The live [project 17989 JSON](https://www.bestpractices.dev/en/projects/17989.json)

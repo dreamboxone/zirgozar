@@ -75,8 +75,8 @@ jobs:
             tar --zstd -xf "$name.tar.zst" -C "$name" --strip-components=1
             rm "$name.tar.zst"
           }
-          fetch_sdk 'https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/openwrt-sdk-25.12.5-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst' \
-            '0c8df0151a1e88feb7c03d694d61f6a18d51872815b7c811d76e2b77504d5e9c' apk-sdk
+          fetch_sdk 'https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst' \
+            '1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc' apk-sdk
           fetch_sdk 'https://downloads.openwrt.org/releases/24.10.6/targets/x86/64/openwrt-sdk-24.10.6-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst' \
             '9e398ea7efc098e4a986f97efff595e32d08c615fe356bcb3d885d7ad3a39ac0' ipk-sdk
 

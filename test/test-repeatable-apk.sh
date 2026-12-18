@@ -36,7 +36,7 @@ for copy in first second; do
             mv "$package" "$work/$copy/results/$arch/"
         done
         rm -rf "$work/$copy/dist"
-        test "$(find "$work/$copy/results/$arch" -maxdepth 1 -name '*.apk' | wc -l)" -eq 2
+        test "$(find "$work/$copy/results/$arch" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
     done
 done
 for arch in x86_64 arm_cortex-a7_neon-vfpv4; do
@@ -45,11 +45,5 @@ for arch in x86_64 arm_cortex-a7_neon-vfpv4; do
         cmp "$package" "$work/second/results/$arch/$name"
         printf 'Repeatable signed normalized APK (%s/%s): ' "$arch" "$name"
         sha256sum "$package" | cut -d ' ' -f1
-    done
-done
-# The compatibility APK is architecture-independent within one signed build.
-for copy in first second; do
-    for package in "$work/$copy/results/x86_64/"luci-app-*.apk; do
-        cmp "$package" "$work/$copy/results/arm_cortex-a7_neon-vfpv4/$(basename "$package")"
     done
 done

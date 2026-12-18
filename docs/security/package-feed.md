@@ -146,7 +146,7 @@ prior validation rather than claiming new runtime coverage.
 
 The unified Build and release packages workflow calls Package feed staging,
 which includes a native integration job on an
-isolated runner, downloading the OpenWrt 25.12.5 and 24.10.6 x86/64 SDKs
+isolated runner, downloading the OpenWrt 25.12.6 and 24.10.6 x86/64 SDKs
 from the official target directories and checking fixed SHA256 digests
 before extraction. It uses disposable signing keys and requires no production
 secrets. The CI cache contains only downloaded SDK and rootfs archives,
