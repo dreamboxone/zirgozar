@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import shutil
 import tempfile
 import threading
 import time
@@ -17,6 +18,10 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "package/zirgozar/files/zgz-server"
 CORE = os.environ.get("RIG_SINGBOX")
+
+if not shutil.which("ucode"):
+    print("skip - server configuration test requires ucode")
+    raise SystemExit(0)
 
 
 def key(byte):
