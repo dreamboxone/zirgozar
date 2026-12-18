@@ -164,8 +164,10 @@ elif action == "set":
 
     env["ZGZ_UCI_DIR"] = str(directory)
 
-    def run(config, *args):
-        data.write_text(json.dumps({f"zirgozar_server.{k}": v for k, v in config.items()}))
+    def run(config, *args, dns_config=None):
+        fixture = {f"zirgozar_server.{k}": v for k, v in config.items()}
+        fixture.update({f"zirgozar.config.{k}": v for k, v in (dns_config or {}).items()})
+        data.write_text(json.dumps(fixture))
         return subprocess.run(["sh", str(SCRIPT), *args], env=env, text=True, capture_output=True, check=False)
 
     server = generated_pair() if CORE else {"PrivateKey": key(7), "PublicKey": key(8)}
@@ -186,6 +188,25 @@ elif action == "set":
     assert endpoint["peers"] == [{"public_key": client["PublicKey"], "allowed_ips": ["10.7.0.2/32"]}]
     assert wireguard["route"]["rules"][-1]["action"] == "reject"
     assert run(config, "ports").stdout.strip() == "51939"
+    secure = run(config, "config", dns_config={"direct_dns_protocol":"doh", "direct_dns":"1.1.1.1",
+                                              "route_ir":"1", "ir_dns":"192.0.2.53"})
+    assert secure.returncode == 0, secure.stderr
+    secure_config = json.loads(secure.stdout)
+    servers = secure_config['dns']['servers']
+    assert not any(server['type'] == 'local' for server in servers)
+    public = next(server for server in servers if server['tag'] == 'dns-direct')
+    assert public['type'] == 'https' and public['server'] == '1.1.1.1'
+    assert public['tls']['server_name'] == 'cloudflare-dns.com' and public['tls']['insecure'] is False
+    assert public['routing_mark'] == 255
+    domestic = next(server for server in servers if server['tag'] == 'dns-iran')
+    assert domestic['server'] == '192.0.2.53' and domestic['type'] == 'udp'
+    if CORE:
+        secure_path = directory / 'secure-server.json'
+        secure_path.write_text(secure.stdout)
+        checked = subprocess.run([CORE, 'check', '-c', str(secure_path)], capture_output=True, text=True)
+        assert checked.returncode == 0, checked.stderr
+    print('Inbound server inherits encrypted DNS and keeps the explicit domestic scope')
+
 
     # Explicit file mode separates the router key from ordinary UCI settings.
     file_config = {k: v for k, v in config.items() if k != "global.private_key"}

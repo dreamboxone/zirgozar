@@ -114,3 +114,29 @@ with tempfile.TemporaryDirectory() as work:
             secure.shutdown()
             plain.shutdown()
 print("Live TLS: untrusted certificate, hostname mismatch and HTTP downgrade rejected; trusted TLS 1.2 accepted")
+
+# Exercise subscription protocol selection for every route without a network.
+source = (files / "zgz-nodes").read_text()
+function = re.search(r"^sub_curl\(\) \(\n.*?^\)", source, re.M | re.S).group()
+with tempfile.TemporaryDirectory() as work:
+    directory = Path(work)
+    script = directory / "subscription-policy.sh"
+    script.write_text("""cfg() { case "$1" in node_socks_port) echo 1070 ;; *) printf '%s\\n' "${2:-}" ;; esac; }
+resolve_direct() { echo 192.0.2.1; }
+curl() { printf '%s\\n' "$@" > "$TEST_ARGS"; }
+SUB_UA=''; SUB_HWID=0; SUB_COOKIE=''; SUB_HDR=/dev/null
+""" + function + '\nsub_curl "$1" /dev/null 1 1 0 "$2"\n')
+    for route in ("proxy", "direct", "plain"):
+        for scheme in ("https", "http", "ftp"):
+            args = directory / "args"
+            args.unlink(missing_ok=True)
+            result = subprocess.run(["sh", str(script), f"{scheme}://subscription.example/list", route],
+                                    env=dict(os.environ, TEST_ARGS=str(args)), capture_output=True)
+            if scheme == "ftp":
+                assert result.returncode != 0 and not args.exists()
+                continue
+            assert result.returncode == 0, (route, scheme, result.stderr)
+            values = args.read_text().splitlines()
+            redirects = [values[i + 1] for i, v in enumerate(values) if v == "--proto-redir"]
+            assert redirects[-1] == ("=https" if scheme == "https" else "=http,https")
+print("Subscription routes reject FTP and preserve HTTPS-only redirects; explicit HTTP remains available")

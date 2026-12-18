@@ -13,7 +13,12 @@ for(let label in split(m[1], ".")) if(!match(label,/^[A-Za-z0-9]([A-Za-z0-9-]*[A
 print(m[1]);
 ' "${1:-}" 2>/dev/null)" || { reply 0 '' 'Invalid HTTPS endpoint.'; exit 0; }
 if ! tunnel_running; then
-	reply 0 '' 'Connect the tunnel to find the bootstrap IP, or enter it manually.'; exit 0
+	# The fixed authenticated resolver works before the tunnel exists. This
+	# never consults the system resolver, WAN DNS, or a previous plain setting.
+	answer="$(direct_dns_doh_all "$host" 1.1.1.1)" || answer=''
+	ip="$(printf '%s\n' "$answer" | sed -n '1p')"
+	if [ -n "$ip" ]; then reply 1 "$ip"; else reply 0 '' 'Could not find the bootstrap IP. Enter it manually.'; fi
+	exit 0
 fi
 port="$(cfg node_socks_port 1070)"
 case "$port" in ''|0|*[!0-9]*) reply 0 '' 'Connect the tunnel to find the bootstrap IP, or enter it manually.'; exit 0 ;; esac

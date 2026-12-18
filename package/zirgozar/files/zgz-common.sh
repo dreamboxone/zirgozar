@@ -2065,7 +2065,12 @@ ir_dns_target() {
 	[ "$(cfg_bool route_ir 0)" = 1 ] && [ "$(cfg_bool route_ir_pre 1)" = 1 ] || return 1
 	[ "$(cfg dns_mode dnsmasq)" = dnsmasq ] && [ "$(firewall_backend)" = nft ] || return 1
 	[ -s "$ZGZ_ETC/ir-domains.list" ] || return 1
-	_idt_result="$(direct_dns)" || return 1
+	_idt_ir="$(cfg ir_dns '')"
+	if [ -n "$_idt_ir" ]; then
+		_idt_result="$(direct_dns_record "udp $_idt_ir 53")" || return 1
+	else
+		_idt_result="$(direct_dns)" || return 1
+	fi
 	case "$_idt_result" in *'
 '*) return 1 ;; esac
 	IFS=' ' read -r _idt_proto _idt_addr _idt_port _idt_extra <<EOF
@@ -2093,10 +2098,16 @@ direct_doh_providers() {
 149.112.112.10 dns10.quad9.net /dns-query
 94.140.14.140 unfiltered.adguard-dns.com /dns-query
 94.140.14.141 unfiltered.adguard-dns.com /dns-query
+2606:4700:4700::1111 cloudflare-dns.com /dns-query
+2606:4700:4700::1001 cloudflare-dns.com /dns-query
 EOF
 }
 
 direct_doh_provider() {
+	case "$1" in
+		2606:4700:4700::1111|2606:4700:4700::1001)
+			printf '%s cloudflare-dns.com /dns-query\n' "$1"; return 0 ;;
+	esac
 	direct_doh_providers | awk -v ip="$1" '
 		$1 == ip { print; found=1 }
 		END { exit !found }
@@ -2118,7 +2129,11 @@ direct_dns() {
 			return 0
 			;;
 		doh)
-			echo "doh 1.1.1.1 443"
+			printf 'doh %s 443\n' "${_dd_v:-1.1.1.1}"
+			return 0
+			;;
+		tls)
+			printf 'tls %s %s\n' "${_dd_v:-1.1.1.1}" "$(cfg direct_dns_tls_port 853)"
 			return 0
 			;;
 		udp|tcp)
@@ -2133,7 +2148,10 @@ direct_dns() {
 				echo "$_dd_p $_dd_a $_dd_port"
 				return 0
 			fi
+			return 1
 			;;
+		'') : ;;
+		*) return 1 ;;
 	esac
 	# Auto. dnsmasq's own upstream first - but only the
 	# plain ones: an entry with a slash in it answers for one domain only.
@@ -2166,6 +2184,20 @@ direct_dns() {
 # Read the selected DNS tuple as literal data for JSON-producing callers.
 # Reject malformed records instead of expanding glob characters as filenames
 # or interpolating untrusted delimiters into JSON. Keep hostname compatibility.
+dns_ip_literal() {
+ LC_ALL=C awk -v ip="$1" 'BEGIN {
+  if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+   n=split(ip,a,"."); for(i=1;i<=n;i++) if(length(a[i])>3 || a[i]+0>255) exit 1; exit 0
+  }
+  if (ip !~ /:/ || ip ~ /[^0-9a-fA-F:]/ || ip ~ /:::/) exit 1
+  s=ip; compressed=gsub(/::/,"X",s); if(compressed>1) exit 1
+  if (!compressed && (ip ~ /^:/ || ip ~ /:$/)) exit 1
+  n=split(ip,a,":"); count=0
+  for(i=1;i<=n;i++) if(a[i]!="") { if(length(a[i])>4) exit 1; count++ }
+  if(compressed) exit !(count<8); exit !(count==8)
+ }'
+}
+
 direct_dns_record() (
 	if [ "$#" -gt 0 ]; then
 		_record="$1"
@@ -2178,7 +2210,7 @@ direct_dns_record() (
 $_record
 EOF
 	[ -z "$_extra" ] || return 1
-	case "$_proto" in tcp|udp|doh) ;; *) return 1 ;; esac
+	case "$_proto" in tcp|udp|doh|tls) ;; *) return 1 ;; esac
 	case "$_addr" in \[*\]) _addr="${_addr#\[}"; _addr="${_addr%\]}" ;; esac
 	case "$_addr" in ''|*[!A-Za-z0-9._:%-]*) return 1 ;; esac
 	case "$_port" in ''|*[!0-9]*) return 1 ;; esac
@@ -2189,6 +2221,12 @@ EOF
 	if [ "$_proto" = doh ]; then
 		[ "$_port" = 443 ] || return 1
 		direct_doh_provider "$_addr" >/dev/null || return 1
+	fi
+	if [ "$_proto" = tls ]; then
+		# A literal bootstrap prevents recursive lookup of the TLS endpoint.
+		dns_ip_literal "$_addr" || return 1
+		_name="$(cfg direct_dns_tls_server_name cloudflare-dns.com)"
+		case "$_name" in ''|*[!A-Za-z0-9.:-]*) return 1 ;; esac
 	fi
 	printf '%s %s %s\n' "$_proto" "$_addr" "$_port"
 )
@@ -2201,9 +2239,11 @@ $_record
 EOF
 	case "$_proto" in
 		doh)
-			printf '"address":"https://%s/dns-query"' "$_addr"
+			_provider="$(direct_doh_provider "$_addr")" || return 1
+			_name="$(printf '%s\n' "$_provider" | awk '{print $2}')"
+			printf '"address":"https://%s/dns-query"' "$_name"
 			;;
-		tcp)
+		tcp|tls)
 			case "$_addr" in *:*) _addr="[$_addr]" ;; esac
 			printf '"address":"tcp://%s:%s"' "$_addr" "$_port"
 			;;
@@ -2220,6 +2260,54 @@ EOF
 	esac
 )
 
+# Pin the DoH dial address while retaining the provider certificate name.
+direct_dns_doh_hosts() (
+	_record="$(direct_dns_record "$1")" || return 1
+	case "$_record" in doh\ *) ;; *) return 0 ;; esac
+	IFS=' ' read -r _proto _ip _port <<EOF
+$_record
+EOF
+	_provider="$(direct_doh_provider "$_ip")" || return 1
+	_name="$(printf '%s\n' "$_provider" | awk '{print $2}')"
+	printf '"%s":"%s"' "$_name" "$_ip"
+)
+
+# Dedicated domestic DNS is a final, domain-scoped administrator choice.
+direct_name_is_ir() (
+	[ "$(cfg_bool route_ir 0)" = 1 ] && [ -n "$(cfg ir_dns '')" ] || return 1
+	_name="$(printf '%s' "${1%.}" | tr '[:upper:]' '[:lower:]')"
+	case "$_name" in ir|*.ir) return 0 ;; esac
+	[ -s "$ZGZ_ETC/ir-domains.list" ] || return 1
+	awk -v host="$_name" '
+	 /^[A-Za-z0-9.-]+$/ { if(host==$0 || (length(host)>length($0) && substr(host,length(host)-length($0))=="." $0)) found=1 }
+	 END {exit !found}' "$ZGZ_ETC/ir-domains.list"
+)
+
+direct_dns_ir_server() (
+	[ "$(cfg_bool route_ir 0)" = 1 ] || return 0
+	_ip="$(cfg ir_dns '')"; [ -n "$_ip" ] || return 0
+	dns_ip_literal "$_ip" || return 1
+	printf '{"tag":"dns-iran","address":"%s","port":53,"domains":["domain:ir"' "$_ip"
+	if [ -f "$ZGZ_ETC/ir-domains.list" ]; then
+		awk '/^[A-Za-z0-9.-]+$/ { printf ",\"domain:%s\"",$0 }' "$ZGZ_ETC/ir-domains.list"
+	fi
+	printf '],"skipFallback":true,"finalQuery":true},'
+)
+
+# TLS wrapping is shared by the service and its isolated measuring cores.
+# The DNS tag selects this outbound; its socket leaves directly with the
+# existing bypass mark. Neither the tunnel nor system DNS is involved.
+direct_dns_tls_outbound() (
+	_record="$(direct_dns_record "${1:-$(direct_dns)}")" || return 1
+	case "$_record" in tls\ *) ;; *) return 0 ;; esac
+	_name="$(cfg direct_dns_tls_server_name cloudflare-dns.com)"
+	printf '{"tag":"dns-tls-direct","protocol":"freedom","settings":{},"streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"%s","allowInsecure":false,"minVersion":"1.2","alpn":["dot"]},"sockopt":{"mark":%s,"dialerProxy":"direct"}}}' "$_name" "$ZGZ_OUT_MARK"
+)
+
+direct_dns_route() {
+	case "${1:-}" in tls\ *) echo dns-tls-direct ;; *) echo direct ;; esac
+}
+
 # Plain resolver fallback is restricted to validated legacy transports.
 direct_dns_plain_allowed() (
 	[ "$(cfg direct_dns_protocol '')" != auto_secure ] ||
@@ -2227,7 +2315,7 @@ direct_dns_plain_allowed() (
 	_record="$(direct_dns_record "${ZGZ_DDNS:-$(direct_dns)}")" ||
 		return 1
 	case "$_record" in
-		udp\ *|tcp\ *) return 0 ;;
+		udp\ *) return 0 ;;
 		*) return 1 ;;
 	esac
 )
@@ -2254,12 +2342,14 @@ EOF
 		"$_host" "$_family" > "$_work/query" ||
 		return 1
 
-	_meta="$(LC_ALL=C curl -q -fsS \
+	_dial="$_ip"
+	case "$_dial" in *:*) _dial="[$_dial]" ;; esac
+	_meta="$(LC_ALL=C command curl -q -fsS \
 		--noproxy '*' \
 		--proto '=https' \
 		--proto-redir '=https' \
 		--tlsv1.2 \
-		--resolve "$_name:443:$_ip" \
+		--resolve "$_name:443:$_dial" \
 		--connect-timeout 4 \
 		--max-time 6 \
 		--max-filesize 65535 \
@@ -2385,9 +2475,7 @@ direct_doh_cached() (
 	_ip="$(cat "$ZGZ_RUN/direct-doh.selected")" ||
 		return 1
 
-	case "$_ip" in
-		''|*[!0-9.]*) return 1 ;;
-	esac
+	dns_ip_literal "$_ip" || return 1
 
 	direct_doh_provider "$_ip" >/dev/null ||
 		return 1
@@ -2484,6 +2572,111 @@ direct_doh_choose() (
 	printf '%s\n' "$_ip"
 )
 
+# The inbound server shares the global DNS policy without importing a
+# system resolver into a secure configuration. Keep legacy saved choices.
+server_dns_config() (
+	case "$(cfg direct_dns_protocol '')" in
+		'') printf '%s\n' '{"servers":[{"type":"local","tag":"local"}]}'; return 0 ;;
+		auto_secure|doh|tls|tcp|udp) ;;
+		*) return 1 ;;
+	esac
+	_record="$(direct_dns_record)" || return 1
+	_fields="$(direct_dns_xray_fields "$_record")" || return 1
+	_hosts="$(direct_dns_doh_hosts "$_record")" || return 1
+	_iran="$(direct_dns_ir_server)" || return 1
+	_tls="$(direct_dns_tls_outbound "$_record")" || return 1
+	_route="$(direct_dns_route "$_record")"
+	_inbound=''
+	[ -z "$_iran" ] || _inbound='{"tag":"dns-in","listen":"127.0.0.1","port":25354,"protocol":"dokodemo-door","settings":{"address":"1.1.1.1","port":53,"network":"tcp,udp"}}'
+	printf '{"log":{"loglevel":"none"},"inbounds":[%s],"outbounds":[%s{"tag":"direct","protocol":"freedom"}],"dns":{"hosts":{%s},"servers":[%s{"tag":"dns-direct",%s}]},"routing":{"rules":[{"type":"field","inboundTag":["dns-iran"],"outboundTag":"direct"},{"type":"field","inboundTag":["dns-direct"],"outboundTag":"%s"}]}}' \
+		"$_inbound" "${_tls:+$_tls,}" "$_hosts" "$_iran" "$_fields" "$_route" |
+		ucode "$ZGZ_LIB/zgz-sbconfig" mode=test level=none |
+		ucode -e '
+			import {readfile} from "fs";
+			let c=json(readfile("/dev/stdin"));
+			if(type(c.dns?.servers)!="array" || !length(c.dns.servers)) exit(1);
+			for(let server in c.dns.servers) if(server.type!="hosts") server.routing_mark=255;
+			printf("%J\n",c.dns);
+		'
+)
+
+# All shell-owned direct transfers honor the selected encrypted resolver,
+# including dependency/core downloads before the tunnel exists. Explicit
+# proxies and already pinned DoH calls keep their own DNS ownership.
+curl() (
+	[ "${1:-}" != -q ] || shift
+	_external=0; _owned=0; _doh_owned=0; _needs_dns=0; _location=0
+	for _arg do
+		case "$_arg" in
+			--location|--location-trusted|-*L*) _location=1 ;;
+			--doh-url|--doh-url=*) _doh_owned=1 ;;
+			--socks5-hostname|--proxy|-x|--proxy=*) _owned=1 ;;
+			http://127.0.0.1/*|http://127.0.0.1:*|https://127.0.0.1/*|https://127.0.0.1:*|http://\[::1\]*|https://\[::1\]*) ;;
+			http://*|https://*|ftp://*)
+				_external=1
+				_authority="${_arg#*://}"; _authority="${_authority%%/*}"; _authority="${_authority##*@}"
+				case "$_authority" in
+					\[*\]*) _host="${_authority#\[}"; _host="${_host%%\]*}" ;;
+					*) _host="${_authority%%:*}" ;;
+				esac
+				dns_ip_literal "$_host" || _needs_dns=1 ;;
+
+		esac
+	done
+	if [ "$_external" = 0 ] || [ "$_owned" = 1 ] ||
+	   { [ "$_needs_dns" = 0 ] && [ "$_location" = 0 ]; }; then
+		command curl -q "$@"; return $?
+	fi
+	_dns_mode="$(cfg direct_dns_protocol '')"
+	if [ "$(cfg_bool route_ir 0)" = 1 ] && [ -n "$(cfg ir_dns '')" ]; then
+		case "$_dns_mode" in auto_secure|doh) _dns_mode=scoped ;; esac
+	fi
+	if [ "$_doh_owned" = 1 ] && [ "$_dns_mode" != scoped ]; then command curl -q "$@"; return $?; fi
+	case "$_dns_mode" in
+		auto_secure|doh)
+			_record="$(direct_dns_record)" || return 1
+			IFS=' ' read -r _proto _ip _port <<EOF
+$_record
+EOF
+			_provider="$(direct_doh_provider "$_ip")" || return 1
+			IFS=' ' read -r _ip _name _path <<EOF
+$_provider
+EOF
+			_dial="$_ip"; case "$_dial" in *:*) _dial="[$_dial]" ;; esac
+			command curl -q --doh-url "https://$_name$_path" --resolve "$_name:443:$_dial" --no-doh-insecure "$@"
+			;;
+		tcp|tls|scoped)
+			_record="$(direct_dns_record)" || return 1
+			# Bind the engine's external socket, rather than curl's loopback
+			# SOCKS connection, when a WAN/native helper selected a device.
+			_interface=''; _family=UseIP; _count=$#; _index=0
+			while [ "$_index" -lt "$_count" ]; do
+				_arg="$1"; shift; _index=$((_index + 1))
+				case "$_arg" in
+					-A|-H|-D|-o|-w|-T|-d|-u|--user-agent|--header|--dump-header|--output|--write-out|--upload-file|--data|--data-binary|--data-urlencode|--user|--resolve|--connect-to|--doh-url|--proto|--proto-redir|--connect-timeout|--max-time|--max-filesize|--retry|--speed-limit|--speed-time|--url)
+						[ "$#" -gt 0 ] || return 1
+						_value="$1"; shift; _index=$((_index + 1))
+						set -- "$@" "$_arg" "$_value" ;;
+					-4|--ipv4) _family=UseIPv4 ;;
+					-6|--ipv6) _family=UseIPv6 ;;
+					--interface)
+						[ "$#" -gt 0 ] || return 1
+						_interface="$1"; shift; _index=$((_index + 1)) ;;
+					--noproxy)
+						[ "$#" -gt 0 ] || return 1
+						shift; _index=$((_index + 1)) ;;
+					--interface=*) _interface="${_arg#--interface=}" ;;
+					--noproxy=*) ;;
+					*) set -- "$@" "$_arg" ;;
+				esac
+			done
+			ZGZ_DNS_STREAM_INTERFACE="${_interface#if!}" ZGZ_DNS_STREAM_FAMILY="$_family" "$ZGZ_LIB/zgz-dns-stream" --fetch "$_record" "$@"
+			;;
+		''|udp) command curl -q "$@" ;;
+		*) return 1 ;;
+	esac
+)
+
 # A valid negative DNS response must not trigger provider switching.
 # Retry only when the authenticated DNS exchange itself fails.
 direct_doh_auto_all() (
@@ -2509,20 +2702,23 @@ direct_doh_auto_all() (
 # - see above for why. Prints the first IPv4 address, or nothing.
 resolve_direct_all() (
 	case "$1" in
-		'') return 1 ;;
+		''|-*) return 1 ;;
 		*:*)
-			case "$1" in *[!0-9A-Fa-f:.]*) return 1 ;; esac
+			dns_ip_literal "$1" || return 1
 			printf '%s\n' "$1"; return 0 ;;
 		*[!0-9.]*) : ;;
-		*) echo "$1"; return 0 ;;
+		*) dns_ip_literal "$1" || return 1; echo "$1"; return 0 ;;
 	esac
-	if [ "$(cfg direct_dns_protocol '')" = auto_secure ]; then
+	if direct_name_is_ir "$1"; then
+		_rd_record="$(direct_dns_record "udp $(cfg ir_dns '') 53")" || return 1
+	elif [ "$(cfg direct_dns_protocol '')" = auto_secure ]; then
 		direct_doh_auto_all "$1"
 		return $?
+	else
+		_rd_record="$(direct_dns_record "${ZGZ_DDNS:-$(direct_dns)}")" || return 1
 	fi
 
-	_rd_record="$(direct_dns_record "${ZGZ_DDNS:-$(direct_dns)}")" ||
-		return 1
+	_rd_record="$(direct_dns_record "$_rd_record")" || return 1
 
 	case "$_rd_record" in
 		doh|doh\ *)
@@ -2534,14 +2730,21 @@ resolve_direct_all() (
 			;;
 	esac
 
+	case "$_rd_record" in
+		tcp\ *|tls\ *)
+			"$ZGZ_LIB/zgz-dns-stream" "$1" "$_rd_record"
+			return $?
+			;;
+	esac
 	set -- "$1" $_rd_record
 	[ -n "${3:-}" ] || return 1
 	# busybox nslookup takes the server as its second argument, with its port
 	# after a colon; the answer section is everything after the server's own
-	# "Address" line. It speaks UDP only, so a resolver set to TCP is asked
-	# over UDP, at the same address and port.
+	# "Address" line. Only explicitly selected UDP reaches this path.
+	# TCP and TLS use the isolated core transport above.
 	_rd_s="$3"
-	case "${4:-53}" in 53|'') : ;; *[!0-9]*) : ;; *) _rd_s="$3:$4" ;; esac
+	case "$_rd_s" in *:*) _rd_s="[$_rd_s]" ;; esac
+	case "${4:-53}" in 53|'') : ;; *[!0-9]*) : ;; *) _rd_s="$_rd_s:$4" ;; esac
 	_rd_answer="$(bounded 4 nslookup "$1" "$_rd_s" 2>/dev/null | awk '
 		/^Name:/ { named = 1; next }
 		named && /^Address/ {
@@ -2550,16 +2753,7 @@ resolve_direct_all() (
 				    ($i ~ /:/ && $i ~ /^[0-9A-Fa-f:.]+$/)) print $i
 		}')"
 	if [ -n "$_rd_answer" ]; then printf '%s\n' "$_rd_answer"; return 0; fi
-	# The router resolver remains reachable when DNS protection rejects an
-	# unmarked direct query. Do not disable that protection for bootstrap.
-	bounded 4 nslookup "$1" 127.0.0.1 2>/dev/null | awk '
-		/^Name:/ { named = 1; next }
-		named && /^Address/ {
-			for (i = 2; i <= NF; i++)
-				if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ ||
-				    ($i ~ /:/ && $i ~ /^[0-9A-Fa-f:.]+$/)) print $i
-		}'
-	return 0
+	return 1
 )
 
 resolve_direct() {
@@ -2939,19 +3133,38 @@ node_extras() {
 # several pasted at once; it is split only where a new link begins, because
 # names have spaces in them. A name typed on the page goes after the # of a
 # link that has none of its own.
-amnezia_resolve() {
-	local binary proxy
+amnezia_resolve() (
 	binary="${ZGZ_AMNEZIA_BIN:-$ZGZ_OWN_DIR/zgz-amnezia}"
 	if [ ! -x "$binary" ] && [ -z "${ZGZ_AMNEZIA_BIN:-}" ]; then
 		binary="$(core_dir)/zgz-amnezia"
 	fi
 	[ -x "$binary" ] || { echo 'The Amnezia importer is not installed.' >&2; return 1; }
 	proxy="$(cfg amnezia_proxy '')"
+	system_dns=0
+	case "$(cfg direct_dns_protocol '')" in ''|udp) system_dns=1 ;; esac
 	if [ "$(crypto_policy)" = compatibility ]; then
 		set -- -allow-provider-envelope "$@"
 	fi
-	ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
-}
+	case " $* " in *' -offline '*) ZGZ_AMNEZIA_SYSTEM_DNS="$system_dns" ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"; return $? ;; esac
+	case "$(cfg direct_dns_protocol '')" in
+		auto_secure|doh|tls|tcp)
+			if [ -z "$proxy" ]; then
+				umask 077
+				work="$(mktemp -d "$ZGZ_RUN/amnezia-dns.XXXXXX")" || return 1
+				trap 'rm -f "$work/input" "$work/offline" "$work/error"; rmdir "$work" 2>/dev/null || true' EXIT
+				trap 'exit 1' HUP INT TERM
+				cat > "$work/input" || return 1
+				if "$binary" -offline -cache "$ZGZ_ETC/amnezia" "$@" < "$work/input" > "$work/offline" 2> "$work/error"; then
+					cat "$work/offline"; return 0
+				fi
+				record="$(direct_dns_record)" || return 1
+				ZGZ_AMNEZIA_SYSTEM_DNS=0 ZGZ_AMNEZIA_PROXY=socks5h://127.0.0.1:24953 "$ZGZ_LIB/zgz-dns-stream" --exec "$record" \
+					"$binary" -cache "$ZGZ_ETC/amnezia" "$@" < "$work/input"
+				return $?
+			fi ;;
+	esac
+	ZGZ_AMNEZIA_SYSTEM_DNS="$system_dns" ZGZ_AMNEZIA_PROXY="$proxy" "$binary" -cache "$ZGZ_ETC/amnezia" "$@"
+)
 
 # Local-only WireGuard credentials. The public link binds the key to one
 # administrator-approved peer and configuration; subscriptions never invoke

@@ -25,7 +25,7 @@ make_config() { sh "$RIG/lib/zgz-mkconfig" > "$RIG/work/config.json" 2> "$RIG/wo
  [ "$(direct_dns_record)" = 'tcp 2001:db8::53 53' ] || exit 1
  for fixture in 'udp 192.0.2.* 53' 'udp 192.0.2.53 53 extra' 'udp a"b 53' \
      'udp 192.0.2.53 0' 'udp 192.0.2.53 65536' 'udp 192.0.2.53 9999999999999999999' \
-     'tls 192.0.2.53 53' 'udp 192.0.2.53 53
+     'tls dns.example 853' 'udp 192.0.2.53 53
 extra'; do
   if direct_dns_record >/dev/null 2>&1; then exit 1; fi
  done
@@ -33,7 +33,7 @@ extra'; do
  bad 'Direct DNS tuple accepted malformed data'
 (
  . "$RIG/lib/zgz-common.sh"
- [ "$(direct_dns_xray_fields 'doh 1.1.1.1 443')" = '"address":"https://1.1.1.1/dns-query"' ] || exit 1
+ [ "$(direct_dns_xray_fields 'doh 1.1.1.1 443')" = '"address":"https://cloudflare-dns.com/dns-query"' ] || exit 1
  [ "$(direct_dns_xray_fields 'udp 192.0.2.53 53')" = '"address":"192.0.2.53","port":53' ] || exit 1
  [ "$(direct_dns_xray_fields 'tcp 2001:db8::53 53')" = '"address":"tcp://[2001:db8::53]:53"' ] || exit 1
  [ "$(direct_dns_xray_fields 'udp 192.0.2.53 53' 1)" = '"address":"udp+local://192.0.2.53:53"' ] || exit 1
@@ -49,7 +49,7 @@ extra'; do
 (
  . "$RIG/lib/zgz-common.sh"
 
- [ "$(direct_doh_providers | wc -l | tr -d ' ')" = 8 ] || exit 1
+ [ "$(direct_doh_providers | wc -l | tr -d ' ')" = 10 ] || exit 1
 
  [ "$(direct_doh_provider 1.1.1.1)" = '1.1.1.1 cloudflare-dns.com /dns-query' ] || exit 1
 
@@ -375,7 +375,12 @@ s = next(
     if x.get("tag") == "dns-direct"
 )
 
-assert s["address"] == f"https://{ip}/dns-query"
+names = {'1.1.1.1':'cloudflare-dns.com','1.0.0.1':'cloudflare-dns.com',
+         '8.8.8.8':'dns.google','8.8.4.4':'dns.google',
+         '9.9.9.10':'dns10.quad9.net','149.112.112.10':'dns10.quad9.net',
+         '94.140.14.140':'unfiltered.adguard-dns.com','94.140.14.141':'unfiltered.adguard-dns.com'}
+assert s["address"] == f"https://{names[ip]}/dns-query"
+assert c['dns']['hosts'][names[ip]] == ip
 assert s["skipFallback"] is True
 assert s["finalQuery"] is True
 
@@ -412,7 +417,7 @@ assert s["type"] == "https"
 assert s["server"] == ip
 assert s["path"] == "/dns-query"
 assert s["tls"]["enabled"] is True
-assert s["tls"]["server_name"] == ip
+assert s['tls']['server_name'] in ('cloudflare-dns.com','dns.google','dns10.quad9.net','unfiltered.adguard-dns.com')
 assert s["tls"]["insecure"] is False
 assert s["tls"]["min_version"] == "1.2"
 assert s.get("detour", "direct") == "direct"
@@ -619,5 +624,62 @@ rig_set direct_dns ''
  bad 'Subscription DNS protection failed'
 
 rig_set direct_dns_protocol ''
+
+# Direct TLS uses the same validated transport in service and measurement cores.
+rig_clear
+rig_set direct_domain example.com
+rig_set remote_dns_protocol tcp
+rig_set direct_dns_protocol tls
+rig_set direct_dns 1.1.1.1
+rig_set direct_dns_tls_server_name cloudflare-dns.com
+if make_config; then
+ python3 - "$RIG/work/config.json" <<'PYCODE'
+import json,sys
+c=json.load(open(sys.argv[1]))
+s=next(s for s in c['dns']['servers'] if s.get('tag')=='dns-direct')
+assert s['address']=='tcp://1.1.1.1:853' and s['finalQuery'] and s['skipFallback']
+o=next(o for o in c['outbounds'] if o.get('tag')=='dns-tls-direct')
+assert o['streamSettings']['tlsSettings']['allowInsecure'] is False
+assert o['streamSettings']['tlsSettings']['serverName']=='cloudflare-dns.com'
+assert o['streamSettings']['sockopt']['dialerProxy']=='direct'
+assert any(r.get('inboundTag')==['dns-direct'] and r.get('outboundTag')=='dns-tls-direct' for r in c['routing']['rules'])
+PYCODE
+ [ "$?" = 0 ] && ok 'Direct DoT validates certificates and leaves outside the tunnel' || bad 'Direct DoT wiring failed'
+ if [ -n "$RIG_XRAY" ]; then
+  "$RIG_XRAY" run -test -config "$RIG/work/config.json" >/dev/null 2>&1 && ok 'Xray accepts Direct DoT' || bad 'Xray rejected Direct DoT'
+ fi
+ if command -v ucode >/dev/null 2>&1; then
+  ucode "$RIG/lib/zgz-sbconfig" level=none < "$RIG/work/config.json" > "$RIG/work/direct-tls-native.json"
+  python3 - "$RIG/work/direct-tls-native.json" <<'PYCODE'
+import json,sys
+c=json.load(open(sys.argv[1]))
+s=next(s for s in c['dns']['servers'] if s.get('tag')=='dns-direct')
+assert s['type']=='tls' and s['tls']['insecure'] is False
+assert s['tls']['server_name']=='cloudflare-dns.com'
+assert s.get('detour','direct')=='direct'
+PYCODE
+  [ "$?" = 0 ] && ok 'Native Direct DoT retains authentication and direct route' || bad 'Native Direct DoT failed'
+ fi
+else bad 'Direct DoT configuration failed'; fi
+rig_set direct_dns_protocol doh
+rig_set direct_dns 2606:4700:4700::1111
+make_config && grep -q '"cloudflare-dns.com":"2606:4700:4700::1111"' "$RIG/work/config.json" && ok 'Direct DoH supports IPv6 bootstrap' || bad 'Direct DoH IPv6 failed'
+mkdir -p "$RIG/etc/geo"
+printf fixture > "$RIG/etc/geo/geosite.dat"
+printf fixture > "$RIG/etc/geo/geoip.dat"
+rig_set route_ir 1
+rig_set ir_dns 192.0.2.53
+if make_config; then
+ python3 - "$RIG/work/config.json" <<'PYCODE'
+import json,sys
+c=json.load(open(sys.argv[1]));servers=c['dns']['servers']
+i=next(i for i,s in enumerate(servers) if s.get('tag')=='dns-iran')
+s=servers[i]
+assert s['address']=='192.0.2.53' and s['domains']==['geosite:ir']
+assert s['finalQuery'] and s['skipFallback']
+assert i<next(i for i,s in enumerate(servers) if s.get('tag')=='dns-direct')
+PYCODE
+ [ "$?" = 0 ] && ok 'Iran resolver takes precedence and has no foreign fallback' || bad 'Iran resolver scope failed'
+else bad 'Independent Iran DNS configuration failed'; fi
 
 rig_report

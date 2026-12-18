@@ -645,7 +645,7 @@ local_doh_ips() {
 			direct_doh_providers | awk '{ print $1 }'
 			;;
 		doh)
-			printf '%s\n' 1.1.1.1
+			printf '%s\n' "$(cfg direct_dns 1.1.1.1)"
 			;;
 	esac
 	return 0
@@ -653,7 +653,10 @@ local_doh_ips() {
 
 local_doh_nft_return() (
 	for _ip in $(local_doh_ips); do
-		printf '\t\tip daddr %s tcp dport 443 counter return\n' "$_ip"
+		direct_doh_provider "$_ip" >/dev/null || return 1
+		_family=ip
+		case "$_ip" in *:*) _family=ip6 ;; esac
+		printf '\t\t%s daddr %s tcp dport 443 counter return\n' "$_family" "$_ip"
 	done
 	return 0
 )
@@ -661,6 +664,8 @@ local_doh_nft_return() (
 local_doh_ipt_return() (
 	_table="$1"; _chain="$2"
 	for _ip in $(local_doh_ips); do
+		direct_doh_provider "$_ip" >/dev/null || return 1
+		case "$_ip" in *:*) continue ;; esac
 		ipt_must -t "$_table" -A "$_chain" \
 			-p tcp -d "$_ip" --dport 443 -j RETURN ||
 			return 1

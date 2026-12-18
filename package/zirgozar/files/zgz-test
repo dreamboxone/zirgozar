@@ -125,9 +125,16 @@ do_tcp() {
 	_out="$DIR/$1.tcp"
 	_host="$2"; _port="$3"
 	echo -1 > "$_out"
-	case "$_host" in *:*) _host="[$_host]" ;; esac
-	_t="$(curl -s -o /dev/null --connect-timeout 5 --max-time 5 \
-		-w '%{time_connect}' "http://$_host:$_port/" 2>/dev/null)" || true
+	_resolve=''
+	case "$_host" in
+		*:*) _host="[$_host]" ;;
+		*[!0-9.]*)
+			_ip="$(resolve_direct "$_host")"
+			[ -n "$_ip" ] || { echo 0 > "$_out"; return 0; }
+			_resolve="$_host:$_port:$_ip" ;;
+	esac
+	_t="$(curl -q --noproxy '*' --proto '=https' --tlsv1.2 -s -o /dev/null ${_resolve:+--resolve "$_resolve"} --connect-timeout 5 --max-time 5 \
+		-w '%{time_connect}' "https://$_host:$_port/" 2>/dev/null)" || true
 	if [ -z "$_t" ]; then
 		echo 0 > "$_out"
 		return 0
@@ -220,11 +227,13 @@ url_ms() {
 		echo -2
 		return 1
 	}
-	_dns="{$_dns}"
-	printf '{"log":{"loglevel":"none"},"inbounds":[{"tag":"in","listen":"127.0.0.1","port":%d,"protocol":"socks","settings":{"udp":false}}],"outbounds":[%s%s,{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],"dns":{"tag":"dns-module","servers":[%s],"queryStrategy":"%s"},"routing":{"rules":[{"type":"field","inboundTag":["dns-module"],"outboundTag":"direct"},{"type":"field","inboundTag":["in"],"outboundTag":"out"}]}}' \
+	_dns_tls="$(direct_dns_tls_outbound "$_dns_record")" || return 1
+	_dns_route="$(direct_dns_route "$_dns_record")"
+	_dns="{\"tag\":\"dns-direct\",$_dns}"
+	printf '{"log":{"loglevel":"none"},"inbounds":[{"tag":"in","listen":"127.0.0.1","port":%d,"protocol":"socks","settings":{"udp":false}}],"outbounds":[%s%s,%s{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],"dns":{"tag":"dns-module","hosts":{%s},"servers":[%s],"queryStrategy":"%s"},"routing":{"rules":[{"type":"field","inboundTag":["dns-direct","dns-module"],"outboundTag":"%s"},{"type":"field","inboundTag":["in"],"outboundTag":"out"}]}}' \
 		"$PORT" "$(printf '%s' "$_out" | sed 's/^{/{"tag":"out",/')" \
 		"$(printf '%s\n' "$_url_dependencies" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)" \
-		"$_dns" "$(node_domain_strategy)" > "$_cfg"
+		"${_dns_tls:+$_dns_tls,}" "$(direct_dns_doh_hosts "$_dns_record")" "$_dns" "$(node_domain_strategy)" "$_dns_route" > "$_cfg"
 
 	# Measured by the core the tunnel runs on - see test_core.
 	if ! _x="$(test_core "$_cfg")"; then

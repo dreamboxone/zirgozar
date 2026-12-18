@@ -166,7 +166,7 @@ have_ip_full() {
 # program fetches from is HTTPS, and without ca-bundle curl refuses them all
 # with an error most people read as "the site is blocked".
 have_https() {
-	curl -fsS --connect-timeout 10 --max-time 20 -o /dev/null \
+	curl -q -fsS --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 20 -o /dev/null \
 		"$(cfg https_probe 'https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/geoip-lite.dat')" 2>/dev/null
 	return $?
 }

@@ -123,11 +123,11 @@ tcp_ms() {
 			;;
 	esac
 	# What follows the handshake does not matter: a TLS or proxy port that
-	# closes on, or never answers, a plain HTTP request is still reachable,
+	# closes on, or never answers, a TLS handshake is still reachable,
 	# and curl then fails with the connect time already written.
-	_t="$(curl -q --noproxy '*' -s -o /dev/null ${_resolve:+--resolve "$_resolve"} \
+	_t="$(curl -q --noproxy '*' --proto '=https' --tlsv1.2 -s -o /dev/null ${_resolve:+--resolve "$_resolve"} \
 		--connect-timeout "$SIFT_TIMEOUT" --max-time "$SIFT_TIMEOUT" \
-		-w '%{time_connect}' "http://$_h:$2/" 2>/dev/null)" || true
+		-w '%{time_connect}' "https://$_h:$2/" 2>/dev/null)" || true
 	case "$_t" in ''|*[!0-9.]*) echo 0; return 0 ;; esac
 	# Zero means it never got there. A server that is genuinely under half a
 	# millisecond away would otherwise round to zero and be called dead, so
@@ -299,7 +299,7 @@ decorated() {
 # through.
 measure_dns() (
 	_fields="$(direct_dns_xray_fields "${ZGZ_DDNS:-$(direct_dns)}")" || return 1
-	printf '"dns":{"tag":"dns-module","servers":[{%s}],"queryStrategy":"%s"}' "$_fields" "$(node_domain_strategy)"
+	printf '"dns":{"tag":"dns-module","hosts":{%s},"servers":[{"tag":"dns-direct",%s}],"queryStrategy":"%s"}' "$(direct_dns_doh_hosts "${ZGZ_DDNS:-$(direct_dns)}")" "$_fields" "$(node_domain_strategy)"
 )
 
 # Everything the batch needs, in one small Xray: one SOCKS inbound per server,
@@ -307,6 +307,9 @@ measure_dns() (
 build_batch_config() {
 	local batch_dependencies
 	batch_dns="$(measure_dns)" || return 1
+	batch_record="${ZGZ_DDNS:-$(direct_dns)}"
+	batch_tls="$(direct_dns_tls_outbound "$batch_record")" || return 1
+	batch_route="$(direct_dns_route "$batch_record")"
 	_list="$1"
 	decorated "$_list" > "$_list.dec"
 	batch_dependencies="$(chain_outbounds "$(cut -f6- "$_list.dec")")" || return 1
@@ -331,8 +334,9 @@ build_batch_config() {
 		printf '%s\n' "$batch_dependencies" | while read -r _co; do
 			[ -n "$_co" ] && printf ',%s' "$_co"
 		done
+		[ -z "$batch_tls" ] || printf ',%s' "$batch_tls"
 		printf ',{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],%s,"routing":{"rules":[' "$batch_dns"
-		printf '{"type":"field","inboundTag":["dns-module"],"outboundTag":"direct"}'
+		printf '{"type":"field","inboundTag":["dns-direct","dns-module"],"outboundTag":"%s"}' "$batch_route"
 		while IFS="	" read -r tag label proto host port payload; do
 			[ -n "$tag" ] || continue
 			printf ',{"type":"field","inboundTag":["in_%s"],"outboundTag":"%s"}' "$tag" "$tag"
@@ -366,6 +370,9 @@ kill_stale_tester() {
 # was already going to be lost, and never again for the same server.
 prune_batch() {
 	batch_dns="$(measure_dns)" || return 1
+	batch_record="${ZGZ_DDNS:-$(direct_dns)}"
+	batch_tls="$(direct_dns_tls_outbound "$batch_record")" || return 1
+	batch_route="$(direct_dns_route "$batch_record")"
 	_list="$1"
 	_kept="$_list.kept"
 	: > "$_kept"
@@ -374,10 +381,10 @@ prune_batch() {
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tag" "$label" "$proto" "$host" "$port" "$payload" > "$ZGZ_RUN/one.tsv"
 		_one="$(decorated "$ZGZ_RUN/one.tsv" | cut -f6-)"
 		_one_dependencies="$(chain_outbounds "$_one")" || { echo "$tag" >> "$REJECTED"; continue; }
-		printf '{"log":{"loglevel":"none"},"outbounds":[%s%s,{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],%s}' \
+		printf '{"log":{"loglevel":"none"},"outbounds":[%s%s,%s{"tag":"direct","protocol":"freedom","streamSettings":{"sockopt":{"mark":255}}}],%s,"routing":{"rules":[{"type":"field","inboundTag":["dns-direct","dns-module"],"outboundTag":"%s"}]}}' \
 			"$(printf '%s' "$_one" | sed 's/^{/{"tag":"one",/')" \
 			"$(printf '%s\n' "$_one_dependencies" | while read -r _co; do [ -n "$_co" ] && printf ',%s' "$_co"; done)" \
-			"$batch_dns" > "$ZGZ_RUN/one.json"
+			"${batch_tls:+$batch_tls,}" "$batch_dns" "$batch_route" > "$ZGZ_RUN/one.json"
 		if test_core "$ZGZ_RUN/one.json" >/dev/null 2>&1; then
 			printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tag" "$label" "$proto" "$host" "$port" "$payload" >> "$_kept"
 		else

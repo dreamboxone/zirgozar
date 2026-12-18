@@ -901,20 +901,52 @@ return view.extend({
 		o.default = 'dnsmasq';
 
 		o = s.taboption('dns', form.ListValue, 'direct_dns_protocol', _('Direct DNS Protocol'),
-			_('Auto Secure selects an authenticated DoH resolver. Auto Compatible preserves the router or ISP DNS behavior. Secure mode does not fall back to plaintext DNS.'));
+			_('Auto Secure selects an authenticated DoH resolver. Auto Compatible preserves the router or ISP DNS behavior. Secure mode does not fall back to plaintext DNS.') + ' ' + _('Auto Compatible sends plaintext DNS. Existing settings are preserved. To migrate, set Iran domain DNS first if needed, then select Auto Secure.'));
 		o.value('auto_secure', _('Auto Secure (recommended)'));
+		o.value('doh', 'DoH (Cloudflare)');
+		o.value('tls', 'DoT');
 		o.value('', _('Auto Compatible'));
 		o.value('udp', 'UDP');
 		o.value('tcp', 'TCP');
 		o.default = '';
 
 		o = s.taboption('dns', form.Value, 'direct_dns', _('Direct DNS'));
+		o.retain = true;
 		o.datatype = 'or(ipaddr,ipaddrport(1))';
 		for (i = 0; i < IR_RESOLVERS.length; i++)
 			o.value(IR_RESOLVERS[i][0], IR_RESOLVERS[i][0] + ' (' + IR_RESOLVERS[i][1] + ')');
 		savedDns(o, 'direct_dns_custom', IR_RESOLVERS.map(function(r) { return r[0]; }));
 		o.depends('direct_dns_protocol', 'udp');
 		o.depends('direct_dns_protocol', 'tcp');
+		o.depends('direct_dns_protocol', 'tls');
+
+		o = s.taboption('dns', form.ListValue, 'direct_dns_doh_ip', _('Direct DoH resolver'),
+			_('Cloudflare is recommended. These fixed addresses need no plaintext bootstrap. Certificate validation is always enabled.'));
+		o.value('1.1.1.1', 'Cloudflare IPv4');
+		o.value('1.0.0.1', 'Cloudflare IPv4 (alternate)');
+		o.value('2606:4700:4700::1111', 'Cloudflare IPv6');
+		o.value('2606:4700:4700::1001', 'Cloudflare IPv6 (alternate)');
+		o.retain = true;
+		o.cfgvalue = function(section) { return uci.get('zirgozar', section, 'direct_dns') || '1.1.1.1'; };
+		o.write = function(section, value) { uci.set('zirgozar', section, 'direct_dns', value); };
+		o.depends('direct_dns_protocol', 'doh');
+
+		o = s.taboption('dns', form.Value, 'direct_dns_tls_server_name', _('Direct DoT certificate name'));
+		o.default = 'cloudflare-dns.com';
+		o.retain = true;
+		o.datatype = 'hostname';
+		o.rmempty = false;
+		o.depends('direct_dns_protocol', 'tls');
+		o = s.taboption('dns', form.Value, 'direct_dns_tls_port', _('Direct DoT port'));
+		o.default = '853';
+		o.retain = true;
+		o.datatype = 'port';
+		o.depends('direct_dns_protocol', 'tls');
+
+		o = s.taboption('dns', form.Value, 'ir_dns', _('Iran domain DNS'),
+			_('Only Iranian domains use this explicit resolver. Public DNS never replaces it after failure. Leave empty to preserve the existing Direct DNS policy.'));
+		o.datatype = 'ipaddr';
+		o.placeholder = '185.51.200.2';
 
 		o = s.taboption('dns', form.Flag, 'direct_dns_native_udp', _('Use Xray local UDP DNS'),
 			_('Use udp+local for direct DNS on port 53. Remote DNS stays on its configured route. Requires Xray-patterniha 26.11.22 or newer.'));

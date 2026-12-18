@@ -22,8 +22,8 @@ cat > "$RIG/bin/nslookup" <<'DNS'
 [ "$2" = 127.0.0.1 ] || exit 1
 printf 'Server: 127.0.0.1\nAddress: 127.0.0.1:53\n\nName: %s\nAddress: 192.0.2.44\nAddress: 2001:db8::44\n' "$1"
 DNS
-check "$(resolve_direct_all vpn.example)" "$(printf '192.0.2.44\n2001:db8::44')" 'blocked direct DNS falls back to router DNS for both address families'
-check "$(resolve_direct vpn.example)" '192.0.2.44' 'IPv4 callers retain their address with DNS protection active'
+check "$(resolve_direct_all vpn.example)" '' 'failed explicit DNS never switches to the router resolver'
+check "$(resolve_direct vpn.example)" '' 'IPv4 callers fail closed after explicit DNS failure'
 cat > "$RIG/bin/nslookup" <<'DNS'
 #!/bin/sh
 exit 1

@@ -171,3 +171,19 @@ Authorization header. `test/test-dns-bootstrap.sh` and
 These tests do not establish delegated-engine certificate verification,
 project-wide encrypted DNS, credential separation or universal PFS. Existing
 settings and protocol choices are unchanged; no release is implied.
+
+## Network transport remediation
+
+The [network transport audit](network-transport-audit.md) inventories the
+package's network channels, DNS bootstrap trust boundaries, explicit legacy
+choices, local IPC, migration and deployment evidence for `crypto_used_network`.
+It builds on authenticated Direct DNS in PR #132. Direct DoT uses verified TLS
+without a tunnel dependency; encrypted DNS never downgrades to plaintext.
+A dedicated `ir_dns` remains confined to Iranian zones and cannot fall back to
+a foreign resolver. HTTPS subscriptions and URL checks reject HTTP redirects.
+All existing protocols remain selectable through their existing approval
+policy. No package version or release changes are included.
+
+The audit records outstanding warm-reboot and deployment verification honestly;
+local socket fixtures and cold recovery are not evidence that every router,
+upstream core or provider tunnel has passed a live interruption test.

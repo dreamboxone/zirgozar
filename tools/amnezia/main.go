@@ -196,8 +196,12 @@ func newHTTP(proxy string) (*http.Client, error) {
 	dial := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) { _ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_MARK, 255) })
 	}}
-	// Mark DNS sockets too: obtaining a config must work before its VPN exists.
+	// System DNS is an explicit legacy choice. Secure provisioning uses the
+	// application's loopback resolver proxy before the VPN exists.
 	dial.Resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, n, a string) (net.Conn, error) {
+		if os.Getenv("ZGZ_AMNEZIA_SYSTEM_DNS") != "1" {
+			return nil, errors.New("Encrypted DNS proxy required; system DNS needs explicit compatibility configuration.")
+		}
 		d := &net.Dialer{Timeout: 3 * time.Second, Control: dial.Control}
 		return d.DialContext(ctx, n, a)
 	}}

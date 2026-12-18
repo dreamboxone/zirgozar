@@ -519,3 +519,22 @@ func TestGatewayMalformedKeyAndFallbackLists(t *testing.T) {
 		t.Fatalf("malformed-only fallbacks did not fail closed: %v", err)
 	}
 }
+
+func TestOnlineProvisioningRejectsImplicitSystemDNS(t *testing.T) {
+	t.Setenv("ZGZ_AMNEZIA_SYSTEM_DNS", "")
+	client, err := newHTTP("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	transport := client.Transport.(*http.Transport)
+	conn, err := transport.DialContext(ctx, "tcp", "bootstrap-encrypted-dns.invalid:443")
+	if conn != nil {
+		conn.Close()
+		t.Fatal("unexpected connection without a secure resolver")
+	}
+	if err == nil || !strings.Contains(err.Error(), "Encrypted DNS proxy required") {
+		t.Fatalf("expected fail-closed DNS policy, got %v", err)
+	}
+}

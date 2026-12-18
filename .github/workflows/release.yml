@@ -219,6 +219,7 @@ jobs:
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
         run: |
           python3 test/test-crypto-hardening.py
+          sh test/test-network-dns-policy.sh
           python3 test/test-server-wireguard.py
           RIG_HAPROXY_LIVE=1 python3 test/test-haproxy-console.py
           node test/test-wifi-mac-validation.js
@@ -564,6 +565,10 @@ jobs:
             ZGZ_GEO_DIR="$PWD/geo" \
             PATH="$PATH" \
             timeout -k 5 90 sh test/test-encrypted-dns.sh
+          sudo -E env \
+            RIG_XRAY="$PWD/prebuilt/x86_64/xray" \
+            RIG_SINGBOX="$PWD/.test-tools/sing-box" \
+            timeout -k 5 90 python3 test/test-direct-dns-stream.py
 
       - name: Test config-modes
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
