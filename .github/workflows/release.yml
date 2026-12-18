@@ -568,6 +568,7 @@ jobs:
           sudo -E env \
             RIG_XRAY="$PWD/prebuilt/x86_64/xray" \
             RIG_SINGBOX="$PWD/.test-tools/sing-box" \
+            PATH="$PATH" \
             timeout -k 5 90 python3 test/test-direct-dns-stream.py
 
       - name: Test config-modes

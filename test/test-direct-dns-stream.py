@@ -30,6 +30,13 @@ def exact(connection, count):
     return result
 
 
+def wrap_server_socket(connection, cert, key):
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert, key)
+    return context.wrap_socket(connection, server_side=True)
+
+
 with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
     work = Path(temporary)
     (work / "run").mkdir()
@@ -39,9 +46,6 @@ with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
                     "-days", "1", "-subj", "/CN=resolver.test", "-addext",
                     "subjectAltName=DNS:resolver.test,DNS:fetch.test,DNS:next.test,DNS:fetch.ir,DNS:next.ir", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cert, key)
     queries, leaks, errors = [], [], []
     closed = threading.Event()
     listeners = []
@@ -50,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
         try:
             connection.settimeout(3)
             if encrypted:
-                connection = context.wrap_socket(connection, server_side=True)
+                connection = wrap_server_socket(connection, cert, key)
             with connection:
                 while not closed.is_set():
                     query = exact(connection, struct.unpack("!H", exact(connection, 2))[0])
@@ -109,7 +113,7 @@ with tempfile.TemporaryDirectory(prefix="zgz-stream-test-") as temporary:
             pass
 
     web = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    web.socket = context.wrap_socket(web.socket, server_side=True)
+    web.socket = wrap_server_socket(web.socket, cert, key)
     threading.Thread(target=web.serve_forever, daemon=True).start()
     domestic_enabled = threading.Event()
     domestic_enabled.set()
