@@ -87,13 +87,13 @@ func TestOfflineImportFailures(t *testing.T) {
 	if err := saveAccount(path, account{PrivateKey: "!"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolve(context.Background(), link, cache, false, gateway{}); err == nil || !strings.Contains(err.Error(), "Invalid stored") {
+	if _, err := resolve(context.Background(), link, cache, false, gateway{allowEnvelope: true}); err == nil || !strings.Contains(err.Error(), "Invalid stored") {
 		t.Fatalf("invalid key accepted: %v", err)
 	}
 	if err := saveAccount(path, account{PrivateKey: "YQ"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolve(context.Background(), link, cache, false, gateway{}); err == nil {
+	if _, err := resolve(context.Background(), link, cache, false, gateway{allowEnvelope: true}); err == nil {
 		t.Fatal("accepted a private key of the wrong length")
 	}
 }

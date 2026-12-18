@@ -83,4 +83,28 @@ rig_set crypto_policy compatibility
 crypto_selected_allowed && ok 'compatibility still works for Aether' || bad 'compatibility failed'
 rig_set crypto_policy invalid
 check "$(crypto_policy)" strict 'unknown policies fail closed'
+
+# Check the production wrapper, including policy revocation in a fresh call.
+mkdir -p "$RIG/importer"
+cat > "$RIG/importer/zgz-amnezia" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" > "$IMPORTER_ARGS"
+SH
+chmod +x "$RIG/importer/zgz-amnezia"
+ZGZ_AMNEZIA_BIN="$RIG/importer/zgz-amnezia"
+IMPORTER_ARGS="$RIG/importer/args"
+export ZGZ_AMNEZIA_BIN IMPORTER_ARGS
+for policy in review strict compatibility invalid; do
+ rig_set crypto_policy "$policy"
+ amnezia_resolve -offline </dev/null
+ count="$(grep -c '^-allow-provider-envelope$' "$IMPORTER_ARGS" || true)"
+ case "$policy" in
+  compatibility) check "$count" 1 'explicit compatibility enables provider envelope' ;;
+  *) check "$count" 0 "$policy does not enable provider envelope" ;;
+ esac
+done
+rig_set crypto_policy review
+amnezia_resolve -offline </dev/null
+check "$(grep -c '^-allow-provider-envelope$' "$IMPORTER_ARGS" || true)" 0 'revoking compatibility removes provider envelope permission'
+
 rig_report
