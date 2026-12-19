@@ -35,6 +35,33 @@ func TestProviderEnvelopeRequiresExplicitApproval(t *testing.T) {
 	}
 }
 
+func TestProviderEnvelopeDeniedBeforeKeyParsing(t *testing.T) {
+	for _, key := range [][]byte{nil, []byte("invalid key"), gatewayKey} {
+		g := gateway{key: key}
+		_, err := g.post(context.Background(), "test", object{}, "amnezia-free", "ir")
+		if err == nil || !strings.Contains(err.Error(), "explicit compatibility approval") {
+			t.Fatalf("default policy processed a provider key: %v", err)
+		}
+	}
+}
+
+func TestUnapprovedProvisioningLeavesNoAccount(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "accounts")
+	_, err := resolve(context.Background(), "amnezia://free?country=ir", cache, false, gateway{})
+	if err == nil || !strings.Contains(err.Error(), "explicit compatibility approval") {
+		t.Fatalf("unexpected provisioning result: %v", err)
+	}
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".json") {
+			t.Fatalf("denied provisioning persisted account state: %s", entry.Name())
+		}
+	}
+}
+
 func vpn(m object, compressed bool) string {
 	b, _ := json.Marshal(m)
 	if compressed {
@@ -242,7 +269,7 @@ func TestGatewayRejectsShortRSAKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := gateway{key: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})}
+	g := gateway{allowEnvelope: true, key: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})}
 	_, err = g.post(context.Background(), "v1/config", object{}, "amnezia-free", "ir")
 	if err == nil || !strings.Contains(err.Error(), "at least 2048 bits") {
 		t.Fatalf("short RSA key was not rejected: %v", err)

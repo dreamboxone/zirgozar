@@ -267,6 +267,9 @@ type gateway struct {
 }
 
 func (g gateway) post(ctx context.Context, path string, payload object, service, country string) (object, error) {
+	if !g.allowEnvelope {
+		return nil, errors.New("Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.")
+	}
 	b, _ := pem.Decode(g.key)
 	if b == nil {
 		return nil, errors.New("Amnezia gateway public key is missing.")
@@ -281,9 +284,6 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 	}
 	if pub.N.BitLen() < minRSAKeyBits {
 		return nil, errors.New("Amnezia gateway RSA key must be at least 2048 bits.")
-	}
-	if !g.allowEnvelope {
-		return nil, errors.New("Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.")
 	}
 	key := make([]byte, 32)
 	iv := make([]byte, 32)
@@ -481,6 +481,9 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	}
 	if offline {
 		return "", errors.New("Amnezia configuration must be refreshed online.")
+	}
+	if !g.allowEnvelope {
+		return "", errors.New("Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.")
 	}
 	if a.PrivateKey == "" {
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
