@@ -51,7 +51,7 @@ echo "== upgrading preserves saved DNS, server and client settings"
 	trap 'rm -rf "$upgrade"' EXIT
 	for format in standalone sdk; do
 		root="$upgrade/$format"
-		mkdir -p "$root/etc/config" || exit 1
+		mkdir -p "$root/etc/config" "$root/libexec" || exit 1
 		case "$format" in
 			standalone) source="$ROOT/build/packages.inc.sh"; unescape='s/\\\$/\$/g' ;;
 			sdk) source="$ROOT/package/zirgozar/Makefile"; unescape='s/\$\$/\$/g' ;;
@@ -60,7 +60,17 @@ echo "== upgrading preserves saved DNS, server and client settings"
 			sed -e "$unescape" -e "s|/etc/|$root/etc/|g" > "$root/save.sh"
 		sed -n '/^upgrade_configs=/,/^fi$/p' "$source" |
 			sed -e "$unescape" -e "s|/etc/|$root/etc/|g" > "$root/restore.sh"
+		{
+			printf '%s\n' 'bounded() { shift; "$@"; }'
+			printf 'upgrade_configs="%s"\n' "$root/etc/zirgozar/.config-before-upgrade.tar"
+			sed -n '/^if ! .*\/zgz-server remove-legacy/,/^rm -f .*upgrade_configs/p' "$source" |
+				sed -e "$unescape" -e "s|/usr/libexec/|$root/libexec/|g"
+		} > "$root/migrate.sh"
 		grep -q 'tar -cf' "$root/save.sh" && grep -q 'tar -xf' "$root/restore.sh" || exit 1
+		grep -q 'retire-console-password' "$root/migrate.sh" || exit 1
+		printf '%s\n' '#!/bin/sh' 'exit "${SERVER_MIGRATION_STATUS:-0}"' > "$root/libexec/zgz-server"
+		printf '%s\n' '#!/bin/sh' 'exit "${CONSOLE_MIGRATION_STATUS:-0}"' > "$root/libexec/zgz-lb"
+		chmod +x "$root/libexec/zgz-server" "$root/libexec/zgz-lb" || exit 1
 		for config in zirgozar zirgozar_server zirgozar_clients; do
 			printf 'saved %s\n' "$config" > "$root/etc/config/$config"
 			cp "$root/etc/config/$config" "$root/$config.expected"
@@ -71,14 +81,25 @@ echo "== upgrading preserves saved DNS, server and client settings"
 			printf 'package default\n' > "$root/etc/config/$config"
 		done
 		sh "$root/restore.sh" || exit 1
+		archive="$root/etc/zirgozar/.config-before-upgrade.tar"
+		[ -f "$archive" ] && [ "$(stat -c %a "$archive")" = 600 ] || exit 1
+		if SERVER_MIGRATION_STATUS=1 sh "$root/migrate.sh" >/dev/null 2>&1; then exit 1; fi
+		[ -f "$archive" ] || exit 1
+		if CONSOLE_MIGRATION_STATUS=1 sh "$root/migrate.sh" >/dev/null 2>&1; then exit 1; fi
+		[ -f "$archive" ] || exit 1
+		for config in zirgozar zirgozar_server zirgozar_clients; do
+			printf 'interrupted migration\n' > "$root/etc/config/$config"
+		done
+		sh "$root/restore.sh" || exit 1
 		for config in zirgozar zirgozar_server zirgozar_clients; do
 			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
+			[ "$(stat -c %a "$root/etc/config/$config")" = 600 ] || exit 1
 		done
-		[ "$(stat -c %a "$root/etc/config/zirgozar_server")" = 600 ] || exit 1
-		[ ! -e "$root/etc/zirgozar/.config-before-upgrade.tar" ] || exit 1
+		sh "$root/migrate.sh" || exit 1
+		[ ! -e "$archive" ] || exit 1
 	done
-) && ok "both package hooks preserve installed configuration files" ||
-	bad "a package hook overwrites installed configuration files"
+) && ok "both package hooks can recover settings after a failed migration" ||
+	bad "a package hook failed to recover settings after a failed migration"
 
 echo "== the two packaging paths ship the same helpers"
 MK=$(sed -n 's/^ZGZ_SCRIPTS:=//p' "$ROOT/package/zirgozar/Makefile" | tr ' ' '\n' | grep . | sort)

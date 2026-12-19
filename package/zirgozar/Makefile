@@ -224,7 +224,7 @@ if [ -f "$upgrade_configs" ]; then
 		mv -f "$config_stage/$config" "/etc/config/$config" || exit 1
 		[ "$config" != zirgozar ] || existing_config=1
 	done
-	rmdir "$config_stage" && rm -f "$upgrade_configs" || exit 1
+	rmdir "$config_stage" || exit 1
 fi
 # A message left by the version being replaced. /var/run survives an
 # upgrade, so a notice written by older code - "hysteria installed." -
@@ -275,8 +275,13 @@ for config in zirgozar zirgozar_server zirgozar_clients; do
 	[ ! -f "/etc/config/$config" ] || chmod 0600 "/etc/config/$config" || exit 1
 done
 /usr/libexec/zgz-router migrate-xray-path >/dev/null 2>&1 || true
-/usr/libexec/zgz-server remove-legacy >/dev/null 2>&1 || true
+if ! /usr/libexec/zgz-server remove-legacy; then
+	echo 'zirgozar: could not migrate the server settings' >&2
+	[ ! -f "$upgrade_configs" ] || exit 1
+fi
 /usr/libexec/zgz-lb retire-console-password >/dev/null 2>&1 || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
+# Keep the private snapshot until both configuration migrations succeed.
+rm -f "$upgrade_configs" || exit 1
 /usr/libexec/zgz-nodes retire-patterniha >/dev/null 2>&1 || true
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
 touch /etc/crontabs/root
