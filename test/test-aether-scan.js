@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const parser = path.join(__dirname, '../package/zirgozar/files/zgz-aether-scan-result');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zgz-scan-result-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zgz scan result-'));
 try {
  const cases = [
   ['masque', 'selected MASQUE gateway 162.159.198.201:443', {endpoint: '162.159.198.201:443'}],
@@ -61,7 +61,7 @@ try {
  const functions = source.slice(source.indexOf('scan_https_ready() {'),source.indexOf('case "$MODE" in'));
  const attempt = (http,rc,change,log=named+ready) => {
   run(log); fs.rmSync(path.join(dir,'args'),{force:true});
-  return spawnSync('sh',['-c',functions+[
+  const script=functions+[
    '',
    'AP=$$; XP=$$; DIR=$1; ZGZ_LIB=$2; HTTP=$3; RC=$4; CHANGE=$5',
    'curl() {',
@@ -70,7 +70,9 @@ try {
    ' printf "%s" "$HTTP"; return "$RC"',
    '}',
    'scan_verify_candidate'
-  ].join('\n'),'sh',dir,path.dirname(parser),http,String(rc),String(change)],{encoding:'utf8'});
+  ].join('\n')+'\n';
+  return spawnSync('sh',['-s','--',dir,path.dirname(parser),http,String(rc),String(change)],
+   {input:script,encoding:'utf8'});
  };
  assert.equal(attempt('204',0,0).status,0);
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'result.new'),'utf8')),{endpoint:'192.0.2.1:443'});
@@ -93,7 +95,8 @@ try {
  const blockFn=routeSource.slice(routeSource.indexOf('aether_scan_blocks() {'),routeSource.indexOf('active_url_ms() {'));
  const routes=path.join(dir,'routes.conf');
  fs.writeFileSync(routes,'[direct]\nexample.org\n [BLOCK] \n# comment\n blocked.example \n[other]\nignored\n[block]\nport:25\n[direct]\nall.example\n');
- const blocks=spawnSync('sh',['-c',blockFn+'\naether_scan_blocks "$1"','sh',routes],{encoding:'utf8'});
+ const blocks=spawnSync('sh',['-s','--',routes],
+  {input:blockFn+'\naether_scan_blocks "$1"\n',encoding:'utf8'});
  assert.equal(blocks.status,0,blocks.stderr); assert.equal(blocks.stdout,'blocked.example\nport:25\n');
  fs.mkdirSync(path.join(dir,'work'));
  for (const protocol of ['wg','masque','gool','mim','wg-over-masque']) {
