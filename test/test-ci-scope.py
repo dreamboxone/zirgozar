@@ -112,6 +112,50 @@ class ScopeTests(unittest.TestCase):
                 raw = ci.git("diff", "--raw", "-z", "--no-renames", base, "HEAD", "--")
                 self.assertEqual(ci.classify(raw), "full")
 
+    def test_sstp_build_scope(self):
+        ref = "refs/pull/1/merge"
+        with patch.object(ci, "git") as git:
+            self.assertTrue(ci.sstp_build_required(BASE, HEAD, "refs/tags/v1"))
+            self.assertTrue(ci.sstp_build_required("", HEAD, ref))
+            git.assert_not_called()
+            git.side_effect = subprocess.CalledProcessError(1, "git")
+            self.assertTrue(ci.sstp_build_required(BASE, HEAD, ref))
+
+        with tempfile.TemporaryDirectory() as work, patch.object(ci, "ROOT", Path(work)):
+            ci.git("init", "-q")
+            ci.git("config", "user.name", "CI test")
+            ci.git("config", "user.email", "ci@example.invalid")
+            ci.git("commit", "--allow-empty", "-qm", "base")
+            base = ci.git("rev-parse", "HEAD").decode().strip()
+
+            def commit_path(path):
+                file = ci.ROOT / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("changed\n")
+                ci.git("add", path)
+                ci.git("commit", "-qm", path)
+                return ci.git("rev-parse", "HEAD").decode().strip()
+
+            for path, required in (
+                (UI.decode(), False),
+                ("package/zirgozar/files/zgz-dns", False),
+                ("docs/security/sstp-tls-validation.md", False),
+                ("build/patches/sstp-client/security.patch", True),
+                ("package/network/services/sstp-client/Makefile", True),
+                ("build/sstp-sdk-lock.json", True),
+                ("build/build-sstp.sh", True),
+                (".github/workflows/package-feed.yml", True),
+            ):
+                with self.subTest(path=path):
+                    head = commit_path(path)
+                    self.assertEqual(ci.sstp_build_required(base, head, ref), required)
+                    base = head
+
+            ci.git("mv", "build/build-sstp.sh", "build/old-builder.sh")
+            ci.git("commit", "-qm", "rename builder")
+            head = ci.git("rev-parse", "HEAD").decode().strip()
+            self.assertTrue(ci.sstp_build_required(base, head, ref))
+
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "arches.json"

@@ -33,6 +33,15 @@ DOCS_ONLY = frozenset((b"README.md", b"README.en.md", b"CONTRIBUTING.md",
                        b"GOVERNANCE.md", b"CODE_OF_CONDUCT.md", b"ROADMAP.md",
                        b"SECURITY.md", b"AUDIT.md"))
 SHA = re.compile(r"[0-9a-f]{40}")
+SSTP_INPUTS = (
+    ":(glob)build/*sstp*",
+    ":(glob)**/sstp-client/**",
+    "build/ci-install-apt.sh",
+    "build/ci-scope.py",
+    "test/test-sstp-release.py",
+    ".github/workflows/package-feed.yml",
+    ".github/workflows/release.yml",
+)
 
 
 def architectures(path):
@@ -84,6 +93,18 @@ def classify(raw):
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, timeout=60)
+
+
+def sstp_build_required(base, head, ref):
+    """Keep tag validation and build whenever the input diff is uncertain."""
+    if ref.startswith("refs/tags/") or not SHA.fullmatch(base) or not SHA.fullmatch(head):
+        return True
+    try:
+        git("merge-base", "--is-ancestor", base, head)
+        return bool(git("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff",
+                        base, head, "--", *SSTP_INPUTS))
+    except (OSError, subprocess.SubprocessError):
+        return True
 
 
 def api(path):
@@ -260,6 +281,9 @@ def main():
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         reuse_id = run_id if mode == "reuse" else ""
         out.write(f"mode={mode}\nmatrix={matrix}\nreuse_run={reuse_id or ''}\nvalidation_marker={marker}\n")
+        sstp = sstp_build_required(os.environ.get("BASE_SHA", ""), os.environ.get("GITHUB_SHA", ""),
+                                   os.environ.get("GITHUB_REF", ""))
+        out.write(f"build_sstp={'true' if sstp else 'false'}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         out.write(f"## CI scope: {mode}\n\n")
         if marker:
