@@ -244,7 +244,7 @@ add_rule "{\"type\":\"field\",\"inboundTag\":[\"poison-in\",\"poison-redir\"],\"
 
 # These rules precede address splits and client overrides. Encrypted DNS
 # cannot be redirected to a plain DNS listener: carry the encrypted connection.
-encrypted_dns_policy="$(cfg encrypted_dns_policy proxy)"
+encrypted_dns_policy="$(cfg encrypted_dns_policy rules)"
 case "$encrypted_dns_policy" in
  rules) ;;
  proxy|strict)

@@ -782,7 +782,7 @@ service_stopped() {
 
 # What the DNS step depends on. Kept beside the ruleset for the same reason.
 dns_signature() {
-	echo "$(cfg dns_mode dnsmasq) $(cfg dns_port 1053) $(cfg dnsmasq_port 1054) $(cfg_bool dns_hijack 1) $(cfg encrypted_dns_policy proxy) $(cfg dns_guard_ports '')"
+	echo "$(cfg dns_mode dnsmasq) $(cfg dns_port 1053) $(cfg dnsmasq_port 1054) $(cfg_bool dns_hijack 1) $(cfg encrypted_dns_policy rules) $(cfg dns_guard_ports '')"
 	echo "$(cfg_bool route_ir 0) $(cfg_bool route_ir_pre 1) $(direct_dns) $(cfg direct_domain '')"
 }
 

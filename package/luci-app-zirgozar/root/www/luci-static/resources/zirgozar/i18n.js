@@ -441,9 +441,9 @@ var FA = {
 	'Port 443 follows website routing and cannot be a protected DNS port.': 'پورت ۴۴۳ تابع مسیریابی سایت‌هاست و نمی‌توان آن را به پورت‌های DNS افزود.',
 	'Client encrypted DNS policy': 'نحوه عبور DNS رمزگذاری شده دستگاه ها',
 	'Known services tunnels port 853 and known DoH destinations. Strict mode also tunnels TCP/UDP 5353 and additional protected DNS ports, while the Iran traffic split still controls ordinary websites. LAN and local mDNS remain available. With the Kill switch enabled, DNS protection stays active when the tunnel stops. Unknown DoH destinations and unlisted custom ports are not guaranteed.': 'حالت شناخته‌شده، پورت ۸۵۳ و مقصدهای شناخته‌شده DoH را از تونل می‌فرستد. حالت سخت‌گیرانه پورت ۵۳۵۳ و پورت‌های DNS افزوده را هم محافظت می‌کند؛ مسیر سایت‌های عادی همچنان تابع گزینه تفکیک ایران است. LAN و mDNS محلی حفظ می‌شوند. با قطع اضطراری روشن، محافظ DNS هنگام توقف تونل باقی می‌ماند. مقصدهای ناشناخته DoH و پورت‌های سفارشی ثبت‌نشده تضمین نمی‌شوند.',
-	'Tunnel known services': 'سرویس‌های شناخته‌شده از تونل',
-	'Strict DNS protection (preserve Iran split)': 'محافظت سخت‌گیرانه DNS با حفظ تفکیک ایران',
-	'Follow traffic rules': 'پیروی از قوانین ترافیک',
+	'Tunnel known services': 'شناسایی DNS های معروف',
+	'Strict DNS protection (preserve Iran split)': 'حالت سخت گیرانه',
+	'Follow traffic rules': 'حالت پیش فرض',
 
 	'Psiphon server list file': 'فایل فهرست آغازین سایفون',
 	'Plain server entries file under /etc/zirgozar. Empty uses the core’s saved servers and discovery.': 'فایل متنی سرورهای سایفون در /etc/zirgozar؛ اگر خالی باشد، سرورهای ذخیره‌شده و کشف خودکار هسته استفاده می‌شوند.',

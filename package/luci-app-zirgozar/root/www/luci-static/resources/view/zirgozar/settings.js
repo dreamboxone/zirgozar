@@ -992,7 +992,7 @@ return view.extend({
 		o.value('proxy', _('Tunnel known services'));
 		o.value('strict', _('Strict DNS protection (preserve Iran split)'));
 		o.value('rules', _('Follow traffic rules'));
-		o.default = 'proxy';
+		o.default = 'rules';
 		o = s.taboption('dns', form.DynamicList, 'dns_guard_ports', _('Additional protected DNS ports'),
 			_('Strict mode always protects 853 and 5353. Add other DNS ports here. Port 443 follows website routing and cannot be added. Other services on these ports will also use the tunnel.'));
 		o.datatype = 'port';

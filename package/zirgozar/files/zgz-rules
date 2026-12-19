@@ -1258,7 +1258,7 @@ ir_nft_return() {
 	# Keep DNS redirection and encrypted DNS policies in force. The explicit
 	# strict ports must continue through the core even on Iranian addresses.
 	_ir_ports=53,853
-	if [ "$(cfg encrypted_dns_policy proxy)" = strict ]; then
+	if [ "$(cfg encrypted_dns_policy rules)" = strict ]; then
 		_ir_strict="$(strict_dns_ports)" || return 1
 		for _ir_port in $_ir_strict; do _ir_ports="$_ir_ports,$_ir_port"; done
 	fi
@@ -1291,7 +1291,7 @@ ir_nft_sync() {
 
 ks_nft_ruleset() {
 	_ks_dns=""
-	if [ "$(cfg encrypted_dns_policy proxy)" = strict ]; then
+	if [ "$(cfg encrypted_dns_policy rules)" = strict ]; then
 		_ks_ports="$(strict_dns_ports)" || return 1
 		_ks_ports="$(printf '%s\n' 53 $_ks_ports | sort -un | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
 		_ks_dns="		meta l4proto { tcp, udp } th dport { $_ks_ports } counter drop
@@ -1478,7 +1478,7 @@ ks_nft_down() {
 ks_ipt_rules() {
 	_devs="$1"
 	_ks_ports=""
-	if [ "$(cfg encrypted_dns_policy proxy)" = strict ]; then
+	if [ "$(cfg encrypted_dns_policy rules)" = strict ]; then
 		_ks_ports="$(strict_dns_ports)" || return 1
 		_ks_ports="53 $_ks_ports"
 	fi
@@ -1586,7 +1586,7 @@ ks_ipt_down() {
 ks_ipt_up() {
 	_devs="$1"
 	_rules="$(ks_ipt_rules "$_devs")" || return 1
-	if [ "$(cfg encrypted_dns_policy proxy)" = strict ] && grep -q . /proc/net/if_inet6 2>/dev/null; then
+	if [ "$(cfg encrypted_dns_policy rules)" = strict ] && grep -q . /proc/net/if_inet6 2>/dev/null; then
 		command -v ip6tables >/dev/null 2>&1 || return 1
 	fi
 	_sig="$(printf '%s\n%s\n' "$_devs" "$_rules" | md5sum | cut -c1-32)"
@@ -1626,13 +1626,13 @@ ks_ipt_up() {
 		ipt_must -t filter -I FORWARD 1 -i "$_d" -j ZGZ_KS || { ks_ipt_down; return 1; }
 	done
 
-	if { [ "$ipv6_mode" != "off" ] || [ "$(cfg encrypted_dns_policy proxy)" = strict ]; } && command -v ip6tables >/dev/null 2>&1; then
+	if { [ "$ipv6_mode" != "off" ] || [ "$(cfg encrypted_dns_policy rules)" = strict ]; } && command -v ip6tables >/dev/null 2>&1; then
 		ipt6 -t filter -N ZGZ_KS6
 		ipt6 -t filter -A ZGZ_KS6 -m conntrack --ctdir REPLY -j RETURN
 		for _d in $_devs; do
 			ipt6 -t filter -A ZGZ_KS6 -o "$_d" -j RETURN
 		done
-		if [ "$(cfg encrypted_dns_policy proxy)" = strict ]; then
+		if [ "$(cfg encrypted_dns_policy rules)" = strict ]; then
 			_ks_ports="$(strict_dns_ports)" || return 1
 			for _ks_p in 53 $_ks_ports; do
 				for _ks_proto in tcp udp; do ipt6 -t filter -A ZGZ_KS6 -p "$_ks_proto" --dport "$_ks_p" -j DROP; done
