@@ -142,7 +142,7 @@ if [ -f "\$upgrade_configs" ]; then
 		mv -f "\$config_stage/\$config" "/etc/config/\$config" || exit 1
 		[ "\$config" != zirgozar ] || existing_config=1
 	done
-	rmdir "\$config_stage" && rm -f "\$upgrade_configs" || exit 1
+	rmdir "\$config_stage" || exit 1
 fi
 # The version file is not a setting, but it lives in /etc, and a package
 # manager keeps a changed file there and puts the new one beside it.
@@ -196,8 +196,13 @@ for config in zirgozar zirgozar_server zirgozar_clients; do
 	[ ! -f "/etc/config/\$config" ] || chmod 0600 "/etc/config/\$config" || exit 1
 done
 postinst_step 15 /usr/libexec/zgz-router migrate-xray-path
-postinst_step 15 /usr/libexec/zgz-server remove-legacy
+if ! bounded 15 /usr/libexec/zgz-server remove-legacy; then
+	echo 'zirgozar: could not migrate the server settings' >&2
+	[ ! -f "\$upgrade_configs" ] || exit 1
+fi
 /usr/libexec/zgz-lb retire-console-password || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
+# Keep the private snapshot until both configuration migrations succeed.
+rm -f "\$upgrade_configs" || exit 1
 postinst_step 15 /usr/libexec/zgz-nodes retire-patterniha
 postinst_step 15 /usr/libexec/zgz-router rebind
 # one set of crontab entries, however often this package is reinstalled
