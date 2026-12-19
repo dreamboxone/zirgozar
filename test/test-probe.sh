@@ -169,8 +169,9 @@ with HTTPServer(("127.0.0.1", 0), Fixture) as server:
 PY
 approval_pid=$!
 trap 'kill "$approval_pid" 2>/dev/null || true; wait "$approval_pid" 2>/dev/null || true' EXIT
-for attempt in 1 2 3 4 5; do
-	[ ! -s "$WORK/approval.port" ] || break
+attempt=0
+while [ ! -s "$WORK/approval.port" ] && [ "$attempt" -lt 5 ]; do
+	attempt=$((attempt + 1))
 	sleep 1
 done
 read -r approval_port < "$WORK/approval.port" || exit 1
@@ -182,7 +183,7 @@ rig_set crypto_policy review
 } > "$RIG/run/candidates.tsv"
 : > "$RIG/run/rejected"
 rm -f "$RIG/run/ranked.tsv" "$RIG/etc/best.meta"
-NO_PROXY= no_proxy= sh "$RIG/lib/zgz-probe" select > "$WORK/approval.log" 2>&1 || exit 1
+NO_PROXY='' no_proxy='' sh "$RIG/lib/zgz-probe" select > "$WORK/approval.log" 2>&1 || exit 1
 [ "$(sed -n 's/^tag=//p' "$RIG/etc/best.meta")" = f0 ] &&
 	[ -s "$RIG/run/ranked.tsv" ] &&
 	! grep -qx approval "$RIG/run/rejected" &&
