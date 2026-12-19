@@ -325,6 +325,7 @@ function coreName(n, path) {
 		return _('Xray (patterniha)');
 	if (n === 'openvpn') return 'OpenVPN';
 	if (n === 'zgz-ikev2') return 'ikev2';
+	if (n === 'zgz-aether') return 'aether';
 	return n == 'xray' ? 'Xray' : n;
 }
 

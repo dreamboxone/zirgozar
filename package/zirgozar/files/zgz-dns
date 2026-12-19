@@ -266,7 +266,7 @@ guard_up() {
 	[ "$(cfg_bool dns_hijack 1)" = "1" ] && _g_lan="$(lan_devices)"
 	_g_ports="53 853"; _g_ex=""
  _g_eports=""; _g_elan="$(lan_devices)"
- case "$(cfg encrypted_dns_policy proxy)" in
+ case "$(cfg encrypted_dns_policy rules)" in
   proxy) _g_eports=853 ;;
   strict) _g_eports="$(strict_dns_ports)" || return 1 ;;
   rules) ;;
@@ -598,7 +598,7 @@ cmd_down() {
 	private_stop || return 1
 	remove_legacy_domain_bypass || return 1
 	legacy_cleanup || return 1
-	if ks_on && [ "$(cfg encrypted_dns_policy proxy)" = strict ]; then
+	if ks_on && [ "$(cfg encrypted_dns_policy rules)" = strict ]; then
 		# No resolver fallback while the persistent Kill switch is enabled.
 		guard_up "$(cfg dns_port 1053)" 1 || return 1
 	else

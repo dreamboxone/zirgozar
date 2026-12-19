@@ -1934,7 +1934,7 @@ prepare_forwarder() (
 	if [ "$(cfg_bool stats_enabled 1)" = 1 ]; then
 		[ "$(firewall_backend)" = nft ] && nft_probe socket || return 1
 	fi
-	[ "$(cfg encrypted_dns_policy proxy)" = proxy ] || return 1
+	[ "$(cfg encrypted_dns_policy rules)" = proxy ] || return 1
 	for flag in route_ir route_cn route_ru route_games acl_enable socks_enabled block_ads block_porn block_torrent preproxy_enabled fragment noise mux sniffing_override_dest shunt_fakedns remote_fakedns; do
 		[ "$(cfg_bool "$flag" 0)" = 0 ] || return 1
 	done

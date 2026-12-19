@@ -16,6 +16,7 @@ cfg() {
 		dns_mode) echo off ;;
 		dns_hijack|stats_enabled) echo 0 ;;
 		tcp_proxy_way) echo tproxy ;;
+		encrypted_dns_policy) echo proxy ;;
 		*) echo "$2" ;;
 	esac
 }
