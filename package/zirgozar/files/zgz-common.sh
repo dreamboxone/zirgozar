@@ -3766,3 +3766,23 @@ pkg_refresh() {
 	pkg_failure "$file" "$manager update" "$status"
 	return 1
 }
+
+# Require the reviewed SSTP TLS implementation.
+sstp_secure_version() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
+	local _version
+	_version="$(sstpc --version 2>/dev/null)" || return 1
+	printf '%s\n' "$_version" | awk '
+		$1 == "sstp-client" && $2 == "version" &&
+		NF == 3 && $3 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ {
+			split($3, v, ".")
+			if (v[1]+0 > 1 ||
+			    (v[1]+0 == 1 && (v[2]+0 > 0 ||
+			     (v[2]+0 == 0 && v[3]+0 >= 22))))
+				ok = 1
+		}
+		$0 == "Zirgozar TLS policy: 1" { policy = 1 }
+		END { exit !(ok && policy) }
+	'
+}

@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import tarfile
 import tempfile
@@ -329,13 +330,61 @@ def expected_packages(version, architectures):
     return result
 
 
+def sstp_assets(root):
+    collector = runpy.run_path(str(root / "build/collect-sstp.py"))
+    expected = collector["expected_assets"]()
+    return sorted(name for names in expected.values() for name in names)
+
+
+def sstp_component(directory, filename):
+    match = re.fullmatch(
+        r"sstp-client-1\.0\.22-r3\.25\.12\.6\.([a-z0-9_-]+)\.apk",
+        filename,
+    )
+    if match:
+        release, fmt = "25.12.6", "apk"
+    else:
+        match = re.fullmatch(
+            r"sstp-client_1\.0\.22-r3_24\.10\.6_([a-z0-9_-]+)\.ipk",
+            filename,
+        )
+        if not match:
+            raise ValueError(f"Invalid SSTP asset: {filename}")
+        release, fmt = "24.10.6", "ipk"
+
+    item = component(
+        "artifact:" + filename,
+        filename,
+        version="1.0.22-r3",
+        sha256=file_digest(directory / filename),
+        license_id="GPL-2.0-or-later",
+        source="https://gitlab.com/sstp-project/sstp-client",
+        properties=[
+            prop("packageName", "sstp-client"),
+            prop("architecture", match[1]),
+            prop("openwrtRelease", release),
+            prop("format", fmt),
+            prop("tlsPolicy", "1"),
+            prop("upstreamCommit", "bc803ece45b25fa707f64f3903c07a48bdfae115"),
+            prop("relationship", "optional patched SSTP package"),
+            prop("dependencyStatus", "transitive inventory not resolved"),
+        ],
+    )
+    item["scope"] = "optional"
+    return item
+
+
 def build_bom(directory, version, architectures, requirements, license_id,
-              revision, cores=(), smoke=False, runtime=()):
+              revision, cores=(), smoke=False, runtime=(), sstp=()):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected the exact Git source commit")
     packages = expected_packages(version, architectures)
     expected = {item[0] for item in packages}
     expected.update(file for spec in cores for file in spec[3:])
+    expected.update(sstp)
+    sstp_source = "sstp-client-1.0.22-r3-source.tar.gz"
+    if sstp:
+        expected.add(sstp_source)
     found = {p.name for p in directory.iterdir()
              if p.name.endswith((".apk", ".ipk", ".zip", ".tar.gz"))}
     if found != expected:
@@ -346,6 +395,19 @@ def build_bom(directory, version, architectures, requirements, license_id,
         raise ValueError("Expected regular release files")
 
     components = list(runtime)
+    components.extend(sstp_component(directory, name) for name in sstp)
+    if sstp:
+        components.append(component(
+            "artifact:" + sstp_source,
+            sstp_source,
+            "file",
+            sha256=file_digest(directory / sstp_source),
+            properties=[
+                prop("archiveRole", "corresponding source"),
+                prop("upstreamVersion", "1.0.22"),
+                prop("packageRevision", "3"),
+            ],
+        ))
     dependencies = []
     root_ref = "release:zirgozar:" + version
     root = component(root_ref, "Zirgozar", version=version, source=REPO,
@@ -447,7 +509,8 @@ def main():
     bom = build_bom(args.directory, version, architectures, requirements, license_id,
                     revision, cores=[] if args.smoke_arch else core_specs(ROOT),
                     smoke=bool(args.smoke_arch),
-                    runtime=runtime_components(ROOT, requirements))
+                    runtime=runtime_components(ROOT, requirements),
+                    sstp=[] if args.smoke_arch else sstp_assets(ROOT))
     validate_schema(bom, args.schema_dir)
     output = args.directory / "zirgozar.cdx.json"
     output.write_text(json.dumps(bom, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

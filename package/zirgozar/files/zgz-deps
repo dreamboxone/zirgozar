@@ -27,6 +27,8 @@
 # has one - because another program put it there - is a router that needs nothing,
 # and touching that package would break the other program for no gain.
 
+# OpenWrt runs this script with BusyBox ash, which supports local variables.
+# shellcheck disable=SC3043
 set -e
 
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
@@ -135,13 +137,318 @@ has_legacy_cipher() {
 	return $?
 }
 
+# Verify an exact SSTP package against a signed repository.
+# The caller must authenticate the repository public key first.
+sstp_verify_ipk() {
+	local dir="$1" arch="$2" name hash size actual
+
+	name="sstp-client_1.0.22-r3_${arch}.ipk"
+
+	usign -V -m "$dir/Packages" \
+		-p "$dir/ipk.pub" -x "$dir/Packages.sig" || return 1
+
+	hash="$(awk -v arch="$arch" -v name="$name" '
+		BEGIN { RS=""; FS="\n" }
+		{
+			records++
+			for (i=1; i<=NF; i++) {
+				line=$i
+				if (line ~ /^[ \t]/) continue
+				pos=index(line, ": ")
+				if (!pos) { bad=1; continue }
+				key=substr(line, 1, pos-1)
+				if (key in f) bad=1
+				f[key]=substr(line, pos+2)
+			}
+			if (f["Package"] != "sstp-client" ||
+			    f["Version"] != "1.0.22-r3" ||
+			    f["Architecture"] != arch ||
+			    (f["Filename"] != name &&
+			     f["Filename"] != "./" name) ||
+			    length(f["SHA256sum"]) != 64 ||
+			    f["SHA256sum"] !~ /^[0-9a-f]+$/ ||
+			    f["Size"] !~ /^[0-9]+$/) bad=1
+		}
+		END {
+			if (bad || records != 1) exit 1
+			print f["SHA256sum"]
+		}
+	' "$dir/Packages")" || return 1
+
+	size="$(awk '/^Size: / { print $2 }' "$dir/Packages")"
+	actual="$(wc -c < "$dir/$name" | tr -d '[:space:]')" || return 1
+
+	[ "$actual" = "$size" ] || return 1
+
+	printf '%s  %s\n' "$hash" "$dir/$name" |
+		sha256sum -c -
+}
+
+sstp_verify_apk() {
+	local dir="$1" arch="$2" root name
+
+	name="sstp-client-1.0.22-r3.apk"
+	root="$dir/root"
+
+	mkdir -p "$root/etc/apk/keys" "$dir/download" || return 1
+
+	cp "$dir/keys/zirgozar.pem" \
+		"$root/etc/apk/keys/zirgozar.pem" || return 1
+
+	apk --root "$root" --arch "$arch" \
+		--repositories-file /dev/null --no-network \
+		--no-scripts add --initdb || return 1
+
+	apk --root "$root" --arch "$arch" \
+		--repositories-file /dev/null --no-network \
+		--repository "file://$dir/packages.adb" \
+		update || return 1
+
+	apk --root "$root" --arch "$arch" \
+		--repositories-file /dev/null --no-network \
+		--repository "file://$dir/packages.adb" \
+		fetch --output "$dir/download" \
+		'sstp-client' || return 1
+
+	cmp "$dir/$name" "$dir/download/$name" || return 1
+
+	apk --keys-dir "$dir/keys" verify "$dir/download/$name" || return 1
+
+	local metadata
+	metadata="$(apk --keys-dir "$dir/keys" adbdump "$dir/download/$name")" || return 1
+
+	printf '%s\n' "$metadata" | awk -v arch="$arch" '
+		/^info:/ { section=1; sections++; next }
+		/^[^[:space:]]/ { section=0 }
+		section && /^  name:/ {
+			names++
+			if (NF != 2 || $2 != "sstp-client") bad=1
+		}
+		section && /^  version:/ {
+			versions++
+			if (NF != 2 || $2 != "1.0.22-r3") bad=1
+		}
+		section && /^  arch:/ {
+			arches++
+			if (NF != 2 || $2 != arch) bad=1
+		}
+		END {
+			exit !(sections == 1 && names == 1 &&
+			       versions == 1 && arches == 1 && !bad)
+		}
+	'
+}
+
+# Download only over authenticated HTTPS. Ignore user curl configuration.
+sstp_fetch() {
+	curl -q -4 -fsSL \
+		--proto '=https' --proto-redir '=https' \
+		--tlsv1.2 \
+		--connect-timeout 15 --max-time 120 \
+		--max-filesize 4194304 \
+		-o "$1" "$2"
+}
+
+# Prepare an authenticated package in a private temporary directory.
+# Do not install anything or modify the system trust store here.
+sstp_stage() {
+	local dir="$1" manager="$2" release="$3" arch="$4"
+	local base url hash name
+
+	base="https://dreamboxone.github.io/zirgozar"
+
+	case "$arch" in
+		''|*[!A-Za-z0-9_-]*) return 1 ;;
+	esac
+
+	case "$manager:$release" in
+		apk:25.12.6|opkg:24.10.6) ;;
+		*)
+			echo "Secure SSTP package unavailable for this firmware." >&2
+			return 1
+			;;
+	esac
+
+	url="$base/openwrt-$release/$arch"
+
+	case "$manager" in
+		apk)
+			hash="5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5"
+
+			mkdir -p "$dir/keys" || return 1
+
+			sstp_fetch "$dir/keys/zirgozar.pem" \
+				"$base/zirgozar.pem" || return 1
+
+			printf '%s  %s\n' "$hash" "$dir/keys/zirgozar.pem" |
+				sha256sum -c - || return 1
+
+			name="sstp-client-1.0.22-r3.apk"
+
+			sstp_fetch "$dir/packages.adb" \
+				"$url/packages.adb" || return 1
+
+			sstp_fetch "$dir/$name" \
+				"$url/$name" || return 1
+
+			sstp_verify_apk "$dir" "$arch" || return 1
+			;;
+		opkg)
+			hash="3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0"
+
+			sstp_fetch "$dir/ipk.pub" \
+				"$base/zirgozar-usign.pub" || return 1
+
+			printf '%s  %s\n' "$hash" "$dir/ipk.pub" |
+				sha256sum -c - || return 1
+
+			[ "$(usign -F -p "$dir/ipk.pub")" = \
+				"993e47c0a35d38ee" ] || return 1
+
+			name="sstp-client_1.0.22-r3_${arch}.ipk"
+
+			sstp_fetch "$dir/Packages" \
+				"$url/Packages" || return 1
+
+			sstp_fetch "$dir/Packages.sig" \
+				"$url/Packages.sig" || return 1
+
+			usign -V -m "$dir/Packages" \
+				-p "$dir/ipk.pub" \
+				-x "$dir/Packages.sig" || return 1
+
+			sstp_fetch "$dir/$name" \
+				"$url/$name" || return 1
+
+			sstp_verify_ipk "$dir" "$arch" || return 1
+			;;
+	esac
+
+	return 0
+}
+
+# Read the currently installed package version without changing it.
+sstp_installed_version() {
+	local manager="$1" output
+
+	case "$manager" in
+		apk)
+			output="$(apk info -v)" || return 1
+			printf '%s\n' "$output" |
+				awk '/^sstp-client-[0-9]/ {
+					sub(/^sstp-client-/, "")
+					print
+				}'
+			;;
+		opkg)
+			output="$(opkg list-installed sstp-client)" || return 1
+			printf '%s\n' "$output" |
+				awk '$1 == "sstp-client" && $2 == "-" { print $3 }'
+			;;
+		*) return 1 ;;
+	esac
+}
+
+# Never downgrade or silently replace an unknown same-version client.
+sstp_allow_upgrade() {
+	local manager="$1" current
+
+	current="$(sstp_installed_version "$manager")" || return 1
+
+	[ -n "$current" ] || return 0
+
+	case "$current" in
+		*[!A-Za-z0-9.+_~-]*) return 1 ;;
+	esac
+
+	case "$manager" in
+		apk)
+			[ "$(apk version -t "$current" "1.0.22-r3")" = "<" ]
+			;;
+		opkg)
+			opkg compare-versions "$current" "<<" "1.0.22-r3"
+			;;
+		*) return 1 ;;
+	esac
+}
+
+sstp_install() (
+	set -e
+	umask 077
+
+	local manager="$1" dir name conf
+
+	. /etc/openwrt_release || exit 1
+
+	if installed sstp-client; then
+		exit 0
+	fi
+
+	if ! sstp_allow_upgrade "$manager"; then
+		echo "Secure SSTP installation refused: downgrade or unknown installed version." >&2
+		exit 1
+	fi
+
+	dir="$(mktemp -d /tmp/zgz-sstp-install.XXXXXX)" || exit 1
+
+	trap 'rm -rf "$dir"' EXIT
+	trap 'exit 1' INT TERM
+
+	sstp_stage "$dir" "$manager" \
+		"$DISTRIB_RELEASE" "$DISTRIB_ARCH" || exit 1
+
+	case "$manager" in
+		apk)
+			mkdir -p "$dir/install-keys" || exit 1
+
+			cp -RL /etc/apk/keys/. "$dir/install-keys/" || exit 1
+
+			rm -f "$dir/install-keys/zirgozar.pem" || exit 1
+
+			cp "$dir/keys/zirgozar.pem" \
+				"$dir/install-keys/zirgozar.pem" || exit 1
+
+			name="sstp-client-1.0.22-r3.apk"
+
+			pkg_exec apk --keys-dir "$dir/install-keys" \
+				add "$dir/download/$name" || exit 1
+			;;
+		opkg)
+			grep -Eq '^[[:space:]]*option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' \
+				/etc/opkg.conf || exit 1
+
+			for conf in /etc/opkg.conf /etc/opkg/*.conf; do
+				[ -f "$conf" ] || continue
+				if grep -Eq '^[[:space:]]*option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' "$conf"; then
+					exit 1
+				fi
+			done
+
+			name="sstp-client_1.0.22-r3_${DISTRIB_ARCH}.ipk"
+
+			pkg_exec opkg install "$dir/$name" || exit 1
+			;;
+		*) exit 1 ;;
+	esac
+
+	[ "$(sstp_installed_version "$manager")" = "1.0.22-r3" ] ||
+		exit 1
+
+	sstp_secure_version || exit 1
+
+	echo "Authenticated SSTP installation completed."
+)
+
 installed() {
 	case "$(pkg_manager)" in
 		apk)  apk info -e "$1" 2>/dev/null | grep -q . ;;
 		opkg) opkg list-installed "$1" 2>/dev/null | grep -q . ;;
 		*) return 1 ;;
-	esac
-	return $?
+	esac || return 1
+	if [ "$1" = sstp-client ]; then
+		sstp_secure_version || return 1
+	fi
+	return 0
 }
 
 missing() {
@@ -261,23 +568,15 @@ cmd_install() {
 			install_dnsmasq_full "$_m" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p"
 			continue
 		fi
-		# sstp-client carries an example /etc/ppp/chap-secrets that ppp
-		# already owns. Refused, apk leaves it half installed and reports an
-		# error on every install after it, whatever is being installed; so it
-		# is let overwrite the file, and the router's own is put back.
-		_force=""
 		if [ "$_p" = sstp-client ]; then
-			_force="--force-overwrite"
-			cp -p /etc/ppp/chap-secrets "$ZGZ_RUN/chap-secrets.keep" 2>/dev/null || true
+			sstp_install "$_m" >>"$ZGZ_RUN/deps-install.log" 2>&1 ||
+				_failed="$_failed $_p"
+			continue
 		fi
 		case "$_m" in
-			apk)  pkg_network apk add $_force "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
-			opkg) pkg_network opkg install $_force "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
+			apk)  pkg_network apk add "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
+			opkg) pkg_network opkg install "$_p" >>"$ZGZ_RUN/deps-install.log" 2>&1 || _failed="$_failed $_p" ;;
 		esac
-		if [ -n "$_force" ] && [ -f "$ZGZ_RUN/chap-secrets.keep" ]; then
-			cp -p "$ZGZ_RUN/chap-secrets.keep" /etc/ppp/chap-secrets 2>/dev/null || true
-			rm -f "$ZGZ_RUN/chap-secrets.keep"
-		fi
 	done
 
 	# charon reads its plugins when it starts, and not again: one already
@@ -297,6 +596,11 @@ cmd_install() {
 
 	if [ -n "$_failed" ]; then
 		pkg_failure "$ZGZ_RUN/deps-install.log"
+		case " $_failed " in
+			*" sstp-client "*)
+				say_message "Secure SSTP installation failed. Check firmware compatibility, package authenticity and the installation log."
+				;;
+		esac
 		warn "could not install:$_failed"
 		return 1
 	fi

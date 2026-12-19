@@ -49,6 +49,39 @@ class IndexTest(unittest.TestCase):
     def test_valid(self):
         self.check()
 
+    def test_sstp_index_identity(self):
+        old = self.directory / f"zirgozar_{self.version}_{self.arch}.ipk"
+        data = old.read_bytes()
+        old.unlink()
+
+        name = f"sstp-client_1.0.22-r3_{self.arch}.ipk"
+        (self.directory / name).write_bytes(data)
+
+        text = self.valid.replace("zirgozar", "sstp-client")
+        text = text.replace(self.version, "1.0.22-r3")
+        self.index.write_text(text)
+
+        MODULE.check_ipk_index(
+            self.index, self.directory,
+            "1.0.22-r3", self.arch, "sstp-client",
+        )
+
+        with self.assertRaises(ValueError):
+            MODULE.check_ipk_index(
+                self.index, self.directory,
+                "1.0.22-r3", self.arch, "zirgozar",
+            )
+
+        self.index.write_text(text.replace(
+            "Version: 1.0.22-r3", "Version: 1.0.22-r2"
+        ))
+
+        with self.assertRaises(ValueError):
+            MODULE.check_ipk_index(
+                self.index, self.directory,
+                "1.0.22-r3", self.arch, "sstp-client",
+            )
+
     def test_dot_prefix(self):
         self.index.write_text(self.valid.replace("Filename: ", "Filename: ./"))
         self.check()

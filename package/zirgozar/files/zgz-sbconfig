@@ -205,6 +205,32 @@ function awg_endpoint(b, tag, mark) {
 // the rest outbounds.
 const ENDPOINT_TYPES = { wireguard: true, openconnect: true, tailscale: true };
 
+// Check the final merged configuration, including native transport options.
+function check_http_tls(value) {
+	let headers = false, bypass = false;
+	if (type(value) == 'object' || type(value) == 'array') {
+		for (let k, v in value) {
+			if (k == 'headers' && v) headers = true;
+			if ((k == 'insecure' || k == 'allow_insecure' || k == 'skip-cert-verify') && v)
+				bypass = true;
+			let child = check_http_tls(v);
+			headers = headers || child[0];
+			bypass = bypass || child[1];
+		}
+	}
+	return [ headers, bypass ];
+}
+
+function verify_http_outbounds(config) {
+	for (let group in [ config.outbounds, config.endpoints ]) {
+		for (let outbound in group ?? []) {
+			let flags = check_http_tls(outbound);
+			if (flags[1] && (flags[0] || outbound.type in { hysteria2: 1, masque: 1, openconnect: 1, naive: 1, http: 1, tailscale: 1, trusttunnel: 1, 'masque-client': 1 }))
+				die('HTTP headers require verified TLS.\n');
+		}
+	}
+}
+
 function bridge_node(b, tag, mark) {
 	if (b.type == 'trusttunnel' && args.lxcore == '1') {
 		if (b.native) return { ...b.native, tag, routing_mark: mark };
@@ -263,9 +289,10 @@ function bridge_node(b, tag, mark) {
 		// address. realm[+http]://<token>@<host[:port]>/<realm>
 		let rm = match(b.realm ?? '', /^realm(\+http)?:\/\/([^@]+)@([^\/]+)\/(.+)$/);
 		if (rm) {
+			if (rm[1]) die('Realm tokens require HTTPS.\n');
 			delete r.server;
 			delete r.server_port;
-			r.realm = { server_url: `${rm[1] ? 'http' : 'https'}://${rm[3]}`, token: rm[2], realm_id: rm[4] };
+			r.realm = { server_url: `https://${rm[3]}`, token: rm[2], realm_id: rm[4] };
 			if (b.stun)
 				r.realm.stun_servers = split(b.stun, ',');
 			if (b.portmap)
@@ -382,8 +409,8 @@ function bridge_node(b, tag, mark) {
 		// No browser to sign in with on a router.
 		r.external_auth_disabled = true;
 		let t = {};
-		if (b.insecure)
-			t.insecure = true;
+		if (b.insecure || b.tls_options?.insecure)
+			die('OpenConnect requires a verified server certificate or an explicit pin.\n');
 		let fingerprint = b.fingerprint;
 		// This server presents a certificate for its IP rather than its host.
 		// Pin its verified key when the profile supplies no trust override.
@@ -441,6 +468,7 @@ if (args.mode == 'bridge') {
 		delete node._extra;
 	}
 	if (length(keys(LX))) c.lx = LX;
+	verify_http_outbounds(c);
 	print(sprintf('%J', c), '\n');
 	exit(0);
 }
@@ -1387,4 +1415,5 @@ cfg.outbounds = filter(cfg.outbounds, (o) => {
 	return true;
 });
 
+verify_http_outbounds(cfg);
 print(sprintf('%.J', cfg), '\n');

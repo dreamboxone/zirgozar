@@ -389,7 +389,7 @@ socksw_test() {
 	_sn=0
 	while [ "$_sn" -lt "$4" ]; do
 		_sn=$((_sn + 1))
-		_sc="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout "$3" --max-time $(($3 * 3)) \
+		_sc="$(curl -q -s -o /dev/null -w '%{http_code}' --connect-timeout "$3" --max-time $(($3 * 3)) \
 			-x "socks5h://127.0.0.1:$1" "$2" 2>/dev/null)" || _sc=000
 		case "$_sc" in 2*|3*) return 0 ;; esac
 	done

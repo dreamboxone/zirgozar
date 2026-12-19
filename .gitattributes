@@ -18,3 +18,6 @@ prebuilt/**       binary
 *.dat             binary
 *.ipk             binary
 *.apk             binary
+
+# Unified diffs preserve upstream whitespace on deleted and context lines.
+build/patches/sstp-client/*.patch whitespace=-blank-at-eol

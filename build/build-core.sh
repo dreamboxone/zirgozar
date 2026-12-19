@@ -76,7 +76,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK" "$(dirname "$OUT")"
 
 echo ">>> downloading"
-curl -fsSL --retry 3 -o "$WORK/xray.zip" "$BASE/$ASSET"
+curl -q -fsSL --retry 3 -o "$WORK/xray.zip" "$BASE/$ASSET"
 
 echo ">>> extracting the executable only ($BIN)"
 unzip -o -q "$WORK/xray.zip" "$BIN" -d "$WORK" 2>/dev/null || {
@@ -109,7 +109,7 @@ esac
 SBV="${SINGBOX_VERSION#v}"
 SBNAME="sing-box-$SBV-linux-$SB"
 echo ">>> sing-box    : $SINGBOX_VERSION ($SB)"
-curl -fsSL --retry 3 -o "$WORK/sing-box.tar.gz" \
+curl -q -fsSL --retry 3 -o "$WORK/sing-box.tar.gz" \
 	"https://github.com/SagerNet/sing-box/releases/download/$SINGBOX_VERSION/$SBNAME.tar.gz"
 tar -xzf "$WORK/sing-box.tar.gz" -C "$WORK" "$SBNAME/sing-box"
 install -m 0755 "$WORK/$SBNAME/sing-box" "$ROOT/prebuilt/$OUTDIR/sing-box"

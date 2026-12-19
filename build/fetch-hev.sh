@@ -43,7 +43,7 @@ valid() {
 if [ -s "$out" ] && valid "$out"; then exit 0; fi
 tmp="$(mktemp "$out.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
 	-o "$tmp" "https://github.com/heiher/hev-socks5-tproxy/releases/download/$version/hev-socks5-tproxy-linux-$cpu"
 valid "$tmp"
 chmod 0755 "$tmp"

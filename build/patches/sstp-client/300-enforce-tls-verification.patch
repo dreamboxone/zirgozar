@@ -1,0 +1,43 @@
+--- a/src/sstp-client.c
++++ b/src/sstp-client.c
+@@ -232,8 +232,5 @@
+     if (SSTP_OKAY != status)
+     {
+-        if (!(SSTP_OPT_CERTWARN & client->option.enable))
+-            sstp_die("Verification of server certificate failed", -2);
+-        
+-        log_warn("Server certificated failed verification, ignoring");
++        sstp_die("Verification of server certificate failed", -2);
+     }
+ 
+@@ -613,4 +610,15 @@
+     }
+ 
++    /* Require authenticated modern TLS before HTTP. */
++    if (SSL_CTX_set_min_proto_version(
++            client->ssl_ctx, TLS1_2_VERSION) != 1)
++    {
++        log_err("Could not require TLS 1.2");
++        goto done;
++    }
++
++    SSL_CTX_set_verify(
++        client->ssl_ctx, SSL_VERIFY_PEER, NULL);
++
+     /* Configure the CA-Certificate or Directory */
+     if (opt->ca_cert || opt->ca_path)
+@@ -622,4 +630,14 @@
+         {
+             log_err("Could not set default verify location");
++            goto done;
++        }
++    }
++
++    if (!opt->ca_cert && !opt->ca_path)
++    {
++        if (SSL_CTX_set_default_verify_paths(
++                client->ssl_ctx) != 1)
++        {
++            log_err("Could not load default trust store");
+             goto done;
+         }

@@ -29,7 +29,7 @@ for mirror in \
 	https://azure.archive.ubuntu.com/ubuntu \
 	https://archive.ubuntu.com/ubuntu
 do
-	if ! curl -4fsSL --connect-timeout 5 --max-time 10 -o /dev/null \
+	if ! curl -q -4fsSL --connect-timeout 5 --max-time 10 -o /dev/null \
 		"$mirror/dists/$VERSION_CODENAME-security/InRelease"; then
 		continue
 	fi

@@ -372,11 +372,16 @@ fi
 if [ "${ZGZ_AETHER_SCAN:-0}" = 1 ]; then
 	unset AETHER_ROUTE_DIRECT AETHER_ROUTES_FILE
 fi
-# A link must never disable certificate checks for login or bridge downloads.
+# Set secure defaults independently of the inherited environment.
+export AETHER_TLS_VERIFY=1
+export AETHER_INSECURE=0
+
+# Aether 2.5 couples tunnel TLS verification with account API
+# verification. Never disable verification for private HTTP data.
 if [ "$(uci -q get "zirgozar.$ID.aether_insecure" 2>/dev/null || true)" = 1 ]; then
-	printf '%s\n' "$HELP" | grep -Fq -- '--insecure' || fail 'Aether 2.5 is required for --insecure.'
-	set -- "$@" --insecure
+	fail 'Insecure Aether connections are not permitted. Enable certificate verification.'
 fi
+
 for KEY in handshake_via nat64 opener dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noize region psiphon_mode cdn_ips cdn_sni cdn_sets api_host api_sni exit_loc_secs stats_secs h2_peer validate_secs startup_secs reconnect_secs tls_ciphers tls13_ciphers tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding keepalive tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token route_block route_direct routes perf log_level; do
 	VALUE="$(get "$KEY")"
 	if [ -z "$VALUE" ] && [ "$TOR" != only ] && [ "$PSIPHON" != only ]; then
@@ -433,7 +438,9 @@ for KEY in stats tls_verify disable_grease enable_grease_sigalgs enable_ech_grea
 		*) fail "Invalid Aether switch: $KEY." ;;
 	esac
 done
-case "$(get tls_verify)" in 0) export AETHER_TLS_VERIFY=0 ;; esac
+case "$(get tls_verify)" in
+	0) fail 'Aether TLS verification cannot be disabled because account API credentials require authenticated TLS.' ;;
+esac
 for KEY in quic_v2 data_check profile_retry; do
 	VALUE="$(get "$KEY")"
 	case "$VALUE" in

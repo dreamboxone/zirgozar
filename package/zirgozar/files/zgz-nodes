@@ -119,13 +119,22 @@ proxy_ready() {
 	tunnel_running
 }
 
+sub_private() {
+	_sub_authority="${url:-}"
+	_sub_authority="${_sub_authority#*://}"
+	_sub_authority="${_sub_authority%%[/?#]*}"
+	case "$_sub_authority" in *@*) return 0 ;; esac
+	[ -n "$SUB_COOKIE" ] || [ "$SUB_HWID" = 1 ] ||
+		{ [ -n "$SUB_UA" ] && [ "$SUB_UA" != "curl" ] && [ "$SUB_UA" != "$SUB_UA_DEFAULT" ]; }
+}
+
 sub_curl() (
 	_sc_secure=0
 
 	_sc_u="$1"; _sc_o="$2"; _sc_c="$3"; _sc_m="$4"; _sc_r="$5"; _sc_w="${6:-}"
 	_sc_stream=0
 	case "$_sc_w:$(cfg direct_dns_protocol '')" in direct:tls|plain:tls) _sc_stream=1 ;; esac
-	set --
+	set -- --proxy ''
 
 	# Protect DNS lookups, including names introduced by redirects.
 	case "$_sc_w" in
@@ -151,7 +160,7 @@ EOF
 
 					_sc_dial="$_sc_ip"
 					case "$_sc_dial" in *:*) _sc_dial="[$_sc_dial]" ;; esac
-					set -- --noproxy '*' \
+					set -- "$@" --noproxy '*' \
 						--doh-url "https://$_sc_name$_sc_path" \
 						--resolve "$_sc_name:443:$_sc_dial" \
 						--no-doh-insecure \
@@ -188,6 +197,14 @@ EOF
 	if [ -n "$SUB_UA" ] && [ "$SUB_UA" != "curl" ]; then
 		set -- "$@" -A "$SUB_UA"
 	fi
+	# Never forward private headers to a mirror or a redirect target.
+	if sub_private; then
+		case "$_sc_u" in https://*) ;; *) return 1 ;; esac
+		[ "$_sc_u" = "${url:-}" ] || return 1
+		set -- "$@" --proto '=https' --max-redirs 0
+	else
+		set -- "$@" --disallow-username-in-url --proto '=http,https'
+	fi
 	# Send HWID: what this router is, for a provider that counts devices -
 	# the system, its version, the model, and a hash of the model and the
 	# first port's address, never the address itself.
@@ -218,7 +235,7 @@ EOF
 			--connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
 			-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
 	else
-		curl -q -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
+		curl -q -g -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
 			-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
 	fi
 )
@@ -348,7 +365,7 @@ fetch_one() {
 				fi
 				;;
 		esac
-		log "subscription '$name': reading $url [${mode:-auto}]"
+		log "subscription '$name': reading subscription [${mode:-auto}]"
 
 		# The address as written, then the mirrors of it, because the default list
 		# is on a host that is blocked from precisely the connections this program
@@ -364,7 +381,7 @@ fetch_one() {
 				continue
 			fi
 			_tried=1
-			for _try in "$url" $(mirrors_for "$url"); do
+			for _try in "$url" $(sub_private || mirrors_for "$url"); do
 				if [ "$_first" = "1" ]; then
 					_ct=8; _mt=30; _rt=1
 				else

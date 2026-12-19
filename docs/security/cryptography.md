@@ -150,7 +150,7 @@ The optional fixed-only WireGuard client reference keeps its private and optiona
 
 ## Connectivity probe defaults
 
-Fresh configurations and runtime fallback values use `https://www.gstatic.com/generate_204`. The stock probe's alternate endpoint (where supported) is also HTTPS. External curl URL measurements explicitly require TLS 1.2 or newer for TLS connections, ignore curl startup configuration, and restrict redirect protocols to HTTPS. Explicitly configured HTTP probe URLs, including existing saved stock HTTP values, remain compatible; the package does not silently overwrite user settings. TCP reachability measurements and local loopback control APIs are distinct from authenticated external URL tests. Delegated engine requests still require their own verification audit. This scoped change does not establish project-wide `crypto_used_network`, `crypto_tls12`, `crypto_certificate_verification`, or `crypto_verification_private` compliance. Regression evidence: `test/test-crypto-hardening.py`, `test/test-openconnect.sh`, `test/test-connectivity.sh`, and the real-core `test/test-probe.sh`; CI and deployed-router verification are required before attestation.
+Fresh configurations and runtime fallback values use `https://www.gstatic.com/generate_204`. The stock probe's alternate endpoint (where supported) is also HTTPS. External curl URL measurements explicitly require TLS 1.2 or newer for TLS connections, ignore curl startup configuration, and restrict redirect protocols to HTTPS. Explicitly configured HTTP probe URLs, including existing saved stock HTTP values, remain compatible; the package does not silently overwrite user settings. TCP reachability measurements and local loopback control APIs are distinct from authenticated external URL tests. Delegated engine defaults and profile overrides are covered in the TLS certificate audit below. This scoped probe change alone does not establish project-wide `crypto_used_network`, `crypto_tls12`, or `crypto_verification_private` compliance. Regression evidence: `test/test-crypto-hardening.py`, `test/test-openconnect.sh`, `test/test-connectivity.sh`, and the real-core `test/test-probe.sh`; CI and deployed-router verification are required before attestation.
 
 ## Additional transfer and credential-boundary hardening
 
@@ -168,8 +168,7 @@ core-download flag prefix against local trusted and untrusted TLS servers,
 a wrong-hostname case and a plaintext redirect trap with a synthetic
 Authorization header. `test/test-dns-bootstrap.sh` and
 `test/test-package-install.sh` verify the relevant call-site restrictions.
-These tests do not establish delegated-engine certificate verification,
-project-wide encrypted DNS, credential separation or universal PFS. Existing
+These tests do not independently exercise every third-party engine's TLS handshake; delegated engines retain their documented verification defaults, with profile-level insecure modes treated as explicit opt-outs. They also do not establish project-wide encrypted DNS, credential separation or universal PFS. Existing
 settings and protocol choices are unchanged; no release is implied.
 
 ## Network transport remediation
@@ -187,3 +186,19 @@ policy. No package version or release changes are included.
 The audit records outstanding warm-reboot and deployment verification honestly;
 local socket fixtures and cold recovery are not evidence that every router,
 upstream core or provider tunnel has passed a live interruption test.
+
+## TLS certificate verification
+
+Project-managed HTTPS clients validate certificates and hostnames by default. Shell and build downloads use `curl -q` so user or system curl startup files cannot silently enable insecure TLS; curl then uses its normal CA and hostname verification. Authenticated core downloads also require HTTPS redirects and TLS 1.2 or newer. The Amnezia importer uses Go's standard verified-chain and hostname checks, requires TLS 1.2 or newer, rejects undersized certificate keys, and does not follow redirects. The packaged SSTP client enables OpenSSL peer verification, loads the configured or system CA store, requires TLS 1.2 or newer, and treats certificate-chain or server-name failures as fatal even if the legacy `--cert-warn` switch is supplied. Zirgozar passes the router CA bundle and original server hostname to SSTP.
+
+Proxy and VPN engines are third-party programs. Their reviewed/default TLS settings retain certificate verification. Imported profiles can carry an explicit per-profile insecure option for compatibility; this is a profile-level opt-out and does not change the default for other connections. Aether's insecure compatibility mode is separately gated by its policy checks.
+
+Regression evidence: `test/test-crypto-hardening.py` exercises the shipped curl options against trusted and untrusted local TLS, a hostname mismatch, an HTTP downgrade redirect, and a hostile `.curlrc`; it also checks the SSTP enforcement patch and prevents future project curl call sites from inheriting startup-file overrides. Amnezia negative TLS tests are in `tools/amnezia/main_test.go`. SSTP certificate and protocol rejection results from isolated x86_64 QEMU systems are recorded in [sstp-tls-validation.md](sstp-tls-validation.md). These checks cover project-managed clients and documented default behavior; third-party engine implementations and physical router targets are provided by their upstream projects and are not independently exhaustively tested here.
+
+## Private HTTP headers and TLS
+
+In the development branch, zgz-nodes sends subscription cookies, device identifiers, custom user agents and URL credentials only to the configured HTTPS URL. Use the final URL directly. Private requests refuse redirects (including HTTPS), mirror fallback and URL expansion. Plain, direct and SOCKS5 routes use the same curl verification settings and ignore startup files and ambient proxies. Public HTTP subscriptions without these fields still work. The separate status bearer token in zgz-test is restricted to the fixed HTTP loopback endpoint with proxies disabled.
+
+The Amnezia importer requires HTTPS and refuses redirects. Go verifies the chain and hostname before HTTP and the importer checks key sizes. SSTP 1.0.22 sets the DNS name or IP in sstp_stream_set_verify_name before the handshake. The package enables SSL_VERIFY_PEER. Aether rejects TLS bypass settings. The sing-box renderer checks merged outbound and endpoint options for verification bypasses on HTTP authentication or custom headers. OpenConnect, Hysteria2 and TrustTunnel profiles requesting insecure authentication must be corrected. Realm tokens require HTTPS. Xray import strips the obsolete allowInsecure field. Arbitrary user-supplied standalone engine configurations are outside these generated-profile controls.
+
+[Live tests](../../test/test-crypto-hardening.py) run the shipped subscription functions against local TLS servers over all three routes. They check the server receives no HTTP request on a trust or hostname error, verify the expected private headers on success, and check redirect and mirror targets receive nothing. [Profile tests](../../test/test-openconnect.sh) check refusal during rendering. These tests use synthetic credentials and do not exercise every upstream engine on a live network. See also [SSTP validation](sstp-tls-validation.md).

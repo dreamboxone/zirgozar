@@ -154,6 +154,46 @@ for arg in --opener stun --nat64 NL,GB --handshake-via DE --masque-sni one.examp
 done
 if grep -Fxq -- '--insecure' "$ZGZ_RUN/aether-argv"; then bad 'link disabled certificate verification'; fi
 ok 'Aether 2.5 options reach the core without trusting insecure links'
+
+# Inherited environment settings must not weaken TLS verification.
+AETHER_TLS_VERIFY=0 AETHER_INSECURE=1 "$ZGZ_LIB/zgz-aether" run
+if grep -Fxq 'AETHER_TLS_VERIFY=1' "$ZGZ_RUN/aether-env" &&
+   grep -Fxq 'AETHER_INSECURE=0' "$ZGZ_RUN/aether-env" &&
+   ! grep -Fxq -- '--insecure' "$ZGZ_RUN/aether-argv"; then
+ ok 'Aether enforces secure TLS defaults'
+else
+ bad 'Inherited environment weakened Aether TLS'
+fi
+
+# Explicit verification bypass must fail before core execution,
+# even when global Compatibility is selected.
+rig_set a1.link 'aether://?protocol=masque&transport=h3&tls_verify=0'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+for POLICY in review strict compatibility; do
+ rig_set crypto_policy "$POLICY"
+ for MODE in check prepare run; do
+  rm -f "$ZGZ_RUN/aether-calls"
+  if "$ZGZ_LIB/zgz-aether" "$MODE" >/dev/null 2>&1 ||
+     [ -e "$ZGZ_RUN/aether-calls" ]; then
+   bad "Aether TLS bypass accepted under $POLICY/$MODE"
+  else
+   ok "Aether TLS bypass rejected under $POLICY/$MODE"
+  fi
+ done
+done
+
+rig_set crypto_policy compatibility
+rig_set a1.link 'aether://?protocol=masque&transport=h3'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+rig_set a1.aether_insecure 1
+rm -f "$ZGZ_RUN/aether-calls"
+if "$ZGZ_LIB/zgz-aether" run >/dev/null 2>&1 ||
+   [ -e "$ZGZ_RUN/aether-calls" ]; then
+ bad 'Aether UCI insecure bypass accepted'
+else
+ ok 'Aether UCI insecure bypass rejected'
+fi
+rig_set a1.aether_insecure ''
 echo '--route-block --route-direct' >> "$ZGZ_RUN/aether-help"
 rig_set a1.link 'aether://?protocol=masque&transport=h3&route_block=blocked.example&route_direct=www.gstatic.com'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1

@@ -6,6 +6,9 @@ from pathlib import Path
 import re
 import shlex
 import ssl
+import socket
+import socketserver
+import select
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +17,30 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 files = root / "package/zirgozar/files"
+
+# Every project-managed curl invocation must ignore ~/.curlrc so ambient
+# settings cannot silently disable certificate or hostname verification.
+for directory in (files, root / "build"):
+    candidates = directory.iterdir() if directory == files else directory.glob("*.sh")
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith("#") or stripped.startswith("echo ") or "ZGZ_DEPS=" in line or "command -v curl" in line or "(curl $code" in line:
+                continue
+            for match in re.finditer(r"(?<![\w-])curl\s+", line):
+                options = line[match.end():].lstrip()
+                assert options.startswith("-q ") or options == "-q" or options.startswith("-q\t"), \
+                    f"{path.relative_to(root)}:{number}: curl must start with -q"
+
+# The shipped SSTP patch must enforce peer verification and make the old
+# certificate-warning switch unable to continue after a verification error.
+sstp_patch = (root / "build/patches/sstp-client/300-enforce-tls-verification.patch").read_text()
+assert "SSL_CTX_set_min_proto_version" in sstp_patch and "TLS1_2_VERSION" in sstp_patch
+assert "SSL_CTX_set_verify" in sstp_patch and "SSL_VERIFY_PEER" in sstp_patch
+assert 'sstp_die("Verification of server certificate failed", -2);' in sstp_patch
+assert not any(line.startswith("+") and "SSTP_OPT_CERTWARN" in line for line in sstp_patch.splitlines())
 for name in ("zgz-cores", "zgz-delta"):
     source = (files / name).read_text()
     calls = re.findall(r"curl -q -fsSL[^\n]*", source)
@@ -60,12 +87,18 @@ print("HTTPS probe defaults match across UCI, LuCI and runtime paths")
 flags = shlex.split(re.search(r"curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1\.2",
                              (files / "zgz-cores").read_text()).group())
 received = []
+private_headers = []
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        private_headers.append((self.server.server_port, self.headers.get("Cookie"),
+                                self.headers.get("x-device-os")))
         received.append((self.server.server_port, self.headers.get("Authorization")))
-        if self.path == "/redirect":
+        if self.path == "/secure-redirect":
+            self.send_response(302)
+            self.send_header("Location", f"https://localhost:{secure.server_port}/target")
+        elif self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{plain.server_port}/target")
         else:
@@ -74,6 +107,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *_args):
         pass
+
+
+class LoopbackProxy(socketserver.StreamRequestHandler):
+    """Minimal SOCKS5 relay limited to the local TLS fixture."""
+    rbufsize = 0
+
+    def handle(self):
+        def read(n):
+            return self.request.recv(n, socket.MSG_WAITALL)
+
+        version, count = read(2)
+        assert version == 5 and 0 in read(count)
+        self.request.sendall(bytes([5, 0]))
+        version, command, _, kind = read(4)
+        assert (version, command) == (5, 1)
+        if kind == 3:
+            assert read(read(1)[0]) in (b"localhost", b"127.0.0.1")
+        else:
+            assert kind == 1 and read(4) == socket.inet_aton("127.0.0.1")
+        assert int.from_bytes(read(2), "big") == secure.server_port
+        with socket.create_connection(secure.server_address, timeout=3) as upstream:
+            self.request.sendall(bytes([5, 0, 0, 1]) + bytes(6))
+            peers = {self.request: upstream, upstream: self.request}
+            try:
+                while ready := select.select(list(peers), [], [], 4)[0]:
+                    for source in ready:
+                        data = source.recv(16384)
+                        if not data:
+                            return
+                        peers[source].sendall(data)
+            except ConnectionError:
+                return
 
 
 with tempfile.TemporaryDirectory() as work:
@@ -86,14 +151,15 @@ with tempfile.TemporaryDirectory() as work:
                    stderr=subprocess.DEVNULL)
     (directory / ".curlrc").write_text("insecure\n")
     env = dict(os.environ, HOME=work, CURL_HOME=work, XDG_CONFIG_HOME=work)
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as plain, \
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), LoopbackProxy) as proxy, \
+            ThreadingHTTPServer(("127.0.0.1", 0), Handler) as plain, \
             ThreadingHTTPServer(("127.0.0.1", 0), Handler) as secure:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.maximum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert, key)
         secure.socket = context.wrap_socket(secure.socket, server_side=True)
-        for server in (plain, secure):
+        for server in (plain, secure, proxy):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             def fetch(host, path, *extra):
@@ -110,7 +176,47 @@ with tempfile.TemporaryDirectory() as work:
             assert received == [(secure.server_port, "Bearer synthetic-fixture")]
             assert fetch("localhost", "/redirect", "--cacert", str(cert)) != 0
             assert received == [(secure.server_port, "Bearer synthetic-fixture")] * 2
+            # Run the production shell functions with synthetic credentials.
+            source = (files / "zgz-nodes").read_text()
+            functions = source[source.index("sub_private() {"):source.index("# What is left of the allowance")]
+            script = functions + """
+cfg() { echo "$PROXY_PORT"; }
+resolve_direct() { echo 127.0.0.1; }
+url="$1"
+sub_curl "$2" "$3" 2 4 0 "$4"
+"""
+            def subscription(target, mode="plain", original=None, trusted=True, **settings):
+                options = dict(env, PROXY_PORT=str(proxy.server_address[1]), SUB_HDR=str(directory / "headers"), SUB_COOKIE="sid=fixture",
+                               SUB_UA_DEFAULT="v2rayN/9.99", SUB_UA="curl", SUB_HWID="1")
+                if trusted:
+                    options["CURL_CA_BUNDLE"] = str(cert)
+                options.update(settings)
+                return subprocess.run(["sh", "-c", script, "sh", original or target, target,
+                                       str(directory / "body"), mode], env=options).returncode
+
+            base = f"https://localhost:{secure.server_port}"
+            plain_url = f"http://127.0.0.1:{plain.server_port}/"
+            private_headers.clear()
+            for mode in ("plain", "direct", "proxy"):
+                assert subscription(base, mode, trusted=False) == 60
+                assert subscription(base.replace("localhost", "127.0.0.1"), mode) == 60
+                assert subscription(plain_url, mode) != 0
+                assert subscription(base + "/mirror", mode, original=base) != 0
+                assert not private_headers
+                assert subscription(base, mode) == 0
+                for path in ("/redirect", "/secure-redirect"):
+                    assert subscription(base + path, mode) == 47
+                assert private_headers == [(secure.server_port, "sid=fixture", "OpenWrt")] * 3
+                private_headers.clear()
+            assert subscription(plain_url, SUB_COOKIE="") != 0
+            assert subscription(plain_url, SUB_HWID="0") != 0
+            assert subscription(plain_url, SUB_HWID="0", SUB_COOKIE="", SUB_UA="private") != 0
+            assert not private_headers
+            assert subscription(plain_url, SUB_COOKIE="", SUB_HWID="0") == 0
+            assert private_headers == [(plain.server_port, None, None)]
+            print("Subscription cookies and device headers restricted to the verified original URL")
         finally:
+            proxy.shutdown()
             secure.shutdown()
             plain.shutdown()
 print("Live TLS: untrusted certificate, hostname mismatch and HTTP downgrade rejected; trusted TLS 1.2 accepted")

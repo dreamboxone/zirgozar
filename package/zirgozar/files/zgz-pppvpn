@@ -65,6 +65,8 @@ pptp_plugin() {
 	return 1
 }
 
+
+
 check() {
 	legacy_allowed "$(cat "$NODE")" || fail "Security consent required. Open Configs and approve this exact legacy configuration."
 	command -v pppd >/dev/null 2>&1 || fail "$NAME needs PPP. Install dependencies under Router requirements."
@@ -73,6 +75,10 @@ check() {
 	else
 		command -v sstpc >/dev/null 2>&1 && [ -f /usr/lib/sstp-pppd-plugin.so ] ||
 			fail 'SSTP needs sstp-client. Install dependencies under Router requirements.'
+		sstp_secure_version ||
+			fail 'SSTP requires a security-patched sstp-client with Zirgozar TLS policy 1.'
+		[ -s /etc/ssl/certs/ca-certificates.crt ] ||
+			fail 'SSTP requires a trusted CA bundle. Install ca-bundle.'
 	fi
 	SERVER="$(field server)"; PORT="$(field port)"; USER="$(field username)"; PASS="$(field password)"
 	MTU="$(field mtu)"; MPPE="$(field mppe)"
@@ -207,12 +213,13 @@ connect() {
 		# SSTP is TLS to the address looked up above, not to the name: the
 		# name would be looked up again by sstpc, through whatever the router
 		# is using for names - which may be the tunnel this is to become.
-		# The certificate is not checked, as OpenWrt's own SSTP does not.
+		# Authenticate the original server identity using the system CA bundle.
 		# sstpc gives pppd its own plugin and socket.
 		echo 'refuse-pap' >> "$STATE/ppp.options"
 		# No --ipparam here: given one, sstpc's link is dropped right after
 		# the password is accepted.
-		sstpc --cert-warn --log-stderr --log-level 1 \
+		sstpc --ca-cert /etc/ssl/certs/ca-certificates.crt \
+			--host "$SERVER" --log-stderr --log-level 1 \
 			--user "$USER" --password "$PASS" \
 			"$_endpoint" file "$STATE/ppp.options" > "$STATE/log" 2>&1 &
 	fi
@@ -252,7 +259,7 @@ measure() {
 	_ip="$(resolve_direct "$_host" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
 	[ -n "$_ip" ] || { echo 0; return 1; }
 	if [ "$KIND" = tcp ]; then
-		_t="$(curl -4 -sS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
+		_t="$(curl -q -4 -sS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
 			--connect-timeout 8 --max-time 10 -o /dev/null -w '%{time_connect}' "$_url" 2>/dev/null)" || true
 	else
 		_t="$(curl -q --tlsv1.2 --proto '=http,https' --proto-redir '=https' -4 -fsS --noproxy '*' --interface "$DEV" --resolve "$_host:$_port:$_ip" \
