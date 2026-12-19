@@ -198,6 +198,7 @@ done
 postinst_step 15 /usr/libexec/zgz-router migrate-xray-path
 postinst_step 15 /usr/libexec/zgz-server remove-legacy
 /usr/libexec/zgz-lb retire-console-password || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
+postinst_step 15 /usr/libexec/zgz-nodes retire-patterniha
 postinst_step 15 /usr/libexec/zgz-router rebind
 # one set of crontab entries, however often this package is reinstalled
 touch /etc/crontabs/root
