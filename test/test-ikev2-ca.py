@@ -110,11 +110,11 @@ with tempfile.TemporaryDirectory() as directory:
     conn = next(r['data'] for r in calls if r['command'] == 'load-conn')
     connection = conn['zirgozar-zgzikev2t']
     proposals = '-'.join(connection['proposals']).split('-')
-    assert 'modp2048' in proposals
+    assert 'modp2048' in proposals and 'sha1' not in proposals
     assert all(int(group[4:]) >= 2048 for group in proposals if group.startswith('modp'))
     esp = connection['children']['zirgozar-zgzikev2t']['esp_proposals']
-    assert all('modp2048' in proposal for proposal in esp[:2]), esp
-    assert all('modp' not in proposal and 'ecp' not in proposal for proposal in esp[2:]), esp
+    assert len(esp) == 2
+    assert all('modp2048' in proposal and 'sha1' not in proposal for proposal in esp), esp
     assert esp[0].startswith('aes256gcm16-'), esp
     remote = connection['remote']
     assert remote['auth'] == 'pubkey-rsa-2048-ecdsa-256', remote

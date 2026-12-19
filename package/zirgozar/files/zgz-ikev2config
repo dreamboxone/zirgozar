@@ -221,19 +221,13 @@ if (psk != '' && node.local_id) local.id = node.local_id;
 let remote = { auth: psk == '' ? 'pubkey-rsa-2048-ecdsa-256' : 'psk', id: remote_id };
 if (length(cacerts)) remote.cacerts = cacerts;
 
-// New local-file profiles deliberately require modern AEAD and PFS.
-// Existing inline accounts retain their negotiated compatibility options.
-let modern = node.credential_ref != null;
 let connection = {};
 connection[name] = {
 	version: '2', local_addrs: [ src ], remote_addrs: [ ip ], remote_port: '' + int(node.port),
 	// Prefer AEAD while keeping interoperable proposals with MODP 2048 or ECP.
-	proposals: modern ? [
+	proposals: [
 		'aes256gcm16-aes128gcm16-prfsha384-prfsha256-curve25519-ecp384-ecp256-modp2048',
 		'aes256-aes128-sha384-sha256-ecp384-ecp256-modp2048'
-	] : [
-		'aes256gcm16-aes128gcm16-prfsha384-prfsha256-curve25519-ecp384-ecp256-modp2048',
-		'aes256-aes128-sha384-sha256-sha1-ecp384-ecp256-modp2048'
 	],
 	vips: [ '0.0.0.0' ], fragmentation: 'yes', mobike: 'no', encap: 'no',
 	dpd_delay: '20s', reauth_time: '0', keyingtries: '1', unique: 'never',
@@ -244,13 +238,9 @@ connection[name] = {
 connection[name].children[name] = {
 	local_ts: [ '0.0.0.0/0' ], remote_ts: [ '0.0.0.0/0' ],
 	if_id_in: ifid, if_id_out: ifid,
-	// Prefer a fresh key exchange on CHILD_SA rekey. Retain the non-PFS
-	// proposals for servers that do not negotiate a DH group for CHILD_SA.
-	esp_proposals: modern ? [ 'aes256gcm16-aes128gcm16-ecp384-ecp256-modp2048',
-		'aes256-aes128-sha256-ecp384-ecp256-modp2048' ] :
-		[ 'aes256gcm16-aes128gcm16-ecp384-ecp256-modp2048',
-		'aes256-aes128-sha256-sha1-ecp384-ecp256-modp2048',
-		'aes256gcm16-aes128gcm16', 'aes256-aes128-sha256-sha1' ],
+	// Require a fresh key exchange on CHILD_SA rekey.
+	esp_proposals: [ 'aes256gcm16-aes128gcm16-ecp384-ecp256-modp2048',
+		'aes256-aes128-sha256-ecp384-ecp256-modp2048' ],
 	start_action: 'none', dpd_action: 'clear', close_action: 'none'
 };
 
