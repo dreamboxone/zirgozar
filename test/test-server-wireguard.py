@@ -67,14 +67,14 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
 
-def live_test(run, config, server, client, directory):
+def live_test(run, config, server, clients, directory):
     target = os.environ.get("RIG_WIREGUARD_TARGET", "127.0.0.1")
     udp = available_port(socket.SOCK_DGRAM)
     socks = available_port(socket.SOCK_STREAM)
     client_config = {
         "inbounds": [{"type": "socks", "tag": "test-in", "listen": "127.0.0.1", "listen_port": socks}],
         "endpoints": [{"type": "wireguard", "tag": "wireguard-client", "address": ["10.7.0.2/32"],
-                       "private_key": client["PrivateKey"], "peers": [{
+                       "private_key": clients[0][0]["PrivateKey"], "peers": [{
                            "address": "127.0.0.1", "port": udp, "public_key": server["PublicKey"],
                            "allowed_ips": ["0.0.0.0/0"],
                        }]}],
@@ -84,30 +84,33 @@ def live_test(run, config, server, client, directory):
         worker = threading.Thread(target=site.serve_forever)
         worker.start()
         try:
-            def request(allow_lan, private_key):
+            def server_config(allow_lan):
                 result = run(config | {"global.port": str(udp), "global.accept_lan": allow_lan,
                                        "global.loglevel": "debug"}, "config")
                 assert result.returncode == 0, result.stderr
-                client_config["endpoints"][0]["private_key"] = private_key
-                with running_core(json.loads(result.stdout), directory / "live-server.json"):
-                    with running_core(client_config, directory / "live-client.json"):
-                        return subprocess.run(
-                            ["curl", "-fsS", "--max-time", "3", "--noproxy", "",
-                             "--proxy", f"socks5h://127.0.0.1:{socks}",
-                             f"http://{target}:{site.server_port}/"],
-                            capture_output=True, check=False,
-                        )
+                return json.loads(result.stdout)
 
-            accepted = request("1", client["PrivateKey"])
-            if accepted.returncode != 0 or accepted.stdout != b"wireguard-only":
-                logs = "\n".join(f"{p.name}:\n{p.read_text()}" for p in directory.glob("live-*.log"))
-                raise AssertionError(accepted.stderr.decode() + logs)
-            assert request("1", generated_pair()["PrivateKey"]).returncode != 0
-            assert request("0", client["PrivateKey"]).returncode != 0
+            def request(private_key, address):
+                client_config["endpoints"][0].update(private_key=private_key, address=[address])
+                with running_core(client_config, directory / "live-client.json"):
+                    return subprocess.run(
+                        ["curl", "-fsS", "--max-time", "3", "--noproxy", "",
+                         "--proxy", f"socks5h://127.0.0.1:{socks}",
+                         f"http://{target}:{site.server_port}/"],
+                        capture_output=True, check=False,
+                    )
+
+            with running_core(server_config("1"), directory / "live-server.json"):
+                for pair, address in clients:
+                    accepted = request(pair["PrivateKey"], address)
+                    assert accepted.returncode == 0 and accepted.stdout == b"wireguard-only", accepted.stderr
+                assert request(generated_pair()["PrivateKey"], clients[0][1]).returncode != 0
+            with running_core(server_config("0"), directory / "live-server.json"):
+                assert request(clients[0][0]["PrivateKey"], clients[0][1]).returncode != 0
         finally:
             site.shutdown()
             worker.join()
-    print("WireGuard tunnel accepts the registered key, rejects an unknown key and blocks private destinations by default")
+    print("WireGuard tunnel accepts the named and both anonymous peers, rejects an unknown key and blocks private destinations by default")
 
 
 with tempfile.TemporaryDirectory() as work:
@@ -191,6 +194,22 @@ elif action == "set":
     endpoint, = wireguard["endpoints"]
     assert endpoint["type"] == "wireguard" and endpoint["listen_port"] == 51939
     assert endpoint["peers"] == [{"public_key": client["PublicKey"], "allowed_ips": ["10.7.0.2/32"]}]
+    mixed = config.copy()
+    live_clients = [(client, "10.7.0.2/32")]
+    for index in range(2):
+        section = f"@peer[{index + 1}]"
+        address = f"10.7.0.{index + 3}"
+        pair = generated_pair() if CORE else {"PublicKey": key(index + 10)}
+        mixed.update({section: "peer", f"{section}.address": address,
+                      f"{section}.public_key": pair["PublicKey"]})
+        live_clients.append((pair, address + "/32"))
+    result = run(mixed, "config")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["endpoints"][0]["peers"] == [
+        {"public_key": pair["PublicKey"], "allowed_ips": [address]} for pair, address in live_clients
+    ]
+    assert run(mixed, "check-backup", work).returncode == 0
+    assert run(mixed | {"@peer[1].address": "10.7.0.2"}, "config").returncode != 0
     assert wireguard["route"]["rules"][-1]["action"] == "reject"
     assert run(config, "ports").stdout.strip() == "51939"
     secure = run(config, "config", dns_config={"direct_dns_protocol":"doh", "direct_dns":"1.1.1.1",
@@ -431,6 +450,6 @@ elif action == "set":
         subprocess.run([CORE, "check", "-c", str(output)], check=True)
         print("Generated router configuration accepted by sing-box")
         if os.environ.get("RIG_WIREGUARD_LIVE") == "1":
-            live_test(run, config, server, client, directory)
+            live_test(run, mixed, server, live_clients, directory)
 
 print("WireGuard peer validation, private-network firewall policy and legacy password exclusion passed")
