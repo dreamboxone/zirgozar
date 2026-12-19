@@ -93,7 +93,8 @@ config_singbox() {
 	public="$(s_get global public_key)"
 	valid_key "$private" && valid_key "$public" || return 1
 	peers=""; seen_ips=" "; seen_keys=" $public "
-	for peer in $(uci -q show "$CONF" | sed -n "s/^$CONF\.\([A-Za-z0-9_]*\)=peer$/\1/p"); do
+	while IFS= read -r peer; do
+		[ -n "$peer" ] || continue
 		[ "$(s_get "$peer" enable)" != "0" ] || continue
 		peer_ip="$(s_get "$peer" address)"
 		peer_key="$(s_get "$peer" public_key)"
@@ -103,7 +104,13 @@ config_singbox() {
 		seen_ips="$seen_ips$peer_ip "
 		seen_keys="$seen_keys$peer_key "
 		peers="$peers${peers:+,}{\"public_key\":\"$peer_key\",\"allowed_ips\":[\"$peer_ip/32\"]}"
-	done
+	done <<EOF
+$(uci -q show "$CONF" | awk -F= -v prefix="$CONF." '
+	index($1, prefix) == 1 && $2 == "peer" {
+		id = substr($1, length(prefix) + 1)
+		if (id ~ /^([A-Za-z0-9_]+|@peer\[[0-9]+\])$/) print id
+	}')
+EOF
 	[ -n "$peers" ] || return 1
 	lvl="$(s_get global loglevel)"
 	case "$lvl" in debug|info|error) : ;; none) lvl=panic ;; *) lvl=warn ;; esac
@@ -190,7 +197,7 @@ config_is_current() {
 		if (key=="global.schema" && value=="\047wireguard\047") schema=1
 		if (key=="global" && value=="global") next
 		if (key ~ /^global\.(schema|enable|port|address|endpoint|accept_lan|loglevel|key_source|private_key|public_key)$/) next
-		if (key ~ /^[A-Za-z0-9_]+$/ && value=="peer") { peers[key]=1; next }
+		if (key ~ /^([A-Za-z0-9_]+|@peer\[[0-9]+\])$/ && value=="peer") { peers[key]=1; next }
 		split(key,parts,".")
 		if (parts[1] in peers && parts[2] ~ /^(name|enable|address|public_key)$/ &&
 		    key==parts[1] "." parts[2]) next
