@@ -3022,14 +3022,14 @@ masque_native() {
 
 # The outbound of one hand-added node, tagged chain-<section>, for the
 # outbounds that name it as their dialer. Only the first link of the section
-# is used, and it is never itself given a dialer: a chain is one hop deep, so
-# two sections naming each other cannot become a loop.
+# is used. A landing node references this section's first hop, so don't
+# expand the landing again while resolving that dependency.
 chain_outbound() {
 	_co_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _co_link=""
 	_co_record="$(uci -q get "zirgozar.$1.record" 2>/dev/null)" || _co_record=""
 	if [ -n "$_co_link$_co_record" ]; then
 		# A WARP node is read with its section, which names its account.
-		_co="$(node_records "$1" 1 2>/dev/null | head -1)"
+		_co="$(node_records "$1" 1 0 0 first-hop 2>/dev/null | head -1)"
 	else
 		# Not a hand-added node: a subscription's own node that its landing
 		# chain goes through, kept beside the list by zgz-nodes under the
@@ -3466,6 +3466,10 @@ EOF
 			fi
 			;;
 		2)
+			if [ "${5:-}" = first-hop ]; then
+				printf '%s\n' "$_nd_recs"
+				return 0
+			fi
 			_nd_to="$(uci -q get "zirgozar.$1.to_node" 2>/dev/null)" || _nd_to=""
 			if [ -n "$_nd_to" ] && [ "$_nd_to" != "$1" ]; then
 				_nd_land="$(section_links "$_nd_to" | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | head -1 | warp_natives)"
