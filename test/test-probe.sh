@@ -151,26 +151,46 @@ else
 fi
 
 echo "== a candidate awaiting approval stays available"
+(
+rm -f "$WORK/approval.port"
+python3 - "$WORK/approval.port" > "$WORK/approval-server.log" 2>&1 <<'PY' &
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import sys
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+
+with HTTPServer(("127.0.0.1", 0), Fixture) as server:
+    Path(sys.argv[1]).write_text(str(server.server_port) + "\n")
+    server.serve_forever()
+PY
+approval_pid=$!
+trap 'kill "$approval_pid" 2>/dev/null || true; wait "$approval_pid" 2>/dev/null || true' EXIT
+for attempt in 1 2 3 4 5; do
+	[ ! -s "$WORK/approval.port" ] || break
+	sleep 1
+done
+read -r approval_port < "$WORK/approval.port" || exit 1
+rig_set test_url "http://127.0.0.1:$approval_port/"
 rig_set crypto_policy review
 {
-	printf 'approval\tnonsense\tvless\twww.gstatic.com\t80\t{"protocol":"vless","settings":{"vnext":[{"address":"x","port":1,"users":[{"id":"not-a-uuid","encryption":"none"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"publicKey":"nope"}}}\n'
-	printf 'f0\tdirect 0\tvless\twww.gstatic.com\t80\t{"protocol":"freedom"}\n'
+	printf 'approval\tnonsense\tvless\t127.0.0.1\t%s\t{"protocol":"vless","settings":{"vnext":[{"address":"x","port":1,"users":[{"id":"not-a-uuid","encryption":"none"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"publicKey":"nope"}}}\n' "$approval_port"
+	printf 'f0\tdirect 0\tvless\t127.0.0.1\t%s\t{"protocol":"freedom"}\n' "$approval_port"
 } > "$RIG/run/candidates.tsv"
 : > "$RIG/run/rejected"
 rm -f "$RIG/run/ranked.tsv" "$RIG/etc/best.meta"
-if sh "$RIG/lib/zgz-probe" select > "$WORK/approval.log" 2>&1; then
-	check "$(sed -n 's/^tag=//p' "$RIG/etc/best.meta")" f0 'the approved route was chosen'
-	if [ ! -s "$RIG/run/ranked.tsv" ] ||
-	   grep -qx approval "$RIG/run/rejected" ||
-	   cut -f2 "$RIG/run/ranked.tsv" | grep -qx approval; then
-		bad 'the candidate awaiting approval was rejected or ranked'
-	else
-		ok 'the candidate awaiting approval was neither rejected nor ranked'
-	fi
-else
-	bad "the approved route could not be chosen ($(tail -2 "$WORK/approval.log" | tr '\n' ' '))"
-fi
+NO_PROXY= no_proxy= sh "$RIG/lib/zgz-probe" select > "$WORK/approval.log" 2>&1 || exit 1
+[ "$(sed -n 's/^tag=//p' "$RIG/etc/best.meta")" = f0 ] &&
+	[ -s "$RIG/run/ranked.tsv" ] &&
+	! grep -qx approval "$RIG/run/rejected" &&
+	! cut -f2 "$RIG/run/ranked.tsv" | grep -qx approval
+) && ok 'the allowed route won without rejecting or ranking the candidate awaiting approval' ||
+	bad "approval scenario failed ($(tail -2 "$WORK/approval.log" | tr '\n' ' '))"
 rig_set crypto_policy compatibility
+rig_set test_url 'https://www.gstatic.com/generate_204'
 
 # With sing-box chosen as the engine the measuring is sing-box's too: a node
 # that works under one core can fail under the other, and the tunnel will be
