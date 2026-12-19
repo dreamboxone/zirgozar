@@ -287,9 +287,8 @@ tail -n 60 /var/run/zirgozar/deps-install.log
    status card shows how far it has got.
 3. In the **Main** tab turn on **Main switch**, then press **Save & Apply**.
 
-That is all. If there is no list to choose from — the default subscription
-cannot be read, and you have no config of your own — go to **Configs**, press
-**Import share links**, paste one of your own configs, and come back.
+Fresh installs start without a subscription. If you have no configs yet, go
+to **Configs**, press **Import share links**, and add a config or subscription.
 
 > [!WARNING]
 > **If PassWall2 is running on the same router, turn it off first.** Two
@@ -1094,7 +1093,7 @@ Thanks to [patterniha](https://github.com/patterniha) for developing
 [PattN](https://github.com/patterniha/PattN). Zirgozar supports this core and
 reads configuration parameters from PattN links thanks to these projects.
 
-The default subscription uses [Patterniha-F](https://github.com/patterniha/Free-Configs).
+Earlier releases bundled [Patterniha-F](https://github.com/patterniha/Free-Configs).
 Thanks to [@Raydikalx](https://t.me/raydikalx) for publishing and maintaining
 the public **TOP 100** list bundled in earlier versions. The Iranian routing data is
 [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules), a fork of
