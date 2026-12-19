@@ -50,6 +50,31 @@ chain_outbounds "$(cat "$WORK/node.json")" >/dev/null 2>"$WORK/error" && bad 'in
 rig_set c.fallback_no_ip ''
 rig_set b.fallback_failed missing
 chain_outbounds "$(cat "$WORK/node.json")" >/dev/null 2>"$WORK/error" && bad 'missing fallback accepted' || ok 'missing fallback rejected'
+
+rig_set na4695c.link 'vless://11111111-2222-3333-4444-555555555555@first.example:443?encryption=none'
+rig_set na4695c.chain_proxy 2
+rig_set na4695c.to_node exitnode
+rig_set exitnode.link 'trojan://fixture@exit.example:443'
+landing="$(node_records na4695c)"
+check "$(printf '%s\n' "$landing" | cut -f3)" trojan 'supported landing node is selected'
+if chain_outbounds "$(printf '%s\n' "$landing" | cut -f6-)" > "$WORK/landing.json" &&
+	grep -q '"tag":"chain-na4695c","protocol":"vless"' "$WORK/landing.json" &&
+	! grep -q '"dialerProxy":"chain-na4695c"' "$WORK/landing.json"; then
+	ok 'landing dependency uses the original first hop without a self-loop'
+else
+	bad 'landing dependency introduced a self-loop or omitted the first hop'
+fi
+
+rig_set exitnode.link 'remote vpn.example 1194'
+check "$(node_records exitnode | cut -f3)" openvpn 'fixture is an OpenVPN node'
+landing="$(node_records na4695c)"
+check "$(printf '%s\n' "$landing" | cut -f3)" vless 'OpenVPN landing falls back to the original node'
+if deps="$(chain_outbounds "$(printf '%s\n' "$landing" | cut -f6-)")" && [ -z "$deps" ]; then
+	ok 'unsupported OpenVPN landing adds no chain dependency'
+else
+	bad 'unsupported OpenVPN landing added a chain dependency'
+fi
+
 for mode in '' 'oob4.0,0;oob6.5,_,8' 'oob6._' 'oob4.255'; do
  valid_dial_mode "$mode" && ok "valid family dialMode: $mode" || bad "valid mode refused: $mode"
 done
