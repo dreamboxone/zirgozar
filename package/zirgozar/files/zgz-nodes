@@ -123,6 +123,8 @@ sub_curl() (
 	_sc_secure=0
 
 	_sc_u="$1"; _sc_o="$2"; _sc_c="$3"; _sc_m="$4"; _sc_r="$5"; _sc_w="${6:-}"
+	_sc_stream=0
+	case "$_sc_w:$(cfg direct_dns_protocol '')" in direct:tls|plain:tls) _sc_stream=1 ;; esac
 	set --
 
 	# Protect DNS lookups, including names introduced by redirects.
@@ -147,9 +149,11 @@ EOF
 $_sc_provider
 EOF
 
+					_sc_dial="$_sc_ip"
+					case "$_sc_dial" in *:*) _sc_dial="[$_sc_dial]" ;; esac
 					set -- --noproxy '*' \
 						--doh-url "https://$_sc_name$_sc_path" \
-						--resolve "$_sc_name:443:$_sc_ip" \
+						--resolve "$_sc_name:443:$_sc_dial" \
 						--no-doh-insecure \
 						--tlsv1.2 \
 						--proto '=http,https' \
@@ -161,7 +165,7 @@ EOF
 			;;
 	esac
 
-	if [ "$_sc_secure" = 0 ]; then
+	if [ "$_sc_secure" = 0 ] && [ "$_sc_stream" = 0 ]; then
 	case "$_sc_w" in
 		proxy)
 			set -- --noproxy '' -x "socks5h://127.0.0.1:$(cfg node_socks_port '')"
@@ -203,8 +207,20 @@ EOF
 	fi
 	# A provider that hands the list out only to a signed-in browser.
 	[ -z "$SUB_COOKIE" ] || set -- "$@" -H "Cookie: $SUB_COOKIE"
-	curl -q -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
-		-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
+	case "$_sc_u" in
+		https://*) set -- "$@" --proto '=https' --proto-redir '=https' --tlsv1.2 ;;
+		http://*) set -- "$@" --proto '=http,https' --proto-redir '=http,https' --tlsv1.2 ;;
+		*) return 1 ;;
+	esac
+	if [ "$_sc_stream" = 1 ]; then
+		_sc_record="$(direct_dns_record)" || return 1
+		"$ZGZ_LIB/zgz-dns-stream" --fetch "$_sc_record" -fsSL \
+			--connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
+			-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
+	else
+		curl -q -fsSL --connect-timeout "$_sc_c" --max-time "$_sc_m" --retry "$_sc_r" \
+			-H 'Accept: */*' -D "$SUB_HDR" -o "$_sc_o" "$@" -- "$_sc_u" 2>/dev/null
+	fi
 )
 
 # What is left of the allowance and when it runs out, from the

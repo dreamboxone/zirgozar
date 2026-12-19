@@ -482,14 +482,15 @@ method_check() {
 	json_load "$input" 2>/dev/null
 	json_get_var url url
 	case "$url" in
-		https://*|http://*) : ;;
+		https://*) _mc_redirect_protocol='=https' ;;
+		http://*) _mc_redirect_protocol='=http,https' ;;
 		*) json_init; json_add_int "ms" 0; json_dump; return ;;
 	esac
 	port="$(cfg node_socks_port 1070)"
 	case "$port" in ''|*[!0-9]*) port=0 ;; esac
 	t=''
 	if [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; then
-		t="$(curl -o /dev/null -sS -L --globoff --max-redirs 3 --proto '=http,https' --proto-redir '=http,https' --noproxy '' --socks5-hostname "127.0.0.1:$port" \
+		t="$(curl -q --tlsv1.2 -o /dev/null -sS -L --globoff --max-redirs 3 --proto '=http,https' --proto-redir "$_mc_redirect_protocol" --noproxy '' --socks5-hostname "127.0.0.1:$port" \
 			--connect-timeout 5 --max-time 10 -w '%{http_code} %{time_total} %{time_starttransfer}' "$url" 2>/dev/null)" && complete=1
 	fi
 	code="${t%% *}"

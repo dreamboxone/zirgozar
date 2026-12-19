@@ -11,6 +11,11 @@ export ZGZ_LIB="$task/lib" ZGZ_RUN="$task/run" DNS_TEST_MODE=A DNS_TEST_CONNECTE
 cat > "$ZGZ_LIB/zgz-common.sh" <<'SH'
 tunnel_running() { [ "$DNS_TEST_CONNECTED" = 1 ]; }
 cfg() { echo 1070; }
+direct_dns_doh_all() {
+ [ "$2" = 1.1.1.1 ] || return 1
+ [ "$DNS_TEST_MODE" != invalid ] || return 1
+ case "$DNS_TEST_MODE" in AAAA) echo 2001:db8::5 ;; *) echo 203.0.113.5 ;; esac
+}
 SH
 cat > "$task/bin/curl" <<'SH'
 #!/bin/sh
@@ -38,6 +43,10 @@ DNS_TEST_MODE=invalid;export DNS_TEST_MODE
 check https://dns.malw.link/ false
 DNS_TEST_CONNECTED=0;export DNS_TEST_CONNECTED
 check https://dns.malw.link/ false
+DNS_TEST_MODE=A;export DNS_TEST_MODE
+check https://dns.malw.link/ true 203.0.113.5
+DNS_TEST_MODE=AAAA;export DNS_TEST_MODE
+check https://dns.malw.link/ true 2001:db8::5
 check http://dns.malw.link/ false
 check 'https://bad..example/' false
-echo 'Bootstrap DNS: tunnel-only lookup, A/AAAA, invalid results, disconnected state and cleanup passed'
+echo 'Bootstrap DNS: authenticated lookup before and after tunnel startup, A/AAAA, invalid results and cleanup passed'

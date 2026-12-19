@@ -111,8 +111,15 @@ config_singbox() {
 	if [ "$(s_get global accept_lan)" != "1" ]; then
 		rules="{\"inbound\":[\"wireguard-server\"],\"action\":\"resolve\"},{\"inbound\":[\"wireguard-server\"],\"ip_cidr\":[$PRIVATE_CIDRS],\"action\":\"reject\"}"
 	fi
-	printf '{"log":{"level":"%s"},"dns":{"servers":[{"type":"local","tag":"local"}]},"endpoints":[{"type":"wireguard","tag":"wireguard-server","address":["%s"],"private_key":"%s","listen_port":%s,"peers":[%s]}],"outbounds":[{"type":"direct","tag":"direct","routing_mark":255}],"route":{"rules":[%s],"final":"direct"}}\n' \
-		"$lvl" "$address" "$private" "$port" "$peers" "$rules"
+	server_dns="$(server_dns_config)" || return 1
+	server_dns_tag="$(ucode -e 'let d=json(ARGV[0]); print(length(filter(d.servers,(s)=>s.tag=="dns-router")) ? "dns-router" : (d.final ?? d.servers[0].tag));' "$server_dns")" || return 1
+	server_inbounds=''
+	if [ "$server_dns_tag" = dns-router ]; then
+		server_inbounds='{"type":"direct","tag":"dns-in","listen":"127.0.0.1","listen_port":25354,"override_address":"1.1.1.1","override_port":53}'
+		rules="{\"inbound\":[\"dns-in\"],\"action\":\"hijack-dns\"}${rules:+,$rules}"
+	fi
+	printf '{"log":{"level":"%s"},"inbounds":[%s],"dns":%s,"endpoints":[{"type":"wireguard","tag":"wireguard-server","address":["%s"],"private_key":"%s","listen_port":%s,"peers":[%s]}],"outbounds":[{"type":"direct","tag":"direct","routing_mark":255}],"route":{"default_domain_resolver":{"server":"%s"},"rules":[%s],"final":"direct"}}\n' \
+		"$lvl" "$server_inbounds" "$server_dns" "$address" "$private" "$port" "$peers" "$server_dns_tag" "$rules"
 }
 
 fw_up() {

@@ -1,0 +1,86 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+# Resolve over TCP or authenticated DoT using an already installed engine.
+set -eu
+. "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+mode=lookup
+if [ "${1:-}" = --fetch ] || [ "${1:-}" = --exec ]; then
+	mode="${1#--}"
+	record="$(direct_dns_record "${2:-}")" || exit 1
+	shift 2
+else
+	host="${1:-}"
+	case "$host" in ''|-*|*[!A-Za-z0-9._-]*) exit 1 ;; esac
+	record="$(direct_dns_record "${2:-}")" || exit 1
+fi
+case "$record" in tcp\ *|tls\ *|doh\ *) ;; *) exit 1 ;; esac
+umask 077
+mkdir -p "$ZGZ_RUN"
+# Share a single short-lived resolver across concurrent bootstrap workers by
+# serializing them. Kernel advisory locks are released even after SIGKILL.
+exec 9>>"$ZGZ_RUN/dns-stream.lock"
+attempt=0
+while ! direct_doh_lock_fd; do
+	attempt=$((attempt + 1))
+	[ "$attempt" -lt 15 ] || exit 1
+	sleep 1
+done
+work="$(mktemp -d "$ZGZ_RUN/dns-stream.XXXXXX")"
+pid=''
+cleanup() {
+	if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+	rm -f "$work/config.json" "$work/config.json.sb" "$work/core.log" "$work/answer"
+	rmdir "$work" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+interface="${ZGZ_DNS_STREAM_INTERFACE:-}"
+case "$interface" in *[!A-Za-z0-9._:-]*) exit 1 ;; esac
+interface_field=''
+[ -z "$interface" ] || interface_field=",\"interface\":\"$interface\""
+family="${ZGZ_DNS_STREAM_FAMILY:-UseIP}"
+case "$family" in UseIP|UseIPv4|UseIPv6) ;; *) exit 1 ;; esac
+hosts="$(direct_dns_doh_hosts "$record")"
+iran="$(direct_dns_ir_server)"
+fields="$(direct_dns_xray_fields "$record")"
+tls="$(direct_dns_tls_outbound "$record")"
+route="$(direct_dns_route "$record")"
+# Fail if another application owns this loopback port. Never query a foreign
+# listener after a failed bind. This socket is not exposed to the LAN/WAN.
+port=24953
+if netstat -ln 2>/dev/null | grep -Eq "[:.]${port}[[:space:]]"; then exit 1; fi
+if [ -n "$iran" ] && [ "$mode" != lookup ] && netstat -ln 2>/dev/null | grep -Eq '[:.]24954[[:space:]]'; then exit 1; fi
+inbound='"tag":"dns-in","listen":"127.0.0.1","port":24953,"protocol":"dokodemo-door","settings":{"address":"1.1.1.1","port":53,"network":"tcp,udp"}'
+if [ "$mode" != lookup ]; then
+	inbound='"tag":"fetch-in","listen":"127.0.0.1","port":24953,"protocol":"socks","settings":{"udp":false}'
+fi
+if [ -n "$iran" ] && [ "$mode" != lookup ]; then
+	inbound="$inbound},{\"tag\":\"dns-in\",\"listen\":\"127.0.0.1\",\"port\":24954,\"protocol\":\"dokodemo-door\",\"settings\":{\"address\":\"1.1.1.1\",\"port\":53,\"network\":\"tcp,udp\"}"
+fi
+cat > "$work/config.json" <<EOF
+{"log":{"loglevel":"warning"},"inbounds":[{$inbound}],"outbounds":[{"tag":"dns-out","protocol":"dns"},${tls:+$tls,}{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"$family"},"streamSettings":{"sockopt":{"mark":$ZGZ_OUT_MARK$interface_field}}}],"dns":{"hosts":{$hosts},"servers":[$iran{"tag":"dns-direct",$fields,"finalQuery":true,"skipFallback":true}],"queryStrategy":"$family"},"routing":{"rules":[{"type":"field","inboundTag":["dns-iran"],"outboundTag":"direct"},{"type":"field","inboundTag":["dns-direct"],"outboundTag":"$route"},{"type":"field","inboundTag":["dns-in"],"outboundTag":"dns-out"},{"type":"field","inboundTag":["fetch-in"],"outboundTag":"direct"}]}}
+EOF
+engine="$(test_core "$work/config.json")" || exit 1
+kind="${engine%% *}"; core="${engine#* }"
+"$core" run "$(core_config_flag "$kind")" "$work/config.json" > "$work/core.log" 2>&1 &
+pid=$!
+sleep 1
+kill -0 "$pid" 2>/dev/null || exit 1
+if [ "$mode" = exec ]; then
+	"$@"
+	exit $?
+fi
+if [ "$mode" = fetch ]; then
+	curl -q --noproxy '' --proxy "socks5h://127.0.0.1:$port" "$@"
+	exit $?
+fi
+if ! bounded 8 nslookup "$host" "127.0.0.1:$port" > "$work/answer" 2>/dev/null; then
+	cat "$work/core.log" >&2
+	exit 1
+fi
+kill -0 "$pid" 2>/dev/null || exit 1
+awk '/^Name:/ { named=1; next } named && /^Address/ {
+ for(i=2;i<=NF;i++) if($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ ||
+ ($i ~ /:/ && $i ~ /^[0-9A-Fa-f:.]+$/)) print $i
+}' "$work/answer"

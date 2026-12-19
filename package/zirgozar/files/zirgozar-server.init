@@ -76,11 +76,24 @@ stop_service() {
 	clear_server_files
 }
 
+server_config_unchanged() (
+	[ -s "$SCONF" ] || return 1
+	umask 077
+	candidate="$(mktemp "$SCONF.reload.XXXXXX")" || return 1
+	trap 'rm -f "$candidate"' EXIT
+	trap 'exit 1' HUP INT TERM
+	"$SERVER" config > "$candidate" || return 1
+	cmp -s "$SCONF" "$candidate"
+)
+
 reload_service() {
         local state
+	# DNS policy belongs to the main configuration. An unrelated UI change
+	# must not interrupt WireGuard peers, but changed DNS must take effect.
         state="$(ubus call service list '{"name":"zirgozar-server"}')" || return 1
 
         if printf '%s\n' "$state" | grep -q '"zirgozar-server"[[:space:]]*:'; then
+		server_config_unchanged && return 0
                 stop || return 1
         else
                 stop_service || return 1
@@ -90,5 +103,5 @@ reload_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger "zirgozar_server"
+	procd_add_reload_trigger "zirgozar_server" "zirgozar"
 }

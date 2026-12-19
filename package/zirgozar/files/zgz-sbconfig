@@ -1230,7 +1230,7 @@ function dns_server(sv) {
 	if (o.type == 'https' || o.type == 'h3' || o.type == 'quic') {
 		let bootstrap = X.dns?.hosts?.[o.server];
 		if (bootstrap) {
-			o.tls = { enabled: true, server_name: o.server, insecure: false };
+			o.tls = { enabled: true, server_name: o.server, insecure: false, min_version: o.type == 'https' ? '1.2' : '1.3' };
 			o.server = type(bootstrap) == 'array' ? bootstrap[0] : bootstrap;
 		} else if (o.type == 'https' &&
 		           match(o.server, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)) {
@@ -1348,6 +1348,21 @@ if (resolver_strategy)
 	route.default_domain_resolver.strategy = resolver_strategy;
 if (route.default_domain_resolver?.server == dns_final && dns_final_source?.clientIp)
 	route.default_domain_resolver.client_subnet = dns_final_source.clientIp;
+
+// Preserve domestic DNS rules for outbound hostname resolution too. A
+// direct server reference would bypass those rules. Reuse the existing
+// loopback DNS inbound; encrypted upstreams already have literal bootstraps.
+let iran_dns = filter(dns.servers, (s) => s.tag == 'dns-iran')[0];
+let dns_listener = filter(inbounds, (i) => i.tag == 'dns-in')[0];
+if (iran_dns && dns_listener) {
+	push(dns.servers, { type: 'udp', tag: 'dns-router',
+		server: index(dns_listener.listen ?? '', ':') >= 0 ? '::1' : '127.0.0.1',
+		server_port: dns_listener.listen_port, routing_mark: MARK });
+	route.default_domain_resolver = { ...route.default_domain_resolver, server: 'dns-router' };
+	for (let o in outbounds)
+		if (o.domain_resolver)
+			o.domain_resolver = { ...o.domain_resolver, server: 'dns-router' };
+}
 
 let cfg = {
 	log: level ? { level, timestamp: true } : { disabled: true },

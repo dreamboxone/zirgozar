@@ -56,7 +56,7 @@ function save() {
 
 save();
 for (;;) {
-	let p = popen(`curl -s -m 5 http://127.0.0.1:${port}/connections`, 'r');
+	let p = popen(`curl -q --noproxy '*' --proto '=http' -s -m 5 http://127.0.0.1:${port}/connections`, 'r');
 	let body = p ? p.read('all') : null;
 	if (p)
 		p.close();
