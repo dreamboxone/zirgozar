@@ -150,6 +150,28 @@ else
 	bad "the unusable candidate was written down"
 fi
 
+echo "== a candidate awaiting approval stays available"
+rig_set crypto_policy review
+{
+	printf 'approval\tnonsense\tvless\twww.gstatic.com\t80\t{"protocol":"vless","settings":{"vnext":[{"address":"x","port":1,"users":[{"id":"not-a-uuid","encryption":"none"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"publicKey":"nope"}}}\n'
+	printf 'f0\tdirect 0\tvless\twww.gstatic.com\t80\t{"protocol":"freedom"}\n'
+} > "$RIG/run/candidates.tsv"
+: > "$RIG/run/rejected"
+rm -f "$RIG/run/ranked.tsv" "$RIG/etc/best.meta"
+if sh "$RIG/lib/zgz-probe" select > "$WORK/approval.log" 2>&1; then
+	check "$(sed -n 's/^tag=//p' "$RIG/etc/best.meta")" f0 'the approved route was chosen'
+	if [ ! -s "$RIG/run/ranked.tsv" ] ||
+	   grep -qx approval "$RIG/run/rejected" ||
+	   cut -f2 "$RIG/run/ranked.tsv" | grep -qx approval; then
+		bad 'the candidate awaiting approval was rejected or ranked'
+	else
+		ok 'the candidate awaiting approval was neither rejected nor ranked'
+	fi
+else
+	bad "the approved route could not be chosen ($(tail -2 "$WORK/approval.log" | tr '\n' ' '))"
+fi
+rig_set crypto_policy compatibility
+
 # With sing-box chosen as the engine the measuring is sing-box's too: a node
 # that works under one core can fail under the other, and the tunnel will be
 # carried by the one in the settings.
