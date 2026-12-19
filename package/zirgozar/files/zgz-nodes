@@ -712,8 +712,9 @@ cmd_forget() {
 }
 
 # Remove the formerly bundled subscription without touching user-added sources.
-retire_default_subscription() {
-	local section="$1" url="$2" selected tag key
+retire_default_subscription() (
+	section="$1"
+	url="$2"
 	[ "$(uci -q get "zirgozar.$section")" = subscription ] || return 0
 	[ "$(uci -q get "zirgozar.$section.url")" = "$url" ] || return 0
 	selected="$(uci -q get zirgozar.config.node)" || selected=''
@@ -737,10 +738,9 @@ retire_default_subscription() {
 	fi
 	cmd_forget "$section"
 	build_candidates || true
-}
+)
 
-retire_patterniha_subscription() {
-	local url actual expected cache
+retire_patterniha_subscription() (
 	for cache in "$SUBS_KEEP" "$SUBS_DIR"; do
 		[ ! -s "$cache/patterniha.edited" ] &&
 			[ ! -s "$cache/patterniha.deleted" ] || return 0
@@ -753,7 +753,7 @@ retire_patterniha_subscription() {
 		"zirgozar.patterniha.url='$url'" | LC_ALL=C sort)"
 	[ "$(printf '%s\n' "$actual" | LC_ALL=C sort)" = "$expected" ] || return 0
 	retire_default_subscription patterniha "$url"
-}
+)
 
 # ---------------------------------------------------------------- building
 
