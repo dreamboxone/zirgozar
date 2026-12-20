@@ -65,6 +65,49 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestReferenceAPIKeyCLI(t *testing.T) {
+	root := t.TempDir()
+	cache := filepath.Join(root, "amnezia")
+	secretDir := filepath.Join(root, "secrets", "amnezia-office")
+	if err := os.MkdirAll(secretDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secretDir, "api-key"), []byte("fixture-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	profile := strings.ReplaceAll(testProfile, "$WIREGUARD_CLIENT_PRIVATE_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	m := native(profile)
+	m["api_config"] = object{"service_type": "amnezia-premium"}
+	m["auth_data"] = object{"api_key": "fixture-secret"}
+	input := filepath.Join(root, "input")
+	if err := os.WriteFile(input, []byte(vpn(m, true)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(root, "output-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	oldIn, oldOut, oldArgs := os.Stdin, os.Stdout, os.Args
+	defer func() { os.Stdin, os.Stdout, os.Args = oldIn, oldOut, oldArgs }()
+	os.Stdin, os.Stdout = in, out
+	os.Args = []string{"zgz-amnezia", "reference-api-key", "office", cache}
+	main()
+	data, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	converted, err := decodeLink(strings.TrimSpace(string(data)))
+	if err != nil || text(obj(converted["auth_data"]), "api_key") != "" || text(obj(converted["auth_data"]), "api_key_ref") != "office" {
+		t.Fatal("CLI output did not contain the credential reference")
+	}
+}
+
 func TestCLIForwarderCheckAndTrace(t *testing.T) {
 	oldArgs, oldErr := os.Args, os.Stderr
 	defer func() {

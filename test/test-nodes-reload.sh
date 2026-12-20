@@ -94,7 +94,9 @@ esac
 NODES
 printf '#!/bin/sh\n[ "$1:$2" = pick:measured ]\n' > "$PROBE"
 chmod +x "$NODES" "$PROBE"
-json_load() { :; }
+json_load() { [ "${rpc_invalid_json:-0}" != 1 ]; }
+jshn() { [ "${rpc_invalid_json:-0}" != 1 ]; }
+json_get_type() { kind=string; }
 json_get_var() { case "$2" in name) name="$rpc_action" ;; arg) arg="$rpc_arg" ;; esac; }
 json_init() { :; }
 json_add_boolean() { :; }
@@ -113,6 +115,14 @@ uci() {
 	esac
 }
 : > "$RIG/detached"
+rpc_error=''
+rpc_node_before="$(cfg node '')"
+fail() { rpc_error="$*"; }
+rpc_invalid_json=1 rpc_action=use_node rpc_arg=manual method_action </dev/null
+check "$rpc_error" 'Invalid action request.' 'malformed RPC JSON is rejected before choosing an action'
+check "$(wc -l < "$RIG/detached" | tr -d ' ')" 0 'malformed RPC JSON queues no reload'
+check "$(cfg node '')" "$rpc_node_before" 'malformed RPC JSON leaves the selection unchanged'
+fail() { bad "unexpected RPC error: $*"; }
 rpc_action=use_node rpc_arg=manual method_action </dev/null
 check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'Use asks for reload on a running tunnel'
 check "$(cat "$ZGZ_STATUS")" ready 'Use keeps the current tunnel ready during validation'

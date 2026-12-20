@@ -29,6 +29,7 @@ ZGZ_PROGRESS="$ZGZ_RUN/progress"
 ZGZ_BEST="$ZGZ_ETC/best.json"
 ZGZ_BEST_META="$ZGZ_ETC/best.meta"
 ZGZ_LOCAL_WG_MARK="$ZGZ_ETC/best.local-wireguard"
+ZGZ_LOCAL_PROFILE_MARK="$ZGZ_ETC/best.local-profile"
 ZGZ_NODE_CACHE="$ZGZ_ETC/nodes.cache"
 ZGZ_CONFIG_JSON="${ZGZ_CONFIG_JSON:-/var/etc/zirgozar.json}"
 ZGZ_BRIDGE_JSON="${ZGZ_BRIDGE_JSON:-/var/etc/zirgozar-bridge.json}"
@@ -110,7 +111,34 @@ wireguard_local_selected_valid() (
 	printf '%s\n' "$row" | cut -f6- | cmp -s - "$ZGZ_BEST"
 )
 
+credential_profile_selected_valid() (
+	[ ! -L "$ZGZ_LOCAL_PROFILE_MARK" ] && [ -f "$ZGZ_LOCAL_PROFILE_MARK" ] || exit 1
+	owner="$(id -u)" || exit 1
+	[ "$(stat -c '%u:%a:%h' "$ZGZ_LOCAL_PROFILE_MARK")" = "$owner:600:1" ] || exit 1
+	[ "$(wc -c < "$ZGZ_LOCAL_PROFILE_MARK")" -le 128 ] || exit 1
+	section="$(cat "$ZGZ_LOCAL_PROFILE_MARK")" || exit 1
+	case "$section" in ''|*[!A-Za-z0-9_]*) exit 1 ;; esac
+	[ "$(sed -n 's/^section=//p' "$ZGZ_BEST_META")" = "$section" ] || exit 1
+	case "$(uci -q get "zirgozar.$section.link" 2>/dev/null)" in profile+file://*) ;; *) exit 1 ;; esac
+	row="$(node_records "$section" 1 2>/dev/null)" || exit 1
+	[ "$(printf '%s\n' "$row" | wc -l)" -eq 1 ] || exit 1
+	[ "$(printf '%s' "$row" | cut -f3)" = "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META")" ] || exit 1
+	file="$ZGZ_BEST"
+	[ ! -s "$ZGZ_ETC/bridge.json" ] || file="$ZGZ_ETC/bridge.json"
+	[ ! -L "$file" ] && [ -f "$file" ] || exit 1
+	[ "$(stat -c '%u:%a:%h' "$file")" = "$owner:600:1" ] || exit 1
+	printf '%s\n' "$row" | cut -f6- | cmp -s - "$file"
+)
+
 crypto_selected_allowed() {
+	if [ -e "$ZGZ_LOCAL_PROFILE_MARK" ] || [ -L "$ZGZ_LOCAL_PROFILE_MARK" ] || {
+		case "$(uci -q get "zirgozar.$(cfg node '').link" 2>/dev/null)" in profile+file://*) true ;; *) false ;; esac
+	}; then
+		credential_profile_selected_valid || {
+			say_message 'The local credential profile changed or is unavailable. Reapply the node selection.'
+			return 1
+		}
+	fi
 	# A persistent selection can contain a resolved key from an earlier boot.
 	# Never authorize that cache after a local credential is changed or lost.
 	if wireguard_local_cached || {
@@ -3253,6 +3281,12 @@ section_links() {
 	[ -n "$_sl_link" ] || return 1
 	_sl_name="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _sl_name=""
 	case "$_sl_link" in
+		profile+file://*)
+			_sl_ref="${_sl_link#profile+file://}"
+			_sl_link="$(ucode "$ZGZ_LIB/zgz-credential-profile" "$ZGZ_ETC" "$_sl_ref")" || return 1
+			;;
+	esac
+	case "$_sl_link" in
 		wireguard+file://*)
 			# This mode is deliberately limited to an explicitly selected,
 			# standalone peer. It must not be cached in automatic probes.
@@ -3348,6 +3382,10 @@ node_records() {
 	stored_record="$(uci -q get "zirgozar.$1.record" 2>/dev/null)" || stored_record=''
 	_nd_link="$(uci -q get "zirgozar.$1.link" 2>/dev/null)" || _nd_link=""
 	case "$_nd_link" in
+		profile+file://*)
+			[ -z "$stored_record" ] || return 1
+			[ "$(uci -q get "zirgozar.$1.xray_full_profile" 2>/dev/null)" != 1 ] || return 1
+			;;
 		wireguard+file://*)
 			[ "${3:-0}" != 1 ] && [ "${4:-0}" = 1 ] || return 1
 			[ -z "$stored_record" ] || return 1
@@ -3439,8 +3477,11 @@ EOF
 			return 0
 			;;
 	esac
-	_nd_recs="$(section_links "$1" "${4:-0}" | LC_ALL=C awk -v LIMIT="${2:-300}" -f "$ZGZ_LIB/zgz-parse" 2>/dev/null)"
+	_nd_limit="${2:-300}"
+	case "$_nd_link" in profile+file://*) _nd_limit=2 ;; esac
+	_nd_recs="$(section_links "$1" "${4:-0}" | LC_ALL=C awk -v LIMIT="$_nd_limit" -f "$ZGZ_LIB/zgz-parse" 2>/dev/null)"
 	[ -n "$_nd_recs" ] || return 1
+	case "$_nd_link" in profile+file://*) [ "$(printf '%s\n' "$_nd_recs" | wc -l)" -eq 1 ] || return 1 ;; esac
 	_nd_mode="$(uci -q get "zirgozar.$1.chain_proxy" 2>/dev/null)" || _nd_mode=""
 	case "$_nd_mode" in
 		1)

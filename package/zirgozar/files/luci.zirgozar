@@ -395,7 +395,8 @@ method_nodeorigins() {
 	local input tags tag origin
 	read -r input
 	[ -n "$input" ] || input='{}'
-	json_load "$input" 2>/dev/null
+	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid node origins request.'; return; }
+	json_load "$input" 2>/dev/null || { fail 'Invalid node origins request.'; return; }
 	json_get_var tags tags
 	json_init
 	json_add_object origins
@@ -479,7 +480,9 @@ method_check() {
 	local input url code t port complete=0
 	read -r input
 	[ -n "$input" ] || input='{}'
-	json_load "$input" 2>/dev/null
+	if ! jshn -r "$input" >/dev/null 2>&1 || ! json_load "$input" 2>/dev/null; then
+		json_init; json_add_int "ms" 0; json_dump; return
+	fi
 	json_get_var url url
 	case "$url" in
 		https://*) _mc_redirect_protocol='=https' ;;
@@ -527,7 +530,8 @@ method_nodeconfig() {
 	local input sid rec proto out chains config compiled rc=0 ZGZ_OUT_MARK=""
 	read -r input
 	[ -n "$input" ] || input='{}'
-	json_load "$input" 2>/dev/null
+	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid node configuration request.'; return; }
+	json_load "$input" 2>/dev/null || { fail 'Invalid node configuration request.'; return; }
 	json_get_var sid sid
 	case "$sid" in
 		''|*[!A-Za-z0-9_]*) fail "no node given"; return ;;
@@ -576,7 +580,8 @@ method_warp() {
 	local input sid
 	read -r input
 	[ -n "$input" ] || input='{}'
-	json_load "$input" 2>/dev/null
+	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid WARP request.'; return; }
+	json_load "$input" 2>/dev/null || { fail 'Invalid WARP request.'; return; }
 	json_get_var sid sid
 	case "$sid" in
 		''|*[!A-Za-z0-9_]*) fail "no node given"; return ;;
@@ -603,7 +608,9 @@ method_server() {
 method_geoview() {
 	local input action value out
 	read -r input
-	json_load "$input" 2>/dev/null || true
+	[ -n "$input" ] || input='{}'
+	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid geoview request.'; return; }
+	json_load "$input" 2>/dev/null || { fail 'Invalid geoview request.'; return; }
 	json_get_var action action
 	json_get_var value value
 	case "$action" in lookup|extract) : ;; *) action=lookup ;; esac
@@ -794,6 +801,7 @@ core_batch_result() {
 
 save_routing_setting() {
 	local key value kind entry item keys count=0 savedir lock configdir package next
+	jshn -r "$1" >/dev/null 2>&1 || { fail 'Invalid routing setting.'; return 1; }
 	json_load "$1" 2>/dev/null || { fail 'Invalid routing setting.'; return 1; }
 	json_get_var key key
 	json_get_type kind value
@@ -803,6 +811,7 @@ save_routing_setting() {
 			json_get_var value value
 			case "$value" in 0|1) : ;; *) fail 'Invalid routing setting.'; return 1 ;; esac ;;
 		block_quic)
+			[ "$kind" = string ] || { fail 'Invalid routing setting.'; return 1; }
 			json_get_var value value
 			case "$value" in auto|0|1) : ;; *) fail 'Invalid routing setting.'; return 1 ;; esac ;;
 		game_domain)
@@ -882,13 +891,21 @@ save_immediate_check_option() {
 }
 
 method_action() {
-	local name arg input
+	local name arg input kind
 
 	read -r input
 	[ -n "$input" ] || input='{}'
-	json_load "$input" 2>/dev/null
+	# jshn's json_load evaluates parser output and can return success when
+	# parsing failed. Check the parser status before using any parsed fields.
+	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid action request.'; return; }
+	json_load "$input" 2>/dev/null || { fail 'Invalid action request.'; return; }
+	json_get_type kind name || kind=''
+	[ "$kind" = string ] || { fail 'Invalid action request.'; return; }
+	json_get_type kind arg || kind=''
+	case "$kind" in ''|null|string) : ;; *) fail 'Invalid action request.'; return ;; esac
 	json_get_var name name
-	json_get_var arg arg
+	arg=''
+	if [ "$kind" = string ]; then json_get_var arg arg || arg=''; fi
 
 	case "$name" in
 
@@ -954,6 +971,7 @@ method_action() {
 			;;
 		check_site_custom)
 			local site_title site_url
+			jshn -r "$arg" >/dev/null 2>&1 || { fail 'Could not save settings.'; return; }
 			json_load "$arg" 2>/dev/null || { fail 'Could not save settings.'; return; }
 			json_get_var site_title title
 			json_get_var site_url url
@@ -1161,6 +1179,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 		add_links|amnezia_captcha)
 			# Import share links: one node per link.
 			if [ "$name" = 'amnezia_captcha' ]; then
+				jshn -r "$arg" >/dev/null 2>&1 || { fail 'Invalid Amnezia verification request.'; return; }
 				json_load "$arg" || { fail 'Invalid Amnezia verification request.'; return; }
 				_solution=''
 				json_get_var _solution solution
@@ -1283,6 +1302,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 			esac
 			;;
 		aether_scan_start)
+			jshn -r "$arg" >/dev/null 2>&1 || { fail 'Invalid Aether draft.'; return; }
 			json_load "$arg" 2>/dev/null || { fail 'Invalid Aether draft.'; return; }
 			_scan_sid=''
 			json_get_var _scan_sid sid

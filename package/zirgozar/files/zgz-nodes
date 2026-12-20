@@ -773,6 +773,14 @@ add_node() {
 	fi
 	[ -n "$link" ] || return 0
 	case "$link" in
+		profile+file://*)
+			local records="$ZGZ_RUN/profile-$_sec.tsv"
+			node_records "$_sec" 1 > "$records" 2>/dev/null || true
+			record_sources "$records" "file:$_sec"
+			cat "$records" >> "$CHAIN_TSV"
+			rm -f "$records"
+			return 0
+			;;
 		vpn://*|amnezia://*)
 			node_records "$_sec" "$(cfg max_nodes 300)" >> "$CHAIN_TSV" || true
 			return 0

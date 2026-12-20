@@ -113,6 +113,38 @@ check "$?" 1 'an archive with another file in it is refused'
 check "$_out" 'This is not a Zirgozar backup file.' 'and says why'
 check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'and nothing was replaced'
 
+rm -f "$W/etc/passwd"
+mkdir -p "$W/duplicate-one/etc/config" "$W/duplicate-two/etc/config"
+cp "$W/etc/config/zirgozar" "$W/duplicate-one/etc/config/zirgozar"
+cp "$W/etc/config/zirgozar" "$W/duplicate-two/etc/config/zirgozar"
+if command -v python3 >/dev/null 2>&1; then
+	if python3 - "$W" "$ZGZ_RESTORE_IN" <<'PY'
+import os, sys, tarfile
+root, target = sys.argv[1:]
+with tarfile.open(target, "w", format=tarfile.GNU_FORMAT) as archive:
+    archive.add(os.path.join(root, "zirgozar-backup"), arcname="zirgozar-backup")
+    for folder in ("duplicate-one", "duplicate-two"):
+        archive.add(os.path.join(root, folder, "etc/config/zirgozar"), arcname="etc/config/zirgozar")
+PY
+	then
+		sh "$ROUTER" restore >/dev/null 2>&1
+		check "$?" 1 'an archive with duplicate member names is refused'
+		check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'duplicate members leave settings untouched'
+	else
+		bad 'could not build duplicate-member fixture'
+	fi
+else
+	echo '  skip - duplicate-member fixture needs python3'
+fi
+rm -rf "$W/duplicate-one" "$W/duplicate-two"
+mkdir -p "$W/foreign etc/config"
+echo x > "$W/foreign etc/config/zirgozar"
+( cd "$W" && tar -czf "$ZGZ_RESTORE_IN" zirgozar-backup etc 'foreign etc/config/zirgozar' )
+sh "$ROUTER" restore >/dev/null 2>&1
+check "$?" 1 'a path containing whitespace before an allowed name is refused'
+check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'the whitespace path leaves settings untouched'
+rm -rf "$W/foreign etc"
+
 rm -f "$W/etc/passwd" "$W/zirgozar-backup"
 ( cd "$W" && tar -czf "$ZGZ_RESTORE_IN" etc )
 sh "$ROUTER" restore >/dev/null 2>&1

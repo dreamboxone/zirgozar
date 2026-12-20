@@ -329,7 +329,7 @@ cmd_reset() {
 	log "Back to the settings the program was installed with"
 	rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN"
 	private_config_replace "$DEFAULT_CONFIG" /etc/config/zirgozar || return 1
-	rm -rf "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_LOCAL_WG_MARK" \
+	rm -rf "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_LOCAL_WG_MARK" "$ZGZ_LOCAL_PROFILE_MARK" \
 	       "$ZGZ_ETC/nodes.cache" "$ZGZ_ETC/subs" "$ZGZ_ETC/warp"
 	if [ -n "$ZGZ_RUN" ] && [ -d "$ZGZ_RUN" ]; then
 		rm -rf "$ZGZ_RUN"/*.tsv "$ZGZ_RUN/tests" "$ZGZ_RUN/message" \
@@ -573,15 +573,17 @@ cmd_restore() {
 	_z=""
 	if gzip -t "$_in" 2>/dev/null; then _z=z; fi
 	_list="$(tar -tv${_z}f "$_in" 2>/dev/null)" || _list=""
-	if [ -z "$_list" ]; then
+	_names="$(tar -t${_z}f "$_in" 2>/dev/null)" || _names=""
+	if [ -z "$_list" ] || [ -z "$_names" ]; then
 		rm -f "$_in"
 		echo "This is not a Zirgozar backup file."
 		return 1
 	fi
 	# Plain files and folders only, at the paths a backup has.
-	_bad="$(printf '%s\n' "$_list" | awk '
-		{ t = substr($1, 1, 1); n = $NF; sub(/^\.\//, "", n); sub(/\/$/, "", n) }
-		t != "-" && t != "d" { print; next }
+	_bad_types="$(printf '%s\n' "$_list" | awk 'substr($1, 1, 1) != "-" && substr($1, 1, 1) != "d" { print }')"
+	_bad="$(printf '%s\n' "$_names" | awk '
+		{ n = $0; sub(/^\.\//, "", n); sub(/\/$/, "", n) }
+		n != "" && seen[n]++ { print; next }
 		n ~ /\.\./ { print; next }
 		n == "" || n == "'"$BACKUP_MARK"'" || n == "etc" || n == "etc/config" || n == "etc/zirgozar" || n == "etc/zirgozar/warp" { next }
 		n == "etc/config/zirgozar" || n == "etc/config/zirgozar_server" { next }
@@ -590,7 +592,7 @@ cmd_restore() {
 		n ~ /^etc\/zirgozar\/aether\/[A-Za-z0-9_]+\/identity[A-Za-z0-9_.-]*\.toml$/ { next }
 		n == "geo" || n ~ /^geo\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/ { next }
 		{ print }')"
-	if [ -n "$_bad" ]; then
+	if [ -n "$_bad" ] || [ -n "$_bad_types" ]; then
 		rm -f "$_in"
 		echo "This is not a Zirgozar backup file."
 		return 1
@@ -683,7 +685,7 @@ cmd_restore() {
 	rm -rf "$_d"
 	if uci -q delete zirgozar.config.factory_reset; then uci -q commit zirgozar || true; fi
 	# The node in use and what was measured belong to the old settings.
-	rm -f "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_ETC/nodes.cache" "$ZGZ_LOCAL_WG_MARK"
+	rm -f "$ZGZ_ETC/best.json" "$ZGZ_ETC/best.meta" "$ZGZ_ETC/bridge.json" "$ZGZ_ETC/nodes.cache" "$ZGZ_LOCAL_WG_MARK" "$ZGZ_LOCAL_PROFILE_MARK"
 	if [ -n "$ZGZ_RUN" ] && [ -d "$ZGZ_RUN" ]; then
 		rm -rf "$ZGZ_RUN"/*.tsv "$ZGZ_RUN/tests" "$ZGZ_RUN/message" \
 		       "$ZGZ_RUN/attempts" "$ZGZ_RUN/rejected" "$ZGZ_RUN/progress"

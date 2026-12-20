@@ -34,13 +34,16 @@ save_routing_setting '{"key":"route_ru","value":"0"}'
 [ "$(committed block_ads)" = 0 ]
 [ "$(uci get zirgozar.config.block_ads)" = 1 ]
 save_routing_setting '{"key":"route_games","value":"1"}'
+save_routing_setting '{"key":"block_quic","value":"auto"}'
+[ "$(committed block_quic)" = auto ]
 save_routing_setting '{"key":"game_domain","value":["geosite:category-games","games.example"]}'
 [ "$(committed game_domain)" = 'geosite:category-games games.example' ]
 save_routing_setting '{"key":"game_domain","value":[]}'
 [ "$(committed game_domain)" = none ]
-for input in '{"key":"enabled","value":"0"}' '{"key":"route_ir","value":"2"}' '{"key":"route_ru","value":"2"}' '{"key":"route_cn","value":true}' '{"key":"game_domain","value":["bad.example;reboot"]}' '{"key":"game_domain","value":"games.example"}'; do
+for input in '{"key":"enabled","value":"0"}' '{"key":"route_ir","value":"2"}' '{"key":"route_ru","value":"2"}' '{"key":"route_cn","value":true}' '{"key":"block_quic","value":1}' '{"key":"block_quic","value":false}' '{"key":"game_domain","value":["bad.example;reboot"]}' '{"key":"game_domain","value":"games.example"}'; do
  if save_routing_setting "$input" >/dev/null; then echo 'invalid input accepted' >&2; exit 1; fi
 done
 [ "$(committed route_ir)" = 1 ]
+[ "$(committed block_quic)" = auto ]
 [ "$(committed game_domain)" = none ]
 echo 'Routing persistence: isolated commit, validation, game list and empty list passed'

@@ -3,6 +3,7 @@
 """Exercise installer outcomes without touching the host package manager."""
 import os
 import re
+import socket
 from pathlib import Path
 import subprocess
 import tempfile
@@ -180,6 +181,48 @@ cmd_install
     assert (root / 'deps-result').read_text().strip() == 'ok'
     assert not (root / 'message').exists(), 'Successful installation must clear the earlier feed error'
     print('Dependency install: failed kernel feed does not block available signed packages or leave a stale error')
+
+    # A running charon must load a plugin installed by the current dependency
+    # operation before the next IKEv2 connection tries to use it.
+    deps_source = source.read_text()
+    install_body = re.search(r'^cmd_install\(\) \{[\s\S]*?^\}', deps_source, re.M).group()
+    for active in (False, True):
+        case = root / ('charon-active' if active else 'charon-inactive')
+        case.mkdir()
+        run_dir = case / 'run'
+        run_dir.mkdir()
+        charon = case / 'charon.vici'
+        if active:
+            vici = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            vici.bind(str(charon))
+            vici.close()
+        service = case / 'swanctl'
+        service.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$TEST_ROOT/restarts"\n')
+        service.chmod(0o755)
+        function = (install_body
+                    .replace('/var/run/charon.vici', str(charon))
+                    .replace('/etc/init.d/swanctl', str(service)))
+        script = '''
+ZGZ_RUN="$TEST_ROOT/run"
+pkg_lock() { :; }
+install_done() { :; }
+clear_message() { :; }
+say_message() { :; }
+log() { :; }
+warn() { :; }
+pkg_manager() { echo opkg; }
+missing() { [ -f "$TEST_ROOT/installed" ] || echo strongswan-mod-eap-mschapv2; }
+pkg_refresh() { :; }
+pkg_network() { touch "$TEST_ROOT/installed"; }
+forget_caps() { :; }
+bounded() { shift; "$@"; }
+''' + function + '\ncmd_install\n'
+        result = subprocess.run(['sh', '-ec', script],
+                                env=dict(env, TEST_ROOT=str(case)), capture_output=True, text=True)
+        assert result.returncode == 0, (active, result.stdout, result.stderr)
+        restarted = (case / 'restarts').exists()
+        assert restarted == active, (active, restarted)
+    print('Dependency install: an active strongSwan daemon reloads newly installed plugins only when VICI is present')
 
     project = source.parents[3]
     def network_body(path):
