@@ -3282,6 +3282,9 @@ section_links() {
 	_sl_name="$(uci -q get "zirgozar.$1.name" 2>/dev/null)" || _sl_name=""
 	case "$_sl_link" in
 		profile+file://*)
+			for _sl_field in user pass keypass; do
+				[ -z "$(uci -q get "zirgozar.$1.ovpn_$_sl_field" 2>/dev/null)" ] || return 1
+			done
 			_sl_ref="${_sl_link#profile+file://}"
 			_sl_link="$(ucode "$ZGZ_LIB/zgz-credential-profile" "$ZGZ_ETC" "$_sl_ref")" || return 1
 			;;

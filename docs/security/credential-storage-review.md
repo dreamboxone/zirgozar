@@ -60,12 +60,40 @@ service start/reload, complete chain topology,
 balancing, UI editing/export, backup/restore and migration of existing profiles
 still need validation before claiming complete outgoing credential agility.
 
+### OpenVPN credential templates (development)
+
+A local `profile+file://office` node also accepts a template with
+`"version":1`, `"format":"openvpn"` and a `profile` object. `profile.config`
+contains the public OpenVPN configuration, including public CA/client
+certificates. Optional `username`, `password`, `keypass`, `private_key`,
+`tls_auth_key`, `tls_crypt_key`, `tls_crypt_v2_key` and `static_key` fields
+can use the same `{"$credential":"name"}` placeholders. Keep the matching
+values only in `secrets/profile-office/credentials.json`. Username and
+password must be provided together; keypass requires a private key.
+
+Secret directives, inline secret blocks and internal credential comments
+are rejected in the public configuration. Quoted or escaped directive names
+are not supported in this mode. Credential lines cannot contain CR, LF,
+NUL or surrounding whitespace; key blocks cannot contain angle brackets.
+These restrictions prevent credential values from becoming configuration
+directives. Inline UCI OpenVPN credentials cannot override a local template.
+The normal OpenVPN parser, profile filtering and security policy still apply.
+
+WSL verification passed eight renderer unit tests and 35 integration checks,
+including runtime authentication/passphrase files, private-key replacement
+and stale-cache rejection. `test/test-openvpn-live.sh` also established a
+real local TLS tunnel and HTTP request first with a separate private key,
+then with a replacement key and matching client certificate. The test
+verified cleanup of temporary tunnels, routes and locks. This verifies the
+private-key path; a live password-authentication server, UI migration and
+recovery of existing inline OpenVPN accounts remain to be tested.
+
 ### Remaining credential sources and consumers
 
 | Source | Consumer and current separation | Work required for complete support |
 | --- | --- | --- |
 | Hand-added node links and native JSON profiles in UCI | `section_links` and `zgz-parse` render records consumed by `zgz-mkconfig`, `zgz-sbconfig` and `zgz-bridge`. Most protocols still carry inline passwords, UUID credentials or keys. | Provide a local administrator-controlled template and separate secret values, resolve before parsing, and revalidate all cached and chained selections after replacement. Downloaded subscription contents must not be able to select local files. |
-| OpenVPN user/password and key passphrase | `section_links` emits the node's `ovpn_user`, `ovpn_pass` and `ovpn_keypass`; `ovpn_config` writes private runtime authentication files. Inline profile key blocks can also contain secrets. | Add separate persistent credential references and profile binding; verify imports, export, backup, startup and passphrase rotation. Runtime authentication files alone do not provide persistent separation. |
+| OpenVPN user/password, private key and key passphrase | The development OpenVPN template resolves persistent credentials from the separate secret document; selected caches are bound and revalidated. Legacy inline settings remain supported. | Validate live password authentication, import/export, UI migration, backup recovery and full startup/reload. |
 | Amnezia API subscription, account and rendered profile | The development API-key reference separates `auth_data.api_key`; `account.PrivateKey`, `account.Profile`, provider documents and original exports can still contain keys. | Separate remaining account identity and profile secrets with an atomic migration, preserve renewal and CAPTCHA identity, and verify recovery without relying on inline source copies. |
 | Aether access credentials | `zgz-aether` reads `access_id`, `access_secret` and `access_token` from the generated node and forwards them to the engine. | Introduce validated local references and ensure rotation invalidates session reuse. Review the engine's supported credential inputs and process-argument exposure. |
 | Separate WireGuard and IKEv2 modes | Existing reference modes validate local files; the WireGuard client mode is limited to fixed standalone selection. | Cover automatic selection, balancing and chains or provide equivalent separate-file operation across those paths; retain identity binding and avoid subscription-driven secret resolution. |

@@ -102,6 +102,30 @@ else
 	echo 'skip - generated configuration validation needs RIG_XRAY'
 fi
 cat > "$ZGZ_ETC/profiles/office.json" <<'JSON'
+{"version":1,"format":"openvpn","profile":{"config":"client\nremote vpn.example 1194\ndev tun","username":"fixture-user","password":{"$credential":"password"},"private_key":{"$credential":"key"},"keypass":{"$credential":"keypass"}}}
+JSON
+printf '%s\n' '{"password":"openvpn-first","key":"synthetic-private-key","keypass":"synthetic-passphrase"}' > "$ZGZ_ETC/secrets/profile-office/credentials.json"
+row="$(node_records n1 1)"
+check "$(printf '%s' "$row" | cut -f3)" openvpn 'local template becomes an OpenVPN node record'
+select_row "$row" 0 n1
+if credential_profile_selected_valid; then ok 'OpenVPN cache validates against separate credentials'; else bad 'OpenVPN cache rejected'; fi
+(umask 077; AUTHFILE="$RIG/ovpn.auth" PASSFILE="$RIG/ovpn.pass" awk -v OVPNCONF=1 -f "$ZGZ_LIB/zgz-parse" < "$ZGZ_ETC/bridge.json" > "$RIG/ovpn.conf")
+check "$(cat "$RIG/ovpn.auth")" "$(printf 'fixture-user\nopenvpn-first')" 'OpenVPN receives separate credentials in its runtime auth file'
+check "$(stat -c %a "$RIG/ovpn.auth")" 600 'OpenVPN runtime auth file is private'
+check "$(cat "$RIG/ovpn.pass")" synthetic-passphrase 'OpenVPN receives the separate key passphrase'
+if grep -q synthetic-private-key "$RIG/ovpn.conf"; then ok 'OpenVPN receives the separate private key in its runtime profile'; else bad 'OpenVPN lost the separate private key'; fi
+rig_set n1.ovpn_pass inline-override
+check "$(node_records n1 1)" '' 'inline OpenVPN settings cannot override separate credentials'
+rig_set n1.ovpn_pass ''
+printf '%s\n' '{"password":"openvpn-rotated","key":"synthetic-replacement-key","keypass":"replacement-passphrase"}' > "$ZGZ_ETC/secrets/profile-office/credentials.json"
+if credential_profile_selected_valid; then bad 'OpenVPN accepted stale credentials'; else ok 'OpenVPN credential rotation invalidates its selected cache'; fi
+row="$(node_records n1 1)"
+select_row "$row" 0 n1
+(umask 077; AUTHFILE="$RIG/ovpn.auth" PASSFILE="$RIG/ovpn.pass" awk -v OVPNCONF=1 -f "$ZGZ_LIB/zgz-parse" < "$ZGZ_ETC/bridge.json" > "$RIG/ovpn.conf")
+check "$(cat "$RIG/ovpn.auth")" "$(printf 'fixture-user\nopenvpn-rotated')" 'OpenVPN runtime auth file receives the rotated credential'
+if grep -q synthetic-replacement-key "$RIG/ovpn.conf" && ! grep -q synthetic-private-key "$RIG/ovpn.conf"; then ok 'OpenVPN runtime profile receives only the replacement key'; else bad 'OpenVPN retained a stale private key'; fi
+printf '%s\n' '{"password":"rotated-fixture"}' > "$ZGZ_ETC/secrets/profile-office/credentials.json"
+cat > "$ZGZ_ETC/profiles/office.json" <<'JSON'
 {"version":1,"profile":{"outbounds":[{"type":"hysteria2","server":"vpn.example","server_port":443,"password":{"$credential":"password"},"tls":{"enabled":true,"server_name":"vpn.example"}}]}}
 JSON
 row="$(node_records n1 1)"

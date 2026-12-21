@@ -28,7 +28,8 @@ ip -n "$ns" link set "$peer" up
 umask 077
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RIG/key.pem" -out "$RIG/cert.pem" \
  -days 1 -subj /CN=zirgozar-local-test -addext extendedKeyUsage=serverAuth,clientAuth \
- -addext keyUsage=digitalSignature,keyEncipherment > "$RIG/cert.log" 2>&1
+ -addext basicConstraints=critical,CA:TRUE \
+ -addext keyUsage=digitalSignature,keyEncipherment,keyCertSign,cRLSign > "$RIG/cert.log" 2>&1
 cat > "$RIG/server.conf" <<EOF
 dev zgzovpns
 dev-type tun
@@ -65,12 +66,54 @@ http=$!
  printf '</key>\n'
 } | LC_ALL=C awk -f "$RIG/lib/zgz-parse" | cut -f6- > "$RIG/node.json"
 rig_set test_url http://10.249.0.1:18080/
+measure() {
 result=$(ZGZ_TEST_TRACE="$RIG/trace.log" sh "$RIG/lib/zgz-openvpn" test < "$RIG/node.json") || {
  cat "$RIG/trace.log" "$RIG/server.log"; exit 1
 }
 case "$result" in ''|*[!0-9]*|0) echo "invalid live measurement: $result"; exit 1 ;; esac
-echo "live: real OpenVPN TLS tunnel and HTTP request measured in $result ms"
+echo "live: $1 TLS tunnel and HTTP request measured in $result ms"
 [ ! -d "$RIG/run/.openvpn-test-lock" ]
 if ip link show dev zgzovpnt >/dev/null 2>&1; then echo 'temporary tunnel leaked'; exit 1; fi
 [ -z "$(ip -4 route show table 19016 2>/dev/null)" ]
 echo 'live: temporary tunnel, routes and lock cleaned up'
+}
+measure 'inline OpenVPN'
+if command -v ucode >/dev/null 2>&1; then
+ . "$ZGZ_LIB/zgz-common.sh"
+ provision_template() {
+ python3 - "$ZGZ_ETC" "$RIG" "$1" "$2" <<'PY'
+import json
+from pathlib import Path
+import sys
+root, rig, cert, key = map(Path, sys.argv[1:])
+for folder in ('profiles', 'secrets', 'secrets/profile-office'):
+    (root / folder).mkdir(mode=0o700, exist_ok=True)
+profile = ('client\ndev tun\nproto udp\nremote 169.254.249.2 11940\n'
+           'nobind\nremote-cert-tls server\n<ca>\n' + (rig / 'cert.pem').read_text() +
+           '</ca>\n<cert>\n' + cert.read_text() + '</cert>\n')
+template = {'version': 1, 'format': 'openvpn', 'profile': {
+    'config': profile, 'private_key': {'$credential': 'private_key'}}}
+for name, data in [('profiles/office.json', template),
+                   ('secrets/profile-office/credentials.json', {'private_key': key.read_text()})]:
+    path = root / name
+    path.write_text(json.dumps(data))
+    path.chmod(0o600)
+PY
+ }
+ rig_set local.link profile+file://office
+ provision_template "$RIG/cert.pem" "$RIG/key.pem"
+ node_records local 1 | cut -f6- > "$RIG/node.json"
+ [ -s "$RIG/node.json" ]
+ measure 'separate OpenVPN credential'
+ openssl req -new -newkey rsa:2048 -nodes -keyout "$RIG/replacement.key" -out "$RIG/replacement.csr" \
+  -subj /CN=zirgozar-replacement-client > "$RIG/replacement.log" 2>&1
+ printf 'extendedKeyUsage=clientAuth\nkeyUsage=digitalSignature\n' > "$RIG/client.ext"
+ openssl x509 -req -in "$RIG/replacement.csr" -CA "$RIG/cert.pem" -CAkey "$RIG/key.pem" \
+  -CAcreateserial -days 1 -extfile "$RIG/client.ext" -out "$RIG/replacement.pem" >> "$RIG/replacement.log" 2>&1
+ provision_template "$RIG/replacement.pem" "$RIG/replacement.key"
+ node_records local 1 | cut -f6- > "$RIG/node.json"
+ [ -s "$RIG/node.json" ]
+ measure 'rotated separate OpenVPN credential'
+else
+ echo 'skip: separate OpenVPN credential live test needs ucode'
+fi
