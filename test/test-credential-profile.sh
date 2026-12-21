@@ -26,9 +26,13 @@ rig_set n1.record ''
 rig_set n1.xray_full_profile 1
 check "$(node_records n1 1)" '' 'full-profile mode cannot bypass template resolution'
 rig_set n1.xray_full_profile 0
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
 config_get() {
 	case "$1" in link) link="$(uci -q get "zirgozar.$2.$3")" ;; name) name=Local ;; esac
 }
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
 config_get_bool() { enabled=1; }
 for fn in add_node record_sources cmd_origin; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" "$RIG_SRC/package/zirgozar/files/zgz-nodes")"
@@ -46,6 +50,8 @@ uci() {
 candidate_tag="$(cut -f1 "$CHAIN_TSV")"
 check "$(cmd_origin "$candidate_tag")" n1 'automatic candidate records the template source'
 count() { echo 0; }
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
 ALIVE=/dev/null
 eval "$(sed -n '/^select_row() (/,/^)/p' "$RIG_SRC/package/zirgozar/files/zgz-probe")"
 select_row "$row" 0 n1

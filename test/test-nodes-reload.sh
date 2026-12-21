@@ -96,7 +96,11 @@ printf '#!/bin/sh\n[ "$1:$2" = pick:measured ]\n' > "$PROBE"
 chmod +x "$NODES" "$PROBE"
 json_load() { [ "${rpc_invalid_json:-0}" != 1 ]; }
 jshn() { [ "${rpc_invalid_json:-0}" != 1 ]; }
-json_get_type() { kind=string; }
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
+json_get_type() { eval "$1=string"; }
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
 json_get_var() { case "$2" in name) name="$rpc_action" ;; arg) arg="$rpc_arg" ;; esac; }
 json_init() { :; }
 json_add_boolean() { :; }

@@ -891,7 +891,7 @@ save_immediate_check_option() {
 }
 
 method_action() {
-	local name arg input kind
+	local name arg input
 
 	read -r input
 	[ -n "$input" ] || input='{}'
@@ -899,13 +899,13 @@ method_action() {
 	# parsing failed. Check the parser status before using any parsed fields.
 	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid action request.'; return; }
 	json_load "$input" 2>/dev/null || { fail 'Invalid action request.'; return; }
-	json_get_type kind name || kind=''
-	[ "$kind" = string ] || { fail 'Invalid action request.'; return; }
-	json_get_type kind arg || kind=''
-	case "$kind" in ''|null|string) : ;; *) fail 'Invalid action request.'; return ;; esac
+	json_get_type input name || input=''
+	[ "$input" = string ] || { fail 'Invalid action request.'; return; }
+	json_get_type input arg || input=''
+	case "$input" in ''|null|string) : ;; *) fail 'Invalid action request.'; return ;; esac
 	json_get_var name name
 	arg=''
-	if [ "$kind" = string ]; then json_get_var arg arg || arg=''; fi
+	if [ "$input" = string ]; then json_get_var arg arg || arg=''; fi
 
 	case "$name" in
 

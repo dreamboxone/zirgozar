@@ -13,6 +13,7 @@ fail() { printf '%s\n' "$1"; }
 uci() { echo 'unexpected UCI invocation' >&2; exit 1; }
 
 if [ -n "${ZGZ_JSHN_SH:-}" ]; then
+	# shellcheck source=/dev/null
 	. "$ZGZ_JSHN_SH"
 	# OpenWrt jshn uses optional environment variables without nounset guards.
 	set +u
@@ -70,7 +71,11 @@ fi
 
 json_load() { return 0; }
 jshn() { return 0; }
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
 json_get_var() { case "$2" in key) key=block_quic ;; value) value=1 ;; esac; }
+# These fixture variables are consumed by dynamically loaded production functions.
+# shellcheck disable=SC2034
 json_get_type() { kind="$fixture_type"; }
 for fixture_type in int boolean array object; do
 	if save_routing_setting fixture > "$WORK/result"; then
