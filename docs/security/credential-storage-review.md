@@ -38,6 +38,14 @@ Changed or missing credentials require fresh selection. Selecting an ordinary
 node clears the marker; reset and restore clear it with the selected cache.
 Downloaded subscription links cannot invoke this local renderer.
 
+Configuration backups include the private JSON template files in `profiles`,
+but exclude the separate `secrets` directory. Restore validates archive paths
+and refuses a linked template destination; it writes the templates with 0600
+permissions under a private 0700 directory. Recover the separate credentials
+from an independent private backup before starting a restored reference node.
+The backup/restore fixture passed with GNU and BusyBox tar in WSL, including
+the linked-destination rejection case.
+
 This development path has unit and integration tests in WSL for Trojan and a
 native Hysteria2 bridge. The Trojan chain-outbound builder reads replaced
 credentials and refuses a missing credential file. Other protocols, full

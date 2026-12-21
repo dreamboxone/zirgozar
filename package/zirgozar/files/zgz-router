@@ -542,6 +542,19 @@ cmd_backup() {
 		cp -p "$_k" "$_d/etc/zirgozar/aether/$_id/"
 	done
 	_parts="$BACKUP_MARK etc"
+	if [ -d "$ZGZ_ETC/profiles" ]; then
+		[ ! -L "$ZGZ_ETC/profiles" ] || { rm -rf "$_d"; return 1; }
+		mkdir -m 700 "$_d/etc/zirgozar/profiles" || { rm -rf "$_d"; return 1; }
+		for _f in "$ZGZ_ETC"/profiles/*.json; do
+			[ -e "$_f" ] || [ -L "$_f" ] || continue
+			_name="${_f##*/}"; _ref="${_name%.json}"
+			if ! printf '%s\n' "$_ref" | LC_ALL=C grep -Eq '^[A-Za-z0-9_-]{1,64}$' ||
+			   [ -L "$_f" ] || [ ! -f "$_f" ] || [ "$(wc -c < "$_f")" -gt 2097152 ] ||
+			   ! private_config_replace "$_f" "$_d/etc/zirgozar/profiles/$_name"; then
+				rm -rf "$_d"; return 1
+			fi
+		done
+	fi
 	if [ -n "$_geo" ]; then
 		mkdir -p "$_d/geo"
 		for _f in $_geo; do cp -p "$_f" "$_d/geo/"; done
@@ -587,6 +600,8 @@ cmd_restore() {
 		n ~ /\.\./ { print; next }
 		n == "" || n == "'"$BACKUP_MARK"'" || n == "etc" || n == "etc/config" || n == "etc/zirgozar" || n == "etc/zirgozar/warp" { next }
 		n == "etc/config/zirgozar" || n == "etc/config/zirgozar_server" { next }
+		n == "etc/zirgozar/profiles" { next }
+		n ~ /^etc\/zirgozar\/profiles\/[A-Za-z0-9_-]+\.json$/ { split(n, parts, "/"); if (length(parts[4]) <= 69) next }
 		n ~ /^etc\/zirgozar\/warp(\/[A-Za-z0-9_.-]+)+$/ { next }
 		n == "etc/zirgozar/aether" || n ~ /^etc\/zirgozar\/aether\/[A-Za-z0-9_]+$/ { next }
 		n ~ /^etc\/zirgozar\/aether\/[A-Za-z0-9_]+\/identity[A-Za-z0-9_.-]*\.toml$/ { next }
@@ -645,6 +660,18 @@ cmd_restore() {
 			echo "Could not restore the server settings."
 			return 1
 		fi
+	fi
+	if [ -d "$_d/etc/zirgozar/profiles" ]; then
+		if [ -L "$ZGZ_ETC/profiles" ] ||
+		   { [ -e "$ZGZ_ETC/profiles" ] && { [ ! -d "$ZGZ_ETC/profiles" ] ||
+		     [ "$(stat -c %u "$ZGZ_ETC/profiles")" != "$(id -u)" ]; }; }; then
+			rm -rf "$_d"; return 1
+		fi
+		mkdir -p "$ZGZ_ETC/profiles" && chmod 700 "$ZGZ_ETC/profiles" || { rm -rf "$_d"; return 1; }
+		for _f in "$_d"/etc/zirgozar/profiles/*.json; do
+			[ -f "$_f" ] || continue
+			private_config_replace "$_f" "$ZGZ_ETC/profiles/${_f##*/}" || { rm -rf "$_d"; return 1; }
+		done
 	fi
 	if ! private_config_replace "$_d/etc/config/zirgozar" "$UCI_DIR/zirgozar"; then
 		rm -rf "$_d"
