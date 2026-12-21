@@ -1,5 +1,37 @@
 # Regression-test evidence
 
+## First-parent reconciliation follow-up
+
+The recorded inventory now contains **130 covered-recorded rows out of 242
+distinct defects (53.72%)**, with 112 unverified defects and 14 duplicate
+rows among 256 raw entries. The five additional defects below were absent
+from the previous inventory. The earlier 127/237 figure accurately recounted
+that earlier ledger but did not establish history completeness.
+
+A subject cross-check of the 537 first-parent commits found 35 fix-labelled
+subjects whose hashes were not directly present in the ledger. Several are
+merges already represented by PR numbers, release-only version changes or
+test/documentation maintenance. The changes reviewed here add these defects:
+
+| ID | Fix | Distinct defect | Regression evidence |
+| --- | --- | --- | --- |
+| F01 | `baff9fe` | JSON strings emitted by awk could lose backslash/quote escaping on OpenWrt | The current Aether FinalMask round-trip assertion passes, but the same fixture also passed against the pre-fix parser with the available WSL BusyBox. The affected awk behavior has not been reproduced here. Unverified for the numerator. |
+| F02 | `9650877` | A pending connectivity recheck could be displayed as connection establishment instead of a separate check state | `test/test-connectivity.sh` checks the checking/failed distinction and `test/test-status-ui.js` asserts the corresponding badge labels. Both passed in WSL. |
+| F03 | `9650877` | A transient failed country lookup or connectivity recheck could erase the same connection's verified exit country | `test/test-connectivity.sh` checks country retention while rechecking; `test/test-exit-cache.sh` checks failed-refresh retention and prevents inheritance by a new connection. Passed in WSL. |
+| F04 | `9650877` | An existing stale connectivity lock could prevent dispatch of the worker responsible for reclaiming it | `test/test-connectivity.sh` asserts a worker is still scheduled when the lock exists. Passed in WSL. |
+| F05 | `76248ca` | Update progress text could repeat the installing/updating prefix and leave the application name untranslated in Persian | Existing progress-percentage assertions do not directly check these messages. Unverified. |
+
+The WSL connectivity and exit-cache runs passed 17 and 9 checks respectively;
+the status UI suite also passed. The full Aether suite is not cited as a
+completed run here. In particular, a current fixture passing on both old and
+new code is insufficient to establish the platform-specific regression.
+
+`b50a4da` only brackets the same shell variable expansions and changes the
+executable bit; no independent cipher-selection failure was established.
+Release-only commits `2deff0c` and `677d1e5` publish changes already represented
+by their implementation commits. These do not add another defect count.
+The remaining commit/PR reconciliation and assertion review are still open.
+
 ## December 21 arithmetic correction
 
 The earlier 149/238 (62.61%) result is withdrawn. A row-by-row recount of
@@ -9,8 +41,9 @@ of the existing inventory, not final proof that the history census and every
 assertion mapping are complete. OpenSSF status must remain Unmet pending
 that final review.
 
-The [machine-readable ledger](regression-census.csv) gives every one of the
-251 raw rows a stable ID, an evidence statement and a classification.
+The [machine-readable ledger](regression-census.csv) gives every raw row a
+stable ID, an evidence statement and a classification. It originally had
+251 rows; the follow-up above expands it to 256.
 `covered_recorded` means the inventory explicitly records a passing relevant
 assertion; `unverified` does not count in the numerator. The historical
 E/P/Q/R tables have 60 such covered rows, rather than the previously claimed
@@ -463,24 +496,24 @@ The final subject pass also reconciled `f837c72` theme/mobile changes with the t
 ### Census result
 
 At snapshot `92888dfef78bbba56bff77069c2f9e76aaf6c9e7`, the inventory has
-**237 distinct defects** after removing 14 duplicate rows. **127** have a
-passing automated regression assertion recorded in the inventory, and **110**
+**242 distinct defects** after removing 14 duplicate rows. **130** have a
+passing automated regression assertion recorded in the inventory, and **112**
 remain in the denominator without sufficient recorded automated evidence:
 
-`127 / 237 = 53.59%`
+`130 / 242 = 53.72%`
 
-The calculation starts with 251 defect rows: 18 in the first December table,
+The calculation starts with 256 defect rows: 18 in the first December table,
 28 additional verified fixes, 3 nearby fixes without complete evidence, 14
 decomposed release/merge fixes, 17 behaviors in the compound 5.7.24-r4
 release, 162 E/P/Q/R entries, 5 defects from security merge #54, and 4
-behaviors from merge #1. It removes 12 E/P/Q/R duplicates (including the
+behaviors from merge #1, plus five first-parent reconciliation rows. It removes 12 E/P/Q/R duplicates (including the
 R04/D11 reload-leak reconciliation), the
 stopped-selection duplicate in the compound release, and the repeated
 mid-measurement failure between E53 and merge #1. Duplicate rows do not
 contribute to either the numerator or denominator.
 The earlier claimed 82 covered E/P/Q/R entries was not
 supported by the row classifications; only 60 explicitly record passing
-evidence. The numerator is 46 + 16 + 5 + 60 = 127. Q01 is a duplicate of
+evidence. The numerator is 46 + 16 + 5 + 60 + 3 = 130. Q01 is a duplicate of
 the already counted manual-fallback defect and adds no second covered row.
 
 The provisional recorded ratio is above 50%; final threshold compliance
