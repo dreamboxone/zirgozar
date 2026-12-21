@@ -23,7 +23,7 @@ for f in "$ROOT"/package/zirgozar/files/zgz-* "$ROOT"/package/zirgozar/files/zir
          "$ROOT"/package/zirgozar/files/zirgozar-killswitch.init "$ROOT"/package/zirgozar/files/zirgozar-killswitch.hotplug \
          "$ROOT"/package/zirgozar/files/luci.zirgozar "$ROOT"/package/zirgozar/files/luci.zirgozar_clients "$ROOT"/package/zirgozar/files/zirgozar-clients.init "$ROOT"/build/*.sh "$ROOT"/test/*.sh; do
 	case "$f" in
-		*zgz-doh-wire)
+		*zgz-doh-wire|*zgz-credential-profile)
 			if command -v ucode >/dev/null 2>&1; then
 				ucode -c -o /dev/null "$f" 2>/dev/null &&
 					ok 'zgz-doh-wire compiles as ucode' || bad 'zgz-doh-wire does not compile'
