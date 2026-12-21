@@ -42,6 +42,20 @@ server_private_key() (
 	esac
 )
 
+server_outbound() {
+	case "$(s_get global outbound)" in
+		''|tunnel) printf '%s\n' tunnel ;;
+		direct) printf '%s\n' direct ;;
+		*) return 1 ;;
+	esac
+}
+
+server_tunnel_port() {
+	cfg node_socks_port 1070 | awk '
+		NR==1 && /^[1-9][0-9]*$/ && $0<=65535 { port=$0 }
+		END { if (NR!=1 || !port) exit 1; print port }'
+}
+
 server_port() {
 	local port
 	port="$(s_get global port)"
@@ -78,12 +92,11 @@ valid_address() {
 	}'
 }
 
-config_singbox() {
+config_singbox() (
 
     # Refuse to start with a retired server configuration.
     [ "$(s_get global schema)" = wireguard ] || return 1
 
-	local address port private public peer peer_ip peer_key peers seen_ips seen_keys lvl rules
 	[ "$(s_get global enable)" = "1" ] || return 1
 	port="$(server_port)" || return 1
 	address="$(s_get global address)"
@@ -114,20 +127,40 @@ EOF
 	[ -n "$peers" ] || return 1
 	lvl="$(s_get global loglevel)"
 	case "$lvl" in debug|info|error) : ;; none) lvl=panic ;; *) lvl=warn ;; esac
+	mode="$(server_outbound)" || return 1
+	outbounds='{"type":"direct","tag":"direct","routing_mark":255}'
+	final=direct
 	rules=""
-	if [ "$(s_get global accept_lan)" != "1" ]; then
-		rules="{\"inbound\":[\"wireguard-server\"],\"action\":\"resolve\"},{\"inbound\":[\"wireguard-server\"],\"ip_cidr\":[$PRIVATE_CIDRS],\"action\":\"reject\"}"
+	if [ "$mode" = tunnel ]; then
+		tunnel_port="$(server_tunnel_port)" || return 1
+		outbounds="$outbounds,{\"type\":\"socks\",\"tag\":\"tunnel\",\"server\":\"127.0.0.1\",\"server_port\":$tunnel_port,\"version\":\"5\",\"routing_mark\":255}"
+		final=tunnel
+		# DNS from WireGuard peers uses authenticated DoH over the same SOCKS
+		# outbound; never fall back to the router's direct DNS in tunnel mode.
+		server_dns='{"servers":[{"type":"https","tag":"dns-tunnel","server":"1.1.1.1","server_port":443,"path":"/dns-query","tls":{"enabled":true,"server_name":"cloudflare-dns.com","insecure":false},"detour":"tunnel"}],"final":"dns-tunnel"}'
+		server_dns_tag=dns-tunnel
+		server_inbounds=''
+		rules='{"inbound":["wireguard-server"],"port":[53],"action":"hijack-dns"},{"inbound":["wireguard-server"],"action":"resolve"}'
+		if [ "$(s_get global accept_lan)" = "1" ]; then
+			rules="$rules,{\"inbound\":[\"wireguard-server\"],\"ip_cidr\":[$PRIVATE_CIDRS],\"action\":\"route\",\"outbound\":\"direct\"}"
+		else
+			rules="$rules,{\"inbound\":[\"wireguard-server\"],\"ip_cidr\":[$PRIVATE_CIDRS],\"action\":\"reject\"}"
+		fi
+	else
+		if [ "$(s_get global accept_lan)" != "1" ]; then
+			rules="{\"inbound\":[\"wireguard-server\"],\"action\":\"resolve\"},{\"inbound\":[\"wireguard-server\"],\"ip_cidr\":[$PRIVATE_CIDRS],\"action\":\"reject\"}"
+		fi
+		server_dns="$(server_dns_config)" || return 1
+		server_dns_tag="$(ucode -e 'let d=json(ARGV[0]); print(length(filter(d.servers,(s)=>s.tag=="dns-router")) ? "dns-router" : (d.final ?? d.servers[0].tag));' "$server_dns")" || return 1
+		server_inbounds=''
+		if [ "$server_dns_tag" = dns-router ]; then
+			server_inbounds='{"type":"direct","tag":"dns-in","listen":"127.0.0.1","listen_port":25354,"override_address":"1.1.1.1","override_port":53}'
+			rules="{\"inbound\":[\"dns-in\"],\"action\":\"hijack-dns\"}${rules:+,$rules}"
+		fi
 	fi
-	server_dns="$(server_dns_config)" || return 1
-	server_dns_tag="$(ucode -e 'let d=json(ARGV[0]); print(length(filter(d.servers,(s)=>s.tag=="dns-router")) ? "dns-router" : (d.final ?? d.servers[0].tag));' "$server_dns")" || return 1
-	server_inbounds=''
-	if [ "$server_dns_tag" = dns-router ]; then
-		server_inbounds='{"type":"direct","tag":"dns-in","listen":"127.0.0.1","listen_port":25354,"override_address":"1.1.1.1","override_port":53}'
-		rules="{\"inbound\":[\"dns-in\"],\"action\":\"hijack-dns\"}${rules:+,$rules}"
-	fi
-	printf '{"log":{"level":"%s"},"inbounds":[%s],"dns":%s,"endpoints":[{"type":"wireguard","tag":"wireguard-server","address":["%s"],"private_key":"%s","listen_port":%s,"peers":[%s]}],"outbounds":[{"type":"direct","tag":"direct","routing_mark":255}],"route":{"default_domain_resolver":{"server":"%s"},"rules":[%s],"final":"direct"}}\n' \
-		"$lvl" "$server_inbounds" "$server_dns" "$address" "$private" "$port" "$peers" "$server_dns_tag" "$rules"
-}
+	printf '{"log":{"level":"%s"},"inbounds":[%s],"dns":%s,"endpoints":[{"type":"wireguard","tag":"wireguard-server","address":["%s"],"private_key":"%s","listen_port":%s,"peers":[%s]}],"outbounds":[%s],"route":{"default_domain_resolver":{"server":"%s"},"rules":[%s],"final":"%s"}}\n' \
+		"$lvl" "$server_inbounds" "$server_dns" "$address" "$private" "$port" "$peers" "$outbounds" "$server_dns_tag" "$rules" "$final"
+)
 
 fw_up() {
 	local port rule tool
@@ -196,6 +229,10 @@ config_is_current() {
 		if (!n) exit 1
 		if (key=="global.schema" && value=="\047wireguard\047") schema=1
 		if (key=="global" && value=="global") next
+		if (key=="global.outbound") {
+			if (value=="\047tunnel\047" || value=="\047direct\047") next
+			exit 1
+		}
 		if (key ~ /^global\.(schema|enable|port|address|endpoint|accept_lan|loglevel|key_source|private_key|public_key)$/) next
 		if (key ~ /^([A-Za-z0-9_]+|@peer\[[0-9]+\])$/ && value=="peer") { peers[key]=1; next }
 		split(key,parts,".")
@@ -340,6 +377,8 @@ migrate_legacy_settings() (
 
 case "$1" in
 	config) config_singbox ;;
+	outbound) server_outbound ;;
+	tunnel-port) server_tunnel_port ;;
 	fw)
 		case "$2" in
 			up) fw_up ;;

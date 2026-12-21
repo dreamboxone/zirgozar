@@ -21,7 +21,10 @@ async function check(fileMode) {
     const form = {
         Map: class {
             section() {
-                return { option: (...args) => fields[args[1]] = {} };
+                return { option: (...args) => {
+                    const choices = {};
+                    return fields[args[1]] = { choices, value: (key, label) => { choices[key] = label; } };
+                } };
             }
             render() {
                 return Promise.resolve({ querySelector: () => ({}) });
@@ -39,6 +42,9 @@ async function check(fileMode) {
     await api.load();
     await api.render([{ enabled: false }]);
     assert.ok(fields._status.cfgvalue().includes('role="status"'));
+    assert.equal(fields.outbound.default, 'tunnel');
+    assert.equal(fields.outbound.rmempty, false);
+    assert.deepEqual(fields.outbound.choices, { tunnel: 'Zirgozar Tunnel', direct: 'Direct' });
     assert.equal(fields.public_key.validate('global', makeKey(9)), true);
     assert.notEqual(fields.public_key.validate('global', makeKey(0)), true);
     assert.notEqual(fields.public_key.validate('global', 'invalid'), true);
@@ -57,7 +63,7 @@ async function check(fileMode) {
     assert.equal(button.attrs['aria-label'], 'Client configuration: Test client');
 }
 check(false).then(() => check(true)).then(() => {
-    console.log('WireGuard server UI: private file mode, legacy key editing and accessible status passed');
+    console.log('WireGuard server UI: outbound choices, private file mode, legacy key editing and accessible status passed');
 }).catch(error => {
     console.error(error);
     process.exitCode = 1;

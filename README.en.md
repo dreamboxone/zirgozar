@@ -304,7 +304,7 @@ status card.
 
 The tabs across the top: **Basic
 Settings, Configs, Node Subscribe, Other Settings, App Update, Rule Manage,
-Geoview, Server-Side, Access Control, Runtime Logs**.
+Geoview, Server Mode, Access Control, Runtime Logs**.
 
 Choose English, Persian, Simplified Chinese or Russian from the language selector
 at the top. The choice is saved in `lang` as `en`, `fa`, `zh` or `ru`.
@@ -887,9 +887,11 @@ seconds. In Persian mode, recognised messages are translated for display; the or
 
 ---
 
-### 🖥️ 4.10 Server-Side
+### 🖥️ 4.10 Server Mode
 
 This page lets other devices connect to the router over WireGuard. The server requires sing-box and runs independently of the client tunnel.
+
+**Traffic Outbound:** Zirgozar Tunnel is the default, including existing configurations without an explicit selection. Internet traffic uses the configured Node SOCKS port and follows the active Zirgozar routing policy, including intentional direct exceptions. DNS requests on port 53 use authenticated Cloudflare DoH through that same outbound. There is no server-side fallback to Direct when the SOCKS port is unavailable. Select Direct explicitly for Internet access independent of the client tunnel. Private network access remains a separate setting.
 
 1. Generate the router key pair. Set the private tunnel subnet and the public endpoint address.
 2. Generate a WireGuard key pair on each client. Add the client's public key and an unused IPv4 address in the tunnel subnet under **Users Manager**. Keep the client's private key on that device.

@@ -54,7 +54,7 @@ function renderStatus(data, status) {
 	status = status || document.getElementById('zgz-server-status');
 	if (!status) return;
 	if (!data || !data.enabled)
-		status.textContent = _('Server-Side is off.');
+		status.textContent = _('Server Mode is off.');
 	else if (data.singbox_error)
 		status.textContent = _(data.singbox_error);
 	else if (data.singbox)
@@ -94,6 +94,13 @@ return view.extend({
 		o = s.option(form.Value, 'endpoint', _('Public address'));
 		o.datatype = 'host';
 		o.placeholder = window.location.hostname;
+
+		o = s.option(form.ListValue, 'outbound', _('Traffic Outbound'),
+			_('Tunnel uses the active Zirgozar routing policy through the Node SOCKS port. If the port is unavailable, Internet traffic cannot fall back to Direct.'));
+		o.value('tunnel', _('Zirgozar Tunnel'));
+		o.value('direct', _('Direct'));
+		o.default = 'tunnel';
+		o.rmempty = false;
 
 		o = s.option(form.Flag, 'accept_lan', _('Allow access to private networks'));
 		o.rmempty = false;
