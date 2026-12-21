@@ -113,9 +113,17 @@ check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'an
 mv "$ZGZ_ETC/profiles" "$RIG/saved-profiles"
 mkdir -m 700 "$RIG/outside-profiles"
 ln -s "$RIG/outside-profiles" "$ZGZ_ETC/profiles"
+cp "$ZGZ_UCI_DIR/zirgozar" "$RIG/main-before-unsafe"
+cp "$ZGZ_UCI_DIR/zirgozar_server" "$RIG/server-before-unsafe"
+echo keep-main > "$ZGZ_UCI_DIR/zirgozar"
+echo keep-server > "$ZGZ_UCI_DIR/zirgozar_server"
 cp "$ZGZ_BACKUP_OUT" "$ZGZ_RESTORE_IN"
 sh "$ROUTER" restore >/dev/null 2>&1
 check "$?" 1 'restore refuses a linked template destination'
+check "$(cat "$ZGZ_UCI_DIR/zirgozar")" keep-main 'unsafe template destination preserves main settings'
+check "$(cat "$ZGZ_UCI_DIR/zirgozar_server")" keep-server 'unsafe template destination preserves server settings'
+cp "$RIG/main-before-unsafe" "$ZGZ_UCI_DIR/zirgozar"
+cp "$RIG/server-before-unsafe" "$ZGZ_UCI_DIR/zirgozar_server"
 check "$([ -e "$RIG/outside-profiles/office.json" ] && echo yes || echo no)" no 'restore writes no template through the destination link'
 rm "$ZGZ_ETC/profiles"
 mv "$RIG/saved-profiles" "$ZGZ_ETC/profiles"

@@ -640,6 +640,13 @@ cmd_restore() {
 		echo "The settings in this backup file are damaged."
 		return 1
 	fi
+	if [ -d "$_d/etc/zirgozar/profiles" ] && {
+		[ -L "$ZGZ_ETC/profiles" ] ||
+		{ [ -e "$ZGZ_ETC/profiles" ] && { [ ! -d "$ZGZ_ETC/profiles" ] ||
+		  [ "$(stat -c %u "$ZGZ_ETC/profiles")" != "$(id -u)" ]; }; }
+	}; then
+		rm -rf "$_d"; return 1
+	fi
 	log "Restoring the backup of $(sed -n 's/^date //p' "$_d/$BACKUP_MARK") (version $(sed -n 's/^version //p' "$_d/$BACKUP_MARK"))"
 	# Anything changed on the pages and not yet applied belongs to the
 	# settings being replaced.
@@ -662,11 +669,6 @@ cmd_restore() {
 		fi
 	fi
 	if [ -d "$_d/etc/zirgozar/profiles" ]; then
-		if [ -L "$ZGZ_ETC/profiles" ] ||
-		   { [ -e "$ZGZ_ETC/profiles" ] && { [ ! -d "$ZGZ_ETC/profiles" ] ||
-		     [ "$(stat -c %u "$ZGZ_ETC/profiles")" != "$(id -u)" ]; }; }; then
-			rm -rf "$_d"; return 1
-		fi
 		mkdir -p "$ZGZ_ETC/profiles" && chmod 700 "$ZGZ_ETC/profiles" || { rm -rf "$_d"; return 1; }
 		for _f in "$_d"/etc/zirgozar/profiles/*.json; do
 			[ -f "$_f" ] || continue
