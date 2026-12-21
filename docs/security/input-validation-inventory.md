@@ -20,6 +20,14 @@ container arguments of the wrong type. A missing or null optional argument
 becomes an empty string and still passes through the chosen action's own
 validation. These cases are exercised with real SDK jshn in WSL.
 
+The node-origins `tags`, node-config/WARP `sid`, Geo View `action` and
+`value`, and connectivity `url` fields now require strings before their
+backend is used. The actual-jshn branch of `test/test-routing-input.sh`
+rejects numeric, boolean, null, array and object values for each field.
+It passed in WSL using the SDK host jshn and BusyBox ash; the accompanying
+node-reload suite passed 41 checks. The host test without `ZGZ_JSHN_SH`
+does not exercise this branch and must not be cited as equivalent evidence.
+
 The table does not cover every action, UCI setting, native profile or tool
 output. Completion requires an exhaustive field-level inventory, fixes and
 negative tests, including deployment-specific paths and upgrade/restore

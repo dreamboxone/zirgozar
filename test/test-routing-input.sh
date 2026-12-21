@@ -44,6 +44,23 @@ if [ -n "${ZGZ_JSHN_SH:-}" ]; then
 	done
 	method_check < "$WORK/bad-request" > "$WORK/result"
 	[ "$(cat "$WORK/result")" = '{ "ms": 0 }' ] || [ "$(cat "$WORK/result")" = '{"ms":0}' ]
+	for item in 'method_nodeorigins|tags|Invalid node origins request.' 'method_nodeconfig|sid|Invalid node configuration request.' 'method_warp|sid|Invalid WARP request.' 'method_geoview|action|Invalid geoview request.' 'method_geoview|value|Invalid geoview request.'; do
+		fn=${item%%|*}; item=${item#*|}; field=${item%%|*}; expected=${item#*|}
+		for value in 1 true null '[]' '{}'; do
+			if [ "$field" = action ]; then
+				printf '{"action":%s,"value":"example.com"}\n' "$value" > "$WORK/typed-request"
+			else
+				printf '{"action":"lookup","%s":%s}\n' "$field" "$value" > "$WORK/typed-request"
+			fi
+			"$fn" < "$WORK/typed-request" > "$WORK/result"
+			[ "$(cat "$WORK/result")" = "$expected" ]
+		done
+	done
+	for value in 1 true null '[]' '{}'; do
+		printf '{"url":%s}\n' "$value" > "$WORK/typed-request"
+		method_check < "$WORK/typed-request" > "$WORK/result"
+		[ "$(cat "$WORK/result")" = '{ "ms": 0 }' ] || [ "$(cat "$WORK/result")" = '{"ms":0}' ]
+	done
 	printf '%s\n' '{"name":"check_site_custom","arg":"{\"title\":\"ok\",\"url\":\"https://example.com\""}' > "$WORK/bad-request"
 	method_action < "$WORK/bad-request" > "$WORK/result"
 	[ "$(cat "$WORK/result")" = 'Could not save settings.' ]
@@ -65,7 +82,7 @@ if [ -n "${ZGZ_JSHN_SH:-}" ]; then
 		fi
 		[ "$(cat "$WORK/result")" = 'Invalid routing setting.' ]
 	done
-	echo 'Routing input: actual jshn rejected invalid block_quic types before UCI'
+	echo 'RPC input: actual jshn rejected malformed JSON and invalid field types before backend calls'
 	exit 0
 fi
 

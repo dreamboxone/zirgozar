@@ -397,6 +397,8 @@ method_nodeorigins() {
 	[ -n "$input" ] || input='{}'
 	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid node origins request.'; return; }
 	json_load "$input" 2>/dev/null || { fail 'Invalid node origins request.'; return; }
+	json_get_type input tags || input=''
+	[ "$input" = string ] || { fail 'Invalid node origins request.'; return; }
 	json_get_var tags tags
 	json_init
 	json_add_object origins
@@ -483,6 +485,8 @@ method_check() {
 	if ! jshn -r "$input" >/dev/null 2>&1 || ! json_load "$input" 2>/dev/null; then
 		json_init; json_add_int "ms" 0; json_dump; return
 	fi
+	json_get_type input url || input=''
+	if [ "$input" != string ]; then json_init; json_add_int "ms" 0; json_dump; return; fi
 	json_get_var url url
 	case "$url" in
 		https://*) _mc_redirect_protocol='=https' ;;
@@ -532,6 +536,8 @@ method_nodeconfig() {
 	[ -n "$input" ] || input='{}'
 	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid node configuration request.'; return; }
 	json_load "$input" 2>/dev/null || { fail 'Invalid node configuration request.'; return; }
+	json_get_type input sid || input=''
+	[ "$input" = string ] || { fail 'Invalid node configuration request.'; return; }
 	json_get_var sid sid
 	case "$sid" in
 		''|*[!A-Za-z0-9_]*) fail "no node given"; return ;;
@@ -582,6 +588,8 @@ method_warp() {
 	[ -n "$input" ] || input='{}'
 	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid WARP request.'; return; }
 	json_load "$input" 2>/dev/null || { fail 'Invalid WARP request.'; return; }
+	json_get_type input sid || input=''
+	[ "$input" = string ] || { fail 'Invalid WARP request.'; return; }
 	json_get_var sid sid
 	case "$sid" in
 		''|*[!A-Za-z0-9_]*) fail "no node given"; return ;;
@@ -611,6 +619,10 @@ method_geoview() {
 	[ -n "$input" ] || input='{}'
 	jshn -r "$input" >/dev/null 2>&1 || { fail 'Invalid geoview request.'; return; }
 	json_load "$input" 2>/dev/null || { fail 'Invalid geoview request.'; return; }
+	json_get_type input action || input=''
+	[ "$input" = string ] || { fail 'Invalid geoview request.'; return; }
+	json_get_type input value || input=''
+	[ "$input" = string ] || { fail 'Invalid geoview request.'; return; }
 	json_get_var action action
 	json_get_var value value
 	case "$action" in lookup|extract) : ;; *) action=lookup ;; esac
