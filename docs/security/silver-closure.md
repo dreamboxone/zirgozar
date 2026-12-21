@@ -8,7 +8,7 @@ Passing individual tests does not close an entire criterion.
 
 | Criterion | Evidence required to close | Current gap |
 | --- | --- | --- |
-| `regression_tests_added50` | A reviewed six-month bug inventory, explicit duplicate reconciliation, and a passing automated assertion for at least half the distinct fixes. | The published development estimate is 149/238 (62.61%); the inventory and coverage classifications still need final review. |
+| `regression_tests_added50` | A reviewed six-month bug inventory, explicit duplicate reconciliation, and a passing automated assertion for at least half the distinct fixes. | The corrected ledger records 127/237 (53.59%), replacing the unsupported 149/238 estimate. History completeness and assertion mappings still need final review. |
 | `input_validation` | A completed field-level inventory of the existing RPC, UCI, link/profile import, archive and engine-output consumers; validation fixes and negative tests for the applicable boundaries. | The current inventory explicitly lists uncovered fields and consumers. Recent RPC and Amnezia checks cover only part of this gate. |
 | `crypto_credential_agility` | Separate persistent credential/key files, replacement without compilation, validated runtime resolution, and verified rotation/recovery across the project's existing credential consumers. | Amnezia identity/profile secrets, remaining provider/account state and inbound/subscription credentials need closure. Template paths still need full service lifecycle, UI/export and recovery validation. |
 

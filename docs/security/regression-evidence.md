@@ -1,5 +1,27 @@
 # Regression-test evidence
 
+## December 21 arithmetic correction
+
+The earlier 149/238 (62.61%) result is withdrawn. A row-by-row recount of
+the recorded evidence yields **127 covered-recorded rows out of 237 distinct
+defects (53.59%)**, with 110 unverified rows. This is a conservative recount
+of the existing inventory, not final proof that the history census and every
+assertion mapping are complete. OpenSSF status must remain Unmet pending
+that final review.
+
+The [machine-readable ledger](regression-census.csv) gives every one of the
+251 raw rows a stable ID, an evidence statement and a classification.
+`covered_recorded` means the inventory explicitly records a passing relevant
+assertion; `unverified` does not count in the numerator. The historical
+E/P/Q/R tables have 60 such covered rows, rather than the previously claimed
+82. The unsupported extra 22 cannot be counted as covered.
+
+There are 14 duplicate rows. R04 is now grouped with D11: `c5119fb` avoided
+the leaking reload path, while `af90f64` added the rpcd descriptor-inheritance
+fix for the same reload leak. A mitigation and the later underlying fix do
+not create two distinct defects. All duplicate targets are explicit in the
+ledger; none points to another duplicate.
+
 ## December 20 follow-up
 
 Window: June 20 through December 20, 2026 UTC. The public default-branch
@@ -90,7 +112,7 @@ without passing regression evidence.
 
 ### Decomposed merges and releases
 
-The rows below are additional to the 42 above. The release commit
+The rows below are additional to the 46 above. The release commit
 `1bef42e` and its merge #126 represent the same change. The two
 selection regressions from that merge were already counted above.
 The switch to a single package and the signed feed alternate source
@@ -307,7 +329,7 @@ duplicates and do not increase the denominator.
 | R01 | `5d35721` | Save & Apply could leave the All nodes cache stale, including with a fixed node or disabled service | `test/test-nodes-reload.sh` checks rebuild after add/delete for enabled and disabled service. Passed in WSL. |
 | R02 | `5d35721` | Deleting the last node left a stale non-zero count | `test/test-nodes-ui.js` checks an empty list resets the count in both languages. Passed in WSL. |
 | R03 | `15328e7` | Missing Russian and Chinese JavaScript modules made the installed interface return 404 | `test/test-package.sh` checks every application module in the staged package; `test/test-i18n.js` checks both catalogs. Passed in WSL. |
-| R04 | `c5119fb` | Repeated rpcd reloads leaked file descriptors until requests returned Unknown error | `test/live/rpc-health.sh` has a 20-reload descriptor check, but the live OpenWrt mode has not been run here. Uncovered for the audit percentage. |
+| R04 | `c5119fb` | Repeated rpcd reloads leaked file descriptors until requests returned Unknown error | Duplicate of D11 (`af90f64`): avoiding reloads and closing inherited descriptors address the same reload leak. The live OpenWrt assertion has not been run for this audit. |
 | R05 | `6c1f7c3` | IKEv2 import rejected unpadded URL-safe CA encoding | Duplicate of the corrected `6c1f7c3` row in Additional verified fixes. |
 | R06 | `4bdf157` | Common IKEv2 intermediate issuers were unavailable offline when the remote server omitted them | Duplicate of the added `4bdf157` row in Additional verified fixes. |
 | R07 | `ca25636` | A remote DNS response could expose an excluded/private address instead of dropping poisoned answers | `test/test-encrypted-dns.sh` runs Xray against clean, poisoned and mixed answer fixtures. Passed in WSL. |
@@ -441,25 +463,29 @@ The final subject pass also reconciled `f837c72` theme/mobile changes with the t
 ### Census result
 
 At snapshot `92888dfef78bbba56bff77069c2f9e76aaf6c9e7`, the inventory has
-**238 distinct defects** after removing 13 duplicate rows. **149** have a
-passing automated regression assertion, and **89** remain in the denominator
-without sufficient automated evidence:
+**237 distinct defects** after removing 14 duplicate rows. **127** have a
+passing automated regression assertion recorded in the inventory, and **110**
+remain in the denominator without sufficient recorded automated evidence:
 
-`149 / 238 = 62.61%`
+`127 / 237 = 53.59%`
 
 The calculation starts with 251 defect rows: 18 in the first December table,
 28 additional verified fixes, 3 nearby fixes without complete evidence, 14
 decomposed release/merge fixes, 17 behaviors in the compound 5.7.24-r4
 release, 162 E/P/Q/R entries, 5 defects from security merge #54, and 4
-behaviors from merge #1. It removes 11 explicit E/P/Q/R duplicates, the
+behaviors from merge #1. It removes 12 E/P/Q/R duplicates (including the
+R04/D11 reload-leak reconciliation), the
 stopped-selection duplicate in the compound release, and the repeated
-mid-measurement failure between E53 and merge #1. The four-letter table's
-82 covered entries include Q01's coverage under the manual-fallback fix;
-the other duplicate rows are removed from the numerator with their matching
-denominator rows.
+mid-measurement failure between E53 and merge #1. Duplicate rows do not
+contribute to either the numerator or denominator.
+The earlier claimed 82 covered E/P/Q/R entries was not
+supported by the row classifications; only 60 explicitly record passing
+evidence. The numerator is 46 + 16 + 5 + 60 = 127. Q01 is a duplicate of
+the already counted manual-fallback defect and adds no second covered row.
 
-The ratio is above 50%, so this audit did not require additional tests under
-the requested threshold rule. New regression coverage already added during
+The provisional recorded ratio is above 50%; final threshold compliance
+still depends on the complete history and assertion review. Regression
+coverage already added during
 the audit remains in `test/test-update-check.js` (Q24) and
 `test/test-deps-install.py` (Q32); both passed in WSL. Relevant audit tests
 also passed in WSL: config 277/0, encrypted DNS 75/0, country routing 10/0,
