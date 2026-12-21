@@ -70,6 +70,18 @@ if chain_outbound n1 >/dev/null 2>&1; then bad 'chain accepted a missing credent
 mv "$RIG/held-credentials.json" "$ZGZ_ETC/secrets/profile-office/credentials.json"
 check "$(cmd_origin "$candidate_tag")" n1 'credential rotation does not erase the candidate source binding'
 if credential_profile_selected_valid; then bad 'stale secret cache accepted'; else ok 'credential rotation invalidates the cached selection'; fi
+if sh "$ZGZ_LIB/zgz-mkconfig" nogeo > "$RIG/stale.json" 2>/dev/null || [ -s "$RIG/stale.json" ]; then
+	bad 'configuration generation exposed a stale credential'
+else
+	ok 'configuration generation refuses a stale credential without emitting JSON'
+fi
+mv "$ZGZ_ETC/secrets/profile-office/credentials.json" "$RIG/held-credentials.json"
+if sh "$ZGZ_LIB/zgz-mkconfig" nogeo > "$RIG/missing.json" 2>/dev/null || [ -s "$RIG/missing.json" ]; then
+	bad 'configuration generation accepted a missing credential'
+else
+	ok 'configuration generation refuses a missing credential without emitting JSON'
+fi
+mv "$RIG/held-credentials.json" "$ZGZ_ETC/secrets/profile-office/credentials.json"
 row="$(node_records n1 1)"
 select_row "$row" 0 n1
 if credential_profile_selected_valid; then ok 'reapplying the rendered node accepts the rotated credential'; else bad 'rotated credential rejected'; fi

@@ -52,7 +52,9 @@ credentials and refuses a missing credential file. With `RIG_XRAY` set, the
 integration test also runs the generated configuration through the real
 Xray `run -test` after rotation and checks that only the current synthetic
 credential is present. This passed in WSL (23 checks); it validates engine
-configuration acceptance, not a live authenticated connection.
+configuration acceptance, not a live authenticated connection. The expanded
+suite passes 25 checks, including refusal to emit configuration JSON when
+the credential file is missing or the selected cache is stale.
 Other protocols, full
 service start/reload, complete chain topology,
 balancing, UI editing/export, backup/restore and migration of existing profiles
