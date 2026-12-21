@@ -86,6 +86,7 @@ def live_test(run, config, server, clients, directory):
         try:
             def server_config(allow_lan):
                 result = run(config | {"global.port": str(udp), "global.accept_lan": allow_lan,
+                                       "global.outbound": "direct",
                                        "global.loglevel": "debug"}, "config")
                 assert result.returncode == 0, result.stderr
                 return json.loads(result.stdout)
@@ -107,6 +108,41 @@ def live_test(run, config, server, clients, directory):
                 assert request(generated_pair()["PrivateKey"], clients[0][1]).returncode != 0
             with running_core(server_config("0"), directory / "live-server.json"):
                 assert request(clients[0][0]["PrivateKey"], clients[0][1]).returncode != 0
+            # A public-looking fixture destination only the local SOCKS relay
+            # knows how to reach. Do not send test traffic onto the WAN.
+            relay_port = available_port(socket.SOCK_STREAM)
+            fixture_ip = "198.51.100.10"
+            relay = {
+                "inbounds": [{"type": "socks", "tag": "relay", "listen": "127.0.0.1",
+                              "listen_port": relay_port}],
+                "outbounds": [{"type": "direct", "tag": "direct"}],
+                "route": {"rules": [{"ip_cidr": [fixture_ip + "/32"], "action": "route",
+                                     "override_address": target, "outbound": "direct"},
+                                    {"action": "reject"}], "final": "direct"},
+            }
+            selected = run(config | {"global.port": str(udp), "global.accept_lan": "0",
+                                     "global.outbound": "tunnel"}, "config",
+                           dns_config={"node_socks_port": str(relay_port)})
+            assert selected.returncode == 0, selected.stderr
+            selected_config = json.loads(selected.stdout)
+
+            def tunnel_request():
+                client_config["endpoints"][0].update(
+                    private_key=clients[0][0]["PrivateKey"], address=[clients[0][1]])
+                with running_core(client_config, directory / "live-client.json"):
+                    return subprocess.run(
+                        ["curl", "-fsS", "--max-time", "3", "--noproxy", "",
+                         "--proxy", f"socks5h://127.0.0.1:{socks}",
+                         f"http://{fixture_ip}:{site.server_port}/"],
+                        capture_output=True, check=False,
+                    )
+
+            with running_core(selected_config, directory / "live-server.json"):
+                with running_core(relay, directory / "live-relay.json"):
+                    accepted = tunnel_request()
+                    assert accepted.returncode == 0 and accepted.stdout == b"wireguard-only", accepted.stderr
+                assert tunnel_request().returncode != 0
+            print("WireGuard tunnel mode reaches the SOCKS relay and fails when it stops")
         finally:
             site.shutdown()
             worker.join()
@@ -211,8 +247,41 @@ elif action == "set":
     assert run(mixed, "check-backup", work).returncode == 0
     assert run(mixed | {"@peer[1].address": "10.7.0.2"}, "config").returncode != 0
     assert wireguard["route"]["rules"][-1]["action"] == "reject"
+    assert wireguard["route"]["final"] == "tunnel"
+    tunnel = next(o for o in wireguard["outbounds"] if o["tag"] == "tunnel")
+    assert tunnel == {"type": "socks", "tag": "tunnel", "server": "127.0.0.1",
+                      "server_port": 1070, "version": "5", "routing_mark": 255}
+    assert wireguard["dns"]["final"] == "dns-tunnel"
+    dns, = wireguard["dns"]["servers"]
+    assert dns["type"] == "https" and dns["detour"] == "tunnel"
+    assert dns["tls"]["server_name"] == "cloudflare-dns.com" and dns["tls"]["insecure"] is False
+    assert wireguard["route"]["rules"][0]["action"] == "hijack-dns"
+    assert json.loads(run(mixed, "config").stdout)["route"]["final"] == "tunnel"
+    explicit = run(config | {"global.outbound": "tunnel"}, "config",
+                   dns_config={"node_socks_port": "12070"})
+    assert explicit.returncode == 0, explicit.stderr
+    assert json.loads(explicit.stdout)["outbounds"][-1]["server_port"] == 12070
+    lan = json.loads(run(config | {"global.accept_lan": "1"}, "config").stdout)
+    assert lan["route"]["rules"][-1]["outbound"] == "direct" and lan["route"]["final"] == "tunnel"
+    direct = run(config | {"global.outbound": "direct"}, "config", dns_config={"node_socks_port": "0"})
+    assert direct.returncode == 0, direct.stderr
+    direct_json = json.loads(direct.stdout)
+    assert direct_json["route"]["final"] == "direct"
+    assert all(o["type"] == "direct" for o in direct_json["outbounds"])
+    for mode in ("tunnel", "direct"):
+        assert run(config | {"global.outbound": mode}, "check-backup", work).returncode == 0
+    assert run(config | {"global.outbound": "invalid"}, "config").returncode != 0
+    assert run(config | {"global.outbound": "invalid"}, "check-backup", work).returncode != 0
+    for invalid_port in ("0", "65536", "abc", "01070"):
+        bad = run(config, "config", dns_config={"node_socks_port": invalid_port})
+        assert bad.returncode != 0 and not bad.stdout
+    if CORE:
+        tunnel_path = directory / "tunnel-server.json"
+        tunnel_path.write_text(result.stdout)
+        checked = subprocess.run([CORE, "check", "-c", str(tunnel_path)], capture_output=True, text=True)
+        assert checked.returncode == 0, checked.stderr
     assert run(config, "ports").stdout.strip() == "51939"
-    secure = run(config, "config", dns_config={"direct_dns_protocol":"doh", "direct_dns":"1.1.1.1",
+    secure = run(config | {"global.outbound": "direct"}, "config", dns_config={"direct_dns_protocol":"doh", "direct_dns":"1.1.1.1",
                                               "route_ir":"1", "ir_dns":"192.0.2.53"})
     assert secure.returncode == 0, secure.stderr
     secure_config = json.loads(secure.stdout)

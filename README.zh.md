@@ -227,7 +227,7 @@ wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxon
 
 ## 🧭 4. 页面和选项
 
-页面包括 Basic Settings、Configs、Node Subscribe、Other Settings、App Update、Rule Manage、Geoview、Server-Side、Access Control 和 Runtime Logs。语言选择保存为 `lang=en/fa/zh/ru`。
+页面包括 Basic Settings、Configs、Node Subscribe、Other Settings、App Update、Rule Manage、Geoview、Server Mode、Access Control 和 Runtime Logs。语言选择保存为 `lang=en/fa/zh/ru`。
 
 设置位于 UCI 文件 `/etc/config/zirgozar`；以下保留英文界面名称和 UCI 键，方便对照。问号打开帮助，点击外部或按 Escape 关闭。表单修改需 **Save & Apply**；更新、删除、使用等即时按钮会在附近说明。反馈出现在相关控件旁，错误会保留到下次操作。
 
@@ -520,7 +520,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 显示应用启停、选择和失败原因，以及核心自己的 Node log；每几秒刷新，可清空。波斯语模式仅在显示时翻译已知消息，原始日志保留，未知消息原样显示。
 
-### 🖥️ 4.10 Server-Side：服务端
+### 🖥️ 4.10 Server Mode：服务端
 
 其他设备可以通过 WireGuard 连接到路由器。服务端需要 sing-box，独立于客户端隧道运行。
 

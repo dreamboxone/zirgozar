@@ -779,7 +779,7 @@ var PAGES = [
 	[ 'update',    'download', 'App Update' ],
 	[ 'traffic',   'shield',   'Rule Manage' ],
 	[ 'geoview',   'globe',    'Geoview' ],
-	[ 'server',    'server',   'Server-Side' ],
+	[ 'server',    'server',   'Server Mode' ],
 	[ 'acl',      'lock',     'Access Control' ],
 	[ 'users',    'users',    'User Management' ],
 	[ 'log',      'book',     'Runtime Logs' ]

@@ -2198,11 +2198,15 @@ var FA = {
 	'Attempts IPv4 and IPv6 simultaneously; automatically uses the faster connection.':
 		'IPv4 و IPv6 را هم‌زمان امتحان می‌کند و اتصال سریع‌تر را به کار می‌گیرد.',
 
-	/* -------------------------------------------------- Server-Side */
-	'Server-Side': 'سمت سرور',
+	/* -------------------------------------------------- Server Mode */
+	'Server Mode': 'حالت سرور',
+	'Traffic Outbound': 'مسیر خروج ترافیک',
+	'Zirgozar Tunnel': 'تونل زیرگذر',
+	'Tunnel uses the active Zirgozar routing policy through the Node SOCKS port. If the port is unavailable, Internet traffic cannot fall back to Direct.': 'حالت تونل از طریق پورت SOCKS نود تابع قوانین مسیریابی فعال زیرگذر است. اگر پورت در دسترس نباشد، ترافیک اینترنت به حالت مستقیم برنمی‌گردد.',
+	'Tunnel mode requires a valid Node Socks Listen Port. Enable it or choose Direct.': 'حالت تونل به پورت معتبر SOCKS نود نیاز دارد. آن را فعال کنید یا حالت مستقیم را انتخاب کنید.',
 	'The address in the link is the one this page was opened at, unless Address in the share link says otherwise. A phone away from home needs the router’s public address or domain.':
 		'آدرس داخل لینک همان آدرسی است که این صفحه با آن باز شده، مگر این‌که «آدرس در لینک اشتراک» چیز دیگری بگوید. گوشی‌ای که بیرون از خانه است به آدرس عمومی روتر یا یک دامنه نیاز دارد.',
-	'Server-Side is off.': 'سمت سرور خاموش است.',
+	'Server Mode is off.': 'حالت سرور خاموش است.',
 	'Enter a WireGuard key in Base64 format.': 'کلید وایرگارد را با قالب Base64 وارد کنید.',
 	'Server tunnel address': 'آدرس تونل سرور',
 	'Use a private IPv4 subnet, for example 10.7.0.1/24.': 'یک زیرشبکه خصوصی IPv4 وارد کنید، مثلا 10.7.0.1/24.',

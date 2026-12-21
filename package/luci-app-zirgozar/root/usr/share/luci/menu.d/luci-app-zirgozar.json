@@ -64,7 +64,7 @@
 		}
 	},
 	"admin/services/zirgozar/server": {
-		"title": "Server-Side",
+		"title": "Server Mode",
 		"order": 75,
 		"action": {
 			"type": "view",

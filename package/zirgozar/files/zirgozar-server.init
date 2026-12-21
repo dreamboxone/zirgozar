@@ -33,6 +33,10 @@ start_service() {
 	mkdir -p /var/etc "$ZGZ_RUN" || return 1
 	clear_server_files
 	[ "$(uci -q get zirgozar_server.global.enable)" = "1" ] || return 0
+	if [ "$("$SERVER" outbound)" = tunnel ] && ! "$SERVER" tunnel-port >/dev/null; then
+		server_failure "Tunnel mode requires a valid Node Socks Listen Port. Enable it or choose Direct."
+		return 0
+	fi
 	if ! "$SERVER" config > "$SCONF.new"; then
 		rm -f "$SCONF.new"
 		server_failure "Check the WireGuard server address, keys and peer addresses."

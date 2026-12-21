@@ -227,7 +227,7 @@ wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxon
 
 ## 🧭 4. Страницы и настройки
 
-Разделы: Basic Settings, Configs, Node Subscribe, Other Settings, App Update, Rule Manage, Geoview, Server-Side, Access Control, Runtime Logs. Выбор языка сохраняется как `lang=en/fa/zh/ru`.
+Разделы: Basic Settings, Configs, Node Subscribe, Other Settings, App Update, Rule Manage, Geoview, Server Mode, Access Control, Runtime Logs. Выбор языка сохраняется как `lang=en/fa/zh/ru`.
 
 Настройки хранятся в UCI-файле `/etc/config/zirgozar`. Ниже сохранены английские названия и технические ключи для сопоставления с интерфейсом. Вопросительный знак открывает справку; щелчок снаружи или Escape закрывает её. Изменения формы действуют после **Save & Apply**; мгновенные действия отмечены рядом с кнопкой. Сообщения выводятся у соответствующего элемента, ошибки остаются до следующей попытки.
 
@@ -520,7 +520,7 @@ sing-box получает ECH, cipher suites, PEM, TFO, MPTCP, Domain Strategy; 
 
 Журнал приложения показывает этапы запуска/остановки, выбор и причины ошибок; ниже Node log ядра. Обновляются каждые несколько секунд, есть очистка. В персидском интерфейсе известные сообщения переводятся только при отображении; исходные записи сохраняются, неизвестные остаются без изменения.
 
-### 🖥️ 4.10 Server-Side — сервер
+### 🖥️ 4.10 Server Mode — сервер
 
 Внешние устройства подключаются к роутеру по WireGuard. Для сервера требуется sing-box. Сервер работает независимо от клиентского туннеля.
 
