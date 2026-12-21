@@ -15,9 +15,9 @@ next="$4"
 balancer=zirgozar-outbound
 
 api() {
-	local command="$1"
+	_api_command="$1"
 	shift
-	"$core" api "$command" -s "$server" "$@"
+	"$core" api "$_api_command" -s "$server" "$@"
 }
 
 plan="$(ucode "$ZGZ_LIB/zgz-xray-outbound" plan "$current" "$next")" || exit 2

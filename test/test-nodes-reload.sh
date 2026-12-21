@@ -61,11 +61,16 @@ chmod +x "$RIG/core/xray-patterniha"
 RULES="$RIG/bin/no-firewall"
 printf '#!/bin/sh\nexit 0\n' > "$RULES"
 chmod +x "$RULES"
-core_config() { printf '{}\n'; }
+core_config() {
+	case "${1:-xray}" in
+		singbox) printf '{"engine":"singbox"}\n' ;;
+		*) printf '{}\n' ;;
+	esac
+}
 find_xray() { if patterniha_selected; then patterniha_path; else printf '%s/xray\n' "$RIG/core"; fi; }
 start() { printf 'start\n' >> "$RIG/core-swaps"; }
 dns_signature() { :; }
-core_config > "$ZGZ_CONFIG_JSON"
+core_config xray > "$ZGZ_CONFIG_JSON"
 for f in balancing.instances balancing.applied rules.applied dns.applied; do : > "$ZGZ_RUN/$f"; done
 
 printf 'path=%s/core/xray\n' "$RIG" > "$ZGZ_RUN/core.info"
@@ -79,13 +84,12 @@ check "$(wc -l < "$RIG/core-swaps" | tr -d ' ')" 2 'returning to Auto replaces t
 
 active_engine() { echo xray; }
 wanted_engine() { echo singbox; }
-STATS="$RULES"
+export STATS="$RULES"
 bounded() { return 0; }
-core_config() { printf '{"engine":"%s"}\n' "$1"; }
 printf '{"protocol":"freedom"}\n' > "$ZGZ_BEST"
 start() {
-	printf '%s\n' "$prepared_engine" > "$RIG/prepared-engine"
-	cp "$prepared_config" "$RIG/prepared-config"
+	printf '%s\n' "${prepared_engine:?}" > "$RIG/prepared-engine"
+	cp "${prepared_config:?}" "$RIG/prepared-config"
 }
 ZGZ_SELECTED_NODE_ONLY=1 reload_service
 check "$(cat "$RIG/prepared-engine")" singbox 'manual cross-engine selection uses a prepared core replacement'

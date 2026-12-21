@@ -103,9 +103,9 @@ read_counters() {
 	fi
 	_x="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
 	[ -x "$_x" ] || _x="$(find_xray '')" || return 1
-	local live=0
-	grep -qx 'live_outbound=1' "$ZGZ_RUN/core.info" 2>/dev/null && live=1
-	"$_x" api statsquery --server="127.0.0.1:$api_port" 2>/dev/null | awk -v live="$live" '
+	_counter_live=0
+	grep -qx 'live_outbound=1' "$ZGZ_RUN/core.info" 2>/dev/null && _counter_live=1
+	"$_x" api statsquery --server="127.0.0.1:$api_port" 2>/dev/null | awk -v live="$_counter_live" '
 		BEGIN { RS = "{" }
 		{
 			n = ""; v = 0

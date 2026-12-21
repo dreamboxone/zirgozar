@@ -330,7 +330,6 @@ cmd_view() {
 
 cmd_warm_iran() (
 	[ "$(cfg_bool route_ir 0)" = 1 ] || return 0
-	local geo tool space
 	geo="$(geo_dir)" || return 0
 	tool="$(geoview_path)"
 	[ -x "$tool" ] || return 0

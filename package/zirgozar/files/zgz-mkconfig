@@ -48,9 +48,8 @@ if [ -r /lib/functions.sh ] && [ -x /sbin/uci ]; then
 	. /lib/functions.sh
 	if NO_EXPORT=1 config_load zirgozar && [ "${CONFIG_config_TYPE:-}" = zirgozar ]; then
 		cfg() {
-			local value
-			config_get value config "$1"
-			printf '%s\n' "${value:-$2}"
+			config_get _snapshot_value config "$1"
+			printf '%s\n' "${_snapshot_value:-$2}"
 		}
 	fi
 fi

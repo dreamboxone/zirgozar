@@ -72,15 +72,14 @@ probe_parallel_setting() {
 
 probe_settings() {
 	# Enforce the RAM ceiling even for values saved by older versions or via UCI.
-	local limit batch_limit
-	limit="$(probe_parallel_limit)"
-	batch_limit="$limit"
-	[ "$batch_limit" -le 50 ] || batch_limit=50
+	_probe_limit="$(probe_parallel_limit)"
+	_batch_limit="$_probe_limit"
+	[ "$_batch_limit" -le 50 ] || _batch_limit=50
 	TEST_URL="$(cfg test_url 'https://www.gstatic.com/generate_204')"
 	SIFT_TIMEOUT="$(cfg sift_timeout 2)"
-	SIFT_PARALLEL="$(probe_parallel_setting sift_parallel "$limit")"
+	SIFT_PARALLEL="$(probe_parallel_setting sift_parallel "$_probe_limit")"
 	TEST_TIMEOUT="$(cfg test_timeout 6)"
-	BATCH="$(probe_parallel_setting batch_size "$batch_limit")"
+	BATCH="$(probe_parallel_setting batch_size "$_batch_limit")"
 	GOOD_MS="$(cfg good_ms 1000)"
 	MAX_BATCHES="$(cfg max_batches 5)"
 	PREFILTER="$(cfg prefilter tcp)"
