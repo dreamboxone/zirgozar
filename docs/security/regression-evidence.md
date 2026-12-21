@@ -22,9 +22,11 @@ test/documentation maintenance. The changes reviewed here add these defects:
 | F05 | `76248ca` | Update progress text could repeat the installing/updating prefix and leave the application name untranslated in Persian | Existing progress-percentage assertions do not directly check these messages. Unverified. |
 
 The WSL connectivity and exit-cache runs passed 17 and 9 checks respectively;
-the status UI suite also passed. The full Aether suite is not cited as a
-completed run here. In particular, a current fixture passing on both old and
-new code is insufficient to establish the platform-specific regression.
+the status UI suite also passed. The full fixture-engine Aether suite then
+completed in WSL with 84 passed and 0 failed (`RIG_ROOT=/tmp/zgz-census-aether
+sh test/test-aether.sh`). This is not live provider authentication. F01 stays
+unverified: a fixture passing on both old and new code is insufficient to
+establish the platform-specific regression.
 
 `b50a4da` only brackets the same shell variable expansions and changes the
 executable bit; no independent cipher-selection failure was established.
