@@ -654,6 +654,7 @@ select_row() (
 	_row="$1"
 	_ms="${2:-0}"
 	_local_credential=0
+	_local_profile=0
 	_selected_section="${3:-}"
 	case "$_selected_section" in ''|*[!A-Za-z0-9_]*) _selected_section='' ;; esac
 	# WARP over MASQUE with no noize, on a router whose Xray speaks MASQUE:
@@ -675,6 +676,10 @@ select_row() (
 	mkdir -p "$ZGZ_ETC" || return 1
 	if [ -n "$_selected_section" ]; then
 		case "$(uci -q get "zirgozar.$_selected_section.link" 2>/dev/null)" in
+			profile+file://*)
+				private_generate "$ZGZ_LOCAL_PROFILE_MARK" printf '%s\n' "$_selected_section" || return 2
+				_local_profile=1
+				;;
 			wireguard+file://*)
 				[ "$_proto" = wireguard ] && [ "$(cfg node '')" = "$_selected_section" ] || return 2
 				# Mark the cache before writing any resolved secret. A failed
@@ -755,6 +760,7 @@ select_row() (
 	if [ "$_local_credential" = 0 ] && wireguard_local_cached; then
 		rm -f "$ZGZ_LOCAL_WG_MARK" || return 1
 	fi
+	if [ "$_local_profile" = 0 ]; then rm -f "$ZGZ_LOCAL_PROFILE_MARK" || return 1; fi
 	return 0
 )
 

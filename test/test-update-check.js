@@ -168,6 +168,11 @@ async function test() {
 	assert.equal(remove.attrs['aria-label'], 'Remove');
 	const missingKey = 'core:haproxy';
 	assert.equal(chips(page.row(missingKey))[0].textContent, 'not installed');
+	const installButton = page.button(missingKey, 'download');
+	await installButton.attrs.click();
+	assert.ok(page.button(missingKey, 'download').disabled, 'install stays disabled immediately after the click');
+	page.render(data());
+	assert.ok(page.button(missingKey, 'download').disabled, 'install stays disabled while the backend job is not visible yet');
 	await actions(page.row(missingKey))[0].attrs.click();
 	page.render(data({job:'Checking for new versions: haproxy'}));
 	assert.equal(chips(page.row(missingKey))[0].textContent, 'not installed');

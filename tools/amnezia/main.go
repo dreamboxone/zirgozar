@@ -96,7 +96,7 @@ func decodeLink(link string) (object, error) {
 		}
 	}
 	var m object
-	if json.Unmarshal(b, &m) != nil || m == nil {
+	if validateJSON(b) != nil || json.Unmarshal(b, &m) != nil || m == nil {
 		return nil, errors.New("Invalid Amnezia configuration.")
 	}
 	if text(m, "api_endpoint") != "" {
@@ -119,7 +119,9 @@ func profile(m object) (string, error) {
 			last := protocol["last_config"]
 			cfg := obj(last)
 			if s := str(last); s != "" {
-				_ = json.Unmarshal([]byte(s), &cfg)
+				if validateJSON([]byte(s)) != nil || json.Unmarshal([]byte(s), &cfg) != nil {
+					return "", errors.New("Invalid Amnezia nested configuration.")
+				}
 			}
 			if cfg == nil {
 				continue
@@ -318,7 +320,7 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 			return nil, err
 		}
 		var result object
-		if json.Unmarshal(data, &result) != nil || result == nil {
+		if validateJSON(data) != nil || json.Unmarshal(data, &result) != nil || result == nil {
 			return nil, errors.New("Invalid Amnezia API response.")
 		}
 		return result, nil
@@ -352,7 +354,7 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 				continue
 			}
 			var relays []string
-			if json.Unmarshal(data, &relays) != nil {
+			if validateJSON(data) != nil || json.Unmarshal(data, &relays) != nil {
 				continue
 			}
 			trace("fallback list decoded", nil)
@@ -432,6 +434,8 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 		return "", e
 	}
 	api := obj(m["api_config"])
+	sourceAuth := obj(m["auth_data"])
+	sourceRef := text(sourceAuth, "api_key_ref")
 	service := text(api, "service_type")
 	country := text(api, "user_country_code")
 	nativeProfile, nativeError := profile(m)
@@ -444,8 +448,11 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	if p := text(api, "service_protocol"); p != "" && p != "awg" {
 		return "", errors.New("Only AmneziaWG API configurations are supported.")
 	}
-	if service != "amnezia-free" && text(obj(m["auth_data"]), "api_key") == "" {
+	if service != "amnezia-free" && text(obj(m["auth_data"]), "api_key") == "" && text(obj(m["auth_data"]), "api_key_ref") == "" {
 		return "", errors.New("Amnezia subscription credentials are missing.")
+	}
+	if text(obj(m["auth_data"]), "api_key") != "" && text(obj(m["auth_data"]), "api_key_ref") != "" {
+		return "", errors.New("Amnezia credentials cannot be both inline and file-based.")
 	}
 	if e = privateAccountDirectory(cache); e != nil {
 		return "", errors.New("Amnezia account directory is not private or accessible.")
@@ -464,6 +471,12 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	a, loaded, e := loadAccount(path)
 	if e != nil {
 		return "", e
+	}
+	if loaded && sourceRef != "" {
+		cachedAuth := obj(a.Config["auth_data"])
+		if text(cachedAuth, "api_key_ref") != sourceRef || text(cachedAuth, "api_key") != "" {
+			return "", errors.New("Stored Amnezia credential reference does not match the subscription.")
+		}
 	}
 	if !loaded && nativeError == nil {
 		a.Config = m
@@ -488,6 +501,33 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	}
 	if !g.allowEnvelope {
 		return "", errors.New("Amnezia provisioning requires explicit compatibility approval in Basic Settings. Local exported profiles can be imported without provisioning.")
+	}
+	if a.Config != nil {
+		m = a.Config
+		api = obj(m["api_config"])
+	}
+	var requestAuth object
+	auth := obj(m["auth_data"])
+	if sourceRef != "" {
+		auth = sourceAuth
+	}
+	if auth != nil {
+		requestAuth = object{}
+		for k, v := range auth {
+			if k != "api_key_ref" {
+				requestAuth[k] = v
+			}
+		}
+		if ref := text(auth, "api_key_ref"); ref != "" {
+			if text(auth, "api_key") != "" {
+				return "", errors.New("Amnezia credentials cannot be both inline and file-based.")
+			}
+			key, err := resolveAPIKey(cache, ref)
+			if err != nil {
+				return "", err
+			}
+			requestAuth["api_key"] = key
+		}
 	}
 	if a.PrivateKey == "" {
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -517,13 +557,9 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	if e = saveAccount(path, a); e != nil {
 		return "", e
 	}
-	if a.Config != nil {
-		m = a.Config
-		api = obj(m["api_config"])
-	}
 	payload := object{"os_version": "linux", "app_version": "5.1.0.6", "cli_name": "Zirgozar", "app_language": "fa", "installation_uuid": a.Installation, "service_type": service, "service_protocol": "awg", "user_country_code": country, "public_key": base64.StdEncoding.EncodeToString(key.PublicKey().Bytes())}
-	if auth := obj(m["auth_data"]); auth != nil {
-		payload["auth_data"] = auth
+	if requestAuth != nil {
+		payload["auth_data"] = requestAuth
 	}
 	if solution := os.Getenv("ZGZ_AMNEZIA_CAPTCHA_SOLUTION"); solution != "" && a.CaptchaID != "" {
 		payload["captcha_id"] = a.CaptchaID
@@ -575,6 +611,11 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 	if result["auth_data"] == nil && m["auth_data"] != nil {
 		result["auth_data"] = m["auth_data"]
 	}
+	if sourceRef != "" {
+		// Provider output cannot select a different local file or persist an
+		// echoed key. Preserve the authentication metadata from the link.
+		result["auth_data"] = sourceAuth
+	}
 	if code := text(result, "server_country_code"); code != "" {
 		resultAPI["server_country_code"] = code
 	}
@@ -596,6 +637,26 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "reference-api-key":
+			if len(os.Args) != 3 && len(os.Args) != 4 {
+				fmt.Fprintln(os.Stderr, "Usage: zgz-amnezia reference-api-key REFERENCE [CACHE_DIRECTORY]")
+				os.Exit(1)
+			}
+			cache := "/etc/zirgozar/amnezia"
+			if len(os.Args) == 4 {
+				cache = os.Args[3]
+			}
+			input, err := readBounded(os.Stdin)
+			if err == nil {
+				var link string
+				link, err = referenceAPIKey(strings.TrimSpace(string(input)), cache, os.Args[2])
+				if err == nil {
+					fmt.Println(link)
+					return
+				}
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		case "dns-forward":
 			if len(os.Args) == 3 && os.Args[2] == "check" {
 				return

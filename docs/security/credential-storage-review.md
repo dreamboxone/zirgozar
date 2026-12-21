@@ -10,11 +10,167 @@ The Silver credential agility requirement concerns separate credential/key files
 
 ## Proposed acceptance conditions
 
+### JSON credential templates (development)
+
+`zgz-credential-profile ROOT REFERENCE` renders a local JSON template. The
+root's `profiles` and `secrets` directories and its
+`secrets/profile-REFERENCE` child must be root-owned 0700 directories.
+`profiles/REFERENCE.json` and
+`secrets/profile-REFERENCE/credentials.json` must be root-owned, singly
+linked regular files of mode 0600. The reference is 1–64 ASCII letters,
+digits, underscores or hyphens. The administrator controls ROOT and its parent.
+
+The profile document has `version: 1` and a JSON object in `profile`.
+An object containing only `"$credential": "password"` replaces that whole
+value with the string under `password` in the separate credentials document.
+Nested objects and arrays are supported. Missing or unused credentials,
+unknown placeholder properties, invalid versions, oversized data, symbolic
+links and excessive nesting are rejected. Rendering produces private runtime
+configuration on stdout; keep it within the private configuration pipeline.
+
+For a local UCI node, `link=profile+file://REFERENCE` selects the rendered
+profile. The template must produce exactly one parsed node. Stored-record and
+full-profile overrides are rejected for this mode. Automatic candidate builds
+retain the local source binding. Selection writes a private source marker
+before saving resolved credentials, and cached startup re-renders the current
+template and compares its payload with the saved outbound or bridge document.
+Changed or missing credentials require fresh selection. Selecting an ordinary
+node clears the marker; reset and restore clear it with the selected cache.
+Downloaded subscription links cannot invoke this local renderer.
+
+Configuration backups include the private JSON template files in `profiles`,
+but exclude the separate `secrets` directory. Restore validates archive paths
+and refuses a linked template destination; it writes the templates with 0600
+permissions under a private 0700 directory. Recover the separate credentials
+from an independent private backup before starting a restored reference node.
+The backup/restore fixture passed with GNU and BusyBox tar in WSL, including
+the linked-destination rejection case.
+
+This development path has unit and integration tests in WSL for Trojan and a
+native Hysteria2 bridge. The Trojan chain-outbound builder reads replaced
+credentials and refuses a missing credential file. With `RIG_XRAY` set, the
+integration test also runs the generated configuration through the real
+Xray `run -test` after rotation and checks that only the current synthetic
+credential is present. This passed in WSL (23 checks); it validates engine
+configuration acceptance, not a live authenticated connection. The expanded
+suite passes 25 checks, including refusal to emit configuration JSON when
+the credential file is missing or the selected cache is stale.
+Other protocols, full
+service start/reload, complete chain topology,
+balancing, UI editing/export, backup/restore and migration of existing profiles
+still need validation before claiming complete outgoing credential agility.
+
+### OpenVPN credential templates (development)
+
+A local `profile+file://office` node also accepts a template with
+`"version":1`, `"format":"openvpn"` and a `profile` object. `profile.config`
+contains the public OpenVPN configuration, including public CA/client
+certificates. Optional `username`, `password`, `keypass`, `private_key`,
+`tls_auth_key`, `tls_crypt_key`, `tls_crypt_v2_key` and `static_key` fields
+can use the same `{"$credential":"name"}` placeholders. Keep the matching
+values only in `secrets/profile-office/credentials.json`. Username and
+password must be provided together; keypass requires a private key.
+
+Secret directives, inline secret blocks and internal credential comments
+are rejected in the public configuration. Quoted or escaped directive names
+are not supported in this mode. Credential lines cannot contain CR, LF,
+NUL or surrounding whitespace; key blocks cannot contain angle brackets.
+These restrictions prevent credential values from becoming configuration
+directives. Inline UCI OpenVPN credentials cannot override a local template.
+The normal OpenVPN parser, profile filtering and security policy still apply.
+
+WSL verification passed eight renderer unit tests and 35 integration checks,
+including runtime authentication/passphrase files, private-key replacement
+and stale-cache rejection. `test/test-openvpn-live.sh` also established a
+real local TLS tunnel and HTTP request first with a separate private key,
+then with a replacement key and matching client certificate. The test
+verified cleanup of temporary tunnels, routes and locks. This verifies the
+private-key path; a live password-authentication server, UI migration and
+recovery of existing inline OpenVPN accounts remain to be tested.
+
+### Remaining credential sources and consumers
+
+The local template renderer also accepts `format: "aether"`. Its `profile`
+contains the public `aetherCommand` and matching public `outbounds` plumbing;
+optional `inbounds`, `routing` and `remarks` are preserved. Put separate
+`access_id`, `access_secret` and `access_token` placeholders beside those
+public fields. Inline access flags in the command are rejected. Resolved
+values are quoted for the existing non-shell command tokenizer, which still
+applies its normal allowlist. Control characters and shell metacharacters
+not supported by that tokenizer are rejected.
+
+WSL verification passed ten renderer unit tests and 41 integration checks.
+The Aether checks exercise import, selected-cache invalidation after token
+replacement, changed session identity and delivery of the replacement token
+through the production helper to a fixture engine. They do not prove live
+provider authentication. The engine currently receives the resolved token
+as a process argument; local process visibility and engine-created account
+state still need review before claiming complete Aether credential agility.
+
+| Source | Consumer and current separation | Work required for complete support |
+| --- | --- | --- |
+| Hand-added node links and native JSON profiles in UCI | `section_links` and `zgz-parse` render records consumed by `zgz-mkconfig`, `zgz-sbconfig` and `zgz-bridge`. Most protocols still carry inline passwords, UUID credentials or keys. | Provide a local administrator-controlled template and separate secret values, resolve before parsing, and revalidate all cached and chained selections after replacement. Downloaded subscription contents must not be able to select local files. |
+| OpenVPN user/password, private key and key passphrase | The development OpenVPN template resolves persistent credentials from the separate secret document; selected caches are bound and revalidated. Legacy inline settings remain supported. | Validate live password authentication, import/export, UI migration, backup recovery and full startup/reload. |
+| Amnezia API subscription, account and rendered profile | The development API-key reference separates `auth_data.api_key`; `account.PrivateKey`, `account.Profile`, provider documents and original exports can still contain keys. | Separate remaining account identity and profile secrets with an atomic migration, preserve renewal and CAPTCHA identity, and verify recovery without relying on inline source copies. |
+| Aether access credentials | The development Aether template resolves access credentials from the separate secret document. Rotation invalidates selected caches and changes the rendered session identity. | Verify live provider authentication, engine account state, full service restart/reload, UI migration and process-argument exposure. |
+| Separate WireGuard and IKEv2 modes | Existing reference modes validate local files; the WireGuard client mode is limited to fixed standalone selection. | Cover automatic selection, balancing and chains or provide equivalent separate-file operation across those paths; retain identity binding and avoid subscription-driven secret resolution. |
+| Backups, generated configurations and cached records | Private runtime files may necessarily contain selected credentials; configuration backups omit separate secret files but may retain legacy inline values. | Inventory every copy and export; document secret recovery and verify rotation, rollback, restore and interrupted operations without losing an existing account. |
+
+This inventory identifies consumers inspected in the source; it is not an
+exhaustive secret-field schema. Inbound credentials, proxy URLs, subscription
+URLs, WARP and other provider account files need their own field-level entries
+before claiming complete credential agility.
+
 Inventory secret-bearing UCI fields, subscription URLs, node JSON, native VPN profiles, Amnezia accounts, runtime files, generated engine configuration, logs and backup archives. Distinguish public identifiers and password verifiers from actual secret values.
 
 Introduce separately stored credentials with restricted ownership and permissions, validated references, atomic replacement and deterministic recovery. Review authorized RPC access and ensure unauthenticated callers cannot resolve the references. Generated third-party configuration may require secret material at execution time; constrain its lifetime and access and document upstream limitations.
 
 Test upgrade from existing releases, missing or malformed credential files, credential rotation without recompilation, backup and restore, rollback, concurrent service operations and accidental disclosure. Avoid printing secrets in CI; use synthetic fixtures. No automatic deletion of legacy credentials until migration has been verified and a recovery path exists.
+
+## Amnezia premium API key reference (development)
+
+An Amnezia premium or external-premium document may set `auth_data.api_key_ref`
+to an identifier of 1–64 ASCII letters, digits, underscores or hyphens,
+instead of `auth_data.api_key`. Supplying both is rejected. For reference
+`office`, the local administrator provisions a root-owned 0700 directory
+`/etc/zirgozar/secrets/amnezia-office` under the root-owned 0700
+`/etc/zirgozar/secrets` directory, and a root-owned, singly linked regular
+0600 file `api-key` inside it. The file contains just the API key on one line;
+do not place the key on a command line. The key is read when provisioning or
+refreshing and is not written into the account document's `auth_data` field.
+Atomically replacing that file rotates the key for the next refresh without a
+rebuild. Back up the credential separately and restore it before a refresh.
+The saved reference must match the one in the original subscription even
+when a cached profile is still valid. Provider responses cannot replace that
+reference or persist an echoed API key in `auth_data`; a mismatch fails closed.
+
+This mode does not automatically rewrite existing subscription links or
+remove their inline keys. The Amnezia profile and other provider fields may
+still contain private keys or other credentials; this change does not meet
+the project-wide credential-separation criterion. Existing inline accounts
+remain compatible. Tests use synthetic keys and check permissions, references,
+rotation and the API authentication field; provider-specific fields and live
+router upgrade/restore still need review.
+
+For a premium `vpn://` export that includes a complete client profile, the
+development helper can create a reference-based link after the matching API
+key has been placed in the private file:
+
+```sh
+umask 077
+/usr/libexec/zirgozar/zgz-amnezia reference-api-key office < /private/original-link > /private/referenced-link
+```
+
+Use the installed helper's actual path if it differs. The command refuses
+missing profiles, mismatched key files, mixed credentials, and copies of the
+API key elsewhere in the decoded document. Check its exit status before using
+the output. **Both link files still contain the embedded VPN profile and may
+contain other secrets**; keep them private and do not paste them into logs or
+public issues. The converted link has a different account-cache identifier.
+It carries the original complete profile but does not migrate or delete the
+old cache or UCI entry. Keep a separate encrypted recovery backup, confirm the
+new link works and review old copies before removing any original data. API-only
+links without a complete profile cannot yet use this converter.
 
 ## Optional separate WireGuard server key
 

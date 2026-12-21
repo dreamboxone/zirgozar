@@ -397,7 +397,7 @@ jobs:
           RIG_ROOT="$RUNNER_TEMP/zirgozar-tunnel-connect" sh test/test-tunnel-connect.sh
           sudo -E python3 test/test-ipv6-transport.py "$PWD/prebuilt/x86_64/xray"
           RIG_ROOT="$RUNNER_TEMP/zirgozar-openvpn-test" sh test/test-openvpn-test.sh
-          sudo -E env RIG_ROOT="$RUNNER_TEMP/zirgozar-openvpn-live" RIG_XRAY="$PWD/prebuilt/x86_64/xray" sh test/test-openvpn-live.sh
+          sudo -E env PATH="$PATH" RIG_ROOT="$RUNNER_TEMP/zirgozar-openvpn-live" RIG_XRAY="$PWD/prebuilt/x86_64/xray" sh test/test-openvpn-live.sh
           RIG_ROOT="$RUNNER_TEMP/zirgozar-dnsmasq-install" sh test/test-dnsmasq-install.sh
           RIG_ROOT="$RUNNER_TEMP/zirgozar-core-check" sh test/test-core-check.sh
           sh test/test-finalmask-check.sh
@@ -439,7 +439,11 @@ jobs:
 
       - name: Test node list reload
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
-        run: RIG_ROOT="$RUNNER_TEMP/zirgozar-nodes-reload" timeout -k 5 90 sh test/test-nodes-reload.sh
+        run: |
+          RIG_ROOT="$RUNNER_TEMP/zirgozar-nodes-reload" timeout -k 5 90 sh test/test-nodes-reload.sh
+          timeout -k 5 90 sh test/test-routing-input.sh
+          sudo -E env PATH="$PATH" python3 test/test-credential-profile.py
+          sudo -E env PATH="$PATH" RIG_ROOT="$RUNNER_TEMP/zirgozar-credential-profile" RIG_XRAY="$PWD/prebuilt/x86_64/xray" sh test/test-credential-profile.sh
 
       - name: Test schedule
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}

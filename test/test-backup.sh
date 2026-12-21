@@ -41,6 +41,10 @@ echo servers > "$ZGZ_ETC/aether/a1/identity.toml-psiphon/list"
 echo cached > "$ZGZ_ETC/subs/default.links"
 echo 5.7.24-r9 > "$ZGZ_ETC/version"
 ROUTER="$RIG/lib/zgz-router"
+mkdir -m 700 "$ZGZ_ETC/profiles" "$ZGZ_ETC/secrets"
+printf '%s\n' '{"version":1,"profile":{"password":{"$credential":"password"}}}' > "$ZGZ_ETC/profiles/office.json"
+printf '%s\n' 'synthetic-private-value' > "$ZGZ_ETC/secrets/fixture"
+chmod 600 "$ZGZ_ETC/profiles/office.json" "$ZGZ_ETC/secrets/fixture"
 
 sh "$ROUTER" backup >/dev/null 2>&1
 check "$?" 0 'backup is made'
@@ -49,6 +53,8 @@ mkdir "$RIG/backup-inspect"
 tar -xf "$ZGZ_BACKUP_OUT" -C "$RIG/backup-inspect"
 check "$(stat -c %a "$RIG/backup-inspect/etc/config/zirgozar")" 600 'main configuration is private inside archive'
 check "$(stat -c %a "$RIG/backup-inspect/etc/config/zirgozar_server")" 600 'server configuration is private inside archive'
+check "$(stat -c %a "$RIG/backup-inspect/etc/zirgozar/profiles/office.json")" 600 'credential template is private inside archive'
+check "$([ -e "$RIG/backup-inspect/etc/zirgozar/secrets" ] && echo yes || echo no)" no 'separate credential files are excluded from backup'
 _list="$(tar -tf "$ZGZ_BACKUP_OUT" 2>/dev/null | sed 's#^\./##' | sort | tr '\n' ' ')"
 case "$_list" in
 	*etc/config/zirgozar\ *) ok 'backup holds the settings' ;;
@@ -79,10 +85,13 @@ esac
 printf "config zirgozar 'config'\n\toption node 'n2'\n" > "$ZGZ_UCI_DIR/zirgozar"
 printf 'changed server settings\n' > "$ZGZ_UCI_DIR/zirgozar_server"
 rm -rf "$ZGZ_ETC/warp" "$ZGZ_ETC/geo" "$ZGZ_ETC/aether"
+rm -rf "$ZGZ_ETC/profiles"
 echo '{}' > "$ZGZ_ETC/best.json"
 cp "$ZGZ_BACKUP_OUT" "$ZGZ_RESTORE_IN"
 sh "$ROUTER" restore >/dev/null 2>&1
 check "$?" 0 'restore succeeds'
+check "$(stat -c %a "$ZGZ_ETC/profiles")" 700 'restore creates a private template directory'
+check "$(stat -c %a "$ZGZ_ETC/profiles/office.json")" 600 'restore preserves private template files'
 check "$(stat -c %a "$ZGZ_UCI_DIR/zirgozar_server")" 600 'backup restores WireGuard settings as a private file'
 check "$(stat -c %a "$ZGZ_UCI_DIR/zirgozar")" 600 'backup restores main settings as a private file'
 grep -q "option enable '0'" "$ZGZ_UCI_DIR/zirgozar_server" && ok 'server settings are back' || bad 'server settings were not restored'
@@ -101,6 +110,24 @@ check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'an
 [ -e "$ZGZ_ETC/best.json" ] && bad 'the node chosen under the old settings is kept' || ok 'the node chosen under the old settings is dropped'
 [ -e "$ZGZ_RESTORE_IN" ] && bad 'the received file is left behind' || ok 'the received file is removed'
 
+mv "$ZGZ_ETC/profiles" "$RIG/saved-profiles"
+mkdir -m 700 "$RIG/outside-profiles"
+ln -s "$RIG/outside-profiles" "$ZGZ_ETC/profiles"
+cp "$ZGZ_UCI_DIR/zirgozar" "$RIG/main-before-unsafe"
+cp "$ZGZ_UCI_DIR/zirgozar_server" "$RIG/server-before-unsafe"
+echo keep-main > "$ZGZ_UCI_DIR/zirgozar"
+echo keep-server > "$ZGZ_UCI_DIR/zirgozar_server"
+cp "$ZGZ_BACKUP_OUT" "$ZGZ_RESTORE_IN"
+sh "$ROUTER" restore >/dev/null 2>&1
+check "$?" 1 'restore refuses a linked template destination'
+check "$(cat "$ZGZ_UCI_DIR/zirgozar")" keep-main 'unsafe template destination preserves main settings'
+check "$(cat "$ZGZ_UCI_DIR/zirgozar_server")" keep-server 'unsafe template destination preserves server settings'
+cp "$RIG/main-before-unsafe" "$ZGZ_UCI_DIR/zirgozar"
+cp "$RIG/server-before-unsafe" "$ZGZ_UCI_DIR/zirgozar_server"
+check "$([ -e "$RIG/outside-profiles/office.json" ] && echo yes || echo no)" no 'restore writes no template through the destination link'
+rm "$ZGZ_ETC/profiles"
+mv "$RIG/saved-profiles" "$ZGZ_ETC/profiles"
+
 # Files this program did not make.
 W="$RIG/foreign"
 mkdir -p "$W/etc/config" "$W/etc/zirgozar"
@@ -112,6 +139,38 @@ _out="$(sh "$ROUTER" restore 2>/dev/null)"
 check "$?" 1 'an archive with another file in it is refused'
 check "$_out" 'This is not a Zirgozar backup file.' 'and says why'
 check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'and nothing was replaced'
+
+rm -f "$W/etc/passwd"
+mkdir -p "$W/duplicate-one/etc/config" "$W/duplicate-two/etc/config"
+cp "$W/etc/config/zirgozar" "$W/duplicate-one/etc/config/zirgozar"
+cp "$W/etc/config/zirgozar" "$W/duplicate-two/etc/config/zirgozar"
+if command -v python3 >/dev/null 2>&1; then
+	if python3 - "$W" "$ZGZ_RESTORE_IN" <<'PY'
+import os, sys, tarfile
+root, target = sys.argv[1:]
+with tarfile.open(target, "w", format=tarfile.GNU_FORMAT) as archive:
+    archive.add(os.path.join(root, "zirgozar-backup"), arcname="zirgozar-backup")
+    for folder in ("duplicate-one", "duplicate-two"):
+        archive.add(os.path.join(root, folder, "etc/config/zirgozar"), arcname="etc/config/zirgozar")
+PY
+	then
+		sh "$ROUTER" restore >/dev/null 2>&1
+		check "$?" 1 'an archive with duplicate member names is refused'
+		check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'duplicate members leave settings untouched'
+	else
+		bad 'could not build duplicate-member fixture'
+	fi
+else
+	echo '  skip - duplicate-member fixture needs python3'
+fi
+rm -rf "$W/duplicate-one" "$W/duplicate-two"
+mkdir -p "$W/foreign etc/config"
+echo x > "$W/foreign etc/config/zirgozar"
+( cd "$W" && tar -czf "$ZGZ_RESTORE_IN" zirgozar-backup etc 'foreign etc/config/zirgozar' )
+sh "$ROUTER" restore >/dev/null 2>&1
+check "$?" 1 'a path containing whitespace before an allowed name is refused'
+check "$(sed -n "s/.*option node '\(.*\)'/\1/p" "$ZGZ_UCI_DIR/zirgozar")" n1 'the whitespace path leaves settings untouched'
+rm -rf "$W/foreign etc"
 
 rm -f "$W/etc/passwd" "$W/zirgozar-backup"
 ( cd "$W" && tar -czf "$ZGZ_RESTORE_IN" etc )
