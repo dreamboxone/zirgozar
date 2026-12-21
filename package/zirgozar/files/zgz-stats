@@ -103,7 +103,9 @@ read_counters() {
 	fi
 	_x="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
 	[ -x "$_x" ] || _x="$(find_xray '')" || return 1
-	"$_x" api statsquery --server="127.0.0.1:$api_port" 2>/dev/null | awk '
+	local live=0
+	grep -qx 'live_outbound=1' "$ZGZ_RUN/core.info" 2>/dev/null && live=1
+	"$_x" api statsquery --server="127.0.0.1:$api_port" 2>/dev/null | awk -v live="$live" '
 		BEGIN { RS = "{" }
 		{
 			n = ""; v = 0
@@ -129,8 +131,14 @@ read_counters() {
 				v = s + 0
 			}
 			# %d saturates at 2 GiB on 32-bit awk builds.
-			if (n != "") printf "%s\t%.0f\n", n, v
-		}'
+			if (live && n ~ /^outbound>>>zirgozar-exit-[a-f0-9]+>>>traffic>>>(uplink|downlink)$/) {
+				sub(/^outbound>>>zirgozar-exit-[a-f0-9]+/, "outbound>>>proxy", n)
+				total[n] += v
+			} else if (n != "" && !(live && n ~ /^outbound>>>proxy>>>traffic>>>/)) {
+				printf "%s\t%.0f\n", n, v
+			}
+		}
+		END { for (n in total) printf "%s\t%.0f\n", n, total[n] }'
 	return 0
 }
 

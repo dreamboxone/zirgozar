@@ -1,0 +1,47 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+# shellcheck shell=dash
+# Called under the service reload lock. Both configs are private and on the
+# same filesystem so publishing the next startup config is a single rename.
+
+. "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+
+umask 077
+core="$1"
+server="127.0.0.1:$2"
+current="$3"
+next="$4"
+balancer=zirgozar-outbound
+
+api() {
+	local command="$1"
+	shift
+	"$core" api "$command" -s "$server" "$@"
+}
+
+plan="$(ucode "$ZGZ_LIB/zgz-xray-outbound" plan "$current" "$next")" || exit 2
+old_tag="$(ucode "$ZGZ_LIB/zgz-xray-outbound" tag "$current")" || exit 2
+new_tag="$(ucode "$ZGZ_LIB/zgz-xray-outbound" tag "$next")" || exit 2
+
+# Keep previously used handlers for this process. Removing a handler via
+# Xray's API unregisters it without closing its resources (e.g. WireGuard).
+# Reusing these handlers also lets existing connections finish on them.
+outbounds="$(api lso)" || exit 1
+cached="$(printf '%s\n' "$outbounds" | ucode "$ZGZ_LIB/zgz-xray-outbound" cached "$old_tag" "$new_tag")" || exit 1
+case "$cached" in
+	yes) ;;
+	no) printf '%s\n' "$plan" | api ado >/dev/null || exit 1 ;;
+	full) log_step 'Xray has reached its live outbound cache limit'; exit 2 ;;
+	*) exit 1 ;;
+esac
+rollback() {
+	# A timeout may happen after a successful RPC. Restore the selection even
+	# if the override itself reported failure. A successful rename consumed
+	# the pending file, and the new handler is then the committed selection.
+	[ -e "$next" ] || return 0
+	api bo -b "$balancer" "$old_tag" || warn 'Xray could not restore the previous outbound'
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+api bo -b "$balancer" "$new_tag" && mv -fT "$next" "$current"

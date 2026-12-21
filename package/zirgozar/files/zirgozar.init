@@ -151,7 +151,30 @@ select_routing_core() {
 	return 0
 }
 
+prepare_xray_outbound() {
+	local config="$1" digest
+	digest="$(sha256sum "$config")" || return 1
+	private_generate "$config" ucode "$ZGZ_LIB/zgz-xray-outbound" prepare "$config" "${digest%% *}"
+}
+
+xray_live_core_compatible() {
+	local minimum pattern
+	minimum="$(xray_pattern_minimum "$1")" || return 1
+	pattern="$(patterniha_path)"
+	if [ -n "$minimum" ]; then
+		[ "$2" = "$pattern" ] && xray_pattern_version_ok "$2" "$minimum"
+	elif patterniha_selected; then
+		[ "$2" = "$pattern" ]
+	else
+		[ "$2" != "$pattern" ]
+	fi
+}
+
 start_service() {
+	local prepared=0
+	if [ -n "${prepared_config:-}" ]; then
+		prepared=1
+	fi
 	# Asked for and not carried out - a reboot came first, say.
 	if [ "$(cfg_bool factory_reset 0)" = "1" ]; then
 		"$ZGZ_LIB/zgz-router" reset >/dev/null 2>&1 || true
@@ -164,14 +187,13 @@ start_service() {
 	# The rebind exceptions on the Traffic Rules page belong to dnsmasq, not
 	# to the tunnel, so they are brought in step whether or not the tunnel is
 	# about to start - this runs on every boot and on every save.
-	"$ZGZ_LIB/zgz-router" rebind >/dev/null 2>&1 || true
-	"$ZGZ_LIB/zgz-router" timesync >/dev/null 2>&1 || true
-	# Nodes and subscriptions with names of their own, not places in the
-	# file - see zgz-nodes. Before anything reads a setting naming one.
-	"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
-	# The scheduled stop, start and restart from Other Settings, kept in the
-	# crontab only while the main switch is on -.
-	"$ZGZ_LIB/zgz-router" schedule sync >/dev/null 2>&1 || true
+	if [ "$prepared" = 0 ]; then
+		"$ZGZ_LIB/zgz-router" rebind >/dev/null 2>&1 || true
+		"$ZGZ_LIB/zgz-router" timesync >/dev/null 2>&1 || true
+		# Normalize section names before reading a setting that names one.
+		"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
+		"$ZGZ_LIB/zgz-router" schedule sync >/dev/null 2>&1 || true
+	fi
 
 	# The Kill switch is not part of the tunnel and does not depend on it: it
 	# is put in step with the setting on every start, whether or not the main
@@ -191,7 +213,9 @@ start_service() {
 	mkdir -p "$ZGZ_RUN" /var/etc "$ZGZ_ETC"
 	# DNS isolation and the Iranian direct path are available before a node
 	# connects, including while a selected node is unreachable.
-	"$DNS" up >/dev/null 2>&1 || { say_status failed; return 1; }
+	if [ "$prepared" = 0 ]; then
+		"$DNS" up >/dev/null 2>&1 || { say_status failed; return 1; }
+	fi
 	log_trim
 	log "Start running..."
 	# What the page was saying is about the last start - another node, another
@@ -204,7 +228,7 @@ start_service() {
 	# the one that follows saving it there. Reading one link is quick enough
 	# for this, unlike measuring.
 	_fixed="$(cfg node '')"
-	if [ -n "$_fixed" ]; then
+	if [ -n "$_fixed" ] && [ "$_fixed" != "${selected_fixed:-}" ]; then
 		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 || {
 			_use_status=$?
 			if [ "$_use_status" = 2 ]; then say_status failed; return 1; fi
@@ -240,7 +264,7 @@ start_service() {
 	if [ "$(cfg_bool balancing_enable 0)" = 1 ] && ! command -v haproxy >/dev/null 2>&1; then
 		ZGZ_DEPS_BACKGROUND=1 "$ZGZ_LIB/zgz-deps" install haproxy || warn "Could not prepare HAProxy"
 	fi
-	prepare_cores "$_dep_proto"
+	[ "$prepared" = 1 ] || prepare_cores "$_dep_proto"
 	if [ "$_dep_proto" = l2tp ] && grep -q '"ipsec":true' "$ZGZ_ETC/bridge.json" 2>/dev/null; then _dep_proto=l2tp+ipsec; fi
 	case "$_dep_proto" in
 		wireguard) [ "$(cfg_bool wireguard_native 0)" = 1 ] || _dep_proto= ;;
@@ -255,9 +279,16 @@ start_service() {
 	# Which engine: what the settings say, unless that cannot run this - no
 	# sing-box on the router, or a node it cannot speak - in which case Xray,
 	# because a tunnel on the other engine beats no tunnel.
-	ENGINE="$(wanted_engine)"
+	if [ "$prepared" = 1 ]; then
+		ENGINE="$prepared_engine"
+		PROG="$prepared_program"
+		mv -fT "$prepared_config" "$ZGZ_CONFIG_JSON" || return 1
+		if [ "$ENGINE" = singbox ]; then geoview_for_singbox; fi
+	else
+		ENGINE="$(wanted_engine)"
+	fi
 	[ "$ENGINE" != "$(core_engine)" ] && log_step "This node is not one Xray speaks - $(core_title singbox) carries the tunnel by itself"
-	if [ "$ENGINE" = "singbox" ]; then
+	if [ "$prepared" = 0 ] && [ "$ENGINE" = "singbox" ]; then
 		if private_generate "$ZGZ_CONFIG_JSON" core_config singbox 2>"$ZGZ_RUN/sbconfig.err" &&
 		   PROG="$(find_engine_singbox "$ZGZ_CONFIG_JSON")"; then
 			_sbw="$(grep '^warn:' "$ZGZ_RUN/sbconfig.err" 2>/dev/null | sed 's/^warn: //')"
@@ -278,8 +309,14 @@ start_service() {
 			PROG=""
 		fi
 	fi
-	if [ "$ENGINE" = "xray" ]; then
-		if ! private_generate "$ZGZ_CONFIG_JSON" core_config xray 2>"$ZGZ_RUN/config-build.err"; then
+	if [ "$prepared" = 0 ] && [ "$ENGINE" = "xray" ]; then
+		# After a reboot the selected node can be available before the candidate
+		# cache. Prepare its bootstrap names for subsequent live selections.
+		if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ] &&
+		   [ ! -e "$ZGZ_CANDIDATES" ] && ! bridge_wanted "$ENGINE"; then
+			"$ZGZ_LIB/zgz-nodes" build >/dev/null 2>&1 || true
+		fi
+		if ! ZGZ_XRAY_LIVE_CONFIG=1 private_generate "$ZGZ_CONFIG_JSON" core_config xray 2>"$ZGZ_RUN/config-build.err"; then
 			_config_error="$(tail -1 "$ZGZ_RUN/config-build.err")"
 			log "could not write $ZGZ_CONFIG_JSON: $_config_error"
 			say_message "${_config_error:-تولید پیکربندی تونل ناموفق بود.}"
@@ -302,13 +339,24 @@ start_service() {
 	elif bridge_wanted "$ENGINE"; then
 		forwarder="$(prepare_forwarder "$ENGINE" "$(sslocal_path)")" || forwarder=""
 	fi
-	if [ -z "$forwarder" ]; then
+	if [ "$prepared" = 0 ] && [ -z "$forwarder" ]; then
 		select_routing_core || return 1
+	fi
+	local live_outbound=0
+	if [ "$prepared" = 1 ]; then
+		live_outbound="$prepared_live"
+	elif [ "$ENGINE" = xray ] && [ -z "$forwarder" ] && ! bridge_wanted "$ENGINE"; then
+		if prepare_xray_outbound "$ZGZ_CONFIG_JSON"; then
+			live_outbound=1
+		else
+			log_step 'Xray live outbound selection is unavailable for this configuration'
+		fi
 	fi
 	# Which core, and which version of it, written down once here for the
 	# status page - which asks every few seconds, and starting a core just to
 	# ask it its version is not something to do every few seconds.
 	: > "$ZGZ_RUN/core.info"
+	[ "$live_outbound" != 1 ] || printf 'live_outbound=1\n' >> "$ZGZ_RUN/core.info"
 	_gp="$(global_preproxy)" && log_step "Pre-proxy: $(uci -q get "zirgozar.$_gp.name" 2>/dev/null || echo "$_gp")"
 	[ "$(cfg_bool fragment 0)" = "1" ] && log_step "Fragment: $(cfg fragment_packets tlshello), length $(cfg fragment_lengths '3-5,6-8,10-20'), delay $(cfg fragment_delays '10-20')"
 	[ "$(cfg_bool noise 0)" = "1" ] && log_step "Noise: on"
@@ -396,7 +444,7 @@ start_service() {
 	esac
 	_label="$forwarder"
 	[ -n "$_label" ] || _label="$(core_label "$ENGINE" "$PROG")"
-	_ver="$(core_version "$_program")" || _ver=""
+	_ver="$(core_version_cached "$_program")" || _ver=""
 	printf 'name=%s\npath=%s\nversion=%s\n' "$_label" "$_program" "$_ver" >> "$ZGZ_RUN/core.info"
 	log_step "Core: $_label ($_program)"
 	if [ "$forwarder" != sslocal ]; then
@@ -704,7 +752,7 @@ service_started() {
 	fi
 
 	switched_off && { abandon_start; return 1; }
-	if ! "$RULES" up >/dev/null 2>&1; then
+	if [ "${reuse_rules:-0}" != 1 ] && ! "$RULES" up >/dev/null 2>&1; then
 		log "could not install the routing rules - leaving the network untouched"
 		ks_on && log "Kill switch is on: devices have no way out by the uplink until the tunnel works"
 		say_status failed
@@ -713,7 +761,7 @@ service_started() {
 		return 1
 	fi
 
-	if ! "$DNS" up >/dev/null 2>&1; then
+	if [ "${reuse_dns:-0}" != 1 ] && ! "$DNS" up >/dev/null 2>&1; then
 		# Keep the core, routing and any existing DNS guard in place. Taking
 		# them down or restoring ISP DNS here would reopen the failed path.
 		say_status failed
@@ -725,6 +773,7 @@ service_started() {
 	# of it - see reload_service.
 	"$RULES" dump > "$ZGZ_RUN/rules.applied" 2>/dev/null || rm -f "$ZGZ_RUN/rules.applied"
 	dns_signature > "$ZGZ_RUN/dns.applied"
+	killswitch_signature > "$ZGZ_RUN/killswitch.applied"
 
 	# Take a first reading now, so the first real sample measures the traffic
 	# since the tunnel came up rather than counting the core's start-up twice.
@@ -733,6 +782,7 @@ service_started() {
 	log_step "$(sed -n 's/^name=//p' "$ZGZ_RUN/core.info")[$tproxy_port] transparent proxy, DNS[$(cfg dns_port 1053)], firewall: $("$RULES" status 2>/dev/null | sed -n 's/^backend:[ 	]*//p' | head -1)"
 	report_ready || return 0
 	log "Running complete!"
+	[ "${ZGZ_SELECTED_NODE_ONLY:-0}" = 1 ] || warm_iran_rules
 	return 0
 }
 
@@ -786,6 +836,11 @@ dns_signature() {
 	echo "$(cfg_bool route_ir 0) $(cfg_bool route_ir_pre 1) $(direct_dns) $(cfg direct_domain '')"
 }
 
+killswitch_signature() {
+	printf '%s\n' "$(cfg_bool kill_switch 0)"
+	if ks_on; then "$RULES" ks dump 2>/dev/null; fi
+}
+
 # A save. Every save on every page lands here, and restarting the tunnel for
 # each one dropped every connection on the network for half a minute - for a
 # changed language as much as for a changed node. So only what the save
@@ -800,6 +855,9 @@ dns_signature() {
 # Anything else - the switch, a tunnel that is not up, a helper core for a
 # hysteria2 or tuic node - goes the whole way round, as before.
 reload_service() {
+	local selected_fixed='' prepared_config='' prepared_engine='' prepared_program='' prepared_live=0
+	local reuse_rules=0 reuse_dns=0
+	local wanted current
 	# Restore defaults: the tunnel comes down while the old settings still
 	# describe what to take down, then everything goes back to how it was
 	# installed - with the main switch off, as it ships.
@@ -824,7 +882,13 @@ reload_service() {
 	# from the committed sources even when the tunnel is disabled or a fixed
 	# node is selected. Otherwise the Nodes page keeps reading the old cache.
 	# An empty source list is valid here and must replace the previous list.
-	"$ZGZ_LIB/zgz-nodes" build >/dev/null 2>&1 || true
+	# A node button changes only the selection. Rebuilding every source here
+	# reparses unrelated profiles and may contact their providers. Settings
+	# Apply still rebuilds the list so additions and deletions are published.
+	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
+		"$ZGZ_LIB/zgz-nodes" build >/dev/null 2>&1 || true
+		warm_iran_rules
+	fi
 
 	# The node chosen in Basic Settings is read first, because everything
 	# below is decided by it. Deciding first and reading it afterwards was
@@ -832,7 +896,9 @@ reload_service() {
 	# node to a WARP one asked whether sing-box was still wanted, was told yes
 	# by the OpenVPN node's description, and swapped the core alone - for a
 	# node that needs warp-plus running beside Xray.
-	"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
+	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
+		"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
+	fi
 	_fixed="$(cfg node '')"
 	if [ -z "$_fixed" ] && wireguard_local_cached; then
 		restart
@@ -846,39 +912,47 @@ reload_service() {
 			tunnel_running || say_status failed
 			return 1
 		}
+		selected_fixed="$_fixed"
 	fi
 
-	# The engine is not something a swap of the configuration can change: the
-	# running core reads the other format, so it goes the whole way round. Nor
-	# is a helper program - one running, or one now wanted.
+	# Device and helper transports own route and process state that must be
+	# torn down before replacement. Plain cores can be exchanged by procd.
+	wanted="$(wanted_engine)"
+	current="$(active_engine)"
 	if [ "$(cfg_bool enabled 0)" != "1" ] || [ ! -f "$STARTED_FLAG" ] ||
-	   ! tunnel_running || bridge_wanted ||
+	   ! tunnel_running || bridge_wanted "$wanted" ||
 	   [ -f "$ZGZ_RUN/native-wg" ] ||
 	   { [ "$(cfg_bool wireguard_native 0)" = 1 ] && grep -q '^protocol=wireguard$' "$ZGZ_BEST_META"; } ||
 	   grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null ||
-	   [ "$(wanted_engine)" != "$(active_engine)" ]; then
+	   { [ "$wanted" != "$current" ] && [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; }; then
 		restart
 		return
 	fi
 
-	"$ZGZ_LIB/zgz-router" rebind >/dev/null 2>&1 || true
-	"$ZGZ_LIB/zgz-router" schedule sync >/dev/null 2>&1 || true
+	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
+		"$ZGZ_LIB/zgz-router" rebind >/dev/null 2>&1 || true
+		"$ZGZ_LIB/zgz-router" schedule sync >/dev/null 2>&1 || true
+	fi
 
 	# Ending in .json: the core decides how to read a file by its name, and
 	# refuses one it cannot tell the format of.
 	_next="${ZGZ_CONFIG_JSON%.json}.next.json"
-	_eng="$(active_engine)"
+	_eng="$wanted"
 	_prog="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" 2>/dev/null | head -1)"
-	if ! { private_generate "$_next" core_config "$_eng" &&
+	[ "$wanted" = "$current" ] || _prog=''
+	local live_dns=0
+	[ "$_eng" != xray ] || live_dns=1
+	if ! { ZGZ_XRAY_LIVE_CONFIG="$live_dns" private_generate "$_next" core_config "$_eng" &&
 		{ [ "$_eng" != xray ] || xray_config_for "$_next" "$_prog"; }; } 2>"$ZGZ_RUN/config-build.err"; then
 		rm -f "$_next"
 		say_message "$(tail -1 "$ZGZ_RUN/config-build.err")"
 		[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] || say_status failed
 		return 1
 	fi
-	# Access Control has just been read again, and the Kill switch setting may
-	# be what this save changed.
-	"$RULES" ks sync >/dev/null 2>&1 || true
+	local live_prepared=0
+	if [ "$_eng" = xray ] && prepare_xray_outbound "$_next"; then
+		live_prepared=1
+	fi
 	local config_changed=0
 	_core=same
 	if ! cmp -s "$_next" "$ZGZ_CONFIG_JSON"; then
@@ -895,10 +969,38 @@ reload_service() {
 	"$RULES" dump 2>/dev/null | cmp -s - "$ZGZ_RUN/rules.applied" || _rules=changed
 	_dns=same
 	[ "$(dns_signature)" = "$(cat "$ZGZ_RUN/dns.applied" 2>/dev/null)" ] || _dns=changed
+	if [ "$current" = xray ] && [ "$live_prepared" = 1 ] && [ "$_rules$_dns" = samesame ] &&
+	   killswitch_signature | cmp -s - "$ZGZ_RUN/killswitch.applied" &&
+	   cmp -s "$ZGZ_RUN/balancing.instances" "$ZGZ_RUN/balancing.applied" &&
+	   { [ ! -s "$ZGZ_RUN/acl-tunnels.instances" ] && [ ! -s "$ZGZ_RUN/acl-tunnels.applied" ] ||
+	     cmp -s "$ZGZ_RUN/acl-tunnels.instances" "$ZGZ_RUN/acl-tunnels.applied"; } &&
+	   xray_live_core_compatible "$_next" "$_prog"; then
+		local switch_status=0
+		if [ "$config_changed" = 0 ]; then
+			rm -f "$_next"
+			exit_identity >/dev/null || say_status ready
+			return 0
+		fi
+		crypto_selected_allowed || { rm -f "$_next"; return 1; }
+		"$ZGZ_LIB/zgz-xray-switch" "$_prog" "$(cfg api_port 10853)" "$ZGZ_CONFIG_JSON" "$_next" \
+			>"$ZGZ_RUN/core-test.out" 2>&1 || switch_status=$?
+		case "$switch_status" in
+			0) say_status ready; log 'Xray outbound switched without restarting the core'; return 0 ;;
+			2) ;;
+			*)
+				rm -f "$_next"
+				log 'Xray could not switch to the new outbound'
+				say_message 'The core refused the new settings, so the tunnel was left running as it was. Check the Runtime Logs page.'
+				return 1 ;;
+		esac
+	fi
+	# A successful outbound-only change returns before touching firewall state.
+	"$RULES" ks sync >/dev/null 2>&1 || true
+	killswitch_signature > "$ZGZ_RUN/killswitch.applied"
 
 	# Reevaluate core selection when the config changes or the user moves
 	# between Auto and Patterniha, even if the generated JSON is identical.
-	local accepted=1 check_xray=0 selected_path
+	local accepted=1 check_xray=0 selected_path="$_prog"
 	if [ "$_eng" = xray ]; then
 		[ "$config_changed" = 0 ] || check_xray=1
 		if patterniha_selected; then
@@ -910,9 +1012,12 @@ reload_service() {
 			selected_path="$(ZGZ_XRAY_CHECK_LOG="$ZGZ_RUN/core-test.out" find_xray "$_next")" || accepted=0
 			[ "$selected_path" = "$_prog" ] || _core=changed
 		fi
-	elif [ "$_core" = changed ] && [ -n "$_prog" ]; then
-		_geo="$(geo_dir)" || _geo=""
-		XRAY_LOCATION_ASSET="$_geo" bounded 60 "$_prog" check -c "$_next" >"$ZGZ_RUN/core-test.out" 2>&1 || accepted=0
+	else
+		selected_path="$(engine_singbox_path)"
+		[ "$selected_path" = "$_prog" ] || _core=changed
+		if [ "$_core" = changed ]; then
+			bounded 60 "$selected_path" check -c "$_next" >"$ZGZ_RUN/core-test.out" 2>&1 || accepted=0
+		fi
 	fi
 	if [ "$accepted" = 0 ]; then
 		rm -f "$_next"
@@ -922,6 +1027,26 @@ reload_service() {
 		return 1
 	fi
 	if [ "$_core" = changed ]; then
+		if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" = 1 ] && [ -n "$selected_path" ]; then
+			crypto_selected_allowed || { rm -f "$_next"; return 1; }
+			prepared_config="$_next"
+			prepared_engine="$_eng"
+			prepared_program="$selected_path"
+			prepared_live="$live_prepared"
+			# The old service still owns its firewall and DNS. Keep them
+			# in place when the same signatures would be applied again.
+			if [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ]; then
+				[ "$_rules" != same ] || reuse_rules=1
+				if [ "$_dns" = same ] && [ ! -e "$ZGZ_RUN/dns.failed" ]; then
+					reuse_dns=1
+				fi
+			fi
+			"$STATS" sample >/dev/null 2>&1 || true
+			start
+			local status=$?
+			rm -f "$_next"
+			return "$status"
+		fi
 		rm -f "$_next"
 		log "Settings saved - restarting the core only"
 		# start, not restart: the service is already running, so procd swaps

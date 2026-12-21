@@ -169,6 +169,23 @@ JSON
 		"and so is the one beside it"
 done
 
+# A live switch keeps the previous handler's counters in the same Xray
+# process. Count both exits and ignore the proxy loopback's own counters.
+printf 'path=%s\nlive_outbound=1\n' "$RIG/core/xray" > "$RIG/run/core.info"
+cat > "$RIG_ANSWER" <<'JSON'
+{ "stat": [
+    { "name": "outbound>>>proxy>>>traffic>>>uplink", "value": 1000 },
+    { "name": "outbound>>>zirgozar-exit-aa>>>traffic>>>uplink", "value": 30 },
+    { "name": "outbound>>>zirgozar-exit-bb>>>traffic>>>uplink", "value": 70 },
+    { "name": "outbound>>>zirgozar-exit-bb>>>traffic>>>downlink", "value": 200 }
+] }
+JSON
+rm -f "$RIG/run/stats.state" "$DB"
+sh "$STATS" sample >/dev/null 2>&1 || true
+check "$(sed -n 's/^day_proxy_up=//p' "$RIG/run/stats.state")" "100" "active and previous Xray exits are counted once"
+check "$(sed -n 's/^day_proxy_down=//p' "$RIG/run/stats.state")" "200" "live exits also count downloads"
+rm -f "$RIG/run/core.info"
+
 # A counter the core left out entirely means nothing has gone that way yet,
 # and must not pick up the number from the record after it.
 cat > "$RIG_ANSWER" <<'JSON'

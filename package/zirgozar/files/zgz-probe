@@ -57,12 +57,6 @@ ATTEMPTS="$ZGZ_RUN/attempts"
 # upgrade gets to change the answer.
 REJECTED="$ZGZ_RUN/rejected"
 
-# What a test request is measured against: small, fast, unauthenticated, and
-# a 204 with no body when the whole path worked.
-TEST_URL="$(cfg test_url 'https://www.gstatic.com/generate_204')"
-SIFT_TIMEOUT="$(cfg sift_timeout 2)"
-# Enforce the RAM ceiling even for values saved by older versions or via UCI.
-PROBE_LIMIT="$(probe_parallel_limit)"
 probe_parallel_setting() {
 	local value limit="$2"
 	value="$(cfg "$1" 30)"
@@ -76,14 +70,21 @@ probe_parallel_setting() {
 	fi
 }
 
-BATCH_LIMIT="$PROBE_LIMIT"
-[ "$BATCH_LIMIT" -le 50 ] || BATCH_LIMIT=50
-SIFT_PARALLEL="$(probe_parallel_setting sift_parallel "$PROBE_LIMIT")"
-TEST_TIMEOUT="$(cfg test_timeout 6)"
-BATCH="$(probe_parallel_setting batch_size "$BATCH_LIMIT")"
-GOOD_MS="$(cfg good_ms 1000)"
-MAX_BATCHES="$(cfg max_batches 5)"
-PREFILTER="$(cfg prefilter tcp)"
+probe_settings() {
+	# Enforce the RAM ceiling even for values saved by older versions or via UCI.
+	local limit batch_limit
+	limit="$(probe_parallel_limit)"
+	batch_limit="$limit"
+	[ "$batch_limit" -le 50 ] || batch_limit=50
+	TEST_URL="$(cfg test_url 'https://www.gstatic.com/generate_204')"
+	SIFT_TIMEOUT="$(cfg sift_timeout 2)"
+	SIFT_PARALLEL="$(probe_parallel_setting sift_parallel "$limit")"
+	TEST_TIMEOUT="$(cfg test_timeout 6)"
+	BATCH="$(probe_parallel_setting batch_size "$batch_limit")"
+	GOOD_MS="$(cfg good_ms 1000)"
+	MAX_BATCHES="$(cfg max_batches 5)"
+	PREFILTER="$(cfg prefilter tcp)"
+}
 
 progress() {
 	printf 'phase=%s\ntotal=%s\ndone=%s\nalive=%s\ntested=%s\nbest_ms=%s\n' \
@@ -636,18 +637,10 @@ cmd_use() {
 	esac
 	[ -n "$_row" ] || { warn "the node chosen in Basic Settings is not there or cannot be read"; return 1; }
 	log "using the node chosen in Basic Settings: $(printf '%s' "$_row" | cut -f2)"
-	# Nothing is measured to choose it, but the status page still wants its
-	# latency: one handshake to its port, the same figure the TCPing column
-	# shows. Zero - no answer - is shown as a dash, as before. WARP has no TCP
-	# port to knock on, and which address it uses is warp-plus's choice.
-	case "$(printf '%s' "$_row" | cut -f3)" in
-		balancing|shunt|interface) select_row "$_row" 0 "$1"; return $? ;;
-		warp|aether|l2tp|pptp|sstp|ikev2) select_row "$_row" 0 "$1"; return $? ;;
-	esac
-	if printf '%s' "$_row" | cut -f6- | grep -qE '"network"[[:space:]]*:[[:space:]]*"xdrive"'; then
-		select_row "$_row" 0 "$1"; return $?
-	fi
-	select_row "$_row" "$(tcp_ms "$(printf '%s' "$_row" | cut -f4)" "$(printf '%s' "$_row" | cut -f5)")" "$1"
+	# A manual choice needs no reachability measurement. In particular, a
+	# TCP probe cannot establish whether a UDP tunnel works. Leave latency
+	# unknown until an explicit test instead of delaying the selected node.
+	select_row "$_row" 0 "$1"
 }
 
 select_row() (
@@ -780,9 +773,9 @@ cmd_next() {
 }
 
 case "${1:-select}" in
-	select) cmd_select ;;
-	measure) cmd_select measure ;;
-	sift)   cmd_sift ;;
+	select) probe_settings; cmd_select ;;
+	measure) probe_settings; cmd_select measure ;;
+	sift)   probe_settings; cmd_sift ;;
 	next)   cmd_next ;;
 	pick)   [ -n "${2:-}" ] || { echo "usage: $0 pick <tag>" >&2; exit 1; }
 	        select_tag "$2" 0 ;;

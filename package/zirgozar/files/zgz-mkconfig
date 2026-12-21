@@ -42,6 +42,19 @@ set -e
 
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 
+# A render uses one snapshot of the main settings. Loading it once avoids
+# launching uci for each field and keeps both halves of a setting consistent.
+if [ -r /lib/functions.sh ] && [ -x /sbin/uci ]; then
+	. /lib/functions.sh
+	if NO_EXPORT=1 config_load zirgozar && [ "${CONFIG_config_TYPE:-}" = zirgozar ]; then
+		cfg() {
+			local value
+			config_get value config "$1"
+			printf '%s\n' "${value:-$2}"
+		}
+	fi
+fi
+
 config_error() {
 	warn "$*"
 	printf '%s\n' "$*" >&2
@@ -1359,9 +1372,15 @@ rm -f "$ZGZ_RUN/dns_hosts.tsv"
 # What the Direct DNS answers for: the names that go straight out, and the
 # names of every node this configuration dials - its own, its pre-proxy's,
 # and those of the Access Control rules.
-node_names="$(printf '%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" "$balancing_outbounds" |
-	grep -oE '"(address|endpoint)":"[^"]*"' | sed 's/^"[a-z]*":"//; s/"$//' |
-	sed 's/:[0-9]*$//' | grep '[a-zA-Z]' | grep -v -e '^\[' -e ':' | sort -u |
+node_names="$({
+	printf '%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" "$balancing_outbounds" |
+		grep -oE '"(address|endpoint)":"[^"]*"' | sed 's/^"[a-z]*":"//; s/"$//; s/:[0-9]*$//'
+	# Install the bootstrap DNS matches for selectable Xray nodes at startup.
+	# Selecting a different known hostname then needs no DNS reconfiguration.
+	if [ "${ZGZ_XRAY_LIVE_CONFIG:-0}" = 1 ] && [ -r "$ZGZ_CANDIDATES" ]; then
+		awk -F '\t' '$3 ~ /^(vless|vmess|trojan|shadowsocks|socks|http|wireguard)$/ && $4 ~ /^[A-Za-z0-9_.-]+$/ { print $4 }' "$ZGZ_CANDIDATES"
+	fi
+} | grep '[a-zA-Z]' | grep -v -e '^\[' -e ':' | sort -u |
 	awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
 # Helper and native sing-box nodes are represented above as loopback SOCKS.
 # Their actual server names must resolve directly even with Iran routing off;

@@ -33,6 +33,7 @@ fi
 python3 test/test-unified-update.py || rc=1
 python3 test/test-rpcd-reload.py || rc=1
 sh test/test-nodes-reload.sh || rc=1
+sh test/test-manual-selection.sh || rc=1
 sh test/test-inuse.sh || rc=1
 sh test/test-openconnect.sh || rc=1
 sh test/test-native-bootstrap.sh || rc=1

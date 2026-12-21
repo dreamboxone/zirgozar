@@ -232,3 +232,57 @@ parsed = subprocess.run(['awk','-f',str(files/'zgz-parse')],input=json.dumps({'e
 payload = json.loads(parsed.strip().split('\t')[5])
 assert payload['awg'] == awg_extra
 print('AWG 3 INI and native imports preserve header protection, padding and timing ranges')
+
+# The flash cache must carry across runtime directories and stop being used
+# when the source data changes. Use a recording converter, without geo assets.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    geo = root / 'geo'
+    geo.mkdir()
+    for kind in ('geoip', 'geosite'):
+        (geo / f'{kind}.dat').write_bytes(b'fixture')
+    converter = root / 'geo converter'
+    converter.write_text('''#!/bin/sh
+while [ "$#" -gt 1 ]; do
+    if [ "$1" = -output ]; then
+        printf 'test-rule-set' > "$2"
+        printf 'built\\n' >> "${0%/*}/conversions"
+        exit 0
+    fi
+    shift
+done
+exit 1
+''')
+    converter.chmod(0o700)
+    persistent = root / 'persistent'
+    command = ['ucode', str(files / 'zgz-sbconfig'), f'geoview={converter}',
+               f'geodir={geo}', f'irrsdir={persistent}']
+    subprocess.run([*command, f'rsdir={root / "first-run"}', 'mode=warmiran'], check=True)
+    calls = root / 'conversions'
+    assert calls.read_text().splitlines() == ['built'] * 3
+    xray = {'outbounds': [{'tag': 'proxy', 'protocol': 'freedom'}], 'routing': {'rules': [
+        {'type': 'field', 'ip': ['geoip:ir', 'geoip:private'], 'outboundTag': 'direct'},
+        {'type': 'field', 'domain': ['geosite:ir'], 'outboundTag': 'direct'},
+    ]}}
+    runtime = root / 'next-run'
+
+    def rule_paths():
+        result = subprocess.run([*command, f'rsdir={runtime}'], input=json.dumps(xray),
+                                text=True, capture_output=True, check=True)
+        return {r['tag']: Path(r['path']) for r in json.loads(result.stdout)['route']['rule_set']}
+
+    paths = rule_paths()
+    assert paths and all(path.parent == persistent for path in paths.values())
+    assert len(calls.read_text().splitlines()) == 3
+    converter.write_text(converter.read_text() + '\n# Updated converter\n')
+    subprocess.run([*command, f'rsdir={runtime}', 'mode=warmiran'], check=True)
+    assert len(calls.read_text().splitlines()) == 3
+    (geo / 'geoip.dat').write_bytes(b'new fixture')
+    paths = rule_paths()
+    assert paths['geoip-ir'].parent == runtime and paths['geosite-ir'].parent == persistent
+    count = len(calls.read_text().splitlines())
+    assert rule_paths() == paths and len(calls.read_text().splitlines()) == count
+    subprocess.run([*command, f'rsdir={runtime}', 'mode=warmiran'], check=True)
+    assert all(path.parent == persistent for path in rule_paths().values())
+    assert len(calls.read_text().splitlines()) == count + 2
+print('Iran rules survive runtime cleanup and are rebuilt when their source changes')

@@ -12,7 +12,9 @@ rig_set sources own
 rig_set node fixed-node
 printf '#!/bin/sh\nexit 0\n' > "$RIG/lib/zgz-probe"
 chmod +x "$RIG/lib/zgz-probe"
-eval "$(sed -n '/^reload_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
+for fn in reload_service prepare_xray_outbound xray_live_core_compatible killswitch_signature; do
+	eval "$(sed -n "/^$fn() {/,/^}/p" "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
+done
 say_status() { :; }
 restart() { :; }
 STARTED_FLAG="$RIG/run/not-started"
@@ -28,6 +30,12 @@ for enabled in 0 1; do
 	reload_service
 	check "$(wc -l < "$RIG/run/candidates.tsv" | tr -d ' ')" 0 "apply last deletion clears cache with enabled=$enabled"
 done
+
+# Selecting an existing node must not rebuild unrelated sources.
+printf 'm\tnode\nm\t.link\tvless://11111111-2222-3333-4444-555555555555@unrelated.example:443#unrelated\nm\t.enabled\t1\n' > "$ZGZ_TEST_SECTIONS"
+: > "$RIG/run/candidates.tsv"
+ZGZ_SELECTED_NODE_ONLY=1 reload_service
+check "$(wc -l < "$RIG/run/candidates.tsv" | tr -d ' ')" 0 'node selection skips rebuilding unrelated sources'
 
 rig_set enabled 1
 STARTED_FLAG="$RIG/run/started"
@@ -68,6 +76,20 @@ printf 'path=%s/core/xray-patterniha\n' "$RIG" > "$ZGZ_RUN/core.info"
 rig_set core_engine xray
 reload_service
 check "$(wc -l < "$RIG/core-swaps" | tr -d ' ')" 2 'returning to Auto replaces the running fork with identical JSON'
+
+active_engine() { echo xray; }
+wanted_engine() { echo singbox; }
+STATS="$RULES"
+bounded() { return 0; }
+core_config() { printf '{"engine":"%s"}\n' "$1"; }
+printf '{"protocol":"freedom"}\n' > "$ZGZ_BEST"
+start() {
+	printf '%s\n' "$prepared_engine" > "$RIG/prepared-engine"
+	cp "$prepared_config" "$RIG/prepared-config"
+}
+ZGZ_SELECTED_NODE_ONLY=1 reload_service
+check "$(cat "$RIG/prepared-engine")" singbox 'manual cross-engine selection uses a prepared core replacement'
+check "$(cat "$RIG/prepared-config")" '{"engine":"singbox"}' 'replacement receives the validated target configuration'
 
 printf '#!/bin/sh\nexit 1\n' > "$RIG/lib/zgz-probe"
 say_status ready
@@ -114,7 +136,7 @@ uci() {
 }
 : > "$RIG/detached"
 rpc_action=use_node rpc_arg=manual method_action </dev/null
-check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'Use asks for reload on a running tunnel'
+check "$(cat "$RIG/detached")" 'env ZGZ_SELECTED_NODE_ONLY=1 /etc/init.d/zirgozar reload' 'Use asks for reload on a running tunnel'
 check "$(cat "$ZGZ_STATUS")" ready 'Use keeps the current tunnel ready during validation'
 printf '%s\n' 'section=manual' 'protocol=vless' > "$ZGZ_RUN/active.meta"
 rpc_action=use_node rpc_arg=manual method_action </dev/null
@@ -124,11 +146,11 @@ rpc_action=use_node rpc_arg=manual method_action </dev/null
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 2 'the same selection can be retried after a validation error'
 rpc_action=pick rpc_arg=tracked method_action </dev/null
 check "$(cfg node '')" 'sub:s1:vless|example.com|443|Tracked' 'picking a subscription node saves the original node'
-check "$(tail -1 "$RIG/detached")" '/etc/init.d/zirgozar reload' 'picking a subscription node also asks for reload'
+check "$(tail -1 "$RIG/detached")" 'env ZGZ_SELECTED_NODE_ONLY=1 /etc/init.d/zirgozar reload' 'picking a subscription node also asks for reload'
 rpc_action=pick rpc_arg=measured method_action </dev/null
 check "$(cfg node '')" '' 'an untracked result keeps the configured selection on Auto'
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'each manual pick queues one reload'
-check "$(tail -1 "$RIG/detached")" '/etc/init.d/zirgozar reload' 'applying an untracked result keeps that result selected'
+check "$(tail -1 "$RIG/detached")" 'env ZGZ_SELECTED_NODE_ONLY=1 /etc/init.d/zirgozar reload' 'applying an untracked result keeps that result selected'
 rig_set enabled 0
 rpc_action=use_node rpc_arg=manual method_action </dev/null
 check "$(cfg node '')" manual 'Use while off saves the node'
@@ -189,7 +211,7 @@ printf '%s\n' 'section=other' 'protocol=ikev2' > "$ZGZ_RUN/active.meta"
 
 rpc_action=use_node rpc_arg=manual method_action </dev/null
 
-check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'mismatched active selection queues reload'
+check "$(cat "$RIG/detached")" 'env ZGZ_SELECTED_NODE_ONLY=1 /etc/init.d/zirgozar reload' 'mismatched active selection queues reload'
 
 # A matching active node does not need another reload.
 printf '%s\n' 'section=manual' 'protocol=vless' > "$ZGZ_RUN/active.meta"
@@ -222,7 +244,7 @@ rpc_error=''
 rpc_action=pick rpc_arg=tracked method_action </dev/null
 
 check "$rpc_error" '' 'subscription retry accepted'
-check "$(cat "$RIG/detached")" '/etc/init.d/zirgozar reload' 'inactive subscription queues reload'
+check "$(cat "$RIG/detached")" 'env ZGZ_SELECTED_NODE_ONLY=1 /etc/init.d/zirgozar reload' 'inactive subscription queues reload'
 
 printf '%s\n' 'section=' "selection_sha256=$hash" > "$ZGZ_RUN/active.meta"
 
