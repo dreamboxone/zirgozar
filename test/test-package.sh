@@ -30,7 +30,7 @@ for f in "$ROOT"/package/zirgozar/files/zgz-* "$ROOT"/package/zirgozar/files/zir
 			else echo '  skip - zgz-doh-wire compilation needs ucode'; fi
 			continue ;;
 	esac
-	case "$f" in *zgz-parse|*zgz-crypto-policy|*zgz-sbconfig|*zgz-sbstats|*zgz-l2tpconfig|*zgz-ikev2config|*zgz-delta-plan|*zgz-aether-scan-result|*zgz-xray-profile) continue ;; esac
+	case "$f" in *zgz-parse|*zgz-crypto-policy|*zgz-sbconfig|*zgz-sbstats|*zgz-l2tpconfig|*zgz-ikev2config|*zgz-delta-plan|*zgz-aether-scan-result|*zgz-xray-profile|*zgz-xray-outbound) continue ;; esac
 	if sh -n "$f" 2>/dev/null; then
 		ok "$(basename "$f")"
 	else

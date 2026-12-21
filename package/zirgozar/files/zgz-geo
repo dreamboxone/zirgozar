@@ -208,6 +208,7 @@ cmd_update() {
 	# something that was true a week ago.
 	if [ "$_rc" = "0" ]; then
 		log "routing data updated - reconnect for it to take effect"
+		warm_iran_rules
 		# Refresh the core bypass and Kill switch from the same Iranian ranges,
 		# including when the Kill switch is off.
 		"${ZGZ_LIB:-/usr/libexec}/zgz-rules" ks sync >/dev/null 2>&1 || true
@@ -327,11 +328,25 @@ cmd_view() {
 	return 0
 }
 
+cmd_warm_iran() (
+	[ "$(cfg_bool route_ir 0)" = 1 ] || return 0
+	geo="$(geo_dir)" || return 0
+	tool="$(geoview_path)"
+	[ -x "$tool" ] || return 0
+	space="$(free_bytes "$ZGZ_ETC")"
+	awk -v space="$space" 'BEGIN { exit !(space >= 4194304) }' || return 0
+	umask 077
+	mkdir -p "$ZGZ_RUN" || return 1
+	bounded 90 ucode "$ZGZ_LIB/zgz-sbconfig" mode=warmiran \
+		geoview="$tool" geodir="$geo" rsdir="$ZGZ_RUN/rs" irrsdir="$ZGZ_ETC/iran-rules"
+)
+
 case "${1:-status}" in
 	update)   cmd_update "${2:-all}" ;;
 	status)   cmd_status ;;
 	view)     cmd_view "${2:-}" "${3:-}" ;;
 	extra)    fetch_extra "${2:-}" ;;
+	warm-iran) cmd_warm_iran ;;
 	migrate-sources) cmd_migrate_sources ;;
 	*) echo "usage: $0 update [geoip|geosite|all]|status|view|extra" >&2; exit 1 ;;
 esac

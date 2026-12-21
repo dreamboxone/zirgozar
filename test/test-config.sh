@@ -1423,4 +1423,54 @@ if [ -x "$RIG/core/xray" ]; then
 		ok "Xray accepts imported custom JSON profiles"
 	else bad "Xray rejected imported profiles: $(tail -3 "$WORK/profile-outbounds.test")"; fi
 fi
+if command -v ucode >/dev/null 2>&1; then
+	if python3 - "$RIG/lib/zgz-xray-outbound" "$WORK" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+tool, directory = sys.argv[1:]
+directory = Path(directory)
+base = {
+    'api': {'tag': 'api', 'services': ['RoutingService', 'StatsService']},
+    'outbounds': [{'tag': 'proxy', 'protocol': 'vless'}],
+    'routing': {'rules': [{'inboundTag': ['lan'], 'outboundTag': 'proxy'}]},
+    'dns': {'servers': ['127.0.0.1']},
+}
+
+def run(*arguments, input=None):
+    return subprocess.run(['ucode', tool, *map(str, arguments)], text=True,
+                          input=input, capture_output=True)
+
+def prepare(name, config, suffix):
+    path = directory / name
+    path.write_text(json.dumps(config))
+    result = run('prepare', path, suffix)
+    result.check_returncode()
+    path.write_text(result.stdout)
+    return path
+
+current = prepare('live-current.json', base, 'aa')
+managed = json.loads(current.read_text())
+assert managed['api']['services'][-1] == 'HandlerService'
+assert managed['outbounds'][0]['tag'] == 'proxy'
+assert managed['routing']['rules'][1] == base['routing']['rules'][0]
+assert managed['dns'] == base['dns']
+for protocol in ('vless', 'vmess', 'trojan', 'shadowsocks', 'wireguard', 'http', 'socks'):
+    next_config = dict(base, outbounds=[{'tag': 'proxy', 'protocol': protocol}])
+    target = prepare('live-next.json', next_config, 'bb')
+    plan = run('plan', current, target)
+    plan.check_returncode()
+    assert json.loads(plan.stdout) == {'outbounds': [{'tag': 'zirgozar-exit-bb', 'protocol': protocol}]}
+
+changed_dns = prepare('live-dns.json', dict(base, dns={'servers': ['127.0.0.2']}), 'cc')
+assert run('plan', current, changed_dns).returncode == 2
+known = json.dumps({'outbounds': managed['outbounds']})
+assert run('cached', 'zirgozar-exit-aa', 'zirgozar-exit-aa', input=known).stdout == 'yes'
+assert run('cached', 'zirgozar-exit-aa', 'zirgozar-exit-bb', input=known).stdout == 'no'
+PY
+	then ok 'Xray live plan changes only the outbound across protocols'
+	else bad 'Xray live outbound plan'; fi
+fi
 rig_report

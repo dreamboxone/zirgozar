@@ -1,0 +1,80 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
+
+import { readfile, stdin } from 'fs';
+
+const balancer = 'zirgozar-outbound';
+const inbound = 'zirgozar-outbound-loop';
+const prefix = 'zirgozar-exit-';
+
+function config(path) {
+	return json(readfile(path));
+}
+
+function prepare(path, suffix) {
+	const base = config(path);
+	if (base.outbounds?.[0]?.tag != 'proxy' || !base.routing?.rules ||
+	    !base.api?.services || !match(suffix, /^[a-f0-9]+$/))
+		exit(2);
+	if (length(filter(base.outbounds, (item) => item.tag == 'proxy' ||
+	    index(item.tag ?? '', prefix) == 0)) != 1 ||
+	    length(filter(base.routing.balancers ?? [], (item) => item.tag == balancer)))
+		exit(2);
+	if (index(base.api.services, 'HandlerService') < 0)
+		push(base.api.services, 'HandlerService');
+	const selected = base.outbounds[0];
+	selected.tag = prefix + suffix;
+	// Keep the public proxy tag for DNS detours and routing.
+	// Only the internal selector's target changes when a node is selected.
+	base.outbounds[0] = { tag: 'proxy', protocol: 'loopback', settings: { inboundTag: inbound } };
+	push(base.outbounds, selected);
+	unshift(base.routing.rules, { type: 'field', inboundTag: [inbound], balancerTag: balancer });
+	base.routing.balancers ??= [];
+	push(base.routing.balancers, { tag: balancer, selector: [prefix] });
+	print(sprintf('%J\n', base));
+}
+
+function selected(base) {
+	const last = base.outbounds?.[length(base.outbounds) - 1];
+	if (base.outbounds?.[0]?.settings?.inboundTag != inbound ||
+	    !match(last?.tag ?? '', /^zirgozar-exit-[a-f0-9]+$/))
+		exit(2);
+	return last;
+}
+
+switch (ARGV[0]) {
+case 'prepare':
+	prepare(ARGV[1], ARGV[2]);
+	break;
+case 'tag':
+	print(selected(config(ARGV[1])).tag, '\n');
+	break;
+case 'cached': {
+	const outbounds = json(stdin.read('all')).outbounds ?? [];
+	const tags = map(filter(outbounds, (item) => index(item.tag ?? '', prefix) == 0), (item) => item.tag);
+	if (index(tags, ARGV[1]) < 0)
+		exit(1);
+	if (index(tags, ARGV[2]) >= 0)
+		print('yes');
+	else if (length(tags) >= 16)
+		print('full');
+	else
+		print('no');
+	break;
+}
+case 'plan': {
+	const before = config(ARGV[1]);
+	const after = config(ARGV[2]);
+	const old = selected(before);
+	const next = selected(after);
+	pop(before.outbounds);
+	pop(after.outbounds);
+	if (old.tag == next.tag || sprintf('%J', before) != sprintf('%J', after))
+		exit(2);
+	print(sprintf('%J\n', { outbounds: [next] }));
+	break;
+}
+default:
+	exit(2);
+}

@@ -76,7 +76,7 @@ node_selection_in_effect() {
 apply_selected_node() {
 	clear_message
 	tunnel_running || say_status starting
-	detach /etc/init.d/zirgozar reload
+	detach env ZGZ_SELECTED_NODE_ONLY=1 /etc/init.d/zirgozar reload
 }
 
 job_busy() {

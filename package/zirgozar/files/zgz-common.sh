@@ -543,11 +543,8 @@ xray_config_for() {
 	xray_flatten_config "$config" "$mode"
 }
 
-find_xray() {
+xray_pattern_minimum() (
 	_cfg="$1"
-	[ -z "$_cfg" ] || xray_flatten_config "$_cfg" || return 1
-	_pref="$(xray_preferred)"
-	_xpool="$_pref $(xray_by_version)"
 	_pattern_min=''
 	if [ -s "$_cfg" ]; then
 		if grep -q '"skipHostsWhenFakeEnable"[[:space:]]*:[[:space:]]*true' "$_cfg"; then _pattern_min=26.11.9; fi
@@ -560,13 +557,26 @@ find_xray() {
 		_pattern_min="${_mask_min:-$_pattern_min}"
 		if grep -qE '"dialMode"[[:space:]]*:[[:space:]]*"([^"]*;)?ttl[46]?\.' "$_cfg"; then _pattern_min=26.11.30; fi
 	fi
+	printf '%s' "$_pattern_min"
+)
+
+xray_pattern_version_ok() {
+	[ -x "$1" ] && core_version_cached "$1" | awk -F. -v want="$2" '
+		BEGIN { split(want, v, ".") }
+		{ for (i = 1; i <= 3; i++) { if ($i + 0 > v[i]) exit 0; if ($i + 0 < v[i]) exit 1 }; exit 0 }
+		END { if (NR == 0) exit 1 }
+	'
+}
+
+find_xray() {
+	_cfg="$1"
+	[ -z "$_cfg" ] || xray_flatten_config "$_cfg" || return 1
+	_pref="$(xray_preferred)"
+	_xpool="$_pref $(xray_by_version)"
+	_pattern_min="$(xray_pattern_minimum "$_cfg")" || return 1
 	if [ -n "$_pattern_min" ]; then
 		_xpool="$(patterniha_path)"
-		if [ ! -x "$_xpool" ] || ! core_version_cached "$_xpool" | awk -F. -v want="$_pattern_min" '
-			BEGIN { split(want, v, ".") }
-			{ for (i = 1; i <= 3; i++) { if ($i + 0 > v[i]) exit 0; if ($i + 0 < v[i]) exit 1 }; exit 0 }
-			END { if (NR == 0) exit 1 }
-		'; then
+		if ! xray_pattern_version_ok "$_xpool" "$_pattern_min"; then
 			warn "These settings require Xray-patterniha $_pattern_min or newer. Update it on the App Update page."
 			return 1
 		fi
@@ -957,9 +967,16 @@ sbconfig() {
 	[ "$(cfg_bool log_node 1)" = "1" ] || _sb_level=none
 	ucode "$ZGZ_LIB/zgz-sbconfig" \
 		geoview="$(geoview_path)" geodir="$(geo_dir 2>/dev/null)" \
-		rsdir="$ZGZ_RUN/rs" api="$(cfg api_port 10853)" \
+		rsdir="$ZGZ_RUN/rs" irrsdir="$ZGZ_ETC/iran-rules" api="$(cfg api_port 10853)" \
 		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" hopping="$(cfg hysteria_hop_interval '')" \
 		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_pin" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$(engine_singbox_path)")" lx="$_sb_options" "$@"
+}
+
+warm_iran_rules() {
+	[ "$(cfg_bool route_ir 0)" = 1 ] || return 0
+	[ -x "$(geoview_path)" ] || return 0
+	"$ZGZ_LIB/zgz-geo" warm-iran </dev/null >/dev/null 2>&1 &
+	return 0
 }
 
 # Does this sing-box pin a server's certificate by its hash - 1.15 on?

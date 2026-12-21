@@ -40,7 +40,7 @@
 //                  has to come across or none is measured with sing-box, and
 //                  there is no clash API to collide with the running tunnel's
 
-import { stdin, stderr, popen, stat, mkdir, readfile, writefile, unlink } from 'fs';
+import { stdin, stderr, popen, stat, mkdir, readfile, writefile, unlink, rename } from 'fs';
 
 let args = {};
 for (let a in ARGV) {
@@ -51,6 +51,93 @@ for (let a in ARGV) {
 
 function warn(msg) {
 	stderr.write(`warn: ${msg}\n`);
+}
+
+let GEOVIEW = args.geoview;
+let GEODIR = args.geodir;
+let RSDIR = args.rsdir ?? '/var/run/zirgozar/rs';
+let IRRSDIR = args.irrsdir;
+let rule_sets = {};
+let geo_failed = {};
+
+function shell_arg(value) {
+	return "'" + replace(value, /'/g, "'\\''") + "'";
+}
+
+function temp_file(base) {
+	let p = popen(`mktemp ${shell_arg(base + '.XXXXXX')}`);
+	if (!p) return null;
+	let path = trim(p.read('all') ?? '');
+	return p.close() == 0 && path ? path : null;
+}
+
+function file_identity(path) {
+	let s = stat(path);
+	// Inode numbers for overlay paths can change across a reboot.
+	return s?.type == 'file' ? [path, s.size, s.mtime, s.ctime] : null;
+}
+
+function ir_cache_path(kind, name) {
+	if (!IRRSDIR || !(name == 'ir' || (kind == 'geoip' && name == 'private')))
+		return null;
+	return `${IRRSDIR}/${kind}-${name}.srs`;
+}
+
+function ir_cache_stamp(input, output) {
+	return input && output && output[1] >= 8 ? sprintf('%J\n', [2, input, output]) : null;
+}
+
+function ir_cache_hit(src, out) {
+	let expected = ir_cache_stamp(file_identity(src), file_identity(out));
+	return expected && readfile(out + '.stamp') == expected;
+}
+
+function stamp_ir_rule(input, out, inode) {
+	let stamp = temp_file(out + '.stamp');
+	if (!stamp) return false;
+	let published = stat(out);
+	let record = inode == published?.inode ? ir_cache_stamp(input, file_identity(out)) : null;
+	let ok = record && writefile(stamp, record) == length(record) && rename(stamp, out + '.stamp');
+	if (!ok) unlink(stamp);
+	return ok;
+}
+
+function convert_geo(kind, name, src, out) {
+	let p = popen(`${shell_arg(GEOVIEW)} -action convert -type ${shell_arg(kind)} -input ${shell_arg(src)} -list ${shell_arg(name)} -format ruleset -output ${shell_arg(out)} >/dev/null 2>&1`);
+	return p && p.close() == 0 && (stat(out)?.size ?? 0) >= 8;
+}
+
+// Build in RAM, then publish the binary and its identity on the same
+// filesystem. A reader ignores a binary whose stamp has not been published.
+function warm_ir_rule(kind, name) {
+	let src = `${GEODIR}/${kind}.dat`, out = ir_cache_path(kind, name);
+	if (ir_cache_hit(src, out)) return true;
+	let input = file_identity(src);
+	if (!input || !GEOVIEW || !stat(GEOVIEW)) return false;
+	let raw = temp_file(`${RSDIR}/warm-ir`);
+	if (!raw) return false;
+	let ready = convert_geo(kind, name, src, raw);
+	let size = stat(raw)?.size ?? 0;
+	let data = ready && size <= 1048576 ? readfile(raw) : null;
+	unlink(raw);
+	if (!data || length(data) != size) return false;
+	if (sprintf('%J', input) != sprintf('%J', file_identity(src)))
+		return false;
+	let bin = temp_file(out);
+	let binary = bin && writefile(bin, data) == size ? stat(bin) : null;
+	ready = binary && rename(bin, out) && stamp_ir_rule(input, out, binary.inode);
+	if (bin) unlink(bin);
+	return ready;
+}
+
+if (args.mode == 'warmiran') {
+	if (!GEODIR || !IRRSDIR) exit(1);
+	for (let dir in [RSDIR, IRRSDIR])
+		if (!stat(dir) && !mkdir(dir, 0700)) exit(1);
+	let ready = true;
+	for (let rule in [['geoip', 'ir'], ['geosite', 'ir'], ['geoip', 'private']])
+		if (!warm_ir_rule(rule[0], rule[1])) ready = false;
+	exit(ready ? 0 : 1);
 }
 
 function port_hopping(out, node, range_supported) {
@@ -179,9 +266,6 @@ if (lxver && int(lxver[1]) >= 34 && 'quic_sniff_decoy' in LX) {
 	LX.sniff_guard = native_defaults(LX.sniff_guard ?? {}, guard);
 	delete LX.quic_sniff_decoy;
 }
-let GEOVIEW = args.geoview;
-let GEODIR = args.geodir;
-let RSDIR = args.rsdir ?? '/var/run/zirgozar/rs';
 
 // An AmneziaWG node: a WireGuard endpoint with the obfuscation fields of
 // sing-box-lx in it. Only that build has them; a sing-box without them refuses
@@ -478,16 +562,23 @@ if (args.mode == 'bridge') {
 // sing-box does not read geoip.dat or geosite.dat. Each category the rules
 // name is turned into a rule-set once - geoview does the reading - and kept
 // until the .dat it came from is replaced.
-let rule_sets = {};      // tag -> path
-let geo_failed = {};
-
 function geo_tag(kind, name) {
 	let key = `${kind}-${name}`;
 	if (key in rule_sets)
 		return key;
 	if (key in geo_failed)
 		return null;
-	if (!GEOVIEW || !GEODIR) {
+	if (!GEODIR) {
+		geo_failed[key] = true;
+		return null;
+	}
+	let src = `${GEODIR}/${kind}.dat`;
+	let cached = ir_cache_path(kind, name);
+	if (cached && ir_cache_hit(src, cached)) {
+		rule_sets[key] = cached;
+		return key;
+	}
+	if (!GEOVIEW) {
 		geo_failed[key] = true;
 		return null;
 	}
@@ -498,25 +589,25 @@ function geo_tag(kind, name) {
 		geo_failed[key] = true;
 		return null;
 	}
-	let src = `${GEODIR}/${kind}.dat`;
 	let out = `${RSDIR}/${key}.srs`;
 	let ss = stat(src), os = stat(out);
 	if (!ss) {
 		geo_failed[key] = true;
 		return null;
 	}
-	if (!os || os.size < 8 || os.mtime < ss.mtime) {
+	if (cached ? !ir_cache_hit(src, out) : (!os || os.size < 8 || os.mtime < ss.mtime)) {
 		mkdir(RSDIR);
-		let cmd = `'${GEOVIEW}' -action convert -type ${kind} -input '${src}' -list '${name}' -format ruleset -output '${out}' >/dev/null 2>&1`;
-		let p = popen(`${cmd}; echo $?`, 'r');
-		let rc = trim(p.read('all'));
-		p.close();
-		os = stat(out);
-		if (rc != '0' || !os || os.size < 8) {
+		let input = cached ? file_identity(src) : null;
+		let tmp = temp_file(out);
+		let binary = tmp && convert_geo(kind, name, src, tmp) ? stat(tmp) : null;
+		let converted = binary && (!input || sprintf('%J', input) == sprintf('%J', file_identity(src))) && rename(tmp, out);
+		if (tmp && !converted) unlink(tmp);
+		if (!converted) {
 			warn(`${kind}:${name} is not in ${kind}.dat - the entry is left out`);
 			geo_failed[key] = true;
 			return null;
 		}
+		if (input) stamp_ir_rule(input, out, binary.inode);
 	}
 	rule_sets[key] = out;
 	return key;

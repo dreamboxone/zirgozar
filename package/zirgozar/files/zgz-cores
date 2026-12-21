@@ -527,8 +527,8 @@ install_geoview() {
 	_size="$(remote_size "$_url")"
 	need_room $((_size * 2)) "$(dirname "$(geoview_path)")" || return 1
 	download_checked "$_url" "$_bin" "$_size" || { rm -f "$_bin"; return 1; }
-	install_binary "$_bin" "$(geoview_path)" geoview
-	return $?
+	install_binary "$_bin" "$(geoview_path)" geoview || return $?
+	warm_iran_rules
 }
 
 # ------------------------------------------------------------------ mihomo
