@@ -90,12 +90,29 @@ recovery of existing inline OpenVPN accounts remain to be tested.
 
 ### Remaining credential sources and consumers
 
+The local template renderer also accepts `format: "aether"`. Its `profile`
+contains the public `aetherCommand` and matching public `outbounds` plumbing;
+optional `inbounds`, `routing` and `remarks` are preserved. Put separate
+`access_id`, `access_secret` and `access_token` placeholders beside those
+public fields. Inline access flags in the command are rejected. Resolved
+values are quoted for the existing non-shell command tokenizer, which still
+applies its normal allowlist. Control characters and shell metacharacters
+not supported by that tokenizer are rejected.
+
+WSL verification passed ten renderer unit tests and 41 integration checks.
+The Aether checks exercise import, selected-cache invalidation after token
+replacement, changed session identity and delivery of the replacement token
+through the production helper to a fixture engine. They do not prove live
+provider authentication. The engine currently receives the resolved token
+as a process argument; local process visibility and engine-created account
+state still need review before claiming complete Aether credential agility.
+
 | Source | Consumer and current separation | Work required for complete support |
 | --- | --- | --- |
 | Hand-added node links and native JSON profiles in UCI | `section_links` and `zgz-parse` render records consumed by `zgz-mkconfig`, `zgz-sbconfig` and `zgz-bridge`. Most protocols still carry inline passwords, UUID credentials or keys. | Provide a local administrator-controlled template and separate secret values, resolve before parsing, and revalidate all cached and chained selections after replacement. Downloaded subscription contents must not be able to select local files. |
 | OpenVPN user/password, private key and key passphrase | The development OpenVPN template resolves persistent credentials from the separate secret document; selected caches are bound and revalidated. Legacy inline settings remain supported. | Validate live password authentication, import/export, UI migration, backup recovery and full startup/reload. |
 | Amnezia API subscription, account and rendered profile | The development API-key reference separates `auth_data.api_key`; `account.PrivateKey`, `account.Profile`, provider documents and original exports can still contain keys. | Separate remaining account identity and profile secrets with an atomic migration, preserve renewal and CAPTCHA identity, and verify recovery without relying on inline source copies. |
-| Aether access credentials | `zgz-aether` reads `access_id`, `access_secret` and `access_token` from the generated node and forwards them to the engine. | Introduce validated local references and ensure rotation invalidates session reuse. Review the engine's supported credential inputs and process-argument exposure. |
+| Aether access credentials | The development Aether template resolves access credentials from the separate secret document. Rotation invalidates selected caches and changes the rendered session identity. | Verify live provider authentication, engine account state, full service restart/reload, UI migration and process-argument exposure. |
 | Separate WireGuard and IKEv2 modes | Existing reference modes validate local files; the WireGuard client mode is limited to fixed standalone selection. | Cover automatic selection, balancing and chains or provide equivalent separate-file operation across those paths; retain identity binding and avoid subscription-driven secret resolution. |
 | Backups, generated configurations and cached records | Private runtime files may necessarily contain selected credentials; configuration backups omit separate secret files but may retain legacy inline values. | Inventory every copy and export; document secret recovery and verify rotation, rollback, restore and interrupted operations without losing an existing account. |
 

@@ -123,6 +123,30 @@ class CredentialProfile(unittest.TestCase):
         self.write(self.secret, {'password': 'synthetic-only', 'key': 'key\n</key>\nup bad'})
         self.assert_rejected()
 
+    def test_aether_arguments_and_rotation(self):
+        self.write(self.template, {'version': 1, 'format': 'aether', 'profile': {
+            'aetherCommand': 'aether --masque --h2',
+            'access_token': {'$credential': 'token'}}})
+        for fixture_value in ('synthetic-token', 'rotated\\token"quoted'):
+            self.write(self.secret, {'token': fixture_value})
+            result = self.run_profile()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            command = json.loads(result.stdout)['aetherCommand']
+            self.assertIn('--access-token ' + json.dumps(fixture_value), command)
+            self.assertNotIn(fixture_value, self.template.read_text())
+
+    def test_aether_rejects_inline_and_unsafe_fields(self):
+        for command in ('aether --masque --access-token inline',
+                        'aether --masque --access-secret=inline'):
+            self.write(self.template, {'version': 1, 'format': 'aether', 'profile': {
+                'aetherCommand': command, 'access_token': {'$credential': 'password'}}})
+            self.assert_rejected()
+        for fixture_value in ('value\n--tls-verify 0', 'value;command', 'value\x00'):
+            self.write(self.template, {'version': 1, 'format': 'aether', 'profile': {
+                'aetherCommand': 'aether --masque', 'access_token': {'$credential': 'password'}}})
+            self.write(self.secret, {'password': fixture_value})
+            self.assert_rejected()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -124,6 +124,41 @@ select_row "$row" 0 n1
 (umask 077; AUTHFILE="$RIG/ovpn.auth" PASSFILE="$RIG/ovpn.pass" awk -v OVPNCONF=1 -f "$ZGZ_LIB/zgz-parse" < "$ZGZ_ETC/bridge.json" > "$RIG/ovpn.conf")
 check "$(cat "$RIG/ovpn.auth")" "$(printf 'fixture-user\nopenvpn-rotated')" 'OpenVPN runtime auth file receives the rotated credential'
 if grep -q synthetic-replacement-key "$RIG/ovpn.conf" && ! grep -q synthetic-private-key "$RIG/ovpn.conf"; then ok 'OpenVPN runtime profile receives only the replacement key'; else bad 'OpenVPN retained a stale private key'; fi
+cat > "$ZGZ_ETC/profiles/office.json" <<'JSON'
+{"version":1,"format":"aether","profile":{"aetherCommand":"aether --masque --h2 --bind 127.0.0.1:10808","outbounds":[{"protocol":"socks","settings":{"address":"127.0.0.1","port":10808}}],"access_token":{"$credential":"token"}}}
+JSON
+printf '%s\n' '{"token":"aether-first"}' > "$ZGZ_ETC/secrets/profile-office/credentials.json"
+row="$(node_records n1 1)"
+check "$(printf '%s' "$row" | cut -f3)" aether 'local template becomes an Aether node record'
+select_row "$row" 0 n1
+if credential_profile_selected_valid; then ok 'Aether cache validates against its separate token'; else bad 'Aether cache rejected'; fi
+# The session-key function reads these fixture variables dynamically.
+# shellcheck disable=SC2034
+NODE="$ZGZ_ETC/bridge.json" BIN=/usr/bin/false
+eval "$(sed -n '/^aether_session_key() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zgz-aether")"
+first_session="$(aether_session_key)"
+printf '%s\n' '{"token":"aether-rotated"}' > "$ZGZ_ETC/secrets/profile-office/credentials.json"
+if credential_profile_selected_valid; then bad 'Aether accepted a stale token'; else ok 'Aether rotation invalidates the selected token cache'; fi
+row="$(node_records n1 1)"
+select_row "$row" 0 n1
+if [ "$(aether_session_key)" != "$first_session" ]; then ok 'Aether rotation changes the reusable session identity'; else bad 'Aether retained its old session identity'; fi
+if grep -q aether-rotated "$ZGZ_ETC/bridge.json" && ! grep -q aether-first "$ZGZ_ETC/bridge.json"; then ok 'Aether runtime node contains only the replacement token'; else bad 'Aether runtime node has a stale token'; fi
+cat > "$RIG/bin/aether-fixture" <<'CORE'
+#!/bin/sh
+case "$1" in
+ --help) echo '--gool-peer --upstream --access-token --masque-sni'; exit 0 ;;
+ --version) echo 'aether 2.5.0'; exit 0 ;;
+esac
+printf '%s\n' "$@" > "$ZGZ_RUN/aether-credential-argv"
+CORE
+chmod +x "$RIG/bin/aether-fixture"
+rig_set core_aether "$RIG/bin/aether-fixture"
+if "$ZGZ_LIB/zgz-aether" run && grep -qx aether-rotated "$ZGZ_RUN/aether-credential-argv" &&
+   ! grep -qx aether-first "$ZGZ_RUN/aether-credential-argv"; then
+	ok 'Aether helper passes only the replacement token to the engine'
+else
+	bad 'Aether helper did not pass the replacement token'
+fi
 printf '%s\n' '{"password":"rotated-fixture"}' > "$ZGZ_ETC/secrets/profile-office/credentials.json"
 cat > "$ZGZ_ETC/profiles/office.json" <<'JSON'
 {"version":1,"profile":{"outbounds":[{"type":"hysteria2","server":"vpn.example","server_port":443,"password":{"$credential":"password"},"tls":{"enabled":true,"server_name":"vpn.example"}}]}}
