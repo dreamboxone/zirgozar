@@ -48,7 +48,12 @@ the linked-destination rejection case.
 
 This development path has unit and integration tests in WSL for Trojan and a
 native Hysteria2 bridge. The Trojan chain-outbound builder reads replaced
-credentials and refuses a missing credential file. Other protocols, full
+credentials and refuses a missing credential file. With `RIG_XRAY` set, the
+integration test also runs the generated configuration through the real
+Xray `run -test` after rotation and checks that only the current synthetic
+credential is present. This passed in WSL (23 checks); it validates engine
+configuration acceptance, not a live authenticated connection.
+Other protocols, full
 service start/reload, complete chain topology,
 balancing, UI editing/export, backup/restore and migration of existing profiles
 still need validation before claiming complete outgoing credential agility.

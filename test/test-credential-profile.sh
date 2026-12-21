@@ -73,6 +73,22 @@ if credential_profile_selected_valid; then bad 'stale secret cache accepted'; el
 row="$(node_records n1 1)"
 select_row "$row" 0 n1
 if credential_profile_selected_valid; then ok 'reapplying the rendered node accepts the rotated credential'; else bad 'rotated credential rejected'; fi
+if [ -n "${RIG_XRAY:-}" ] && [ -x "$RIG_XRAY" ]; then
+	if sh "$ZGZ_LIB/zgz-mkconfig" nogeo > "$RIG/rendered.json" 2> "$RIG/rendered.err" &&
+		"$RIG_XRAY" run -test -config "$RIG/rendered.json" >> "$RIG/rendered.err" 2>&1; then
+		ok 'Xray accepts the generated configuration after credential rotation'
+	else
+		bad 'Xray rejected the generated configuration after credential rotation'
+		cat "$RIG/rendered.err"
+	fi
+	if grep -q 'rotated-fixture' "$RIG/rendered.json" && ! grep -q 'first-fixture' "$RIG/rendered.json"; then
+		ok 'generated configuration contains only the current synthetic credential'
+	else
+		bad 'generated configuration has a missing or stale credential'
+	fi
+else
+	echo 'skip - generated configuration validation needs RIG_XRAY'
+fi
 cat > "$ZGZ_ETC/profiles/office.json" <<'JSON'
 {"version":1,"profile":{"outbounds":[{"type":"hysteria2","server":"vpn.example","server_port":443,"password":{"$credential":"password"},"tls":{"enabled":true,"server_name":"vpn.example"}}]}}
 JSON

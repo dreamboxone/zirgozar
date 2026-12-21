@@ -443,7 +443,7 @@ jobs:
           RIG_ROOT="$RUNNER_TEMP/zirgozar-nodes-reload" timeout -k 5 90 sh test/test-nodes-reload.sh
           timeout -k 5 90 sh test/test-routing-input.sh
           sudo -E env PATH="$PATH" python3 test/test-credential-profile.py
-          sudo -E env PATH="$PATH" RIG_ROOT="$RUNNER_TEMP/zirgozar-credential-profile" sh test/test-credential-profile.sh
+          sudo -E env PATH="$PATH" RIG_ROOT="$RUNNER_TEMP/zirgozar-credential-profile" RIG_XRAY="$PWD/prebuilt/x86_64/xray" sh test/test-credential-profile.sh
 
       - name: Test schedule
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
