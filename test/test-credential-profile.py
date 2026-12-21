@@ -98,15 +98,15 @@ class CredentialProfile(unittest.TestCase):
 
     def test_openvpn_rotation_and_blocks(self):
         self.openvpn_template(private_key={'$credential': 'key'}, keypass={'$credential': 'keypass'})
-        for password in ('synthetic-only', 'rotated-only'):
-            self.write(self.secret, {'password': password, 'key': 'synthetic-key\nmaterial',
+        for fixture_value in ('synthetic-only', 'rotated-only'):
+            self.write(self.secret, {'password': fixture_value, 'key': 'synthetic-key\nmaterial',
                                      'keypass': 'synthetic-passphrase'})
             result = self.run_profile()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('#!zgz-user=fixture-user\n#!zgz-pass=' + password, result.stdout)
+            self.assertIn('#!zgz-user=fixture-user\n#!zgz-pass=' + fixture_value, result.stdout)
             self.assertIn('<key>\nsynthetic-key\nmaterial\n</key>', result.stdout)
             self.assertIn('#!zgz-keypass=synthetic-passphrase', result.stdout)
-            self.assertNotIn(password, self.template.read_text())
+            self.assertNotIn(fixture_value, self.template.read_text())
 
     def test_openvpn_rejects_directives_and_injection(self):
         for directive in ('key private.pem', '<key>', 'pkcs12 file', 'auth-user-pass file',
@@ -115,9 +115,9 @@ class CredentialProfile(unittest.TestCase):
                           '#!zgz-pass=inline'):
             self.openvpn_template(config='client\nremote vpn.example 1194\n' + directive)
             self.assert_rejected()
-        for password in ('user\nscript-security 2', 'user\rpass', 'user\x00pass', ' spaced '):
+        for fixture_value in ('user\nscript-security 2', 'user\rpass', 'user\x00pass', ' spaced '):
             self.openvpn_template()
-            self.write(self.secret, {'password': password})
+            self.write(self.secret, {'password': fixture_value})
             self.assert_rejected()
         self.openvpn_template(private_key={'$credential': 'key'})
         self.write(self.secret, {'password': 'synthetic-only', 'key': 'key\n</key>\nup bad'})

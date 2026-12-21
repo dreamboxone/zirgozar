@@ -96,7 +96,7 @@ func decodeLink(link string) (object, error) {
 		}
 	}
 	var m object
-	if json.Unmarshal(b, &m) != nil || m == nil {
+	if validateJSON(b) != nil || json.Unmarshal(b, &m) != nil || m == nil {
 		return nil, errors.New("Invalid Amnezia configuration.")
 	}
 	if text(m, "api_endpoint") != "" {
@@ -119,7 +119,9 @@ func profile(m object) (string, error) {
 			last := protocol["last_config"]
 			cfg := obj(last)
 			if s := str(last); s != "" {
-				_ = json.Unmarshal([]byte(s), &cfg)
+				if validateJSON([]byte(s)) != nil || json.Unmarshal([]byte(s), &cfg) != nil {
+					return "", errors.New("Invalid Amnezia nested configuration.")
+				}
 			}
 			if cfg == nil {
 				continue
@@ -318,7 +320,7 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 			return nil, err
 		}
 		var result object
-		if json.Unmarshal(data, &result) != nil || result == nil {
+		if validateJSON(data) != nil || json.Unmarshal(data, &result) != nil || result == nil {
 			return nil, errors.New("Invalid Amnezia API response.")
 		}
 		return result, nil
@@ -352,7 +354,7 @@ func (g gateway) post(ctx context.Context, path string, payload object, service,
 				continue
 			}
 			var relays []string
-			if json.Unmarshal(data, &relays) != nil {
+			if validateJSON(data) != nil || json.Unmarshal(data, &relays) != nil {
 				continue
 			}
 			trace("fallback list decoded", nil)

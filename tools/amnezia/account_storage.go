@@ -226,7 +226,7 @@ func loadAccount(path string) (account, bool, error) {
 	}
 	// Reject null as well as malformed JSON, rather than provisioning a
 	// replacement identity after a damaged or unreadable account.
-	if err := json.Unmarshal(b, &a); err != nil || bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+	if validateJSON(b) != nil || json.Unmarshal(b, &a) != nil || bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
 		return account{}, false, errors.New("Stored Amnezia account is damaged.")
 	}
 	return a, true, nil
