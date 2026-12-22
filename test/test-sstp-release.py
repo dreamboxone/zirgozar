@@ -7,8 +7,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -35,6 +37,65 @@ class SstpHelperTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+
+    def test_compilation_resource_policy(self):
+        source = (ROOT / "build-sstp.sh").read_text()
+        start = source.index("        JOBS=2\n")
+        end = source.index("\n        ;;", start)
+        script = source[start:end]
+
+        tools = self.root / "tools"
+        tools.mkdir()
+
+        commands = {
+            "nproc": '#!/bin/sh\nprintf "%s\\n" "$TEST_CPU"\n',
+            "awk": '#!/bin/sh\nprintf "%s\\n" "$TEST_MEMORY"\n',
+            "make": '#!/bin/sh\nprintf "%s\\n" "$*"\n',
+        }
+
+        for name, body in commands.items():
+            path = tools / name
+            path.write_text(body)
+            path.chmod(0o755)
+
+        cases = [
+            ("false", "12", "16777216", 2),
+            ("true", "2", "16777216", 2),
+            ("true", "4", "4194304", 2),
+            ("true", "4", "8388607", 2),
+            ("true", "4", "8388608", 4),
+            ("true", "8", "16777216", 4),
+            ("true", "invalid", "16777216", 2),
+            ("true", "8", "invalid", 2),
+            ("true", "", "", 2),
+        ]
+
+        for ci, cpu, memory, jobs in cases:
+            with self.subTest(ci=ci, cpu=cpu, memory=memory):
+                env = dict(
+                    os.environ,
+                    PATH=str(tools) + ":" + os.environ["PATH"],
+                    GITHUB_ACTIONS=ci,
+                    TEST_CPU=cpu,
+                    TEST_MEMORY=memory,
+                )
+                result = subprocess.run(
+                    ["sh", "-ec", script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=True,
+                )
+                self.assertIn(
+                    f"SSTP compilation jobs: {jobs}",
+                    result.stdout,
+                )
+                self.assertIn(
+                    f"-j{jobs} package/feeds/packages/sstp-client/compile V=s",
+                    result.stdout,
+                )
 
     def test_build_plan_and_cli(self):
         plan = TARGETS.build_plan("x86_64")
