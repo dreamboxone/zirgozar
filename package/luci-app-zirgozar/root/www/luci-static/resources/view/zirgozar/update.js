@@ -535,7 +535,7 @@ function render(d, early) {
 	var cres = early ? lastCore : String(d.core_result || '');
 	if (!cres && lastCore) {
 		var oldCore = /^(\S+) (?:error|check-error|room) /.exec(lastCore);
-		if (oldCore) delete notes['core:' + oldCore[1]];
+		if (oldCore) delete notes[oldCore[1] === 'zirgozar' ? 'app' : 'core:' + oldCore[1]];
 	}
 	if (cres && cres != lastCore) {
 		var lack = /^(\S+) room (\d+) (\d+)$/.exec(cres);
@@ -543,6 +543,8 @@ function render(d, early) {
 		var checkFail = /^(\S+) check-error (.+)$/.exec(cres);
 		if (lack) say('core:' + lack[1], noRoom(lack[2], lack[3]), 'error');
 		else if (fail) say('core:' + fail[1], _(fail[2]), 'error');
+		else if (checkFail && checkFail[1] === 'zirgozar')
+			say('app', _(checkFail[2]), 'error', true);
 		else if (checkFail) say('core:' + checkFail[1], _('Update check failed. The installed core was not changed.') + ' ' + _(checkFail[2]), 'error');
 		var reinstalled = /^(\S+) ok reinstall \d+$/.exec(cres);
 		if (reinstalled && reinstallKey === 'core:' + reinstalled[1]) {
@@ -584,9 +586,10 @@ function render(d, early) {
 		var appBusy = checking(d, 'app');
 		var app = cores.app || {};
 		while (abox.firstChild) abox.removeChild(abox.firstChild);
-		var appUpdate = !!(app.update && app.latest);
+		var appCheckFailed = cres.indexOf('zirgozar check-error ') === 0;
+		var appUpdate = !appCheckFailed && !!(app.update && app.latest);
 		var version = appVersion(appUpdate ? app.latest : app.version);
-		var value = [ app.unknown ? verChip('…') : verChip('【 ' + (version || '?') + ' 】', appUpdate ? 'info' : 'ok') ];
+		var value = [ app.unknown ? verChip('…') : verChip('【 ' + (version || '?') + ' 】', appCheckFailed ? 'warn' : appUpdate ? 'info' : 'ok') ];
 		var update = installBtn(_('Update'), 'primary', 'app', function() {
 			return act('app', 'app_update');
 		}, d, pct);

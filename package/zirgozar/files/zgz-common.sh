@@ -2691,6 +2691,9 @@ public_release_curl() (
 	_count=0
 	for _arg do
 		case "$_arg" in
+			https://raw.githubusercontent.com/FDeghy/Iran-v2ray-rules/release/geoip-lite.dat)
+				_count=$((_count + 1))
+				continue ;;
 			https://github.com/*)
 				_release_path="${_arg#https://github.com/}" ;;
 			https://api.github.com/repos/*)
