@@ -995,8 +995,58 @@ jobs:
             dist/sstp/*.apk
             dist/sstp/*.ipk
 
+  softfloat:
+    needs: [scope, test, security]
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.scope.result == 'success' &&
+      needs.scope.outputs.mode == 'full' &&
+      needs.test.result == 'success' &&
+      needs.security.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go for the ARM soft-float build
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The pinned Psiphon TLS fork checks the Go TLS struct layout at startup.
+          go-version: '1.22.10'
+          cache: false
+
+      - name: Build and test ARM cores without hardware floating point
+        run: |
+          set -euo pipefail
+          sudo -E sh build/ci-install-apt.sh qemu-user libclang-dev
+          sh build/build-amnezia.sh arm_cortex-a9
+          RIG_AMNEZIA_ARCH=arm_cortex-a9 RIG_AMNEZIA_CPU=cortex-a9,vfp=off,vfp-d32=off,neon=off sh test/test-amnezia.sh
+          sh build/build-warp-softfloat.sh warp-plus release
+          sh build/build-warp-softfloat.sh vwarp release
+          sh build/build-arm-softfloat.sh sing-box-lx release
+          sh build/build-arm-softfloat.sh aether release
+
+      - name: Inventory supplemental assets
+        run: |
+          set -euo pipefail
+          cd release
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 12
+          sha256sum -- * > "$RUNNER_TEMP/softfloat-transfer.sha256"
+          cp "$RUNNER_TEMP/softfloat-transfer.sha256" .
+
+      - name: Upload supplemental assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-softfloat
+          path: release/*
+          if-no-files-found: error
+
   release:
-    needs: [scope, build, package-feed]
+    needs: [scope, build, package-feed, softfloat]
     permissions:
       contents: write
       id-token: write
@@ -1007,7 +1057,8 @@ jobs:
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
       needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
-      needs.build.result == 'success' && needs.package-feed.result == 'success' }}
+      needs.build.result == 'success' && needs.package-feed.result == 'success' &&
+      needs.softfloat.result == 'success' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1034,23 +1085,19 @@ jobs:
             test -d "artifacts/zirgozar-packages-$arch"
           done <<< "$arch_list"
 
-      - name: Set up Go for the ARM soft-float build
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Collect supplemental assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          # The pinned Psiphon TLS fork checks the Go TLS struct layout at startup.
-          go-version: '1.22.10'
-          cache: false
+          name: zirgozar-softfloat
+          path: release
 
-      - name: Build and test ARM cores without hardware floating point
+      - name: Verify supplemental asset transfer
         run: |
           set -euo pipefail
-          sudo -E sh build/ci-install-apt.sh qemu-user libclang-dev
-          sh build/build-amnezia.sh arm_cortex-a9
-          RIG_AMNEZIA_ARCH=arm_cortex-a9 RIG_AMNEZIA_CPU=cortex-a9,vfp=off,vfp-d32=off,neon=off sh test/test-amnezia.sh
-          sh build/build-warp-softfloat.sh warp-plus release
-          sh build/build-warp-softfloat.sh vwarp release
-          sh build/build-arm-softfloat.sh sing-box-lx release
-          sh build/build-arm-softfloat.sh aether release
+          cd release
+          sha256sum --strict -c softfloat-transfer.sha256
+          rm softfloat-transfer.sha256
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 12
 
       - name: Lay the files out for the release
         run: |
@@ -1102,11 +1149,13 @@ jobs:
           # Publish the Sigstore bundles as JSON Lines for Scorecard discovery.
           provenance="$RUNNER_TEMP/release-provenance.intoto.jsonl"
           jq -ce . "$BUNDLE_PATH" > "$provenance"
-          for asset in release/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-ref "$GITHUB_REF" --bundle "$provenance"
-          done
+          printf '%s\0' release/* |
+            xargs -0 -n 1 -P 4 bash -c '
+              gh attestation verify "$2" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref "$GITHUB_REF" --bundle "$1"
+            ' _ "$provenance"
           cp "$provenance" release/
           cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
 
