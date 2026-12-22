@@ -1200,6 +1200,19 @@ cmd_latest() (
 		# leaves the previous answer in place rather than blanking it.
 		_tag="$(softfloat_tag "$_c")"
 		[ -n "$_tag" ] || _tag="$(latest_tag "$_repo")"
+		if [ "$_c" = zirgozar ] && [ "${1:-}" = force ] &&
+		   [ "$_only" = zirgozar ]; then
+			if [ -z "$_tag" ]; then
+				rm -f "$_tmp"
+				printf '%s\n' 'zirgozar check-error GitHub could not be reached.' > "$CORE_RESULT"
+				echo $(( $(date +%s) + 300 )) > "$APP_CHECKED" 2>/dev/null || true
+				warn "Zirgozar update check failed."
+				return 1
+			fi
+			case "$(cat "$CORE_RESULT" 2>/dev/null)" in
+				zirgozar\ check-error\ *) rm -f "$CORE_RESULT" ;;
+			esac
+		fi
 		if [ -n "$_tag" ]; then
 			printf '%s\t%s\n' "$_c" "$(tag_version "$_tag")" >> "$_tmp"
 			[ -z "$_fresh" ] || printf '%s %s\n' "$_c" "$_tag" >> "$_fresh"
@@ -1455,7 +1468,7 @@ self_download_package() {
 		log "update: reused cached package ranges for $_self_dl_name"
 	else
 		_self_dl_mirror="$(self_mirror_url "$_self_dl_url")"
-		download_checked "$_self_dl_url" "$SELF_DIR/$_self_dl_name" '' "$_self_dl_mirror" || return 1
+		download_checked "$_self_dl_url" "$SELF_DIR/$_self_dl_name" '' "$_self_dl_mirror" core-release || return 1
 	fi
 	[ "$(sha256sum "$SELF_DIR/$_self_dl_name" | awk '{ print $1 }')" = "$_self_dl_want" ] || return 1
 }
@@ -1519,7 +1532,7 @@ install_self() {
 		_b="https://github.com/$SELF_REPO/releases/download/$_tag"
 		# Only what the release's own checksum list names, so that a release
 		# with nothing for this processor still says so below.
-		_sumtxt="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_b/SHA256SUMS" 2>/dev/null)" || _sumtxt=""
+		_sumtxt="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_b/SHA256SUMS" 2>/dev/null)" || _sumtxt=""
 		if [ -n "$_sumtxt" ]; then
 			_urls="$_b/SHA256SUMS"
 			for _n in "zirgozar-$_v.$_arch.apk" "luci-app-zirgozar-$_v.apk" \
@@ -1532,7 +1545,7 @@ $_b/$_n"
 		fi
 	fi
 	if [ -z "$_urls" ]; then
-		_urls="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
+		_urls="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
 			"https://api.github.com/repos/$SELF_REPO/releases/latest" 2>/dev/null |
 			tr ',' '\n' |
 			sed -n 's/.*"browser_download_url"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p')"
@@ -1569,14 +1582,14 @@ $_b/$_n"
 	mkdir -p "$SELF_DIR"
 	# Far smaller than download_checked's floor for a real file, so fetched
 	# plainly.
-	curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -o "$SELF_DIR/SHA256SUMS" "$_sums" 2>/dev/null ||
+	public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -o "$SELF_DIR/SHA256SUMS" "$_sums" 2>/dev/null ||
 		{ self_fail "Download failed."; return 1; }
 	# The checksummed layout distinguishes a complete unified release from
 	# an incomplete legacy release whose UI asset is missing.
 	_unified=0
 	_layout_hash="$(awk '$2 == "PACKAGE_LAYOUT" || $2 == "*PACKAGE_LAYOUT" { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
 	if [ -n "$_layout_hash" ]; then
-		curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -o "$SELF_DIR/PACKAGE_LAYOUT" "${_sums%/*}/PACKAGE_LAYOUT" 2>/dev/null &&
+		public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 -o "$SELF_DIR/PACKAGE_LAYOUT" "${_sums%/*}/PACKAGE_LAYOUT" 2>/dev/null &&
 		[ "$(sha256sum "$SELF_DIR/PACKAGE_LAYOUT" | awk '{ print $1 }')" = "$_layout_hash" ] &&
 		[ "$(cat "$SELF_DIR/PACKAGE_LAYOUT")" = unified-v1 ] || {
 			self_fail "The latest release is incomplete."; return 1;

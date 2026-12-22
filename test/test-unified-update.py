@@ -70,6 +70,7 @@ package_call() {
   esac
 }
 download_checked() { cp "$RELEASE/${1##*/}" "$2"; }
+public_release_curl() { curl "$@"; }
 curl() {
   destination=''
   while [ "$#" -gt 0 ]; do
@@ -160,6 +161,7 @@ space_for() { return 0; }
 remote_size() { wc -c < "$WORK/payload"; }
 mirrors_for() { :; }
 openwrt_arch() { echo x86_64; }
+public_release_curl() { curl "$@"; }
 curl() {
     dest=''
     while [ "$#" -gt 0 ]; do
