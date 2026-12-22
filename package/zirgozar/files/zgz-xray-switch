@@ -20,9 +20,12 @@ api() {
 	"$core" api "$_api_command" -s "$server" "$@"
 }
 
-plan="$(ucode "$ZGZ_LIB/zgz-xray-outbound" plan "$current" "$next")" || exit 2
-old_tag="$(ucode "$ZGZ_LIB/zgz-xray-outbound" tag "$current")" || exit 2
-new_tag="$(ucode "$ZGZ_LIB/zgz-xray-outbound" tag "$next")" || exit 2
+switch_plan="$(ucode "$ZGZ_LIB/zgz-xray-outbound" switch-plan "$current" "$next")" || exit 2
+{
+	IFS= read -r old_tag && IFS= read -r new_tag && IFS= read -r plan
+} <<EOF || exit 2
+$switch_plan
+EOF
 
 # Keep previously used handlers for this process. Removing a handler via
 # Xray's API unregisters it without closing its resources (e.g. WireGuard).

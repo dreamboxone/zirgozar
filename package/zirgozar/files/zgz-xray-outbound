@@ -63,7 +63,8 @@ case 'cached': {
 		print('no');
 	break;
 }
-case 'plan': {
+case 'plan':
+case 'switch-plan': {
 	const before = config(ARGV[1]);
 	const after = config(ARGV[2]);
 	const old = selected(before);
@@ -72,6 +73,8 @@ case 'plan': {
 	pop(after.outbounds);
 	if (old.tag == next.tag || sprintf('%J', before) != sprintf('%J', after))
 		exit(2);
+	if (ARGV[0] == 'switch-plan')
+		print(old.tag, '\n', next.tag, '\n');
 	print(sprintf('%J\n', { outbounds: [next] }));
 	break;
 }

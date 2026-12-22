@@ -12,7 +12,7 @@ rig_set sources own
 rig_set node fixed-node
 printf '#!/bin/sh\nexit 0\n' > "$RIG/lib/zgz-probe"
 chmod +x "$RIG/lib/zgz-probe"
-for fn in reload_service prepare_xray_outbound xray_live_core_compatible killswitch_signature; do
+for fn in reload_service reload_settings reload_xray_family xray_live_core_compatible killswitch_signature; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 done
 say_status() { :; }
@@ -36,6 +36,31 @@ printf 'm\tnode\nm\t.link\tvless://11111111-2222-3333-4444-555555555555@unrelate
 : > "$RIG/run/candidates.tsv"
 ZGZ_SELECTED_NODE_ONLY=1 reload_service
 check "$(wc -l < "$RIG/run/candidates.tsv" | tr -d ' ')" 0 'node selection skips rebuilding unrelated sources'
+
+# Model committed UCI values while leaving the rig's usual get behavior intact.
+model_uci() {
+	case "$*" in
+		'-q show zirgozar')
+			printf '%s\n' 'zirgozar.config=zirgozar'
+			awk -F= -v quote="'" '$1 !~ /\./ {
+				print "zirgozar.config." $1 "=" quote substr($0, index($0, "=") + 1) quote
+			}' "$ZGZ_TEST_UCI" ;;
+		*) "$RIG/bin/uci" "$@" ;;
+	esac
+}
+uci() { model_uci "$@"; }
+printf '%s\n' ready > "$ZGZ_STATUS"
+rig_set node first_node
+selection_snapshot > "$ZGZ_RUN/settings.applied"
+rig_set node second_node
+reload_service
+check "$(wc -l < "$RIG/run/candidates.tsv" | tr -d ' ')" 0 'Apply with only a node change skips rebuilding unrelated sources'
+rig_set node third_node
+rig_set sources 'own sub'
+reload_service
+check "$(cut -f4 "$RIG/run/candidates.tsv")" unrelated.example 'Apply with a node and source change rebuilds the list'
+rig_set sources own
+unset -f uci
 
 rig_set enabled 1
 STARTED_FLAG="$RIG/run/started"
@@ -94,6 +119,98 @@ start() {
 ZGZ_SELECTED_NODE_ONLY=1 reload_service
 check "$(cat "$RIG/prepared-engine")" singbox 'manual cross-engine selection uses a prepared core replacement'
 check "$(cat "$RIG/prepared-config")" '{"engine":"singbox"}' 'replacement receives the validated target configuration'
+
+if (
+	PASS=0 FAIL=0
+	uci() { model_uci "$@"; }
+	active_engine() { echo xray; }
+	wanted_engine() { echo xray; }
+	crypto_selected_allowed() { return 0; }
+	core_config() { printf 'render\n' >> "$RIG/family-render"; return 1; }
+	bounded() { printf '%s\n' "$3" >> "$RIG/family-check"; }
+	start() {
+		printf '%s\n' "${prepared_program:?}" > "$RIG/family-target"
+		printf '%s%s\n' "${reuse_rules:?}" "${reuse_dns:?}" > "$RIG/family-reuse"
+		cp "${prepared_config:?}" "$RIG/family-json"
+		printf 'live_outbound=1\npath=%s\n' "$prepared_program" > "$ZGZ_RUN/core.info"
+	}
+	CORE_PIDFILE="$RIG/run/core.pid"
+	printf '%s\n' "$$" > "$CORE_PIDFILE"
+	printf 'protocol=vless\n' > "$ZGZ_BEST_META"
+	cp "$ZGZ_BEST_META" "$ZGZ_RUN/active.meta"
+	printf '{"outbounds":[{"protocol":"freedom","tag":"proxy"}]}\n' > "$ZGZ_CONFIG_JSON"
+	printf '#!/bin/sh\nexit 1\n' > "$RIG/core/xray"
+	chmod +x "$RIG/core/xray"
+	rig_set core_xray "$RIG/core/xray"
+	rig_set node family_node
+	rig_set core_engine xray
+	printf 'live_outbound=1\npath=%s/core/xray\n' "$RIG" > "$ZGZ_RUN/core.info"
+	dns_signature > "$ZGZ_RUN/dns.applied"
+	killswitch_signature > "$ZGZ_RUN/killswitch.applied"
+	selection_snapshot > "$ZGZ_RUN/settings.applied"
+	selection_snapshot core_engine > "$ZGZ_RUN/xray-family.applied"
+	xray_preflight_key "$ZGZ_CONFIG_JSON" "$RIG/core/xray-patterniha" > "$ZGZ_RUN/xray-family.preflight"
+	rig_set core_engine xray-patterniha
+	reload_service
+	check "$(cat "$RIG/family-target")" "$RIG/core/xray-patterniha" 'engine-only Apply switches to Patterniha'
+	cmp -s "$RIG/family-json" "$ZGZ_CONFIG_JSON" && ok 'family switch uses the byte-identical running JSON' || bad 'family switch rewrote the JSON'
+	check "$(cat "$RIG/family-reuse")" 11 'family switch retains the firewall and DNS'
+	[ ! -e "$RIG/family-check" ] && ok 'a matching preflight skips revalidation' || bad 'a matching preflight was ignored'
+	[ ! -e "$RIG/family-render" ] && ok 'family switch skips config generation' || bad 'family switch rendered the config'
+	rig_set core_engine xray
+	reload_service
+	check "$(cat "$RIG/family-target")" "$RIG/core/xray" 'engine-only Apply returns to official Xray'
+	check "$(cat "$RIG/family-check")" check-core 'a different executable is validated before replacement'
+	rig_set core_engine xray-patterniha
+	rig_set loglevel debug
+	if reload_service; then bad 'mixed engine and config change skipped rendering'; fi
+	[ -e "$RIG/family-render" ] && ok 'a simultaneous config change follows the normal render' || bad 'mixed changes did not render a new config'
+
+	active_engine() {
+		case "$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info")" in
+			*/singbox*) echo singbox ;;
+			*) echo xray ;;
+		esac
+	}
+	wanted_engine() { core_engine; }
+	engine_singbox_path() { printf '%s/core/%s\n' "$RIG" "$(cfg core_engine singbox)"; }
+	core_config() {
+		printf '%s\n' "$(cat "$ZGZ_STATUS")" >> "$RIG/engine-render-states"
+		printf '{"engine":"%s"}\n' "$1"
+	}
+	bounded() { [ "${reject_engine:-0}" = 0 ]; }
+	restart() { printf 'restart\n' >> "$RIG/engine-full-restart"; }
+	start() {
+		printf '%s\n' "$prepared_program" > "$RIG/engine-target"
+		printf '%s%s\n' "$reuse_rules" "$reuse_dns" > "$RIG/engine-reuse"
+		cp "$prepared_config" "$ZGZ_CONFIG_JSON"
+		printf 'path=%s\n' "$prepared_program" > "$ZGZ_RUN/core.info"
+	}
+	rig_set core_engine xray
+	selection_snapshot > "$ZGZ_RUN/settings.applied"
+	selection_snapshot core_engine > "$ZGZ_RUN/xray-family.applied"
+	: > "$ZGZ_RUN/candidates.tsv"
+	for target in singbox singbox-lx xray; do
+		rig_set core_engine "$target"
+		reload_service || bad "engine-only Apply failed for $target"
+		check "$(cat "$RIG/engine-target")" "$RIG/core/$target" "engine-only Apply prepares $target"
+		check "$(cat "$RIG/engine-reuse")" 11 "$target retains equivalent firewall and DNS"
+	done
+	check "$(cat "$RIG/engine-render-states")" "$(printf 'ready\nready\nready')" 'renders once per switch while the old core stays ready'
+	[ ! -e "$RIG/engine-full-restart" ] && ok 'plain engine changes skip full restart' || bad 'a plain engine change restarted the entire service'
+	[ ! -s "$ZGZ_RUN/candidates.tsv" ] && ok 'plain engine changes skip rebuilding candidates' || bad 'engine changes rebuilt the source list'
+	previous_json="$(cat "$ZGZ_CONFIG_JSON")"
+	rig_set core_engine singbox
+	if reject_engine=1 reload_service; then bad 'rejected sing-box validation replaced the core'; fi
+	check "$(cat "$ZGZ_CONFIG_JSON")" "$previous_json" 'failed engine validation keeps the previous config running'
+	check "$(cat "$RIG/engine-target")" "$RIG/core/xray" 'failed engine validation leaves the previous executable running'
+	printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
+	[ "$FAIL" -eq 0 ]
+); then ok 'Core-only switching checks passed'; else bad 'Core-only switching checks failed'; fi
+rig_set core_engine xray
+rig_set core_xray ''
+rig_set node fixed-node
+rig_set loglevel ''
 
 printf '#!/bin/sh\nexit 1\n' > "$RIG/lib/zgz-probe"
 say_status ready

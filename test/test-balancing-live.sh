@@ -26,7 +26,7 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > "$DNS"
 chmod +x "$RULES" "$DNS"
 eval "$(sed -n '/^switched_off() {/p; /^abandon_start() {/,/^}/p; /^start_failed() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
-eval "$(sed -n '/^service_started() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
+eval "$(sed -n '/^replacement_core_started() {/,/^}/p; /^service_started() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 eval "$(sed -n '/^report_ready() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 eval "$(sed -n '/^listening() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 dns_signature() { echo isolated-live-test; }

@@ -26,8 +26,8 @@ ZGZ_RANKED="$ZGZ_RUN/ranked.tsv"
 ZGZ_STATUS="$ZGZ_RUN/status"
 ZGZ_MESSAGE="$ZGZ_RUN/message"
 ZGZ_PROGRESS="$ZGZ_RUN/progress"
-ZGZ_BEST="$ZGZ_ETC/best.json"
-ZGZ_BEST_META="$ZGZ_ETC/best.meta"
+ZGZ_BEST="${ZGZ_RENDER_BEST:-$ZGZ_ETC/best.json}"
+ZGZ_BEST_META="${ZGZ_RENDER_META:-$ZGZ_ETC/best.meta}"
 ZGZ_LOCAL_WG_MARK="$ZGZ_ETC/best.local-wireguard"
 ZGZ_NODE_CACHE="$ZGZ_ETC/nodes.cache"
 ZGZ_CONFIG_JSON="${ZGZ_CONFIG_JSON:-/var/etc/zirgozar.json}"
@@ -332,6 +332,40 @@ cfg() {
 	return 0
 }
 
+# Keep one setting and a digest of the rest of the UCI package.
+selection_snapshot() (
+	field="${1:-node}"
+	case "$field" in
+		node) fallback='' ;;
+		core_engine) fallback=xray ;;
+		*) return 1 ;;
+	esac
+	settings="$(uci -q show zirgozar)" || return 1
+	[ -n "$settings" ] || return 1
+	value="$(cfg "$field" "$fallback")"
+	case "$value" in *[!A-Za-z0-9_-]*) return 1 ;; esac
+	other="$(printf '%s\n' "$settings" | awk -v value="$value" -v fallback="$fallback" \
+		-v prefix="zirgozar.config.$field=" -v quote="'" '
+		# Ambiguous output may be a multiline value resembling this option.
+		index($0, prefix) == 1 {
+			if (++seen > 1 || ($0 != prefix quote value quote &&
+			    !(value == fallback && $0 == prefix quote quote)))
+				invalid = 1
+			next
+		}
+		{ print }
+		END { if (invalid || (value != fallback && seen != 1)) exit 1 }
+	')" || return 1
+	digest="$(printf '%s\n' "$other" | sha256sum)" || return 1
+	printf '%s:%s\n' "$value" "${digest%% *}"
+)
+
+prepare_xray_outbound() (
+	config="$1"
+	digest="$(sha256sum "$config")" || return 1
+	private_generate "$config" ucode "$ZGZ_LIB/zgz-xray-outbound" prepare "$config" "${digest%% *}"
+)
+
 # Share the same memory ceiling between probes and the configuration form.
 probe_parallel_limit() {
 	local limit
@@ -472,6 +506,31 @@ xray_preferred() {
 	case "$path" in */xray-patterniha|xray-patterniha) path='' ;; esac
 	printf '%s\n' "$path"
 }
+
+xray_family_program() (
+	case "$1" in
+		xray-patterniha) path="$(patterniha_path)" ;;
+		xray)
+			path="$(xray_preferred official)"
+			[ -x "$path" ] || path="$(xray_by_version | head -1)"
+			;;
+		*) return 1 ;;
+	esac
+	[ -f "$path" ] && [ -x "$path" ] || return 1
+	printf '%s\n' "$path"
+)
+
+# The preflight applies to this exact JSON, executable and routing data.
+xray_preflight_key() (
+	config="$1" program="$2"
+	digest="$(sha256sum "$config")" || return 1
+	assets="$(geo_dir)" || assets=''
+	identity="$(stat -L -c '%n:%d:%i:%s:%Y:%Z' "$program")" || return 1
+	if [ -n "$assets" ]; then
+		routing="$(stat -L -c '%n:%d:%i:%s:%Y:%Z' "$assets/geoip.dat" "$assets/geosite.dat")" || return 1
+	fi
+	printf '%s\n' "${digest%% *}" "$identity" "${routing:-}" | sha256sum
+)
 
 # If official Xray rejects one of these outbounds, the fork can provide
 # compatibility for its transport. Ordinary routing does not use this fallback.
