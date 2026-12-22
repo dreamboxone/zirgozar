@@ -1464,6 +1464,12 @@ for protocol in ('vless', 'vmess', 'trojan', 'shadowsocks', 'wireguard', 'http',
     plan.check_returncode()
     assert json.loads(plan.stdout) == {'outbounds': [{'tag': 'zirgozar-exit-bb', 'protocol': protocol}]}
 
+    switch_plan = run('switch-plan', current, target)
+    switch_plan.check_returncode()
+    old_tag, new_tag, payload = switch_plan.stdout.splitlines()
+    assert (old_tag, new_tag) == ('zirgozar-exit-aa', 'zirgozar-exit-bb')
+    assert json.loads(payload) == json.loads(plan.stdout)
+
 changed_dns = prepare('live-dns.json', dict(base, dns={'servers': ['127.0.0.2']}), 'cc')
 assert run('plan', current, changed_dns).returncode == 2
 known = json.dumps({'outbounds': managed['outbounds']})

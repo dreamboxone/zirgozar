@@ -1,0 +1,124 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+. "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
+
+umask 077
+cache="$ZGZ_RUN/xray-prepared"
+
+context() (
+	[ ! -s "$ZGZ_ETC/bridge.json" ] && [ ! -e "$ZGZ_LOCAL_WG_MARK" ] &&
+		[ ! -e "$ZGZ_LOCAL_PROFILE_MARK" ] || return 1
+	snapshot="$(selection_snapshot)" || return 1
+	assets="$(geo_dir)" || assets=''
+	ads="$(cfg geo_dir "$ZGZ_ETC/geo")/ads-extra.list"
+	program="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" | head -1)"
+	[ -x "$program" ] || return 1
+	{
+		printf '%s\n' "${snapshot#*:}" "$assets" "$ads"
+		stat -c '%n:%i:%s:%Y' "$program" "$ZGZ_LIB/zgz-xray-cache" "$ZGZ_LIB/zgz-mkconfig" \
+			"$ZGZ_LIB/zgz-common.sh" "$ZGZ_LIB/zgz-parse" "$ZGZ_LIB/zgz-xray-outbound" || exit 1
+		direct_dns || exit 1
+		if grep -q . /proc/net/if_inet6 2>/dev/null; then printf 'ipv6\n'; fi
+		for file in "$ZGZ_CANDIDATES" "$ads"; do
+			if [ -r "$file" ]; then sha256sum "$file" || exit 1; fi
+		done
+	} > "$1" || return 1
+)
+
+warm() (
+	[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] && [ "$(active_engine)" = xray ] || return 0
+	grep -qx 'live_outbound=1' "$ZGZ_RUN/core.info" || return 0
+	# Extra sections can depend on credentials, providers or generated files.
+	# Those configurations are rendered at selection time.
+	sections="$(uci -q -X show zirgozar)" || return 1
+	printf '%s\n' "$sections" | awk -F= '
+		/^zirgozar\.[^.]+=/ && $2 !~ /^(zirgozar|node)$/ { exit 1 }
+	' || return 0
+	mkdir -p "$cache" || return 1
+	mkdir "$cache/working" 2>/dev/null || return 0
+	work="$cache/working"
+	trap 'rm -rf "$work"' EXIT
+	trap 'exit 1' HUP INT TERM
+	context "$work/context" || return 0
+	cmp -s "$work/context" "$cache/context" && return 0
+	rm -f "$cache/context" "$cache"/node-*.json "$cache"/node-*.out
+	mkdir "$work/run" || return 1
+	if [ -r "$ZGZ_CANDIDATES" ]; then
+		cp "$ZGZ_CANDIDATES" "$work/run/candidates.tsv" || return 1
+	fi
+	cp "$ZGZ_CONFIG_JSON" "$work/current.json" || return 1
+	program="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" | head -1)"
+	[ -x "$program" ] || return 1
+	printf '%s\n' "$sections" | sed -n 's/^zirgozar\.\([A-Za-z0-9_]*\)=node$/\1/p' |
+	while IFS= read -r section; do
+		link="$(uci -q get "zirgozar.$section.link" 2>/dev/null)" || continue
+		case "$link" in vless://*|vmess://*|trojan://*|ss://*|socks://*|socks5://*|http://*|https://*) ;; *) continue ;; esac
+		row="$(node_records "$section" 1 2>/dev/null)" || continue
+		[ "$(printf '%s\n' "$row" | wc -l)" -eq 1 ] || continue
+		proto="$(printf '%s\n' "$row" | cut -f3)"
+		case "$proto" in vless|vmess|trojan|shadowsocks|socks|http) ;; *) continue ;; esac
+		legacy_row_allowed "$row" || continue
+		renders=$((${renders:-0} + 1))
+		[ "$renders" -le 8 ] || break
+		printf '%s\n' "$row" | cut -f6- > "$work/best" || continue
+		host="$(printf '%s\n' "$row" | cut -f4)"
+		port="$(printf '%s\n' "$row" | cut -f5)"
+		printf 'protocol=%s\nhost=%s\nport=%s\nsection=%s\n' "$proto" "$host" "$port" "$section" > "$work/meta"
+		ZGZ_LIB="$ZGZ_LIB" ZGZ_RUN="$work/run" ZGZ_RENDER_BEST="$work/best" ZGZ_RENDER_META="$work/meta" \
+			ZGZ_LOG="$work/render.log" ZGZ_XRAY_LIVE_CONFIG=1 \
+			sh -c '. "$ZGZ_LIB/zgz-common.sh"; core_config xray' > "$work/next.json" 2>/dev/null || continue
+		xray_config_for "$work/next.json" "$program" || continue
+		prepare_xray_outbound "$work/next.json" || continue
+		# Only keep configurations that change the selected outbound alone.
+		if ! cmp -s "$work/current.json" "$work/next.json" &&
+		   ! ucode "$ZGZ_LIB/zgz-xray-outbound" plan "$work/current.json" "$work/next.json" >/dev/null; then
+			continue
+		fi
+		[ "$(wc -c < "$work/next.json")" -le 262144 ] || continue
+		cp "$work/best" "$cache/node-$section.out" || break
+		mv -f "$work/next.json" "$cache/node-$section.json" || break
+		prepared_count=$((${prepared_count:-0} + 1))
+		[ "$prepared_count" -lt 4 ] || break
+	done
+	context "$work/check" && cmp -s "$work/check" "$work/context" &&
+		mv -f "$work/context" "$cache/context"
+)
+
+warm_core() (
+	[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] && [ "$(active_engine)" = xray ] || return 0
+	[ ! -s "$ZGZ_ETC/bridge.json" ] && [ ! -e "$ZGZ_RUN/native-wg" ] || return 0
+	current="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" | head -1)"
+	[ -x "$current" ] || return 0
+	if [ "$current" = "$(patterniha_path)" ]; then
+		target="$(xray_family_program xray)" || return 0
+		minimum="$(xray_pattern_minimum "$ZGZ_CONFIG_JSON")" || return 0
+		[ -z "$minimum" ] || return 0
+	else
+		target="$(xray_family_program xray-patterniha)" || return 0
+	fi
+	key="$(xray_preflight_key "$ZGZ_CONFIG_JSON" "$target")" || return 0
+	[ "$key" != "$(cat "$ZGZ_RUN/xray-family.preflight" 2>/dev/null)" ] || return 0
+	work="$(mktemp -d "$ZGZ_RUN/xray-preflight.XXXXXX")" || return 1
+	trap 'rm -f "$work/config.json"; rmdir "$work"' EXIT
+	cp "$ZGZ_CONFIG_JSON" "$work/config.json" || return 1
+	[ "$key" = "$(xray_preflight_key "$work/config.json" "$target")" ] &&
+		bounded 60 "$ZGZ_LIB/zgz-xray-cache" check-core "$target" "$work/config.json" &&
+		[ "$key" = "$(xray_preflight_key "$ZGZ_CONFIG_JSON" "$target")" ] &&
+		private_generate "$ZGZ_RUN/xray-family.preflight" printf '%s\n' "$key"
+)
+
+case "$1" in
+	warm) warm ;;
+	warm-core) warm_core ;;
+	check-core) core_accepts "$2" "$3" xray ;;
+	get)
+		case "$2" in ''|*[!A-Za-z0-9_]*) exit 1 ;; esac
+		[ -s "$cache/node-$2.json" ] && cmp -s "$ZGZ_BEST" "$cache/node-$2.out" || exit 1
+		check="$(mktemp "$ZGZ_RUN/xray-context.XXXXXX")" || exit 1
+		trap 'rm -f "$check"' EXIT
+		context "$check" && cmp -s "$check" "$cache/context" || exit 1
+		cat "$cache/node-$2.json"
+		;;
+	*) exit 1 ;;
+esac

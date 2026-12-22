@@ -17,6 +17,7 @@ DNS="$ZGZ_LIB/zgz-dns"
 BRIDGE="$ZGZ_LIB/zgz-bridge"
 STATS="$ZGZ_LIB/zgz-stats"
 STARTED_FLAG="$ZGZ_RUN/instance-opened"
+CORE_PIDFILE=/var/run/zirgozar.pid
 
 # The Delay Start: after a reboot, wait this many seconds before
 # starting. The network - and above all the WAN - is often not there yet when
@@ -151,12 +152,6 @@ select_routing_core() {
 	return 0
 }
 
-prepare_xray_outbound() {
-	local config="$1" digest
-	digest="$(sha256sum "$config")" || return 1
-	private_generate "$config" ucode "$ZGZ_LIB/zgz-xray-outbound" prepare "$config" "${digest%% *}"
-}
-
 xray_live_core_compatible() {
 	local minimum pattern
 	minimum="$(xray_pattern_minimum "$1")" || return 1
@@ -182,7 +177,7 @@ start_service() {
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then
 		"$DNS" validate || return 1
 	fi
-	rm -f "$STARTED_FLAG"
+	rm -f "$STARTED_FLAG" "$ZGZ_RUN/settings.starting" "$ZGZ_RUN/xray-family.starting"
 
 	# The rebind exceptions on the Traffic Rules page belong to dnsmasq, not
 	# to the tunnel, so they are brought in step whether or not the tunnel is
@@ -211,6 +206,11 @@ start_service() {
 	fi
 
 	mkdir -p "$ZGZ_RUN" /var/etc "$ZGZ_ETC"
+	local starting_settings='' starting_family=''
+	if [ "$prepared" = 0 ]; then
+		starting_settings="$(selection_snapshot)" || starting_settings=''
+		starting_family="$(selection_snapshot core_engine)" || starting_family=''
+	fi
 	# DNS isolation and the Iranian direct path are available before a node
 	# connects, including while a selected node is unreachable.
 	if [ "$prepared" = 0 ]; then
@@ -475,7 +475,7 @@ start_service() {
 		# not start, so let them reach the log.
 		procd_set_param stdout 1
 		procd_set_param stderr 1
-		procd_set_param pidfile /var/run/zirgozar.pid
+		procd_set_param pidfile "$CORE_PIDFILE"
 		procd_close_instance
 	fi
 
@@ -518,6 +518,8 @@ start_service() {
 		: > "$ZGZ_RUN/acl-tunnels.applied"
 	fi
 	crypto_policy > "$ZGZ_RUN/crypto-policy.applied"
+	[ -z "$starting_settings" ] || printf '%s\n' "$starting_settings" > "$ZGZ_RUN/settings.starting"
+	[ -z "$starting_family" ] || printf '%s\n' "$starting_family" > "$ZGZ_RUN/xray-family.starting"
 	touch "$STARTED_FLAG"
 	return 0
 }
@@ -568,6 +570,15 @@ listening() {
 		awk -v p=":$hex" 'toupper(substr($2, length($2) - 4)) == p { f = 1 } END { exit !f }' && return 0
 	netstat -ln 2>/dev/null | awk -v p="$1" '{ n = split($4, a, /[:.]/); if (a[n] == p) f = 1 } END { exit !f }' && return 0
 	return 1
+}
+
+replacement_core_started() {
+	local pid
+	[ -n "${previous_core_pid:-}" ] || return 0
+	pid="$(cat "$CORE_PIDFILE" 2>/dev/null)" || return 1
+	case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$pid" != "$previous_core_pid" ] || return 1
+	kill -0 "$pid" 2>/dev/null
 }
 
 # A queued stop cannot acquire the service lock until this start returns.
@@ -727,7 +738,7 @@ service_started() {
 	# minutes, for as long as the core is still running.
 	_cw=0
 	_cwarned=0
-	until listening "$tproxy_port"; do
+	until replacement_core_started && listening "$tproxy_port"; do
 		switched_off && { abandon_start; return 1; }
 		_cw=$((_cw + 1))
 		if [ "$_cw" -ge 20 ]; then
@@ -740,7 +751,7 @@ service_started() {
 		fi
 		sleep 1
 	done
-	if ! listening "$tproxy_port"; then
+	if ! replacement_core_started || ! listening "$tproxy_port"; then
 		log "$(core_title "$(active_engine)") never started listening on $tproxy_port - leaving the network untouched"
 		ks_on && log "Kill switch is on: devices have no way out by the uplink until the tunnel works"
 		log "listening now: $(netstat -ln 2>/dev/null | awk '/LISTEN|udp/ { print $4 }' | tr '\n' ' ')"
@@ -781,12 +792,27 @@ service_started() {
 
 	log_step "$(sed -n 's/^name=//p' "$ZGZ_RUN/core.info")[$tproxy_port] transparent proxy, DNS[$(cfg dns_port 1053)], firewall: $("$RULES" status 2>/dev/null | sed -n 's/^backend:[ 	]*//p' | head -1)"
 	report_ready || return 0
+	local starting_settings starting_family
+	if starting_settings="$(cat "$ZGZ_RUN/settings.starting" 2>/dev/null)" &&
+	   [ "$starting_settings" = "$(selection_snapshot)" ]; then
+		private_generate "$ZGZ_RUN/settings.applied" printf '%s\n' "$starting_settings"
+		if starting_family="$(cat "$ZGZ_RUN/xray-family.starting" 2>/dev/null)" &&
+		   [ "$starting_family" = "$(selection_snapshot core_engine)" ]; then
+			private_generate "$ZGZ_RUN/xray-family.applied" printf '%s\n' "$starting_family"
+		fi
+	fi
 	log "Running complete!"
+	"$ZGZ_LIB/zgz-xray-cache" warm </dev/null >/dev/null 2>&1 &
+	if [ "${in_reload:-0}" != 1 ]; then
+		"$ZGZ_LIB/zgz-xray-cache" warm-core </dev/null >/dev/null 2>&1 &
+	fi
 	[ "${ZGZ_SELECTED_NODE_ONLY:-0}" = 1 ] || warm_iran_rules
 	return 0
 }
 
 stop_service() {
+	rm -f "$ZGZ_RUN/settings.applied" "$ZGZ_RUN/settings.starting" \
+		"$ZGZ_RUN/xray-family.applied" "$ZGZ_RUN/xray-family.starting" "$ZGZ_RUN/xray-family.preflight"
 	[ ! -f "$ZGZ_RUN/native-wg" ] || "$ZGZ_LIB/zgz-wireguard" down
 	# A WARP node about to take over with no account yet. Cloudflare's
 	# registration address is blocked on a great many connections, and once
@@ -855,9 +881,92 @@ killswitch_signature() {
 # Anything else - the switch, a tunnel that is not up, a helper core for a
 # hysteria2 or tuic node - goes the whole way round, as before.
 reload_service() {
+	local settings previous result
+	local family previous_family engine_switch=''
+	local in_reload=1
+	local ZGZ_SELECTED_NODE_ONLY="${ZGZ_SELECTED_NODE_ONLY:-0}"
+	settings="$(selection_snapshot)" || settings=''
+	previous="$(cat "$ZGZ_RUN/settings.applied" 2>/dev/null)" || previous=''
+	family="$(selection_snapshot core_engine)" || family=''
+	previous_family="$(cat "$ZGZ_RUN/xray-family.applied" 2>/dev/null)" || previous_family=''
+	if [ -n "$family" ] && [ -n "$previous_family" ] &&
+	   [ "${family#*:}" = "${previous_family#*:}" ] &&
+	   [ "${family%%:*}" != "${previous_family%%:*}" ]; then
+		case "${family%%:*}" in
+			xray|xray-patterniha|singbox|singbox-lx) engine_switch="${family%%:*}" ;;
+		esac
+	fi
+	if [ -n "$previous" ] && [ -n "${settings%%:*}" ] &&
+	   [ "${settings#*:}" = "${previous#*:}" ] &&
+	   [ "${settings%%:*}" != "${previous%%:*}" ] &&
+	   [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ]; then
+		ZGZ_SELECTED_NODE_ONLY=1
+	fi
+	if [ "$ZGZ_SELECTED_NODE_ONLY" = 0 ]; then
+		rm -f "$ZGZ_RUN/settings.applied" "$ZGZ_RUN/xray-family.applied"
+	fi
+	result=0
+	reload_settings || result=$?
+	if [ "$result" = 0 ] && [ -n "$settings" ] &&
+	   { [ "$ZGZ_SELECTED_NODE_ONLY" = 0 ] || [ "${settings#*:}" = "${previous#*:}" ]; } &&
+	   [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] &&
+	   [ "$settings" = "$(selection_snapshot)" ]; then
+		private_generate "$ZGZ_RUN/settings.applied" printf '%s\n' "$settings"
+		if [ -n "$family" ] && [ "$family" = "$(selection_snapshot core_engine)" ]; then
+			private_generate "$ZGZ_RUN/xray-family.applied" printf '%s\n' "$family"
+		fi
+		"$ZGZ_LIB/zgz-xray-cache" warm-core </dev/null >/dev/null 2>&1 &
+		[ "$ZGZ_SELECTED_NODE_ONLY" = 1 ] || {
+			"$ZGZ_LIB/zgz-xray-cache" warm </dev/null >/dev/null 2>&1 &
+		}
+	fi
+	return "$result"
+}
+
+reload_xray_family() {
+	local current target next key previous_core_pid status=0
+	[ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] && [ -f "$STARTED_FLAG" ] &&
+	   tunnel_running && [ "$(active_engine)" = xray ] && [ "$(wanted_engine)" = xray ] &&
+	   ! bridge_wanted xray && [ ! -f "$ZGZ_RUN/native-wg" ] &&
+	   ! grep -q '^bridge=' "$ZGZ_RUN/core.info" &&
+	   [ ! -s "$ZGZ_RUN/balancing.applied" ] && [ ! -s "$ZGZ_RUN/acl-tunnels.applied" ] &&
+	   [ ! -e "$ZGZ_RUN/dns.failed" ] && cmp -s "$ZGZ_BEST_META" "$ZGZ_RUN/active.meta" || return 2
+	current="$(sed -n 's/^path=//p' "$ZGZ_RUN/core.info" | head -1)"
+	target="$(xray_family_program "$1")" || return 2
+	[ -n "$current" ] && [ "$current" != "$target" ] || return 2
+	previous_core_pid="$(cat "$CORE_PIDFILE" 2>/dev/null)" || return 2
+	case "$previous_core_pid" in ''|*[!0-9]*) return 2 ;; esac
+	crypto_selected_allowed && xray_live_core_compatible "$ZGZ_CONFIG_JSON" "$target" || return 2
+	"$RULES" dump 2>/dev/null | cmp -s - "$ZGZ_RUN/rules.applied" &&
+	   [ "$(dns_signature)" = "$(cat "$ZGZ_RUN/dns.applied" 2>/dev/null)" ] &&
+	   killswitch_signature | cmp -s - "$ZGZ_RUN/killswitch.applied" || return 2
+	next="${ZGZ_CONFIG_JSON%.json}.next.json"
+	private_generate "$next" cat "$ZGZ_CONFIG_JSON" || return 2
+	key="$(xray_preflight_key "$next" "$target")" || key=''
+	if [ -z "$key" ] || [ "$key" != "$(cat "$ZGZ_RUN/xray-family.preflight" 2>/dev/null)" ]; then
+		if ! bounded 60 "$ZGZ_LIB/zgz-xray-cache" check-core "$target" "$next"; then
+			rm -f "$next"
+			return 2
+		fi
+	fi
+	selected_fixed="$(cfg node '')"
+	prepared_config="$next"
+	prepared_engine=xray
+	prepared_program="$target"
+	if grep -qx 'live_outbound=1' "$ZGZ_RUN/core.info"; then prepared_live=1; fi
+	reuse_rules=1
+	reuse_dns=1
+	"$STATS" sample >/dev/null 2>&1 || true
+	log 'Switching Xray executable using the current configuration'
+	start || status=$?
+	rm -f "$next"
+	[ "$status" = 0 ]
+}
+
+reload_settings() {
 	local selected_fixed='' prepared_config='' prepared_engine='' prepared_program='' prepared_live=0
 	local reuse_rules=0 reuse_dns=0
-	local wanted current
+	local wanted current core_only=0 previous_core_pid=''
 	# Restore defaults: the tunnel comes down while the old settings still
 	# describe what to take down, then everything goes back to how it was
 	# installed - with the main switch off, as it ships.
@@ -877,15 +986,35 @@ reload_service() {
 	if [ "$(cfg_bool enabled 0)" = 1 ]; then
 		"$DNS" validate || return 1
 	fi
+	if [ -n "${engine_switch:-}" ] && [ "$(cfg_bool enabled 0)" = 1 ] &&
+	   [ "$(cat "$ZGZ_STATUS" 2>/dev/null)" = ready ] && [ -f "$STARTED_FLAG" ] &&
+	   tunnel_running && cmp -s "$ZGZ_BEST_META" "$ZGZ_RUN/active.meta"; then
+		wanted="$(wanted_engine)"
+		if ! bridge_wanted "$wanted" && [ ! -e "$ZGZ_RUN/native-wg" ] &&
+		   ! grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null &&
+		   [ ! -s "$ZGZ_RUN/balancing.applied" ] && [ ! -s "$ZGZ_RUN/acl-tunnels.applied" ]; then
+			case "$engine_switch" in
+				xray|xray-patterniha)
+					local family_status=0
+					reload_xray_family "$engine_switch" || family_status=$?
+					[ "$family_status" = 2 ] || return "$family_status"
+					;;
+			esac
+			# The selected node is already applied. Keep its files and leave
+			# the active core up while rendering and checking the new engine.
+			core_only=1
+			selected_fixed="$(cfg node '')"
+		fi
+	fi
 
 	# LuCI Save stages changes; Apply commits them before this reload. Rebuild
 	# from the committed sources even when the tunnel is disabled or a fixed
 	# node is selected. Otherwise the Nodes page keeps reading the old cache.
 	# An empty source list is valid here and must replace the previous list.
 	# A node button changes only the selection. Rebuilding every source here
-	# reparses unrelated profiles and may contact their providers. Settings
-	# Apply still rebuilds the list so additions and deletions are published.
-	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
+	# reparses unrelated profiles and may contact their providers. Other
+	# settings changes still rebuild the list to publish additions and deletions.
+	if [ "$core_only" = 0 ] && [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
 		"$ZGZ_LIB/zgz-nodes" build >/dev/null 2>&1 || true
 		warm_iran_rules
 	fi
@@ -896,7 +1025,7 @@ reload_service() {
 	# node to a WARP one asked whether sing-box was still wanted, was told yes
 	# by the OpenVPN node's description, and swapped the core alone - for a
 	# node that needs warp-plus running beside Xray.
-	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
+	if [ "$core_only" = 0 ] && [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
 		"$ZGZ_LIB/zgz-nodes" fixnames >/dev/null 2>&1 || true
 	fi
 	_fixed="$(cfg node '')"
@@ -904,7 +1033,7 @@ reload_service() {
 		restart
 		return
 	fi
-	if [ -n "$_fixed" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
+	if [ "$core_only" = 0 ] && [ -n "$_fixed" ] && [ "$(cfg_bool enabled 0)" = "1" ]; then
 		"$ZGZ_LIB/zgz-probe" use "$_fixed" >/dev/null 2>&1 || {
 			_use_status=$?
 			[ "$_use_status" = 2 ] ||
@@ -924,12 +1053,12 @@ reload_service() {
 	   [ -f "$ZGZ_RUN/native-wg" ] ||
 	   { [ "$(cfg_bool wireguard_native 0)" = 1 ] && grep -q '^protocol=wireguard$' "$ZGZ_BEST_META"; } ||
 	   grep -q '^bridge=' "$ZGZ_RUN/core.info" 2>/dev/null ||
-	   { [ "$wanted" != "$current" ] && [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; }; then
+	   { [ "$wanted" != "$current" ] && [ "$core_only" = 0 ] && [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; }; then
 		restart
 		return
 	fi
 
-	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
+	if [ "$core_only" = 0 ] && [ "${ZGZ_SELECTED_NODE_ONLY:-0}" != 1 ]; then
 		"$ZGZ_LIB/zgz-router" rebind >/dev/null 2>&1 || true
 		"$ZGZ_LIB/zgz-router" schedule sync >/dev/null 2>&1 || true
 	fi
@@ -942,6 +1071,31 @@ reload_service() {
 	[ "$wanted" = "$current" ] || _prog=''
 	local live_dns=0
 	[ "$_eng" != xray ] || live_dns=1
+	if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" = 1 ] && [ "$_eng:$current" = xray:xray ] &&
+	   [ -n "$selected_fixed" ] &&
+	   private_generate "$_next" "$ZGZ_LIB/zgz-xray-cache" get "$selected_fixed" &&
+	   [ ! -s "$ZGZ_RUN/balancing.applied" ] && [ ! -s "$ZGZ_RUN/acl-tunnels.applied" ] &&
+	   "$RULES" dump 2>/dev/null | cmp -s - "$ZGZ_RUN/rules.applied" &&
+	   [ "$(dns_signature)" = "$(cat "$ZGZ_RUN/dns.applied" 2>/dev/null)" ] &&
+	   killswitch_signature | cmp -s - "$ZGZ_RUN/killswitch.applied" &&
+	   xray_live_core_compatible "$_next" "$_prog" && crypto_selected_allowed; then
+		local cached_status=0
+		if cmp -s "$_next" "$ZGZ_CONFIG_JSON"; then
+			rm -f "$_next"
+			exit_identity >/dev/null || say_status ready
+			return 0
+		fi
+		"$ZGZ_LIB/zgz-xray-switch" "$_prog" "$(cfg api_port 10853)" "$ZGZ_CONFIG_JSON" "$_next" \
+			>"$ZGZ_RUN/core-test.out" 2>&1 || cached_status=$?
+		case "$cached_status" in
+			0) say_status ready; log 'Xray switched to a prepared outbound'; return 0 ;;
+			2) ;; # Render normally when the current core cannot use the cached plan.
+			*)
+				rm -f "$_next"
+				say_message 'The core refused the new settings, so the tunnel was left running as it was. Check the Runtime Logs page.'
+				return 1 ;;
+		esac
+	fi
 	if ! { ZGZ_XRAY_LIVE_CONFIG="$live_dns" private_generate "$_next" core_config "$_eng" &&
 		{ [ "$_eng" != xray ] || xray_config_for "$_next" "$_prog"; }; } 2>"$ZGZ_RUN/config-build.err"; then
 		rm -f "$_next"
@@ -1027,8 +1181,12 @@ reload_service() {
 		return 1
 	fi
 	if [ "$_core" = changed ]; then
-		if [ "${ZGZ_SELECTED_NODE_ONLY:-0}" = 1 ] && [ -n "$selected_path" ]; then
+		if { [ "$core_only" = 1 ] || [ "${ZGZ_SELECTED_NODE_ONLY:-0}" = 1 ]; } && [ -n "$selected_path" ]; then
 			crypto_selected_allowed || { rm -f "$_next"; return 1; }
+			if [ "$selected_path" != "$_prog" ]; then
+				previous_core_pid="$(cat "$CORE_PIDFILE" 2>/dev/null)" || previous_core_pid=''
+				case "$previous_core_pid" in *[!0-9]*) previous_core_pid='' ;; esac
+			fi
 			prepared_config="$_next"
 			prepared_engine="$_eng"
 			prepared_program="$selected_path"

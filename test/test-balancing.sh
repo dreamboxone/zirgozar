@@ -145,9 +145,11 @@ tunnel_running() { return 0; }
 bridge_wanted() { return 1; }
 say_status() { :; }
 dns_signature() { echo dns; }
+killswitch_signature() { :; }
+find_xray() { printf '%s\n' "$ZGZ_OWN_DIR/xray"; }
 start() { echo start > "$WORK/start-called"; }
 restart() { echo restart > "$WORK/start-called"; }
-eval "$(sed -n '/^reload_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
+eval "$(sed -n '/^reload_service() {/,/^}/p; /^reload_settings() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 reload_service
 check "$(cat "$WORK/start-called" 2>/dev/null)" start 'worker-only changes refresh procd while the parent config stays identical'
 rig_report

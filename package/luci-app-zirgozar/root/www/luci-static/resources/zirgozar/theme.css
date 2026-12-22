@@ -990,7 +990,7 @@ body.pwp-follow #modal_overlay:where(body.pwp-active *)>.modal .cbi-button{backg
 .mk .mk-btn.zgz-install-progress:disabled{
 	--zgz-install-direction:90deg;
 	background:linear-gradient(var(--zgz-install-direction),#2563eb var(--zgz-install-progress),#1e293b var(--zgz-install-progress))!important;
-	min-width:6em;color:#fff!important;opacity:1;cursor:wait;
+	min-width:6em;justify-content:center;text-align:center;color:#fff!important;opacity:1;cursor:wait;
 }
 .mk[dir=rtl] .mk-btn.zgz-install-progress,.mk [dir=rtl] .mk-btn.zgz-install-progress{--zgz-install-direction:270deg}
 .mk .mk-btn.zgz-install-progress .mk-ico{display:none}

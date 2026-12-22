@@ -48,7 +48,7 @@ if sh -c '. "$ZGZ_LIB/zgz-common.sh"; legacy_allowed "$CRYPTO_TEST_PAYLOAD"'; th
 else bad 'global acceptance did not persist'; fi
 rig_set crypto_policy strict
 if legacy_allowed "$payload"; then bad 'turning off compatibility retained global acceptance'; else ok 'strict revokes the global exception immediately'; fi
-eval "$(sed -n '/^reload_service() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
+eval "$(sed -n '/^reload_service() {/,/^}/p; /^reload_settings() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zirgozar.init")"
 rig_set enabled 1
 STARTED_FLAG="$ZGZ_RUN/instance-opened"
 touch "$STARTED_FLAG"
