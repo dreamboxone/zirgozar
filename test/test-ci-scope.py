@@ -134,6 +134,195 @@ if os.environ["MODE"] == "failed" and name == "package-5.apk":
                 )
                 self.assertEqual(result.returncode == 0, mode == "valid")
 
+
+    def test_authenticated_shared_sdk(self):
+        import hashlib
+        import shutil
+        import tarfile
+
+        producer = self.release_step("Authenticate shared SDK archive")
+        consumer = self.release_step("Verify and extract shared OpenWrt SDK")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = root / "fixture"
+            fixture.mkdir()
+
+            home = root / "gnupg"
+            home.mkdir(mode=0o700)
+
+            gpg = ["gpg", "--no-options", "--batch",
+                   "--homedir", str(home)]
+
+            subprocess.run(
+                gpg + ["--pinentry-mode", "loopback", "--passphrase", "",
+                       "--quick-generate-key",
+                       "SDK Fixture <sdk@example.invalid>",
+                       "ed25519", "sign", "1d"],
+                check=True, capture_output=True, timeout=30
+            )
+
+            records = subprocess.check_output(
+                gpg + ["--with-colons", "--list-keys"], text=True
+            )
+            fingerprint = next(
+                line.split(":")[9] for line in records.splitlines()
+                if line.startswith("fpr:")
+            )
+
+            key = subprocess.check_output(
+                gpg + ["--armor", "--export", fingerprint]
+            )
+
+            name = (
+                "openwrt-sdk-25.12.5-ipq40xx-generic_"
+                "gcc-14.3.0_musl.Linux-x86_64.tar.xz"
+            )
+
+            binary = root / "apk"
+            binary.write_text('#!/bin/sh\necho fixture-apk\n')
+            binary.chmod(0o755)
+
+            archive = fixture / name
+
+            with tarfile.open(archive, "w:xz") as tar:
+                tar.add(binary, arcname="sdk/staging_dir/host/bin/apk")
+
+            payload = archive.read_bytes()
+            digest = hashlib.sha256(payload).hexdigest()
+
+            manifest = fixture / "sha256sums"
+            manifest.write_text(f"{digest}  {name}\n")
+
+            subprocess.run(
+                gpg + ["--armor", "--detach-sign", "--output",
+                       str(fixture / "sha256sums.asc"), str(manifest)],
+                check=True, capture_output=True, timeout=30
+            )
+
+            tools = root / "tools"
+            tools.mkdir()
+
+            curl = tools / "curl"
+            curl.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+url = args[-1]
+fixture = Path(os.environ["SDK_FIXTURE"])
+name = os.environ["SDK_NAME"]
+mode = os.environ["SDK_MODE"]
+
+with open(os.environ["SDK_CALLS"], "a") as log:
+    log.write(url + "\\n")
+
+if url.endswith("/"):
+    print('<a href="' + name + '">SDK</a>')
+    sys.exit(0)
+
+destination = Path(args[args.index("-o") + 1])
+filename = url.rsplit("/", 1)[-1]
+
+if filename == "sha256sums.asc" and mode == "bad-signature":
+    destination.write_text("invalid signature")
+elif filename == name and mode == "bad-download":
+    destination.write_bytes(b"corrupted archive")
+else:
+    destination.write_bytes((fixture / filename).read_bytes())
+""")
+            curl.chmod(0o755)
+
+            verifier = (source.parent / "verify-sdk.py").read_text()
+            old_fingerprint = "8A8BC12F46B836C0F9CDB36F1D53D1877742E911"
+            self.assertEqual(verifier.count(old_fingerprint), 1)
+            verifier = verifier.replace(old_fingerprint, fingerprint)
+
+            for mode in ("missing", "valid", "corrupted",
+                         "bad-signature", "bad-download",
+                         "bad-transfer", "wrong-target"):
+
+                with self.subTest(mode=mode):
+                    work = root / mode
+                    work.mkdir()
+
+                    keys = work / "build/keys"
+                    keys.mkdir(parents=True)
+                    (keys / "openwrt-build-signing.asc").write_bytes(key)
+                    (work / "build/verify-sdk.py").write_text(verifier)
+
+                    cache = work / "apk-sdk-cache"
+                    cache.mkdir()
+
+                    if mode in ("valid", "bad-signature"):
+                        (cache / "sdk.tar").write_bytes(payload)
+                    elif mode == "corrupted":
+                        (cache / "sdk.tar").write_bytes(b"corrupted")
+
+                    calls = work / "calls"
+                    env = dict(
+                        os.environ,
+                        PATH=str(tools) + ":" + os.environ["PATH"],
+                        RUNNER_TEMP=str(work),
+                        OPENWRT_RELEASE="25.12.5",
+                        SDK_TARGET="ipq40xx/generic",
+                        SDK_FIXTURE=str(fixture),
+                        SDK_NAME=name,
+                        SDK_MODE=mode,
+                        SDK_CALLS=str(calls),
+                        GITHUB_ENV=str(work / "github-env"),
+                    )
+
+                    result = subprocess.run(
+                        ["bash", "-c", producer],
+                        cwd=work, env=env, capture_output=True,
+                        text=True, timeout=30
+                    )
+
+                    transfer = work / "apk-sdk-transfer"
+
+                    if mode in ("bad-signature", "bad-download"):
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse((transfer / "sdk.tar").exists())
+                        continue
+
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+                    downloads = sum(
+                        line.endswith("/" + name)
+                        for line in calls.read_text().splitlines()
+                    )
+
+                    self.assertEqual(downloads, 0 if mode == "valid" else 1)
+
+                    self.assertEqual(
+                        (transfer / "name").read_bytes(),
+                        (name + "\n").encode()
+                    )
+
+                    shutil.copytree(transfer, work / "sdk-transfer")
+
+                    if mode == "bad-transfer":
+                        (work / "sdk-transfer/sdk.tar").write_bytes(b"bad")
+                    elif mode == "wrong-target":
+                        (work / "sdk-transfer/name").write_text(
+                            name.replace("ipq40xx-generic", "x86-64")
+                        )
+
+                    result = subprocess.run(
+                        ["bash", "-c", consumer],
+                        cwd=work, env=env, capture_output=True,
+                        text=True, timeout=30
+                    )
+
+                    if mode in ("bad-transfer", "wrong-target"):
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse((work / "sdk").exists())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("fixture-apk", result.stdout)
+
     def test_docs_and_ui(self):
         docs = entry(b"README.md") + entry(b"docs/security/package-feed.md")
         self.assertEqual(ci.classify(docs), "docs")
