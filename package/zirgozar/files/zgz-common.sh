@@ -2687,6 +2687,7 @@ server_dns_config() (
 # Only Auto Secure may use system DNS when no authenticated resolver
 # is available. Keep HTTPS authentication and explicit DNS choices.
 public_release_curl() (
+	[ "${1:-}" != -q ] || shift
 	_count=0
 	for _arg do
 		case "$_arg" in
@@ -2695,7 +2696,7 @@ public_release_curl() (
 			https://api.github.com/repos/*)
 				_release_path="${_arg#https://api.github.com/repos/}" ;;
 			http://*|https://*|ftp://*)
-				curl "$@"
+				curl -q "$@"
 				return $? ;;
 			*) continue ;;
 		esac
@@ -2707,7 +2708,7 @@ public_release_curl() (
 			voidr3aper-anon/Vwarp|CluvexStudio/Aether|MetaCubeX/mihomo|\
 			shadowsocks/shadowsocks-rust|dreamboxone/zirgozar) ;;
 			*)
-				curl "$@"
+				curl -q "$@"
 				return $? ;;
 		esac
 
@@ -2719,25 +2720,24 @@ public_release_curl() (
 			"$_release_repo"/releases\?per_page=10)
 				_count=$((_count + 1)) ;;
 			*)
-				curl "$@"
+				curl -q "$@"
 				return $? ;;
 		esac
 	done
 
 	if [ "$_count" != 1 ] ||
 	   [ "$(cfg direct_dns_protocol '')" != auto_secure ]; then
-		curl "$@"
+		curl -q "$@"
 		return $?
 	fi
 
 	if direct_dns_record >/dev/null; then
-		curl "$@"
+		curl -q "$@"
 		return $?
 	fi
 
 	warn "Auto Secure DNS unavailable; using system DNS for public software release transfer."
 
-	[ "${1:-}" != -q ] || shift
 	command curl -q "$@" \
 		--proto '=https' \
 		--proto-redir '=https' \
