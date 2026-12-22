@@ -30,13 +30,109 @@ class ScopeTests(unittest.TestCase):
     def test_release_checks_explicit_tag_dependencies(self):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
         release = workflow.split("\n  release:\n", 1)[1].split("\n    steps:", 1)[0]
-        self.assertIn("needs: [scope, build, package-feed]", release)
+        self.assertIn("needs: [scope, build, package-feed, softfloat]", release)
         self.assertIn("!cancelled() && startsWith(github.ref, 'refs/tags/v')", release)
-        for job in ("scope", "build", "package-feed"):
+        for job in ("scope", "build", "package-feed", "softfloat"):
             self.assertIn(f"needs.{job}.result == 'success'", release)
         self.assertIn("needs.scope.outputs.mode == 'full'", release)
         publisher = (source.parents[1] / ".github/goreleaser.yml").read_text()
         self.assertNotIn("replace_existing_artifacts: true", publisher)
+
+
+    @staticmethod
+    def release_step(name):
+        workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
+        block = workflow.split(
+            f"      - name: {name}\n", 1
+        )[1].split("        run: |\n", 1)[1]
+        lines = []
+        for line in block.splitlines():
+            if line.strip() and not line.startswith("          "):
+                break
+            lines.append(line[10:])
+        return "\n".join(lines)
+
+    def test_parallel_provenance_is_fail_closed(self):
+        script = self.release_step("Verify and attach signed release provenance")
+        for mode in ("valid", "failed"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                assets = root / "release"
+                tools = root / "bin"
+                calls = root / "calls"
+                for directory in (assets, tools, calls):
+                    directory.mkdir()
+                names = {f"package-{i}.apk" for i in range(12)}
+                for name in names:
+                    (assets / name).write_text(name)
+                bundle = root / "bundle.json"
+                bundle.write_text('{"fixture":true}\n')
+                gh = tools / "gh"
+                gh.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+assert sys.argv[1:3] == ["attestation", "verify"]
+name = Path(sys.argv[3]).name
+assert sys.argv[4:] == [
+    "--repo", os.environ["GITHUB_REPOSITORY"],
+    "--signer-workflow",
+    os.environ["GITHUB_REPOSITORY"] + "/.github/workflows/release.yml",
+    "--source-ref", os.environ["GITHUB_REF"],
+    "--bundle", os.environ["RUNNER_TEMP"] + "/release-provenance.intoto.jsonl"
+]
+(Path(os.environ["CALLS"]) / name).touch()
+if os.environ["MODE"] == "failed" and name == "package-5.apk":
+    sys.exit(1)
+""")
+                gh.chmod(0o755)
+                env = dict(
+                    os.environ,
+                    PATH=str(tools) + ":" + os.environ["PATH"],
+                    RUNNER_TEMP=str(root),
+                    GITHUB_REPOSITORY=REPO,
+                    GITHUB_REF="refs/tags/v0.0.0-r1",
+                    BUNDLE_PATH=str(bundle),
+                    CALLS=str(calls),
+                    MODE=mode,
+                )
+                result = subprocess.run(
+                    ["bash", "-c", script], cwd=root, env=env,
+                    capture_output=True, text=True, timeout=30
+                )
+                self.assertEqual({p.name for p in calls.iterdir()}, names)
+                self.assertEqual(result.returncode == 0, mode == "valid")
+                for name in ("release-provenance.intoto.jsonl",
+                             "release-provenance.sigstore.json"):
+                    self.assertEqual((assets / name).exists(), mode == "valid")
+
+    def test_supplemental_asset_transfer_is_fail_closed(self):
+        inventory = self.release_step("Inventory supplemental assets")
+        transfer = self.release_step("Verify supplemental asset transfer")
+        for mode in ("valid", "corrupted", "missing", "extra"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                assets = root / "release"
+                assets.mkdir()
+                for i in range(12):
+                    (assets / f"asset-{i}").write_text(str(i))
+                env = dict(os.environ, RUNNER_TEMP=str(root))
+                result = subprocess.run(
+                    ["bash", "-c", inventory], cwd=root, env=env,
+                    capture_output=True, text=True, timeout=30
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if mode == "corrupted":
+                    (assets / "asset-0").write_text("corrupted")
+                elif mode == "missing":
+                    (assets / "asset-0").unlink()
+                elif mode == "extra":
+                    (assets / "unexpected").touch()
+                result = subprocess.run(
+                    ["bash", "-c", transfer], cwd=root, env=env,
+                    capture_output=True, text=True, timeout=30
+                )
+                self.assertEqual(result.returncode == 0, mode == "valid")
 
     def test_docs_and_ui(self):
         docs = entry(b"README.md") + entry(b"docs/security/package-feed.md")
