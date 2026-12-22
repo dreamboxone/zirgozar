@@ -1516,10 +1516,12 @@ free_bytes() {
 # Redirects are followed: both GitHub raw and the release URLs use them, and
 # a HEAD that stops at the redirect reports nothing.
 remote_size() {
+	local _rs_fetch=curl
+	[ "${2:-}" != core-release ] || _rs_fetch=public_release_curl
 	case "$1" in
 		https://*) set -- --proto "=https" --proto-redir "=https" --tlsv1.2 "$1" ;;
 	esac
-	curl -q -fsSLI --connect-timeout 10 --max-time 30 "$@" 2>/dev/null |
+	"$_rs_fetch" -q -fsSLI --connect-timeout 10 --max-time 30 "$@" 2>/dev/null |
 		tr -d '\r' |
 		awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }'
 	return 0
@@ -1600,6 +1602,8 @@ space_for() {
 # would have checked the space on the wrong disk and filled flash anyway -
 # and only replaces the destination once the whole thing has arrived.
 download_checked() {
+	local _dl_fetch=curl
+	[ "${5:-}" != core-release ] || _dl_fetch=public_release_curl
 	_dl_mirror="${4:-}"
 	_url="$1"
 	_dest="$2"
@@ -1607,7 +1611,7 @@ download_checked() {
 	_dir="$(dirname "$_dest")"
 	mkdir -p "$_dir" || return 1
 
-	[ -n "$_size" ] || _size="$(remote_size "$_url")"
+	[ -n "$_size" ] || _size="$(remote_size "$_url" "${5:-}")"
 	# A source that will not say how big it is still has to fit something,
 	# so assume a generous figure rather than skipping the check.
 	[ "$_size" -gt 0 ] 2>/dev/null || _size=$((20 * 1024 * 1024))
@@ -1636,7 +1640,7 @@ download_checked() {
 	esac
 	for _dl_try in "$_url" $(mirrors_for "$_url") ${_dl_mirror:+"$_dl_mirror"}; do
 		_dl_rc=0
-		if curl -q -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+		if "$_dl_fetch" -q -fsSL --connect-timeout 15 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			--retry "${ZGZ_CORE_DOWNLOAD_RETRIES:-2}" "$@" -o "$_dl_part" "$_dl_try"; then
 			_dl_ok=1
 			[ "$_dl_try" = "$_url" ] || log "$_url was unreachable - took it from $_dl_try instead"
@@ -2679,6 +2683,69 @@ server_dns_config() (
 # All shell-owned direct transfers honor the selected encrypted resolver,
 # including dependency/core downloads before the tunnel exists. Explicit
 # proxies and already pinned DoH calls keep their own DNS ownership.
+# Public software releases contain no subscription or node credentials.
+# Only Auto Secure may use system DNS when no authenticated resolver
+# is available. Keep HTTPS authentication and explicit DNS choices.
+public_release_curl() (
+	_count=0
+	for _arg do
+		case "$_arg" in
+			https://github.com/*)
+				_release_path="${_arg#https://github.com/}" ;;
+			https://api.github.com/repos/*)
+				_release_path="${_arg#https://api.github.com/repos/}" ;;
+			http://*|https://*|ftp://*)
+				curl "$@"
+				return $? ;;
+			*) continue ;;
+		esac
+
+		_release_repo="${_release_path%%/releases*}"
+		case "$_release_repo" in
+			XTLS/Xray-core|patterniha/Xray-core|SagerNet/sing-box|\
+			Leadaxe/sing-box-lx|snowie2000/geoview|bepass-org/warp-plus|\
+			voidr3aper-anon/Vwarp|CluvexStudio/Aether|MetaCubeX/mihomo|\
+			shadowsocks/shadowsocks-rust|dreamboxone/zirgozar) ;;
+			*)
+				curl "$@"
+				return $? ;;
+		esac
+
+		case "$_release_path" in
+			"$_release_repo"/releases/latest|\
+			"$_release_repo"/releases/latest/download/*|\
+			"$_release_repo"/releases/download/*|\
+			"$_release_repo"/releases/tags/*|\
+			"$_release_repo"/releases\?per_page=10)
+				_count=$((_count + 1)) ;;
+			*)
+				curl "$@"
+				return $? ;;
+		esac
+	done
+
+	if [ "$_count" != 1 ] ||
+	   [ "$(cfg direct_dns_protocol '')" != auto_secure ]; then
+		curl "$@"
+		return $?
+	fi
+
+	if direct_dns_record >/dev/null; then
+		curl "$@"
+		return $?
+	fi
+
+	warn "Auto Secure DNS unavailable; using system DNS for public software release transfer."
+
+	[ "${1:-}" != -q ] || shift
+	command curl -q "$@" \
+		--proto '=https' \
+		--proto-redir '=https' \
+		--tlsv1.2 \
+		--no-insecure \
+		--no-proxy-insecure
+)
+
 curl() (
 	[ "${1:-}" != -q ] || shift
 	_external=0; _owned=0; _doh_owned=0; _needs_dns=0; _location=0

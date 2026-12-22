@@ -156,12 +156,12 @@ asset_for() {
 # is asked first, and the API only when it does not say.
 latest_tag() {
 	local response tag=''
-	if response="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
+	if response="$(public_release_curl -q -fsSLI --retry 1 --retry-delay 1 --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
 		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" -o /dev/null -w '%{url_effective}' \
 		"https://github.com/$1/releases/latest" 2>/dev/null)"; then
 		case "$response" in */releases/tag/*) tag="${response#*/releases/tag/}" ;; esac
 	fi
-	if [ -z "$tag" ] && response="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
+	if [ -z "$tag" ] && response="$(public_release_curl -q -fsSL --retry 1 --retry-delay 1 --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" \
 		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" \
 		"https://api.github.com/repos/$1/releases/latest" 2>/dev/null)"; then
 		tag="$(printf '%s\n' "$response" | sed -n 's/.*"tag_name"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p' | head -1)"
@@ -194,7 +194,7 @@ softfloat_release_url() {
 
 core_archive_checksum() {
 	local want got
-	want="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 "$1.sha256" | awk 'NR == 1 {print $1}')"
+	want="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 "$1.sha256" | awk 'NR == 1 {print $1}')"
 	got="$(sha256sum "$2" | awk '{print $1}')"
 	[ "${#want}" = 64 ] && [ "$want" = "$got" ] || return 1
 	return 0
@@ -234,7 +234,7 @@ install_xray() {
 		return 1
 	}
 
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	# the archive, plus the binary that comes out of it
 	need_room $((_size * 2)) || return 1
 
@@ -247,11 +247,11 @@ install_xray() {
 		trap 'rm -f "$_xray_stage/xray.zip" "$_xray_stage/xray.zip.part" "$_xray_stage/xray" "$ZGZ_RUN/download"; rmdir "$_xray_stage"' EXIT
 		trap 'exit 1' INT TERM
 
-		if ! _xdownload_error="$(download_checked "$_url" "$_xray_stage/xray.zip" "$_size" 2>&1)"; then
+		if ! _xdownload_error="$(download_checked "$_url" "$_xray_stage/xray.zip" "$_size" "" core-release 2>&1)"; then
 			core_install_error xray "the archive download failed" "" "$_xdownload_error"
 			exit 1
 		fi
-		if _xdigest="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>&1)"; then
+		if _xdigest="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>&1)"; then
 			_xwant="$(printf '%s\n' "$_xdigest" |
 				sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\)[[:space:]]*$/\1/p' | head -1 | tr 'A-F' 'a-f')"
 		else
@@ -324,9 +324,9 @@ install_aether() (
 	_stage="$(mktemp -d "$_target/.aether-install.XXXXXX")" || return 1
 	trap 'rm -rf "$_stage"' EXIT
 	trap 'exit 1' HUP INT TERM
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	need_room "$((_size * 6))" "$_target" || return 1
-	download_checked "$_url" "$_stage/core.tar.gz" "$_size" || return 1
+	download_checked "$_url" "$_stage/core.tar.gz" "$_size" "" core-release || return 1
 	core_archive_checksum "$_url" "$_stage/core.tar.gz" || { say_message 'The Aether download failed its checksum check.'; return 1; }
 	tar -xzf "$_stage/core.tar.gz" -C "$_stage" aether pt/psiphon-tunnel-core pt/lyrebird || return 1
 	chmod 755 "$_stage/aether" "$_stage/pt/psiphon-tunnel-core" "$_stage/pt/lyrebird" || return 1
@@ -375,11 +375,11 @@ install_xray_patterniha() {
 	_url="https://github.com/$PATTERNIHA_REPO/releases/latest/download/Xray-linux-$_asset.zip"
 	[ -z "${ZGZ_CORE_RELEASE:-}" ] || _url="https://github.com/$PATTERNIHA_REPO/releases/download/$ZGZ_CORE_RELEASE/Xray-linux-$_asset.zip"
 	_zip="$DIR/xray-patterniha.zip"
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	need_room $((_size * 3)) || return 1
 	log "installing patterniha's Xray"
-	download_checked "$_url" "$_zip" "$_size" || return 1
-	_want="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
+	download_checked "$_url" "$_zip" "$_size" "" core-release || return 1
+	_want="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
 		sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\).*/\1/p' | head -1 | tr 'A-F' 'a-f')"
 	_got="$(sha256sum "$_zip" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
@@ -410,7 +410,7 @@ install_xray_patterniha() {
 release_asset_verified() (
 	[ "${ZGZ_AUTO_CORE:-0}" = 1 ] || return 0
 	case "$2" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
-	expected="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
+	expected="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
 		"https://api.github.com/repos/$1/releases/tags/$2" |
 		jsonfilter -e "@.assets[@.name=\"$3\"].digest")" || return 1
 	actual="$(sha256sum "$4" | awk '{print $1}')" || return 1
@@ -458,7 +458,7 @@ install_singbox() {
 	if [ "$_asset" = arm-softfloat ]; then
 		_url="$(softfloat_release_url "$_name.tar.gz")"
 	fi
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	# The program is about three times the size of the archive it comes in.
 	# The archive and the program side by side for a moment, both on flash.
 	need_room $((_size * 4)) "$(dirname "$_target")" || return 1
@@ -479,7 +479,7 @@ install_singbox() {
 		# The archive is written on flash beside where the program goes,
 		# never in memory, so that how far it has got can be shown.
 		printf '%s %s\n' "$_size" "$_target.tgz" > "$ZGZ_RUN/download" 2>/dev/null || true
-		if ! curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
+		if ! public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time "${ZGZ_CORE_DOWNLOAD_TIMEOUT:-900}" \
 			"$@" -o "$_target.tgz" "$_url" 2>/dev/null ||
 			{ [ "$_asset" = arm-softfloat ] && ! core_archive_checksum "$_url" "$_target.tgz"; } ||
 			{ [ "$_asset" != arm-softfloat ] && ! release_asset_verified "$_repo" "$_tag" "$_name.tar.gz" "$_target.tgz"; } ||
@@ -524,9 +524,9 @@ install_geoview() {
 	[ -z "${ZGZ_CORE_RELEASE:-}" ] || _url="https://github.com/$GEOVIEW_REPO/releases/download/$ZGZ_CORE_RELEASE/geoview-linux-$_asset"
 	_bin="$(geoview_path).part"
 
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	need_room $((_size * 2)) "$(dirname "$(geoview_path)")" || return 1
-	download_checked "$_url" "$_bin" "$_size" || { rm -f "$_bin"; return 1; }
+	download_checked "$_url" "$_bin" "$_size" "" core-release || { rm -f "$_bin"; return 1; }
 	install_binary "$_bin" "$(geoview_path)" geoview || return $?
 	warm_iran_rules
 }
@@ -545,10 +545,10 @@ install_mihomo() {
 	_url="https://github.com/$MIHOMO_REPO/releases/download/$_tag/mihomo-linux-$_asset-$_tag.gz"
 	_target="$(mihomo_path)"
 	_gz="$(dirname "$_target")/mihomo.gz"
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	need_room $((_size * 4)) "$(dirname "$_target")" || return 1
 	mkdir -p "$(dirname "$_target")"
-	download_checked "$_url" "$_gz" "$_size" || return 1
+	download_checked "$_url" "$_gz" "$_size" "" core-release || return 1
 	release_asset_verified "$MIHOMO_REPO" "$_tag" "${_url##*/}" "$_gz" || { rm -f "$_gz"; return 1; }
 	_bin="$_target.part"
 	if ! gunzip -c "$_gz" > "$_bin" 2>/dev/null || [ ! -s "$_bin" ]; then
@@ -591,11 +591,11 @@ install_sslocal() {
 	_url="https://github.com/$SSRUST_REPO/releases/download/$_tag/shadowsocks-$_tag.$_asset.tar.xz"
 	_target="$(sslocal_path)"
 	_txz="$(dirname "$_target")/sslocal.tar.xz"
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	need_room $((_size * 6)) "$(dirname "$_target")" || return 1
 	mkdir -p "$(dirname "$_target")"
-	download_checked "$_url" "$_txz" "$_size" || return 1
-	_want="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.sha256" 2>/dev/null |
+	download_checked "$_url" "$_txz" "$_size" "" core-release || return 1
+	_want="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.sha256" 2>/dev/null |
 		awk 'NR == 1 && $1 ~ /^[0-9a-fA-F]+$/ { print tolower($1) }')"
 	_got="$(sha256sum "$_txz" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
@@ -662,12 +662,12 @@ install_warpplus() {
 		_url="https://github.com/$SELF_REPO/releases/download/$_local_tag/${_wk}_linux-arm-softfloat.zip"
 	fi
 	_zip="$(dirname "$_target")/$_wk.zip"
-	_size="$(remote_size "$_url")"
+	_size="$(remote_size "$_url" core-release)"
 	# The program is nearly three times the size of the zip it comes in.
 	need_room $((_size * 4)) "$(dirname "$_target")" || return 1
-	download_checked "$_url" "$_zip" "$_size" || return 1
+	download_checked "$_url" "$_zip" "$_size" "" core-release || return 1
 
-	_want="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
+	_want="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 "$_url.dgst" 2>/dev/null |
 		sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\).*/\1/p' | head -1 | tr 'A-F' 'a-f')"
 	_got="$(sha256sum "$_zip" 2>/dev/null | awk '{ print $1 }')"
 	if [ "${#_want}" != 64 ]; then
@@ -876,9 +876,9 @@ pkg_latest() {
 
 apk_core_add() {
 	if apk add --help 2>&1 | grep -q -- '--cache-predownload'; then
-		pkg_network apk --cache-packages --cache-predownload --progress-fd 3 add "$@" 3>"$ZGZ_RUN/apk-progress"
+		ZGZ_PACKAGE_REFRESH_TIMEOUT="${ZGZ_CORE_PACKAGE_INSTALL_TIMEOUT:-900}" pkg_network apk --cache-packages --cache-predownload --progress-fd 3 add "$@" 3>"$ZGZ_RUN/apk-progress"
 	else
-		pkg_network apk add "$@"
+		ZGZ_PACKAGE_REFRESH_TIMEOUT="${ZGZ_CORE_PACKAGE_INSTALL_TIMEOUT:-900}" pkg_network apk add "$@"
 	fi
 }
 
@@ -887,10 +887,10 @@ apk_core_reinstall() {
 	if apk add --help 2>&1 | grep -q -- '--cache-predownload'; then
 		installed="$(apk list --installed "$package" | awk -v prefix="$package-" 'index($1, prefix) == 1 { print substr($1, length(prefix) + 1); exit }')"
 		[ -n "$installed" ] || return 1
-		pkg_network apk --cache-packages --progress-fd 3 cache download "$package=$installed" 3>"$ZGZ_RUN/apk-progress" || return
-		pkg_network apk --cache-packages --progress-fd 3 fix --reinstall "$package" 3>>"$ZGZ_RUN/apk-progress"
+		ZGZ_PACKAGE_REFRESH_TIMEOUT="${ZGZ_CORE_PACKAGE_INSTALL_TIMEOUT:-900}" pkg_network apk --cache-packages --progress-fd 3 cache download "$package=$installed" 3>"$ZGZ_RUN/apk-progress" || return
+		ZGZ_PACKAGE_REFRESH_TIMEOUT="${ZGZ_CORE_PACKAGE_INSTALL_TIMEOUT:-900}" pkg_network apk --cache-packages --progress-fd 3 fix --reinstall "$package" 3>>"$ZGZ_RUN/apk-progress"
 	else
-		pkg_network apk fix --reinstall "$package"
+		ZGZ_PACKAGE_REFRESH_TIMEOUT="${ZGZ_CORE_PACKAGE_INSTALL_TIMEOUT:-900}" pkg_network apk fix --reinstall "$package"
 	fi
 }
 
@@ -1086,7 +1086,7 @@ XRAY_PINNED=v26.1.23
 
 xray_releases() {
 	local releases
-	releases="$(curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-8}" \
+	releases="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-8}" \
 		--max-time "${ZGZ_CORE_CHECK_TIMEOUT:-25}" \
 		"https://api.github.com/repos/${1:-$XRAY_REPO}/releases?per_page=10" 2>/dev/null)" || return 0
 	printf '%s\n' "$releases" | tr ',' '\n' | awk '
@@ -1757,9 +1757,9 @@ cmd_batch() (
 	printf 'started\n' > "$results"
 	: > "$work/queue"
 	rm -f "$CORE_RESULT"
-	export ZGZ_CORE_BATCH=1 ZGZ_CORE_TRIES=1 ZGZ_CORE_DOWNLOAD_TIMEOUT=180
-	export ZGZ_CORE_SPEED_LIMIT=1024 ZGZ_CORE_DOWNLOAD_RETRIES=0 ZGZ_PACKAGE_REFRESH_TIMEOUT=60
-	export ZGZ_CORE_CONNECT_TIMEOUT=6 ZGZ_CORE_CHECK_TIMEOUT=20
+	export ZGZ_CORE_BATCH=1 ZGZ_CORE_TRIES=1 ZGZ_CORE_DOWNLOAD_TIMEOUT=900
+	export ZGZ_CORE_SPEED_LIMIT=1024 ZGZ_CORE_DOWNLOAD_RETRIES=2 ZGZ_PACKAGE_REFRESH_TIMEOUT=60
+	export ZGZ_CORE_CONNECT_TIMEOUT=15 ZGZ_CORE_CHECK_TIMEOUT=60
 
 	if [ "$mode" = update ]; then
 		printf 'check\n' > "$active"
