@@ -79,7 +79,27 @@ case "$MODE" in
 
         make defconfig
 
-        make -j2 package/feeds/packages/sstp-client/compile V=s
+        JOBS=2
+        if [ "${GITHUB_ACTIONS:-false}" = true ]; then
+            CPU_COUNT="$(nproc)"
+            MEMORY_KB="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+
+            case "$CPU_COUNT" in
+                ''|*[!0-9]*) CPU_COUNT=2 ;;
+            esac
+
+            case "$MEMORY_KB" in
+                ''|*[!0-9]*) MEMORY_KB=0 ;;
+            esac
+
+            if [ "$CPU_COUNT" -ge 4 ] &&
+               [ "$MEMORY_KB" -ge 8388608 ]; then
+                JOBS=4
+            fi
+        fi
+
+        echo "SSTP compilation jobs: $JOBS"
+        make -j"$JOBS" package/feeds/packages/sstp-client/compile V=s
         ;;
     --verify-only)
         ;;
