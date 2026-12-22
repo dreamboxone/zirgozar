@@ -1516,7 +1516,7 @@ free_bytes() {
 # Redirects are followed: both GitHub raw and the release URLs use them, and
 # a HEAD that stops at the redirect reports nothing.
 remote_size() {
-	local _rs_fetch=curl
+	_rs_fetch=curl
 	[ "${2:-}" != core-release ] || _rs_fetch=public_release_curl
 	case "$1" in
 		https://*) set -- --proto "=https" --proto-redir "=https" --tlsv1.2 "$1" ;;
@@ -1602,7 +1602,7 @@ space_for() {
 # would have checked the space on the wrong disk and filled flash anyway -
 # and only replaces the destination once the whole thing has arrived.
 download_checked() {
-	local _dl_fetch=curl
+	_dl_fetch=curl
 	[ "${5:-}" != core-release ] || _dl_fetch=public_release_curl
 	_dl_mirror="${4:-}"
 	_url="$1"
