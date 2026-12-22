@@ -88,4 +88,99 @@ check "$(printf online-fixture | amnezia_resolve)" online-fixture 'online provis
 check "$(wc -l < "$ZGZ_RUN/importer.relays")" 1 'online provisioning uses exactly one resolver relay'
 [ -z "$(find "$ZGZ_RUN" -maxdepth 1 -type d -name 'amnezia-dns.*' -print)" ] &&
  ok 'private importer scratch data is removed' || bad 'importer left private input behind'
+
+(
+    rig_set direct_dns_protocol auto_secure
+    direct_doh_choose() { return 1; }
+
+    rm -f "$ZGZ_RUN/curl.args"
+
+    public_release_curl -q -fsSL \
+        https://github.com/XTLS/Xray-core/releases/latest \
+        || exit 1
+
+    grep -Fxq -- --no-insecure "$ZGZ_RUN/curl.args" &&
+    grep -Fxq -- --tlsv1.2 "$ZGZ_RUN/curl.args" &&
+    ! grep -Fxq -- --doh-url "$ZGZ_RUN/curl.args"
+) && ok 'Public releases remain downloadable without DoH' ||
+    bad 'Public release recovery failed'
+
+(
+    rig_set direct_dns_protocol auto_secure
+    direct_doh_choose() { return 1; }
+    rm -f "$ZGZ_RUN/curl.args"
+
+    if public_release_curl -q -fsSL \
+        https://subscription.example/private; then
+        exit 1
+    fi
+
+    [ ! -e "$ZGZ_RUN/curl.args" ]
+) && ok 'Private downloads cannot use release DNS recovery' ||
+    bad 'Private transfer DNS policy bypassed'
+
+(
+    rig_set direct_dns_protocol auto_secure
+    direct_doh_choose() { return 1; }
+    rm -f "$ZGZ_RUN/curl.args"
+
+    if curl -q -fsSL https://github.com/example/project; then
+        exit 1
+    fi
+
+    [ ! -e "$ZGZ_RUN/curl.args" ]
+) && ok 'Operational DNS policy remains fail-closed' ||
+    bad 'Operational DNS was downgraded'
+
+(
+    rig_set direct_dns_protocol auto_secure
+    direct_doh_choose() { echo 1.1.1.1; }
+
+    public_release_curl -q -fsSL \
+        https://github.com/XTLS/Xray-core/releases/latest || exit 1
+
+    grep -Fxq -- --doh-url "$ZGZ_RUN/curl.args"
+) && ok 'Available encrypted DNS remains preferred' ||
+    bad 'Public releases bypass available DoH'
+
+(
+    rig_set direct_dns_protocol doh
+    rig_set direct_dns 1.1.1.1
+
+    public_release_curl -q -fsSL \
+        https://github.com/XTLS/Xray-core/releases/latest || exit 1
+
+    grep -Fxq -- --doh-url "$ZGZ_RUN/curl.args"
+) && ok 'Explicit encrypted DNS choices are preserved' ||
+    bad 'Explicit DNS selection was bypassed'
+
+
+(
+    rig_set direct_dns_protocol auto_secure
+    direct_doh_choose() { return 1; }
+    rm -f "$ZGZ_RUN/curl.args"
+
+    if public_release_curl -q -fsSL \
+        https://github.com/example/private/releases/latest; then
+        exit 1
+    fi
+
+    [ ! -e "$ZGZ_RUN/curl.args" ]
+) && ok 'Unknown repositories cannot use release DNS recovery' ||
+    bad 'Unknown repository bypassed DNS policy'
+
+(
+    rig_set direct_dns_protocol auto_secure
+    direct_doh_choose() { return 1; }
+    rm -f "$ZGZ_RUN/curl.args"
+
+    if public_release_curl -q -fsSL \
+        https://api.github.com/repos/XTLS/Xray-core/contents; then
+        exit 1
+    fi
+
+    [ ! -e "$ZGZ_RUN/curl.args" ]
+) && ok 'Non-release GitHub paths remain fail-closed' ||
+    bad 'Non-release path bypassed DNS policy'
+
 rig_report
