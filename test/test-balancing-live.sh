@@ -45,7 +45,7 @@ start_core() {
 {"log":{"loglevel":"warning"},"inbounds":[
 {"tag":"transparent","listen":"127.0.0.1","port":31080,"protocol":"socks","settings":{"udp":false}},
 {"tag":"test","listen":"127.0.0.1","port":31081,"protocol":"socks","settings":{"udp":false}}],
-"outbounds":[{"protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":$1}]},"streamSettings":{"sockopt":{"mark":255}}}]}
+"outbounds":[{"protocol":"socks","settings":{"address":"127.0.0.1","port":$1},"streamSettings":{"sockopt":{"mark":255}}}]}
 EOF
  "$RIG_XRAY" run -config "$ZGZ_CONFIG_JSON" >> "$RIG/core.log" 2>&1 &
  core_pid=$!

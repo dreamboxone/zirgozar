@@ -206,7 +206,7 @@ def exercise(name, server_name, server_port, expected, udp_source=None):
                 c['inbounds'].append(inbound)
             c['routing'] = copy.deepcopy(source['routing'])
         c['outbounds'] = [o for o in c['outbounds'] if o['tag'] in ('dns-tls', 'dns-out', 'direct', 'block')]
-        c['outbounds'].insert(0, {'tag': 'proxy', 'protocol': 'socks', 'settings': {'servers': [{'address': '127.0.0.1', 'port': proxy_port}]}})
+        c['outbounds'].insert(0, {'tag': 'proxy', 'protocol': 'socks', 'settings': {'address': '127.0.0.1', 'port': proxy_port}})
         for o in c['outbounds']:
             # The unprivileged local test has no firewall. Keep the production
             # TLS and dialerProxy settings, omitting only the kernel socket mark.
