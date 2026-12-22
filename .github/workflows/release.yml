@@ -671,9 +671,101 @@ jobs:
           printf '### Live subscription check\n\nRejected entries: %s of %s. This external-data check is informational; deterministic config tests remain mandatory.\n' \
             "$rej" "$(wc -l < live.tsv)" >> "$GITHUB_STEP_SUMMARY"
 
+  apk-sdk:
+    needs: scope
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' &&
+      (needs.scope.outputs.mode == 'full' ||
+      needs.scope.outputs.mode == 'ui' ||
+      needs.scope.outputs.mode == 'integration' ||
+      (github.ref == 'refs/heads/master' &&
+      needs.scope.outputs.mode == 'reuse')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore shared SDK archive
+        id: apk-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apk-sdk-cache/sdk.tar
+          key: apk-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.OPENWRT_RELEASE }}-${{ env.SDK_TARGET }}-${{ hashFiles('build/verify-sdk.py', 'build/keys/openwrt-build-signing.asc') }}
+
+      - name: Authenticate shared SDK archive
+        run: |
+          set -euo pipefail
+          base="https://downloads.openwrt.org/releases/${OPENWRT_RELEASE}/targets/${SDK_TARGET}"
+          cache_dir="$RUNNER_TEMP/apk-sdk-cache"
+          transfer="$RUNNER_TEMP/apk-sdk-transfer"
+
+          test ! -L "$cache_dir"
+          mkdir -p "$cache_dir" "$transfer"
+
+          archive="$cache_dir/sdk.tar"
+
+          name=$(curl -q -fsSL --proto '=https' --proto-redir '=https' "$base/" |
+            grep -o 'openwrt-sdk-[^"]*\.Linux-x86_64\.tar\.\(xz\|zst\)' |
+            head -1)
+
+          test -n "$name"
+          target="${SDK_TARGET//\//-}"
+          case "$name" in
+            "openwrt-sdk-${OPENWRT_RELEASE}-${target}_gcc-"*.Linux-x86_64.tar.xz|\
+            "openwrt-sdk-${OPENWRT_RELEASE}-${target}_gcc-"*.Linux-x86_64.tar.zst) ;;
+            *) echo "Unexpected SDK target" >&2; exit 1 ;;
+          esac
+
+          curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 60 -o "$transfer/sha256sums" "$base/sha256sums"
+          curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 60 -o "$transfer/sha256sums.asc" "$base/sha256sums.asc"
+
+          verify_archive() {
+            python3 build/verify-sdk.py "$transfer/sha256sums" "$name" "$1" --signature "$transfer/sha256sums.asc"
+          }
+
+          if [ -f "$archive" ] && [ ! -L "$archive" ] &&
+             verify_archive "$archive"; then
+            echo "Authenticated SDK cache hit"
+          else
+            rm -f -- "$archive" "$archive.part"
+
+            curl -q -fsSL --proto '=https' --proto-redir '=https' --http1.1 --connect-timeout 20 --max-time 180 \
+              --retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 540 \
+              -o "$archive.part" "$base/$name"
+
+            verify_archive "$archive.part"
+
+            mv "$archive.part" "$archive"
+            echo "Authenticated SDK download complete"
+          fi
+
+          printf '%s\n' "$name" > "$transfer/name"
+          cp "$archive" "$transfer/sdk.tar"
+
+      - name: Save authenticated SDK on master
+        if: ${{ github.ref == 'refs/heads/master' && steps.apk-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apk-sdk-cache/sdk.tar
+          key: ${{ steps.apk-cache.outputs.cache-primary-key }}
+
+      - name: Upload authenticated shared SDK
+        if: ${{ needs.scope.outputs.mode != 'reuse' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zirgozar-apk-sdk
+          path: ${{ runner.temp }}/apk-sdk-transfer/*
+          compression-level: 0
+          if-no-files-found: error
+
   build:
     name: build (${{ matrix.name }}, ${{ matrix.openwrt_arch }})
-    needs: [scope, test, security, parser-fuzzing, coverage, codeql]
+    needs: [scope, test, security, parser-fuzzing, coverage, codeql, apk-sdk]
     # Avoid expensive packages while an applicable source, coverage or
     # analysis check is still running or has failed. Tags retain their
     # existing deterministic release tests and intentionally skip these
@@ -681,6 +773,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.scope.result == 'success' &&
       needs.test.result == 'success' && needs.security.result == 'success' &&
+      needs.apk-sdk.result == 'success' &&
       (needs.parser-fuzzing.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.parser-fuzzing.result == 'skipped')) &&
       (needs.coverage.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.coverage.result == 'skipped')) &&
       (needs.codeql.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.codeql.result == 'skipped')) &&
@@ -772,32 +865,31 @@ jobs:
           echo "== the stats interface answers"
           sudo kill $xpid 2>/dev/null || true
 
-      - name: Fetch the apk tool from an OpenWrt SDK
+      - name: Download shared OpenWrt SDK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: zirgozar-apk-sdk
+          path: sdk-transfer
+
+      - name: Verify and extract shared OpenWrt SDK
         run: |
           set -euo pipefail
-          base="https://downloads.openwrt.org/releases/${OPENWRT_RELEASE}/targets/${SDK_TARGET}"
-          name=$(curl -fsSL "$base/" \
-                 | grep -o 'openwrt-sdk-[^"]*\.Linux-x86_64\.tar\.\(xz\|zst\)' \
-                 | head -1)
-          [ -n "$name" ] || { echo "::error::no SDK found under $base"; exit 1; }
-          echo "SDK: $name"
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 60 -o sdk.sha256sums "$base/sha256sums"
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 60 -o sdk.sha256sums.asc "$base/sha256sums.asc"
-
-          # A few hundred megabytes, fetched by every architecture at once:
-          # downloads.openwrt.org has broken one such transfer off mid-way
-          # over HTTP/2 (curl error 92), which --retry alone does not retry.
-          curl -fsSL --proto '=https' --proto-redir '=https' --http1.1 --connect-timeout 20 --max-time 180 \
-               --retry 5 --retry-all-errors --retry-delay 10 --retry-max-time 540 \
-               -o sdk.tar "$base/$name"
-          python3 build/verify-sdk.py sdk.sha256sums "$name" sdk.tar --signature sdk.sha256sums.asc
+          name=$(cat sdk-transfer/name)
+          target="${SDK_TARGET//\//-}"
+          case "$name" in
+            "openwrt-sdk-${OPENWRT_RELEASE}-${target}_gcc-"*.Linux-x86_64.tar.xz|\
+            "openwrt-sdk-${OPENWRT_RELEASE}-${target}_gcc-"*.Linux-x86_64.tar.zst) ;;
+            *) echo "Unexpected SDK target" >&2; exit 1 ;;
+          esac
+          python3 build/verify-sdk.py sdk-transfer/sha256sums "$name" sdk-transfer/sdk.tar --signature sdk-transfer/sha256sums.asc
           mkdir -p sdk
           case "$name" in
             *.zst) if ! command -v unzstd >/dev/null 2>&1; then
                      sudo -E sh build/ci-install-apt.sh zstd
                    fi
-                   tar --use-compress-program=unzstd -xf sdk.tar -C sdk --strip-components=1 ;;
-            *.xz)  tar -xJf sdk.tar -C sdk --strip-components=1 ;;
+                   tar --use-compress-program=unzstd -xf sdk-transfer/sdk.tar -C sdk --strip-components=1 ;;
+            *.xz) tar -xJf sdk-transfer/sdk.tar -C sdk --strip-components=1 ;;
+            *) exit 1 ;;
           esac
 
           echo "APK_BIN=$PWD/sdk/staging_dir/host/bin/apk" >> "$GITHUB_ENV"
