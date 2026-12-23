@@ -309,7 +309,9 @@ function verify_http_outbounds(config) {
 	for (let group in [ config.outbounds, config.endpoints ]) {
 		for (let outbound in group ?? []) {
 			let flags = check_http_tls(outbound);
-			if (flags[1] && (flags[0] || outbound.type in { hysteria2: 1, masque: 1, openconnect: 1, naive: 1, http: 1, tailscale: 1, trusttunnel: 1, 'masque-client': 1 }))
+			if (flags[1] && outbound.type == 'hysteria2')
+				die('error: Hysteria2 authentication requires verified TLS.\n');
+			if (flags[1] && (flags[0] || outbound.type in { masque: 1, openconnect: 1, naive: 1, http: 1, tailscale: 1, trusttunnel: 1, 'masque-client': 1 }))
 				die('HTTP headers require verified TLS.\n');
 		}
 	}
@@ -386,7 +388,9 @@ function bridge_node(b, tag, mark) {
 		let version = match(args.lxversion ?? '', /^v?([0-9]+)\.([0-9]+)/);
 		if (b.ports && !rm)
 			port_hopping(r, b, version && (int(version[1]) > 1 || (int(version[1]) == 1 && int(version[2]) >= 14)));
-		r.tls = pin({ enabled: true, server_name: sni, insecure: !!b.insecure });
+		// Hysteria URIs can set insecure=1 alongside a certificate pin.
+		// sing-box verifies the pin directly when certificate_sha256 is set.
+		r.tls = pin({ enabled: true, server_name: sni, insecure: !!b.insecure && !b.pin });
 		break;
 	case 'hysteria':
 		if (b.auth)

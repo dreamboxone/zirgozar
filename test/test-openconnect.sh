@@ -11,12 +11,16 @@ sed -n '/^endpoint_url_ms() (/,/^do_url() {/p' "$ZGZ_LIB/zgz-test" | sed '$d' > 
 . "$RIG/oc-functions"
 cat > "$RIG/bin/ucode" <<'EOF'
 #!/bin/sh
+printf '%s\n' "$@" > "$ZGZ_RUN/ucode.args"
+if [ "${REQUIRE_PIN:-0}" = 1 ]; then
+	grep -qx 'certpin=1' "$ZGZ_RUN/ucode.args" || exit 1
+fi
 echo '{}'
 EOF
 cat > "$RIG/core/sing-box" <<'EOF'
 #!/bin/sh
 case "$1" in
- version) [ "$OC_MODE" = unsupported ] || echo with_openconnect,with_quic ;;
+ version) [ "$OC_MODE" = unsupported ] || printf '%s\n' 'sing-box version 1.15.0' 'Tags: with_openconnect,with_quic' ;;
  check) exit 0 ;;
  run) echo $$ > "$ZGZ_RUN/oc.pid"; trap 'exit 0' TERM INT; while :; do sleep 1; done ;;
 esac
@@ -62,6 +66,17 @@ rig_set test_url https://www.gstatic.com/generate_204
 rm -f "$ZGZ_RUN/curl.count"
 result=$(endpoint_url_ms '{"type":"hysteria2","server":"test.example","port":443}' hysteria2 2>/dev/null) || true
 check "$result" 123 'Hysteria2 URL testing uses a QUIC-capable helper'
+grep -qx 'certpin=1' "$ZGZ_RUN/ucode.args" && ok 'URL testing passes the selected core pinning capability' || bad 'URL testing lost certificate pinning support'
+sed 's/1\.15\.0/1.14.6/' "$RIG/core/sing-box" > "$RIG/core/sing-box-old"
+chmod +x "$RIG/core/sing-box-old"
+singbox_path() { echo "$RIG/core/sing-box-old"; }
+singbox_lx_path() { echo "$RIG/core/sing-box"; }
+node='{"type":"hysteria2","server":"test.example","port":443,"pin":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}'
+printf '%s\n' "$node" > "$ZGZ_ETC/bridge.json"
+check "$(engine_singbox_path)" "$RIG/core/sing-box" 'Automatic engine selection uses the installed core with pinning support'
+rm -f "$ZGZ_ETC/bridge.json"
+result=$(REQUIRE_PIN=1 endpoint_url_ms "$node" hysteria2 2>/dev/null) || true
+check "$result" 123 'Pinned Hysteria2 URL testing tries the installed core with pinning support'
 sed -n '/^cmd_live() {/,/^}/p' "$ZGZ_LIB/zgz-test" > "$RIG/oc-live"
 . "$RIG/oc-live"
 sed -n '/^subscription_test_engine() {/,/^}/p' "$ZGZ_LIB/zgz-test" > "$RIG/sub-test-engine"

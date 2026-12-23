@@ -81,18 +81,19 @@ wait_ipsec() {
 	return 1
 }
 
-# Keep the direct lookup first, but do not discard a working router resolver
-# when the WAN's advertised DNS server does not answer. The fallback uses
-# the router's existing resolver and is bounded even while a tunnel is down.
+# Bootstrap with the configured DNS transport and the routing core's socket
+# mark. The local resolver may depend on the tunnel we are about to start.
 resolve_ikev2() {
 	local address
-	address="$(resolve_direct "$1")" || address=""
+	address="$(ZGZ_DNS_STREAM_FAMILY=UseIPv4 resolve_direct "$1" bootstrap)" || address=""
 	if [ -n "$address" ]; then printf '%s\n' "$address"; return 0; fi
 	direct_dns_plain_allowed || return 1
-	bounded 4 nslookup "$1" 127.0.0.1 2>/dev/null | awk '
+	address="$(bounded 4 nslookup "$1" 127.0.0.1 2>/dev/null | awk '
 		/^Name:/ { answer=1; next }
 		answer && /^Address/ { for (i=2; i<=NF; i++)
-			if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }'
+			if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
+	[ -n "$address" ] || return 1
+	printf '%s\n' "$address"
 }
 
 check() {

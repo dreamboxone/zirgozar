@@ -97,10 +97,6 @@ xray_profile_command() (
 
 singbox_config() {
 	_type="$(jget type)"
-	if [ "$_type" = hysteria2 ] && [ "$(jbool insecure)" = true ]; then
-		warn "Hysteria2 authentication requires verified TLS"
-		return 1
-	fi
 	# An OpenVPN profile has too many parts - certificates, keys, a wrapped
 	# control channel - for a line of shell to build; zgz-sbconfig does it, and
 	# decrypts the key on the way.

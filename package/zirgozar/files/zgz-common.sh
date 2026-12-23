@@ -540,7 +540,7 @@ patterniha_compatible_outbound() {
 		let cfg = json(readfile(ARGV[0]));
 		for (let o in cfg.outbounds ?? []) {
 			let security = o.streamSettings?.security ?? "none";
-			if (o.protocol == "masque" ||
+			if (o.protocol == "masque" || o.protocol == "hysteria" ||
 			    ((o.protocol == "vless" || o.protocol == "trojan") && (security == "none" || security == "")))
 				exit(0);
 		}
@@ -627,9 +627,27 @@ xray_pattern_version_ok() {
 	'
 }
 
+xray_hysteria2_available() (
+	for program in $(xray_preferred) $(xray_by_version) "$(patterniha_path)"; do
+		xray_pattern_version_ok "$program" 26.12.22 && return 0
+	done
+	return 1
+)
+
+xray_hysteria2_outbound() {
+	ucode "$ZGZ_LIB/zgz-xray-hysteria2" "$(cfg hysteria_hop_interval '')"
+}
+
+selected_xray_hysteria2() {
+	[ "$(bridge_type)" = hysteria2 ] && xray_hysteria2_available &&
+		xray_hysteria2_outbound < "$ZGZ_ETC/bridge.json"
+}
+
 find_xray() {
+	_x_hysteria=0
 	_cfg="$1"
 	[ -z "$_cfg" ] || xray_flatten_config "$_cfg" || return 1
+	if [ -s "$_cfg" ] && grep -qE '"protocol"[[:space:]]*:[[:space:]]*"hysteria"' "$_cfg"; then _x_hysteria=1; fi
 	_pref="$(xray_preferred)"
 	_xpool="$_pref $(xray_by_version)"
 	_pattern_min="$(xray_pattern_minimum "$_cfg")" || return 1
@@ -681,6 +699,7 @@ find_xray() {
 	for _x in $_xpool; do
 		[ -n "$_x" ] || continue
 		[ -x "$_x" ] || continue
+		[ "$_x_hysteria" = 0 ] || xray_pattern_version_ok "$_x" 26.12.22 || continue
 		if [ -n "$_cfg" ]; then
 			if [ -n "$_geo" ]; then
 				_xok=0; XRAY_LOCATION_ASSET="$_geo" "$_x" run -test -config "$_cfg" >"$_xerr" 2>&1 || _xok=$?
@@ -727,7 +746,7 @@ core_engine() {
 }
 
 # The engine that is to carry the tunnel: the one in the settings - except
-# that a node Xray cannot speak at all (AmneziaWG, hysteria2, tuic)
+# that a node Xray cannot speak (such as AmneziaWG or TUIC)
 # is carried by sing-box from end to end, when there is a sing-box that can.
 # Xray stands aside rather than sending everything through sing-box as a
 # SOCKS port beside it: one core, doing the whole job, as with
@@ -749,12 +768,10 @@ wanted_engine() {
 		echo xray; return 0
 	fi
 	if [ "$_we" = "xray" ] && [ -s "$ZGZ_ETC/bridge.json" ] && ! bridge_is_warp && ! bridge_is_ovpn && ! bridge_is_aether && ! bridge_is_l2tp && ! bridge_is_ppp && ! bridge_is_ikev2 && ! bridge_is_own &&
-	   [ -x "$(engine_singbox_path)" ]; then
+	   [ -x "$(engine_singbox_path)" ] && ! selected_xray_hysteria2 >/dev/null; then
 		_we=singbox
 	fi
-	# A subscription can name the core for its nodes, by protocol: Xray only
-	# for what Xray speaks, sing-box when there is one, the official
-	# hysteria client for its hysteria2 nodes beside Xray.
+	# A subscription can name the core for its nodes by protocol.
 	_ws="$(sed -n 's/^sub=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 	case "$_ws" in *[!A-Za-z0-9_]*) _ws="" ;; esac
 	if [ -n "$_ws" ]; then
@@ -900,9 +917,8 @@ ovpn_via() {
 	return 0
 }
 
-# Does the tunnel need its helper program running? For a hysteria2, tuic or
-# AmneziaWG node only while Xray is the engine - sing-box speaks those itself.
-# For WARP and OpenVPN always.
+# Does the tunnel need its helper program running? sing-box handles its own
+# protocols directly. Xray also handles compatible Hysteria2 profiles itself.
 bridge_wanted() {
 	[ -s "$ZGZ_ETC/bridge.json" ] || return 1
 	bridge_is_warp && return 0
@@ -914,8 +930,8 @@ bridge_wanted() {
 	if [ "$(bridge_type)" = trusttunnel ] && [ "${1:-$(active_engine)}" = singbox ] &&
 	   sb_is_lx "$(engine_singbox_path)"; then return 1; fi
 	bridge_is_own && return 0
-	[ "${1:-$(active_engine)}" = "xray" ] && return 0
-	return 1
+	[ "${1:-$(active_engine)}" = "xray" ] || return 1
+	! selected_xray_hysteria2 >/dev/null
 }
 
 active_engine() {
@@ -1132,6 +1148,9 @@ engine_singbox_path() {
 		*)
 			if grep -qE '"type"[ 	]*:[ 	]*"(amneziawg|naive)"' "$ZGZ_ETC/bridge.json" 2>/dev/null; then
 				singbox_lx_path
+			elif [ "$(bridge_type)" = hysteria2 ] && grep -q '"pin"[[:space:]]*:' "$ZGZ_ETC/bridge.json" &&
+			     ! sb_certpin "$(singbox_path)" && sb_certpin "$(singbox_lx_path)"; then
+				singbox_lx_path
 			elif [ -x "$(singbox_path)" ] || [ ! -x "$(singbox_lx_path)" ]; then
 				singbox_path
 			else
@@ -1308,7 +1327,11 @@ missing_cores() {
 missing_record_cores() {
 	while IFS="$(printf '\t')" read -r _mc_p _mc_j; do
 		case "$_mc_p" in
-			hysteria2|hysteria|tuic|anytls|snell|ssh|ssplugin|openconnect|tailscale)
+			hysteria2)
+				if [ "$(core_engine)" = xray ] && xray_hysteria2_available &&
+				   printf '%s\n' "$_mc_j" | xray_hysteria2_outbound >/dev/null; then continue; fi
+				[ -x "$(singbox_path)" ] || [ -x "$(singbox_lx_path)" ] || echo sing-box ;;
+			hysteria|tuic|anytls|snell|ssh|ssplugin|openconnect|tailscale)
 				[ -x "$(singbox_path)" ] || [ -x "$(singbox_lx_path)" ] || find_singbox >/dev/null 2>&1 || echo sing-box ;;
 			naive|amneziawg)
 				[ -x "$(singbox_lx_path)" ] || echo sing-box-lx ;;
@@ -2844,8 +2867,8 @@ direct_doh_auto_all() (
 	return 0
 )
 
-# One name, resolved through the direct resolver rather than the router's own
-# - see above for why. Prints the first IPv4 address, or nothing.
+# Resolve a name through the configured direct resolver. Bootstrap lookups
+# also use a marked socket for UDP, before the tunnel DNS is available.
 resolve_direct_all() (
 	case "$1" in
 		''|-*) return 1 ;;
@@ -2881,6 +2904,12 @@ resolve_direct_all() (
 			"$ZGZ_LIB/zgz-dns-stream" "$1" "$_rd_record"
 			return $?
 			;;
+		udp\ *)
+			if [ "${2:-}" = bootstrap ]; then
+				"$ZGZ_LIB/zgz-dns-stream" "$1" "$_rd_record"
+				return $?
+			fi
+			;;
 	esac
 	set -- "$1" $_rd_record
 	[ -n "${3:-}" ] || return 1
@@ -2903,7 +2932,7 @@ resolve_direct_all() (
 )
 
 resolve_direct() {
-	resolve_direct_all "$1" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found=1 }'
+	resolve_direct_all "$@" | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found=1 }'
 }
 
 # IPv4-only tunnel clients can carry their unchanged TCP/UDP exchange over

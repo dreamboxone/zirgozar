@@ -87,6 +87,10 @@ fi
 crypto_selected_allowed || config_error "Security approval is required for the selected configuration."
 best_payload="$(LC_ALL=C awk -v STORED_OUTBOUND=1 -f "$ZGZ_LIB/zgz-parse" "$BEST")" ||
 	config_error "The selected node does not contain a readable outbound."
+native_hy2=''
+if [ "${ZGZ_FOR_SINGBOX:-0}" != 1 ] && native_hy2="$(selected_xray_hysteria2)"; then
+	best_payload="$native_hy2"
+fi
 
 tproxy_port="$(cfg tproxy_port 1082)"
 dns_port="$(cfg dns_port 1053)"
@@ -1374,6 +1378,17 @@ rm -f "$ZGZ_RUN/dns_hosts.tsv"
 node_names="$({
 	printf '%s\n' "$proxy_out" "$chain_outs" "$acl_outbounds" "$socks_outbounds" "$shunt_outbounds" "$balancing_outbounds" |
 		grep -oE '"(address|endpoint)":"[^"]*"' | sed 's/^"[a-z]*":"//; s/"$//; s/:[0-9]*$//'
+	if [ -n "$native_hy2" ]; then
+		printf '%s\n' "$native_hy2" | ucode -e '
+			import { stdin } from "fs";
+			let masks = json(stdin.read("all")).streamSettings.finalmask?.udp ?? [];
+			for (let mask in masks) if (mask.type == "realm")
+				for (let endpoint in mask.settings.stunServers) {
+					let host = match(endpoint, /^([A-Za-z0-9_.-]+):[0-9]+$/);
+					if (host) print(host[1], "\n");
+				}
+		'
+	fi
 	# Install the bootstrap DNS matches for selectable Xray nodes at startup.
 	# Selecting a different known hostname then needs no DNS reconfiguration.
 	if [ "${ZGZ_XRAY_LIVE_CONFIG:-0}" = 1 ] && [ -r "$ZGZ_CANDIDATES" ]; then

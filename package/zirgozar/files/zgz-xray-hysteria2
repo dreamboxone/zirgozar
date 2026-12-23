@@ -1,0 +1,94 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Zirgozar contributors
+
+import { stdin } from 'fs';
+
+function seconds(value) {
+	if (match(value, /^[0-9]+$/)) return int(value);
+	let units = match(value, /^(([0-9]+)h)?(([0-9]+)m)?(([0-9]+)s)?$/);
+	return units ? int(units[2]) * 3600 + int(units[4]) * 60 + int(units[6]) : 0;
+}
+
+const node = json(stdin.read('all'));
+if (node?.type != 'hysteria2' || type(node.server) != 'string' || !node.server ||
+    type(node.port) != 'int' || node.port < 1 || node.port > 65535 ||
+    type(node.password) != 'string' || !node.password)
+	exit(1);
+
+// Xray's Realm mask chooses its own local UDP port.
+if (node.lport || node.tls_options || (node.obfs && node.obfs != 'salamander' && node.obfs != 'gecko'))
+	exit(1);
+
+const tls = { serverName: node.sni || node.server, alpn: ['h3'], minVersion: '1.3' };
+if (node.pin) {
+	if (type(node.pin) != 'string' || !match(node.pin, /^[0-9a-f]{64}$/))
+		exit(1);
+	tls.pinnedPeerCertSha256 = node.pin;
+} else if (node.insecure) {
+	exit(1);
+}
+
+const stream = {
+	network: 'hysteria', security: 'tls', tlsSettings: tls,
+	hysteriaSettings: { version: 2, auth: node.password }
+};
+const mask = { udp: [] };
+// Xray applies UDP masks in reverse order. Dialing and STUN must run first.
+if (node.realm) {
+	if (type(node.realm) != 'string' || !match(node.realm, /^realm:\/\/[^@[:space:]\/?#]+@[^[:space:]\/?#]+\/[^[:space:]?#]+$/) || node.ports)
+		exit(1);
+	const settings = {
+		url: node.realm,
+		stunServers: node.stun ? split(node.stun, ',') : [
+			'stun.nextcloud.com:3478', 'stun.sip.us:3478', 'global.stun.twilio.com:3478'
+		]
+	};
+	for (let server in settings.stunServers) {
+		let endpoint = match(server, /^(\[[^]]+\]|[A-Za-z0-9_.-]+):([0-9]+)$/);
+		if (!endpoint || int(endpoint[2]) < 1 || int(endpoint[2]) > 65535) exit(1);
+	}
+	if (node.portmap) settings.portMapping = { enabled: true };
+	push(mask.udp, { type: 'realm', settings });
+} else if (node.ports) {
+	if (type(node.ports) != 'string') exit(1);
+	const ports = replace(node.ports, /:/g, '-');
+	for (let entry in split(ports, ',')) {
+		let range = match(entry, /^([0-9]+)(-([0-9]+))?$/);
+		if (!range) exit(1);
+		let first = int(range[1]), last = range[3] ? int(range[3]) : first;
+		if (first < 1 || first > last || last > 65535) exit(1);
+	}
+	const interval = node.hop_interval || (node.hop_interval_max ? '30' : ARGV[0]) || '30';
+	const bounds = match(interval, /^([0-9]+)-([0-9]+)$/);
+	const lower = seconds(bounds ? bounds[1] : interval);
+	const upper = seconds(bounds ? bounds[2] : node.hop_interval_max || interval);
+	if (lower < 5 || upper < lower || upper > 2147483647) exit(1);
+	push(mask.udp, { type: 'udphop', settings: {
+		mode: 'intervallocal,intervalremote', remotePorts: ports,
+		interval: lower == upper ? lower : `${lower}-${upper}`
+	} });
+}
+if (node.obfs) {
+	if (type(node.obfs_password) != 'string' || !node.obfs_password)
+		exit(1);
+	const settings = { password: node.obfs_password };
+	if (node.obfs == 'gecko') settings.packetSize = '512-1200';
+	unshift(mask.udp, { type: 'salamander', settings });
+}
+if (node.up_mbps || node.down_mbps) {
+	mask.quicParams = {};
+	if (node.up_mbps)
+		mask.quicParams.brutalUp = `${node.up_mbps}mbps`;
+	if (node.down_mbps)
+		mask.quicParams.brutalDown = `${node.down_mbps}mbps`;
+}
+if (length(mask.udp) || mask.quicParams)
+	stream.finalmask = mask;
+if (node.iface)
+	stream.sockopt = { interface: node.iface };
+
+print(sprintf('%J\n', {
+	protocol: 'hysteria', settings: { version: 2, address: node.server, port: node.port },
+	streamSettings: stream
+}));

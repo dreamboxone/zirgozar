@@ -15,7 +15,10 @@ fi
 # Exercise the production helpers without starting IPsec or altering routes.
 sed '/^case "$MODE" in/,$d; s/^check() {/ikev2_check() {/' "$RIG/lib/zgz-ikev2" > "$RIG/ikev2-functions"
 . "$RIG/ikev2-functions"
-resolve_direct() { [ ! -f "$ZGZ_RUN/direct.answer" ] || cat "$ZGZ_RUN/direct.answer"; }
+resolve_direct() {
+ printf '%s:%s\n' "$2" "$ZGZ_DNS_STREAM_FAMILY" > "$ZGZ_RUN/direct.mode"
+ [ ! -f "$ZGZ_RUN/direct.answer" ] || cat "$ZGZ_RUN/direct.answer"
+}
 bounded() { shift; "$@"; }
 cat > "$RIG/bin/nslookup" <<'SH'
 #!/bin/sh
@@ -53,6 +56,7 @@ check "$(cat "$ZGZ_RUN/dns.calls")" 127.0.0.1 'fallback uses the configured rout
 printf '192.0.2.10\n' > "$ZGZ_RUN/direct.answer"
 : > "$ZGZ_RUN/dns.calls"
 check "$(resolve_ikev2 test.example)" 192.0.2.10 'working direct DNS remains preferred'
+check "$(cat "$ZGZ_RUN/direct.mode")" bootstrap:UseIPv4 'IKEv2 requests the marked IPv4 bootstrap resolver'
 check "$(wc -l < "$ZGZ_RUN/dns.calls" | tr -d ' ')" 0 'working direct DNS does not trigger another lookup'
 
 if wait_ipsec; then ok 'a restarting daemon is retried until VICI actually replies'; else bad 'daemon readiness retry'; fi

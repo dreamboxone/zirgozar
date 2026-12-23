@@ -217,6 +217,12 @@ test_core() {{
         if os.environ.get("RIG_SINGBOX"):
             engines.append(("singbox", os.environ["RIG_SINGBOX"]))
         for kind, binary in engines:
+            if domestic is not None:
+                result = lookup(kind, binary, "udp", "127.0.0.2", 53)
+                assert result.returncode == 0 and result.stdout.strip() == "127.0.0.1", (
+                    kind, result.stdout, result.stderr)
+                result = lookup(kind, binary, "udp", "127.0.0.2", 53, fetch=True)
+                assert result.returncode != 0, "UDP lookup transport was accepted for HTTPS fetch"
             result = lookup(kind, binary, "tls", "127.0.0.1", tls_port)
             assert "203.0.113.17" in result.stdout, (kind, result.stdout, result.stderr, errors)
             assert "2001:db8" in result.stdout, (kind, result.stdout)
