@@ -63,6 +63,35 @@ extra'; do
 
 (
 	. "$RIG/lib/zgz-common.sh"
+	ZGZ_OWN_DIR="$RIG/work/doh-helper"
+	mkdir -p "$ZGZ_OWN_DIR"
+	cat > "$ZGZ_OWN_DIR/zgz-amnezia" <<'SH'
+#!/bin/sh
+[ "$*" = 'doh-query 9.9.9.10 dns10.quad9.net' ] || exit 1
+[ "$(cat)" = query ] || exit 1
+[ ! -e "$ZGZ_RUN/marked-doh-failed" ] || exit 1
+printf 'answer'
+printf '0.125000\n' >&2
+SH
+	chmod +x "$ZGZ_OWN_DIR/zgz-amnezia"
+	ucode() {
+		case "$2" in
+			query) printf 'query' ;;
+			parse)
+				[ "$(cat "$5")" = answer ] || return 1
+				printf '192.0.2.10\n' ;;
+			*) return 1 ;;
+		esac
+	}
+	[ "$(direct_doh_query 9.9.9.10 example.com A "$ZGZ_RUN/marked-doh.time")" = 192.0.2.10 ] || exit 1
+	[ "$(cat "$ZGZ_RUN/marked-doh.time")" = 0.125000 ] || exit 1
+	touch "$ZGZ_RUN/marked-doh-failed"
+	if direct_doh_query 9.9.9.10 example.com A; then exit 1; fi
+) && ok 'DoH uses the marked transport and rejects transport failure' ||
+ bad 'DoH marked transport integration failed'
+
+(
+	. "$RIG/lib/zgz-common.sh"
 
 	export ZGZ_RUN="$RIG/run/doh-cache-test"
 	mkdir -p "$ZGZ_RUN" || exit 1

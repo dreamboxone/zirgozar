@@ -1243,7 +1243,12 @@ chain_outs="$(printf '%s\n' "$chain_outs" | awk 'NF { printf "%s%s,\n", "    ", 
 # ---------------------------------------------------------------------- DNS
 
 # The DNS tab, option for option.
-dd_record="$(direct_dns_record)" || config_error 'Invalid Direct DNS address or port.'
+dd_record="$(direct_dns_record)" || {
+	if [ "$(cfg direct_dns_protocol '')" = auto_secure ]; then
+		config_error 'Auto Secure Direct DNS unavailable. No authenticated DoH resolver could be selected.'
+	fi
+	config_error 'Invalid Direct DNS address or port.'
+}
 IFS=' ' read -r dd_proto dd_addr dd_port <<EOF
 $dd_record
 EOF
