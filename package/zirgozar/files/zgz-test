@@ -291,7 +291,7 @@ url_ms() {
 endpoint_url_ms() (
 	# An isolated protocol helper: no UCI changes, shared bridge files or
 	# system routes. Serialize its loopback port and always reap the process.
-	local work pid='' core='' waited=0 target time before attempt capability=with_openconnect
+	local work pid='' core='' waited=0 target time before attempt certpin='' capability=with_openconnect
 	while ! mkdir "$DIR/.oc-lock" 2>/dev/null; do
 		waited=$((waited + 1)); [ "$waited" -le 15 ] || { echo -2; exit 1; }
 		sleep 1
@@ -306,14 +306,18 @@ endpoint_url_ms() (
 		XRAY_LOCATION_ASSET="$(geo_dir)" "$core" run -config "$work/config.json" > "$work/run.log" 2>&1 &
 	else
 		[ "${2:-openconnect}" != hysteria2 ] || capability=with_quic
+		command -v ucode >/dev/null 2>&1 || { echo -2; exit 1; }
+		printf '%s\n' "$1" > "$work/node.json"
 		for core in "$(singbox_path)" "$(singbox_lx_path)"; do
-			[ -x "$core" ] && "$core" version 2>/dev/null | grep -q "$capability" && break
+			if [ -x "$core" ] && "$core" version 2>/dev/null | grep -q "$capability"; then
+				certpin=''
+				sb_certpin "$core" && certpin=1
+				ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$work/node.json" bridgeport=24901 mark=255 lib="$ZGZ_LIB" etc="$ZGZ_ETC" certpin="$certpin" > "$work/config.json" 2> "$work/error" &&
+					"$core" check -c "$work/config.json" >> "$work/error" 2>&1 && break
+			fi
 			core=''
 		done
-		[ -n "$core" ] && command -v ucode >/dev/null 2>&1 || { echo -2; exit 1; }
-		printf '%s\n' "$1" > "$work/node.json"
-		ucode "$ZGZ_LIB/zgz-sbconfig" mode=bridge bridge="$work/node.json" bridgeport=24901 mark=255 lib="$ZGZ_LIB" etc="$ZGZ_ETC" > "$work/config.json" 2> "$work/error" &&
-			"$core" check -c "$work/config.json" >> "$work/error" 2>&1 || { echo -2; exit 1; }
+		[ -n "$core" ] || { echo -2; exit 1; }
 		"$core" run -c "$work/config.json" > "$work/run.log" 2>&1 &
 	fi
 	pid=$!
@@ -342,6 +346,7 @@ endpoint_url_ms() (
 )
 
 do_url() {
+	local native_hy2
 	_out="$DIR/$1.url"
 	URL_DETAIL="$DIR/$1.url.trace"
 	rm -f "$URL_DETAIL"
@@ -356,7 +361,15 @@ do_url() {
 			_ovpn_ms="$(printf '%s\n' "$_payload2" | ZGZ_TEST_TRACE="$URL_DETAIL" "$ZGZ_LIB/zgz-openvpn" test 2>/dev/null)" || _ovpn_ms="${_ovpn_ms:-0}"
 			printf '%s\n' "$_ovpn_ms" > "$_out"
 			return 0 ;;
-		openconnect|hysteria2|xray-profile)
+		hysteria2)
+			if [ "${TEST_ENGINE:-$(core_engine)}" = xray ] && xray_hysteria2_available &&
+			   native_hy2="$(printf '%s\n' "$_payload2" | xray_hysteria2_outbound)"; then
+				TEST_ENGINE=xray url_ms "$native_hy2" "$4" "$5" > "$_out" 2>/dev/null || true
+			else
+				endpoint_url_ms "$_payload2" "$_proto" > "$_out" 2>/dev/null || true
+			fi
+			return 0 ;;
+		openconnect|xray-profile)
 			endpoint_url_ms "$_payload2" "$_proto" > "$_out" 2>/dev/null || true
 			return 0 ;;
 		l2tp|pptp|sstp|ikev2)

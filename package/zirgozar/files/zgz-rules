@@ -123,7 +123,12 @@ local_exclusions() {
 	local _lx_work _lx_acl_host
 	_lx_proto="$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 	case "$_lx_proto" in
-		hysteria2|hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|warp|l2tp|pptp|sstp|ikev2)
+		hysteria2)
+			# Realm's HTTPS client can connect to any address of the rendezvous.
+			_lx_host="$(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
+			resolve_direct_all "$_lx_host" 2>/dev/null | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/'
+			;;
+		hysteria|tuic|anytls|snell|naive|openconnect|tailscale|ssh|ssplugin|ssr|ssrust|mieru|shadowquic|trusttunnel|openvpn|amneziawg|warp|l2tp|pptp|sstp|ikev2)
 			_lx_host="$(sed -n 's/^host=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 			resolve_direct "$_lx_host" 2>/dev/null || true
 			;;

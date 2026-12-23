@@ -372,16 +372,27 @@ function recordLink(record) {
 		if (c.username || c.user) credential = encode(c.username || c.user) + ':' + encode(c.password || '');
 		q.sni = c.sni || (c.tls || {}).server_name;
 		q.insecure = c.insecure || (c.tls || {}).insecure ? '1' : undefined;
+		if (p == 'hysteria2') q.pinSHA256 = c.pin;
 		q.alpn = Array.isArray(c.alpn) ? c.alpn.join(',') : c.alpn;
 		q.obfs = typeof c.obfs == 'object' ? c.obfs.type : c.obfs; q['obfs-password'] = c.obfs_password || (c.obfs || {}).password;
 		if (p == 'hysteria' || p == 'hysteria2') {
 			q.mport = c.ports;
 			q.hop_interval = c.hop_interval;
 		}
+		if (p == 'hysteria2' && c.realm) {
+			q.auth = c.password;
+			q.stun = c.stun ? c.stun.split(',') : undefined;
+			q.lport = c.lport;
+		}
 		q.ipsec = c.ipsec == null ? undefined : (c.ipsec ? '1' : '0'); q.psk = c.psk;
 		if (p == 'naive') scheme = 'naive+https';
 	}
-	var query = Object.keys(q).filter(function(k) { return q[k] != null && q[k] !== ''; }).map(function(k) { return encode(k) + '=' + encode(q[k]); }).join('&');
+	var query = Object.keys(q).filter(function(k) { return q[k] != null && q[k] !== ''; }).map(function(k) {
+		var values = Array.isArray(q[k]) ? q[k] : [q[k]];
+		return values.map(function(value) { return encode(k) + '=' + encode(value); }).join('&');
+	}).join('&');
+	if (p == 'hysteria2' && /^realm(?:\+http)?:\/\//.test(c.realm || ''))
+		return 'hysteria2+' + c.realm + (query ? '?' + query : '') + '#' + encode(r[1]);
 	var host = r[3].indexOf(':') >= 0 ? '[' + r[3] + ']' : r[3];
 	return scheme + '://' + (credential ? credential + '@' : '') + host + ':' + r[4] + (query ? '?' + query : '') + '#' + encode(r[1]);
 }

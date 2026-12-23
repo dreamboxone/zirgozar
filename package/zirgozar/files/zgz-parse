@@ -1122,7 +1122,7 @@ function do_ikev2(body,   label, query, p, cred, user, pass, psk, rid, lid, ca, 
 	emit(label, "ikev2", payload)
 }
 
-function do_hysteria2(body,   label, auth, query, p) {
+function do_hysteria2(body,   label, auth, query, p, endpoint, ports, first) {
 	p = index(body, "#")
 	if (p > 0) { label = clean_label(substr(body, p + 1)); body = substr(body, 1, p - 1) }
 	p = index(body, "?")
@@ -1130,7 +1130,16 @@ function do_hysteria2(body,   label, auth, query, p) {
 	p = index(body, "@")
 	if (p <= 0) return
 	auth = urldec(substr(body, 1, p - 1))
-	if (!hostport(substr(body, p + 1))) return
+	endpoint = substr(body, p + 1)
+	sub(/\/+$/, "", endpoint)
+	p = match(endpoint, /:[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/)
+	if (p > 0 && substr(endpoint, p) ~ /[-,]/) {
+		ports = substr(endpoint, p + 1)
+		first = ports
+		sub(/[-,].*$/, "", first)
+		endpoint = substr(endpoint, 1, p) first
+	} else if (p == 0 || endpoint ~ /^\[[^]]+\]$/) endpoint = endpoint ":443"
+	if (!hostport(endpoint)) return
 
 	emit(label, "hysteria2", \
 		"{\"type\":\"hysteria2\",\"server\":\"" jesc(HOST) "\",\"port\":" PORT \
@@ -1139,11 +1148,11 @@ function do_hysteria2(body,   label, auth, query, p) {
 		",\"obfs\":\"" jesc(qs(query, "obfs")) "\"" \
 		",\"obfs_password\":\"" jesc(qs(query, "obfs-password")) "\"" \
 		",\"insecure\":" (qs(query, "insecure") == "1" ? "true" : "false") \
-		hy_extra(query) "}")
+		hy_extra(query, ports) "}")
 }
 
 # hysteria2+realm://<token>@<rendezvous host>[:port]/<realm>?auth=&obfs=&...
-# A server reached through a Realm, which only hysteria's own client knows:
+# A server reached through a Hysteria Realm:
 # HTTPS to the rendezvous, or plain HTTP with hysteria2+realm+http://.
 function do_hy2realm(body, http,   label, query, p, path, tok, name, o, n, a, i, st) {
 	p = index(body, "#")
@@ -1219,9 +1228,9 @@ function pin_extra(query,   v) {
 
 # Port hopping and bandwidth, as the clients write them: mport (or ports) a
 # list of ports and ranges, hop_interval, up and down in Mbps.
-function hy_extra(query,   o, v, hopRange) {
+function hy_extra(query, ports,   o, v, hopRange) {
 	o = pin_extra(query)
-	v = qs(query, "mport"); if (v == "") v = qs(query, "ports")
+	v = ports; if (v == "") v = qs(query, "mport"); if (v == "") v = qs(query, "ports")
 	gsub(/[ \t]/, "", v)
 	if (v ~ /^[0-9]+([-:][0-9]+)?(,[0-9]+([-:][0-9]+)?)*$/) o = o ",\"ports\":\"" v "\""
 	v = qs(query, "hop_interval"); if (v == "") v = qs(query, "hopInterval")
@@ -2199,6 +2208,8 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 	if (sock == "") sock = "{}"
 
 	d = (LAND_DIALER != "") ? LAND_DIALER : ENVIRON["DIALER"]
+	# These masks need the native UDP socket for STUN or socket migration.
+	if (proto == "hysteria" && jraw(ss, "finalmask") ~ /"type"[ \t]*:[ \t]*"(realm|udphop)"/) d = ""
 	if (d != "" && jraw(sock, "dialerProxy") == "" && !(ENVIRON["SKIPHP"] != "" && hp == ENVIRON["SKIPHP"]))
 		sock = jset(sock, "dialerProxy", "\"" d "\"")
 	first = (jraw(sock, "dialerProxy") == "")

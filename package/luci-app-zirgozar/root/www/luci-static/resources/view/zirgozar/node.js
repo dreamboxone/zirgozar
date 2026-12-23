@@ -311,7 +311,15 @@ function parseLink(link) {
 	}
 	if (proto == 'shadowquic' && !/:[0-9]+$/.test(body)) body += ':443';
 
-	var at = body.lastIndexOf('@'), cred = '', hp;
+	var at = body.lastIndexOf('@'), cred = '', hp, authorityPorts = '';
+	if (proto == 'hysteria2') {
+		var authority = body.slice(at + 1);
+		var portList = /:(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)$/.exec(authority);
+		if (portList && /[-,]/.test(portList[1])) {
+			authorityPorts = portList[1];
+			body = body.slice(0, at + 1 + portList.index + 1) + authorityPorts.split(/[-,]/)[0];
+		} else if (!portList || /^\[[^\]]+\]$/.test(authority)) body += ':443';
+	}
 	/* L2TP, PPTP and SSTP have one port each, and providers give the
 	   server without it. */
 	if (PPP_PORT[proto]) {
@@ -418,7 +426,8 @@ function parseLink(link) {
 			f.hy2_obfs = take('obfs'); f.hy2_obfs_password = take('obfs-password');
 		}
 		f.insecure = take('insecure') == '1' ? '1' : '0';
-		f.hy_ports = take('mport') || take('ports');
+		var queryPorts = take('mport'), legacyPorts = take('ports');
+		f.hy_ports = authorityPorts || queryPorts || legacyPorts;
 		f.hy_hop = String(take('hop_interval') || take('hopInterval')).replace(/s$/, '');
 		f.hy_up = String(take('upmbps') || take('up')).replace(/\D.*$/, '');
 		f.hy_down = String(take('downmbps') || take('down')).replace(/\D.*$/, '');

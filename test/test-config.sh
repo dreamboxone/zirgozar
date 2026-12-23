@@ -1478,5 +1478,98 @@ assert run('cached', 'zirgozar-exit-aa', 'zirgozar-exit-bb', input=known).stdout
 PY
 	then ok 'Xray live plan changes only the outbound across protocols'
 	else bad 'Xray live outbound plan'; fi
+
+	if (
+		set -e
+		. "$ZGZ_LIB/zgz-common.sh"
+		pin=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+		printf '%s\n' "hysteria2://fixture@192.0.2.1:34098?insecure=1&pinSHA256=$pin&obfs=salamander&obfs-password=fixture%40%23%25%24%40pw&upmbps=25#Native-HY2" |
+			awk -f "$ZGZ_LIB/zgz-parse" > "$ZGZ_CANDIDATES"
+		: > "$ZGZ_RUN/alive.tsv"
+		"$ZGZ_LIB/zgz-probe" pick "$(cut -f1 "$ZGZ_CANDIDATES")" >/dev/null
+		cat > "$RIG/core/native-xray" <<'CORE'
+#!/bin/sh
+case "$1" in version) echo 'Xray 26.12.22' ;; run) exit 0 ;; *) exit 1 ;; esac
+CORE
+		cp "$RIG/core/native-xray" "$RIG/core/xray-patterniha"
+		printf '#!/bin/sh\necho "sing-box version 1.15.0"\n' > "$RIG/core/sing-box"
+		chmod +x "$RIG/core/native-xray" "$RIG/core/xray-patterniha" "$RIG/core/sing-box"
+		rig_set core_xray "$RIG/core/native-xray"
+		rig_set preproxy_enabled 0
+		for engine in xray xray-patterniha; do
+			rig_set core_engine "$engine"
+			[ "$(wanted_engine)" = xray ] || exit 1
+			if bridge_wanted xray; then exit 1; fi
+			core_config xray nogeo > "$WORK/native-hy2.json" || exit 1
+			expected="$RIG/core/native-xray"
+			[ "$engine" != xray-patterniha ] || expected="$RIG/core/xray-patterniha"
+			[ "$(find_xray "$WORK/native-hy2.json")" = "$expected" ] || exit 1
+		done
+		core_config singbox nogeo > "$WORK/singbox-hy2.json" || exit 1
+		python3 - "$WORK/native-hy2.json" "$WORK/singbox-hy2.json" "$pin" <<'PY' || exit 1
+import json
+from pathlib import Path
+import sys
+
+xray, singbox, pin = sys.argv[1:]
+proxy = next(o for o in json.loads(Path(xray).read_text())['outbounds'] if o['tag'] == 'proxy')
+assert proxy['protocol'] == 'hysteria'
+assert proxy['settings'] == {'version': 2, 'address': '192.0.2.1', 'port': 34098}
+stream = proxy['streamSettings']
+assert stream['hysteriaSettings'] == {'version': 2, 'auth': 'fixture'}
+assert stream['tlsSettings']['pinnedPeerCertSha256'] == pin
+assert 'allowInsecure' not in stream['tlsSettings'] and stream['sockopt']['mark'] == 255
+assert stream['finalmask']['udp'] == [{'type': 'salamander', 'settings': {'password': 'fixture@#%$@pw'}}]
+assert stream['finalmask']['quicParams']['brutalUp'] == '25mbps'
+proxy = next(o for o in json.loads(Path(singbox).read_text())['outbounds'] if o['tag'] == 'proxy')
+assert proxy['type'] == 'hysteria2' and proxy['up_mbps'] == 25
+assert proxy['obfs'] == {'type': 'salamander', 'password': 'fixture@#%$@pw'}
+PY
+		rig_set hysteria_hop_interval 20-40
+		for link in \
+			"hysteria2://fixture@[2001:db8::1]:4000,4002-4004/?obfs=salamander&obfs-password=fixture&pinSHA256=$pin#Hop" \
+			"hysteria2+realm://token@rdv.example/rendezvous?auth=fixture&pinSHA256=$pin&stun=stun.example:3478&stun=%5B2001:db8::2%5D:3478&obfs=gecko&obfs-password=fixture#Realm"; do
+			printf '%s\n' "$link" | awk -f "$ZGZ_LIB/zgz-parse" > "$ZGZ_CANDIDATES"
+			"$ZGZ_LIB/zgz-probe" pick "$(cut -f1 "$ZGZ_CANDIDATES")" >/dev/null
+			[ "$(wanted_engine)" = xray ] || exit 1
+			if bridge_wanted xray; then exit 1; fi
+			core_config xray nogeo > "$WORK/hy2-${link##*#}.json" || exit 1
+		done
+		python3 - "$WORK/hy2-Hop.json" "$WORK/hy2-Realm.json" "$pin" <<'PY' || exit 1
+import json
+from pathlib import Path
+import sys
+
+hop, realm, pin = sys.argv[1:]
+def native(file):
+    config = json.loads(Path(file).read_text())
+    proxy = next(o for o in config['outbounds'] if o['tag'] == 'proxy')
+    assert proxy['protocol'] == 'hysteria'
+    stream = proxy['streamSettings']
+    assert stream['tlsSettings']['pinnedPeerCertSha256'] == pin
+    return config, proxy['settings'], stream['finalmask']['udp']
+
+_, settings, masks = native(hop)
+assert settings['address'] == '2001:db8::1' and settings['port'] == 4000
+assert masks == [
+    {'type': 'salamander', 'settings': {'password': 'fixture'}},
+    {'type': 'udphop', 'settings': {'mode': 'intervallocal,intervalremote',
+                                   'remotePorts': '4000,4002-4004', 'interval': '20-40'}}]
+
+config, settings, masks = native(realm)
+assert settings['address'] == 'rdv.example'
+assert masks == [
+    {'type': 'salamander', 'settings': {'password': 'fixture', 'packetSize': '512-1200'}},
+    {'type': 'realm', 'settings': {'url': 'realm://token@rdv.example:443/rendezvous',
+                                   'stunServers': ['stun.example:3478', '[2001:db8::2]:3478']}}]
+assert any('full:stun.example' in s.get('domains', []) for s in config['dns']['servers'] if isinstance(s, dict))
+PY
+		printf '%s\n' '{"type":"hysteria2","server":"192.0.2.1","port":443,"password":"fixture","ports":"4000-70000"}' > "$ZGZ_ETC/bridge.json"
+		! selected_xray_hysteria2 >/dev/null || exit 1
+		printf '%s\n' '{"type":"hysteria2","server":"192.0.2.1","port":443,"password":"fixture","insecure":true,"pin":"invalid"}' > "$ZGZ_ETC/bridge.json"
+		! selected_xray_hysteria2 >/dev/null || exit 1
+		[ "$(wanted_engine)" = singbox ] || exit 1
+	); then ok 'Hysteria2 selects either Xray natively and preserves TLS, Salamander and the sing-box path'
+	else bad 'native Hysteria2 selection or rendering'; fi
 fi
 rig_report

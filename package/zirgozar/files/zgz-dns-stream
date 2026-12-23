@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Zirgozar contributors
-# Resolve over TCP or authenticated DoT using an already installed engine.
+# Resolve through a marked socket using an already installed engine.
 set -eu
 . "${ZGZ_LIB:-/usr/libexec}/zgz-common.sh"
 mode=lookup
@@ -14,7 +14,11 @@ else
 	case "$host" in ''|-*|*[!A-Za-z0-9._-]*) exit 1 ;; esac
 	record="$(direct_dns_record "${2:-}")" || exit 1
 fi
-case "$record" in tcp\ *|tls\ *|doh\ *) ;; *) exit 1 ;; esac
+case "$record" in
+	tcp\ *|tls\ *|doh\ *) ;;
+	udp\ *) [ "$mode" = lookup ] || exit 1 ;;
+	*) exit 1 ;;
+esac
 umask 077
 mkdir -p "$ZGZ_RUN"
 # Share a single short-lived resolver across concurrent bootstrap workers by

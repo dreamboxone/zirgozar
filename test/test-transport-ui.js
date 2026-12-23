@@ -65,6 +65,25 @@ assert.deepEqual(JSON.parse(masque.rest.echOutbound), resolver);
 assert.deepEqual(JSON.parse(api.parseLink(api.buildLink(masque, 'MASQUE')).masque_headers), settings.streamSettings.masqueSettings.headers);
 const share = (protocol, config) => nodeLinks.recordLink(
  ['n0', 'Fixture نام', protocol, '2001:db8::1', 443, JSON.stringify(config)].join('\t'));
+const hyPin = '0123456789abcdef'.repeat(4);
+const hyLink = share('hysteria2', { password: 'fixture', insecure: true, pin: hyPin,
+ obfs: 'salamander', obfs_password: 'fixture@#%$@pw' });
+const hyProfile = api.parseLink(hyLink);
+assert.equal(hyProfile.hy2_obfs_password, 'fixture@#%$@pw');
+assert.equal(new URL(api.buildLink(hyProfile, 'Hysteria2')).searchParams.get('pinSHA256'), hyPin);
+const hopProfile = api.parseLink('hysteria2://fixture@[2001:db8::1]:4000,4002-4004/?hop_interval=5-8&pinSHA256=' + hyPin);
+assert.equal(hopProfile.address, '2001:db8::1');
+assert.equal(hopProfile.port, '4000');
+assert.equal(hopProfile.hy_ports, '4000,4002-4004');
+assert.equal(api.parseLink(api.buildLink(hopProfile, 'Hopping')).hy_hop, '5-8');
+const realmLink = new URL(share('hysteria2', {
+	realm: 'realm://token@rdv.example:443/rendezvous', password: 'fixture', pin: hyPin,
+	stun: 'stun.example:3478,[2001:db8::2]:3478'
+}));
+assert.equal(realmLink.protocol, 'hysteria2+realm:');
+assert.equal(realmLink.username, 'token');
+assert.equal(realmLink.searchParams.get('auth'), 'fixture');
+assert.deepEqual(realmLink.searchParams.getAll('stun'), ['stun.example:3478', '[2001:db8::2]:3478']);
 const endpoint = { users: [{ id: '11111111-2222-3333-4444-555555555555', flow: 'xtls-rprx-vision' }] };
 const reality = new URL(share('vless', {
  settings: { vnext: [endpoint] },

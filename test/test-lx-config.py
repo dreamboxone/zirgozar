@@ -70,6 +70,32 @@ with tempfile.TemporaryDirectory() as directory:
     supported = subprocess.check_output(bridge_command + ['certpin=1'], text=True)
     assert json.loads(supported)['outbounds'][0]['tls']['certificate_sha256'] == [pin_base64]
 
+    hy2_link = ('hysteria2://fixture@192.0.2.1:34098?security=tls&insecure=1'
+                '&obfs=salamander&obfs-password=fixture%40%23%25%24%40pw&fastopen=0')
+    native_command = ['ucode', str(files / 'zgz-sbconfig'), 'mode=test', f'bridge={bridge}']
+    socks_config = json.dumps({'outbounds': [{'tag': 'proxy', 'protocol': 'socks',
+                                             'settings': {'address': '127.0.0.1', 'port': 10808}}]})
+    for fingerprint, error in [(pin, None), ('invalid', 'must be 64 hexadecimal digits'),
+                               ('', 'Hysteria2 authentication requires verified TLS')]:
+        link = hy2_link + (f'&pinSHA256={fingerprint}' if fingerprint else '')
+        parsed = subprocess.check_output(['awk', '-f', str(files / 'zgz-parse')],
+                                         input=link + '#Hysteria2\n', text=True)
+        payload = json.loads(parsed.rstrip('\n').split('\t')[5])
+        bridge.write_text(json.dumps(payload))
+        for command, config_input in [(bridge_command, None), (native_command, socks_config)]:
+            result = subprocess.run(command + ['certpin=1'], input=config_input,
+                                    text=True, capture_output=True)
+            if error:
+                assert result.returncode and error in result.stderr
+                continue
+            assert result.returncode == 0, result.stderr
+            out = next(o for o in json.loads(result.stdout)['outbounds'] if o['type'] == 'hysteria2')
+            assert out['tls']['certificate_sha256'] == [pin_base64] and not out['tls']['insecure']
+            assert out['obfs'] == {'type': 'salamander', 'password': 'fixture@#%$@pw'}
+            assert out['password'] == 'fixture' and out['server_port'] == 34098
+            unsupported = subprocess.run(command, input=config_input, text=True, capture_output=True)
+            assert unsupported.returncode and 'requires sing-box with certificate pinning support' in unsupported.stderr
+
     parsed = subprocess.check_output(['awk', '-f', str(files / 'zgz-parse')],
                                      input='anytls://fixture@example.com:443?pinSHA256=invalid\n', text=True)
     bridge.write_text(parsed.rstrip('\n').split('\t')[5])
