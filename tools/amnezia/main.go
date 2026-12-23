@@ -597,7 +597,7 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "doh-query":
-			if len(os.Args) != 4 || runDirectDoH(os.Args[2], os.Args[3], os.Stdin, os.Stdout, os.Stderr) != nil {
+			if len(os.Args) != 4 || runDirectDoH(os.Args[2], os.Args[3], os.Stdin, os.Stdout, os.Stderr, markedDoHDialer().DialContext, nil) != nil {
 				fmt.Fprintln(os.Stderr, "Direct DoH exchange failed")
 				os.Exit(1)
 			}

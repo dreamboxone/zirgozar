@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -103,6 +105,63 @@ func TestDirectDoHPinnedAuthenticatedExchange(t *testing.T) {
 			}
 			if calls != 1 {
 				t.Fatalf("expected one fixed-address connection, got %d", calls)
+			}
+		})
+	}
+}
+
+type dohBrokenIO struct{}
+
+func (dohBrokenIO) Read([]byte) (int, error)  { return 0, io.ErrUnexpectedEOF }
+func (dohBrokenIO) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestDirectDoHCommandIO(t *testing.T) {
+	query := bytes.Repeat([]byte{1}, 12)
+	answer := bytes.Repeat([]byte{2}, 12)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/dns-message")
+		w.Write(answer)
+	}))
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	name := server.Certificate().DNSNames[0]
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != "192.0.2.53:443" {
+			return nil, errors.New("unexpected fixture address")
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	var out, timing bytes.Buffer
+	run := func(ip, host string, in io.Reader, body, elapsed io.Writer) error {
+		return runDirectDoH(ip, host, in, body, elapsed, dial, roots)
+	}
+	if err := run("192.0.2.53", name, bytes.NewReader(query), &out, &timing); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out.Bytes(), answer) {
+		t.Fatal("binary DNS answer was not preserved")
+	}
+	if _, err := strconv.ParseFloat(strings.TrimSpace(timing.String()), 64); err != nil {
+		t.Fatalf("invalid elapsed time: %v", err)
+	}
+	for _, fixture := range []struct {
+		name, ip, host string
+		in             io.Reader
+		out, timing    io.Writer
+	}{
+		{"invalid address", "resolver.example", name, bytes.NewReader(query), io.Discard, io.Discard},
+		{"invalid hostname", "192.0.2.53", "bad/name", bytes.NewReader(query), io.Discard, io.Discard},
+		{"read failure", "192.0.2.53", name, dohBrokenIO{}, io.Discard, io.Discard},
+		{"short query", "192.0.2.53", name, bytes.NewReader([]byte{1}), io.Discard, io.Discard},
+		{"oversize query", "192.0.2.53", name, bytes.NewReader(make([]byte, maxDoHMessage+1)), io.Discard, io.Discard},
+		{"answer write failure", "192.0.2.53", name, bytes.NewReader(query), dohBrokenIO{}, io.Discard},
+		{"timing write failure", "192.0.2.53", name, bytes.NewReader(query), io.Discard, dohBrokenIO{}},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			if err := run(fixture.ip, fixture.host, fixture.in, fixture.out, fixture.timing); err == nil {
+				t.Fatal("invalid command exchange accepted")
 			}
 		})
 	}

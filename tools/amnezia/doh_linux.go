@@ -95,7 +95,7 @@ func exchangeDirectDoH(ctx context.Context, ip netip.Addr, name string, query []
 
 // The shell validates the provider registry and parses the RFC 8484 wire
 // response. stdout is binary; stderr contains only elapsed time on success.
-func runDirectDoH(address, name string, input io.Reader, output, timing io.Writer) error {
+func runDirectDoH(address, name string, input io.Reader, output, timing io.Writer, dial func(context.Context, string, string) (net.Conn, error), roots *x509.CertPool) error {
 	ip, err := netip.ParseAddr(address)
 	if err != nil {
 		return err
@@ -107,7 +107,7 @@ func runDirectDoH(address, name string, input io.Reader, output, timing io.Write
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
-	answer, err := exchangeDirectDoH(ctx, ip, name, query, markedDoHDialer().DialContext, nil)
+	answer, err := exchangeDirectDoH(ctx, ip, name, query, dial, roots)
 	if err != nil {
 		return err
 	}
