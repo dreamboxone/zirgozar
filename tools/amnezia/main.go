@@ -596,6 +596,12 @@ func resolve(ctx context.Context, link, cache string, offline bool, g gateway) (
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "doh-query":
+			if len(os.Args) != 4 || runDirectDoH(os.Args[2], os.Args[3], os.Stdin, os.Stdout, os.Stderr) != nil {
+				fmt.Fprintln(os.Stderr, "Direct DoH exchange failed")
+				os.Exit(1)
+			}
+			return
 		case "dns-forward":
 			if len(os.Args) == 3 && os.Args[2] == "check" {
 				return

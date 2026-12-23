@@ -2445,35 +2445,18 @@ EOF
 		"$_host" "$_family" > "$_work/query" ||
 		return 1
 
-	_dial="$_ip"
-	case "$_dial" in *:*) _dial="[$_dial]" ;; esac
-	_meta="$(LC_ALL=C command curl -q -fsS \
-		--noproxy '*' \
-		--proto '=https' \
-		--proto-redir '=https' \
-		--tlsv1.2 \
-		--resolve "$_name:443:$_dial" \
-		--connect-timeout 4 \
-		--max-time 6 \
-		--max-filesize 65535 \
-		-H 'accept: application/dns-message' \
-		-H 'content-type: application/dns-message' \
-		--data-binary "@$_work/query" \
-		-o "$_work/answer" \
-		-w '%{http_code}\n%{content_type}\n%{time_total}' \
-		"https://$_name$_path" 2>/dev/null)" ||
+	# The packaged helper marks its socket before connect. Do not rely on
+	# the current firewall generation or the availability of a proxy core.
+	# TLS authentication and the DNS wire parser remain mandatory.
+	[ "$_path" = /dns-query ] || return 1
+	"$ZGZ_OWN_DIR/zgz-amnezia" doh-query "$_ip" "$_name" \
+		< "$_work/query" > "$_work/answer" 2> "$_work/time" ||
 		return 1
 
+	_meta="$(cat "$_work/time")" || return 1
 	printf '%s\n' "$_meta" | awk '
-		NR == 1 { status = ($0 == "200") }
-		NR == 2 {
-			split(tolower($0), mime, ";")
-			valid = (mime[1] == "application/dns-message")
-		}
-		NR == 3 {
-			timing = ($0 ~ /^[0-9]+[.][0-9]+$/)
-		}
-		END { exit !(NR == 3 && status && valid && timing) }
+		NR == 1 { timing = ($0 ~ /^[0-9]+[.][0-9]+$/) }
+		END { exit !(NR == 1 && timing) }
 	' || return 1
 
 	_answer="$(ucode "$ZGZ_LIB/zgz-doh-wire" parse \
@@ -2481,8 +2464,7 @@ EOF
 		2>/dev/null)" || return 1
 
 	if [ -n "$_timing" ]; then
-		_elapsed="$(printf '%s\n' "$_meta" | sed -n '3p')"
-		printf '%s\n' "$_elapsed" > "$_timing" ||
+		printf '%s\n' "$_meta" > "$_timing" ||
 			return 1
 	fi
 
