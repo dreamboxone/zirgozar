@@ -274,7 +274,7 @@ def build(args):
 
                 if (64 + index.stat().st_size) % 128 in (110, 111):
                     with index.open("ab") as stream:
-                        stream.write(b"\\n\\n")
+                        stream.write(b"\n\n")
 
                 with (ipk_dir / "Packages.gz").open("wb") as compressed:
                     with gzip.GzipFile(

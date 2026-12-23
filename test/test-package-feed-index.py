@@ -6,6 +6,8 @@ import argparse
 import contextlib
 import gzip
 import hashlib
+import json
+import runpy
 import io
 import importlib.util
 import subprocess
@@ -203,7 +205,26 @@ class BuildOrchestrationTest(unittest.TestCase):
             if self.failure == "attestation":
                 raise subprocess.CalledProcessError(1, ["gh"])
             self.assertEqual(args[2], "verify")
-            self.assertEqual(args[-1], "dreamboxone/zirgozar/.github/workflows/release.yml")
+            if "--bundle" in args:
+                if self.failure == "sstp-attestation":
+                    raise subprocess.CalledProcessError(1, ["gh"])
+                self.assertEqual(
+                    args[args.index("--source-digest") + 1],
+                    self.pin["commit"],
+                )
+                self.assertEqual(
+                    args[args.index("--source-ref") + 1],
+                    "refs/tags/" + self.pin["tag"],
+                )
+                self.assertEqual(
+                    args[args.index("--signer-workflow") + 1],
+                    self.pin["signer_workflow"],
+                )
+            else:
+                self.assertEqual(
+                    args[-1],
+                    "dreamboxone/zirgozar/.github/workflows/release.yml",
+                )
         elif args[:2] == ("openssl", "pkey"):
             Path(args[-1]).write_bytes(b"wrong" if self.failure == "derived-key"
                                        else self.args.apk_public_key.read_bytes())
@@ -219,10 +240,10 @@ class BuildOrchestrationTest(unittest.TestCase):
                 (dest / package.name).write_bytes(package.read_bytes())
         elif args[0] == "env":
             entries = []
-            for name, arch in (("zirgozar", self.arch),):
-                filename = f"{name}_{self.version}_{arch}.ipk"
-                package = cwd / filename
-                entries.append(f"Package: {name}\nVersion: {self.version}\nArchitecture: {arch}\n"
+            for package in sorted(cwd.glob("*.ipk")):
+                filename = package.name
+                name, version, arch = package.stem.split("_", 2)
+                entries.append(f"Package: {name}\nVersion: {version}\nArchitecture: {arch}\n"
                                f"Filename: {filename}\nSize: {package.stat().st_size}\n"
                                f"SHA256sum: {MODULE.STAGING.digest(package)}\n")
             index = "\n".join(entries)
@@ -349,6 +370,149 @@ class BuildOrchestrationTest(unittest.TestCase):
                 MODULE.main()
             self.assertEqual(failure.exception.code, 1)
             self.assertIn("Output must not exist", errors.getvalue())
+
+    def prepare_independent_feed(self):
+        collector = runpy.run_path(str(
+            Path(MODULE.__file__).with_name("collect-sstp.py")
+        ))
+        expected = collector["expected_assets"]()
+
+        self.args.arch = sorted(expected)
+        directory = self.root / "independent"
+        directory.mkdir()
+
+        for arch, names in expected.items():
+            for name in (
+                f"zirgozar-{self.version}.{arch}.apk",
+                f"zirgozar_{self.version}_{arch}.ipk",
+            ):
+                (self.release / name).write_bytes(name.encode())
+
+            for name in names:
+                (directory / name).write_bytes(name.encode())
+
+        source = directory / "sstp-client-1.0.22-r3-source.tar.gz"
+        source.write_bytes(b"corresponding source fixture")
+
+        manifest = directory / "SHA256SUMS"
+        manifest.write_text("".join(
+            f"{MODULE.STAGING.digest(p)}  {p.name}\n"
+            for p in sorted(directory.iterdir())
+        ))
+
+        (directory / "release-provenance.intoto.jsonl").write_text(
+            '{"fixture":true}\n'
+        )
+
+        self.pin = json.loads(
+            Path(MODULE.__file__).with_name("sstp-release.json").read_text()
+        )
+        self.pin["manifest_sha256"] = MODULE.STAGING.digest(manifest)
+
+        reference = json.dumps(self.pin) + "\n"
+        (self.root / "sstp-release.json").write_text(reference)
+        (self.release / "sstp-release.json").write_text(reference)
+
+        self.refresh_application_manifest()
+        self.args.sstp_release = directory
+
+        return directory
+
+    def refresh_application_manifest(self):
+        self.manifest.write_text("".join(
+            f"{MODULE.STAGING.digest(p)}  {p.name}\n"
+            for p in sorted(self.release.iterdir())
+            if p.name != "SHA256SUMS"
+        ))
+
+    def build_independent(self):
+        with patch.object(
+            MODULE, "__file__", str(self.root / "build-package-feed.py")
+        ):
+            self.build()
+
+    def test_independent_feed_complete_matrix(self):
+        self.prepare_independent_feed()
+        self.build_independent()
+
+        apk = list(self.output.glob("openwrt-25.12.6/*/*.apk"))
+        ipk = list(self.output.glob("openwrt-24.10.6/*/*.ipk"))
+
+        self.assertEqual(len(apk), 25)
+        self.assertEqual(len(ipk), 27)
+
+        for package in apk:
+            self.assertTrue(
+                (package.parent / "packages.adb").is_file()
+            )
+
+        for package in ipk:
+            index = (package.parent / "Packages").read_bytes()
+            self.assertTrue(index.endswith(b"\n\n\n"))
+            self.assertEqual(
+                gzip.decompress(
+                    (package.parent / "Packages.gz").read_bytes()
+                ),
+                index,
+            )
+            self.assertTrue(
+                (package.parent / "Packages.sig").is_file()
+            )
+
+        attestations = [
+            call for call in self.calls
+            if call[:3] == ("gh", "attestation", "verify")
+        ]
+        self.assertEqual(len(attestations), 2)
+        self.assertIn("--bundle", attestations[1])
+
+    def test_independent_feed_rejects_manifest_tampering(self):
+        directory = self.prepare_independent_feed()
+
+        with (directory / "SHA256SUMS").open("a") as stream:
+            stream.write("modified\n")
+
+        with self.assertRaisesRegex(ValueError, "manifest digest mismatch"):
+            self.build_independent()
+
+        self.assertFalse(self.output.exists())
+
+    def test_independent_feed_rejects_missing_provenance(self):
+        directory = self.prepare_independent_feed()
+        (directory / "release-provenance.intoto.jsonl").unlink()
+
+        with self.assertRaisesRegex(ValueError, "verification input"):
+            self.build_independent()
+
+        self.assertFalse(self.output.exists())
+
+    def test_independent_feed_rejects_failed_attestation(self):
+        self.prepare_independent_feed()
+        self.failure = "sstp-attestation"
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.build_independent()
+
+        self.assertFalse(self.output.exists())
+
+    def test_independent_feed_rejects_modified_reference(self):
+        self.prepare_independent_feed()
+        (self.release / "sstp-release.json").write_text("{}")
+        self.refresh_application_manifest()
+
+        with self.assertRaisesRegex(ValueError, "differs from reviewed pin"):
+            self.build_independent()
+
+        self.assertFalse(self.output.exists())
+
+    def test_independent_feed_requires_dependency(self):
+        self.prepare_independent_feed()
+        self.args.sstp_release = None
+
+        with self.assertRaisesRegex(ValueError, "source required"):
+            self.build_independent()
+
+        self.assertFalse(self.output.exists())
 
     def test_subprocess_wrapper(self):
         with patch.object(MODULE.subprocess, "run") as call:
