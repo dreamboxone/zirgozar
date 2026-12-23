@@ -166,6 +166,93 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Review runtime core inventory"):
             sbom.runtime_components(root, [])
 
+    def test_application_inventory_rejects_bundled_sstp(self):
+        name = sbom.sstp_assets(ROOT)[0]
+        (self.directory / name).write_bytes(b"unexpected SSTP package")
+
+        with self.assertRaisesRegex(ValueError, "unexpected="):
+            self.build()
+
+    def test_independent_sstp_inventory(self):
+        directory = self.directory / "sstp"
+        directory.mkdir()
+
+        for name in sbom.sstp_assets(ROOT):
+            (directory / name).write_bytes(b"fixture")
+
+        (directory / "sstp-client-1.0.22-r3-source.tar.gz").write_bytes(
+            b"source"
+        )
+
+        bom = sbom.build_sstp_bom(directory, REVISION)
+
+        self.assertEqual(len(bom["components"]), 53)
+        self.assertEqual(
+            bom["metadata"]["component"]["name"], "sstp-client"
+        )
+
+        (directory / "unexpected.apk").write_bytes(b"unexpected")
+
+        with self.assertRaisesRegex(ValueError, "artifact mismatch"):
+            sbom.build_sstp_bom(directory, REVISION)
+
+    def test_independent_sstp_cli(self):
+        directory = self.directory / "sstp"
+        directory.mkdir()
+
+        for name in sbom.sstp_assets(ROOT):
+            (directory / name).write_bytes(name.encode())
+
+        source = directory / "sstp-client-1.0.22-r3-source.tar.gz"
+        source.write_bytes(b"source")
+
+        schemas = self.directory / "schemas"
+        schemas.mkdir()
+
+        (schemas / "bom-1.6.schema.json").write_text(json.dumps({
+            "$id": sbom.SCHEMA_URL,
+            "type": "object",
+            "required": ["bomFormat", "components"],
+            "properties": {
+                "bomFormat": {"const": "CycloneDX"},
+                "components": {"minItems": 53, "maxItems": 53},
+            },
+        }))
+
+        for filename in ("spdx.schema.json", "jsf-0.82.schema.json"):
+            (schemas / filename).write_text(json.dumps({
+                "$id": "https://example.invalid/" + filename
+            }))
+
+        args = [
+            "generate-sbom.py", str(directory),
+            "--schema-dir", str(schemas), "--sstp-only",
+        ]
+
+        with patch.object(sys, "argv", args):
+            sbom.main()
+
+        output = directory / "sstp-client.cdx.json"
+        bom = json.loads(output.read_text())
+
+        self.assertEqual(len(bom["components"]), 53)
+        self.assertEqual(
+            bom["metadata"]["component"]["name"], "sstp-client"
+        )
+
+        with patch.object(sys, "argv", args + ["--smoke-arch", ARCH]):
+            with self.assertRaises(SystemExit):
+                sbom.main()
+
+        with self.assertRaisesRegex(ValueError, "Invalid SSTP source commit"):
+            sbom.build_sstp_bom(directory, "invalid")
+
+        source.unlink()
+        source.symlink_to(self.main_ipk)
+
+        with self.assertRaisesRegex(ValueError, "Invalid SSTP release asset"):
+            sbom.build_sstp_bom(directory, REVISION)
+
     def test_sstp_release_inventory(self):
         names = sbom.sstp_assets(ROOT)
         self.assertEqual(len(names), 52)

@@ -153,6 +153,10 @@ class PolicyTests(unittest.TestCase):
         self.git('-c', 'gpg.format=openpgp', '-c', 'gpg.program=gpg', 'tag', '-s',
                  '-u', fingerprint, '-m', 'Fixture release', 'v1-fixture', env=env)
         tags.verify('v1-fixture', policy.resolve(), self.base)
+        self.git('-c', 'gpg.format=openpgp', '-c', 'gpg.program=gpg',
+                 'tag', '-s', '-u', fingerprint, '-m', 'SSTP fixture',
+                 'v-sstp-1.0.22-r3', env=env)
+        tags.verify('v-sstp-1.0.22-r3', policy.resolve(), self.base)
         self.git('update-ref', 'refs/tags/v2-renamed', self.git('rev-parse', 'refs/tags/v1-fixture'))
         with self.assertRaises(ValueError):
             tags.verify('v2-renamed', policy.resolve(), self.base)

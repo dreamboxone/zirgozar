@@ -354,3 +354,31 @@ package-feed-signing و کلید محرمانه ZGZ_FEED_USIGN_KEY را ایجا
 در جدول بخش Public feed ثبت شده است. مخزن‌ها و کلیدهای رسمی OpenWrt
 را حفظ کنید، اعتبارسنجی امضا را غیرفعال نکنید و برای نصب عمومی از
 روش نصب فعلی استفاده کنید.
+
+## Independent SSTP release lifecycle
+
+Application releases no longer rebuild or redistribute the patched SSTP
+package matrix. The reviewed dependency is recorded in
+`build/sstp-release.json` and included in application release checksums
+and signed provenance.
+
+The initial dependency is the immutable v5.10.1-r4 release, which
+contains the original authenticated SSTP packages and corresponding
+source. The reviewed build-input baseline includes a compilation
+parallelism adjustment that does not change the SSTP security patches.
+
+The package-feed builder independently authenticates the pinned manifest,
+verifies the complete SSTP matrix and corresponding source, and preserves
+the existing native package signatures and repository paths.
+
+Future SSTP releases use signed `v-sstp-<version>-r<revision>` tags and
+the dedicated `release-sstp.yml` workflow. They do not replace the latest
+stable application release.
+
+After publishing a new SSTP revision, review its signed provenance,
+manifest digest, build inputs and runtime compatibility before updating
+the application dependency pin. Changed SSTP build inputs must not be
+silently adopted by an application release.
+
+A candidate signed package-feed snapshot must pass verification before
+deployment. Historical application releases remain unchanged.

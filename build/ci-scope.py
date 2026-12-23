@@ -39,6 +39,7 @@ SSTP_INPUTS = (
     "build/ci-install-apt.sh",
     "build/ci-scope.py",
     "test/test-sstp-release.py",
+    ".github/workflows/release-sstp.yml",
     ".github/workflows/package-feed.yml",
     ".github/workflows/release.yml",
 )
@@ -96,7 +97,9 @@ def git(*args):
 
 
 def sstp_build_required(base, head, ref):
-    """Keep tag validation and build whenever the input diff is uncertain."""
+    """Validate SSTP changes independently of application releases."""
+    if re.match(r"refs/tags/v[0-9]", ref):
+        return False
     if ref.startswith("refs/tags/") or not SHA.fullmatch(base) or not SHA.fullmatch(head):
         return True
     try:

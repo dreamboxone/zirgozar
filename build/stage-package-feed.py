@@ -67,7 +67,39 @@ def sstp_feed_assets(arches, records):
     return result
 
 
-def stage(release, output, version, arches):
+def independent_sstp_assets(directory, arches):
+    records = read_manifest(directory / "SHA256SUMS")
+    source = "sstp-client-1.0.22-r3-source.tar.gz"
+    expected = sstp_feed_assets(arches, records)
+
+    if not expected or source not in records:
+        raise ValueError("Missing independent SSTP inventory")
+
+    recorded = {
+        name for name in records
+        if name.startswith("sstp-client")
+        and name.endswith((".apk", ".ipk"))
+    }
+
+    actual = {
+        path.name for path in directory.iterdir()
+        if path.name.endswith((".apk", ".ipk"))
+    }
+
+    if recorded != set(expected) or actual != set(expected):
+        raise ValueError("Independent SSTP matrix mismatch")
+
+    for name in sorted(set(expected) | {source}):
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Invalid SSTP asset: {name}")
+        if digest(path) != records[name]:
+            raise ValueError(f"Checksum mismatch: {name}")
+
+    return expected, records
+
+
+def stage(release, output, version, arches, sstp_release=None):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+", version):
         raise ValueError("Invalid package version")
     if not arches or len(arches) != len(set(arches)):
@@ -82,6 +114,13 @@ def stage(release, output, version, arches):
     if release == output.resolve() or release in output.resolve().parents:
         raise ValueError("Output must not be inside the release directory")
     records = read_manifest(release / "SHA256SUMS")
+    if "sstp-release.json" in records:
+        reference = release / "sstp-release.json"
+        if (reference.is_symlink() or not reference.is_file()
+                or digest(reference) != records[reference.name]):
+            raise ValueError("Invalid independent SSTP reference")
+        if sstp_release is None:
+            raise ValueError("Independent SSTP source required")
     expected = {"zirgozar.pem"}
     for arch in arches:
         expected.update({f"zirgozar-{version}.{arch}.apk",
@@ -96,17 +135,27 @@ def stage(release, output, version, arches):
     if actual_packages != packages:
         raise ValueError("Unexpected or missing package files")
 
+    supplemental_root = release
+    supplemental_records = records
+
+    if sstp_release is not None:
+        if supplemental:
+            raise ValueError("Mixed embedded and independent SSTP sources")
+        supplemental_root = sstp_release.resolve(strict=True)
+        supplemental, supplemental_records = independent_sstp_assets(
+            supplemental_root, arches)
+
     # Assemble in a sibling temporary directory. Never expose a partial tree.
     with tempfile.TemporaryDirectory(prefix=".feed-", dir=output.parent) as tmp:
         root = Path(tmp) / "feed"
         root.mkdir()
 
-        def copy_checked(name, dest):
-            src = release / name
-            if src.is_symlink() or not src.is_file() or name not in records:
+        def copy_checked(name, dest, base=release, manifest=records):
+            src = base / name
+            if src.is_symlink() or not src.is_file() or name not in manifest:
                 raise ValueError(f"Missing or invalid asset: {name}")
             shutil.copyfile(src, dest)
-            if digest(dest) != records[name]:
+            if digest(dest) != manifest[name]:
                 raise ValueError(f"Checksum mismatch: {name}")
 
         copy_checked("zirgozar.pem", root / "zirgozar.pem")
@@ -122,7 +171,7 @@ def stage(release, output, version, arches):
         for name, relative in sorted(supplemental.items()):
             destination = root / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
-            copy_checked(name, destination)
+            copy_checked(name, destination, supplemental_root, supplemental_records)
 
         if output.exists() or output.is_symlink():
             raise ValueError("Output appeared while staging")
@@ -135,9 +184,10 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--arch", required=True, action="append")
+    parser.add_argument("--sstp-release", type=Path)
     args = parser.parse_args()
     try:
-        stage(args.release, args.output, args.version, args.arch)
+        stage(args.release, args.output, args.version, args.arch, args.sstp_release)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Feed staging failed: {error}\n")
 

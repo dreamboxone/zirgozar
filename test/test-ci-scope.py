@@ -39,6 +39,38 @@ class ScopeTests(unittest.TestCase):
         self.assertNotIn("replace_existing_artifacts: true", publisher)
 
 
+    def test_application_release_excludes_sstp(self):
+        workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
+        for forbidden in (
+            "Build security-patched SSTP release packages",
+            "dist/sstp/*.apk",
+            "dist/sstp/*.ipk",
+            "build/collect-sstp.py artifacts release",
+            "build/archive-sstp-source.sh release",
+        ):
+            self.assertNotIn(forbidden, workflow)
+
+        self.assertIn(
+            "cp build/sstp-release.json release/sstp-release.json",
+            workflow,
+        )
+        self.assertIn("Verify pinned SSTP compatibility", workflow)
+
+    def test_independent_sstp_workflow(self):
+        root = source.parents[1]
+        app = (root / ".github/workflows/release.yml").read_text()
+        sstp = (root / ".github/workflows/release-sstp.yml").read_text()
+
+        self.assertIn("tags: [ 'v[0-9]*' ]", app)
+        self.assertIn("tags: [ 'v-sstp-*' ]", sstp)
+        self.assertIn("--latest=false", sstp)
+        self.assertIn("--verify-tag", sstp)
+        self.assertIn("--custom-trusted-root", sstp)
+        self.assertIn("--source-digest", sstp)
+        self.assertIn("build/collect-sstp.py", sstp)
+        self.assertIn("build/archive-sstp-source.sh", sstp)
+        self.assertIn("Verify signed SSTP release tag", sstp)
+
     @staticmethod
     def release_step(name):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
@@ -406,7 +438,8 @@ else:
     def test_sstp_build_scope(self):
         ref = "refs/pull/1/merge"
         with patch.object(ci, "git") as git:
-            self.assertTrue(ci.sstp_build_required(BASE, HEAD, "refs/tags/v1"))
+            self.assertFalse(ci.sstp_build_required(BASE, HEAD, "refs/tags/v1"))
+            self.assertTrue(ci.sstp_build_required(BASE, HEAD, "refs/tags/v-sstp-1.0.22-r3"))
             self.assertTrue(ci.sstp_build_required("", HEAD, ref))
             git.assert_not_called()
             git.side_effect = subprocess.CalledProcessError(1, "git")

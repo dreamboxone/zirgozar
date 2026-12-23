@@ -473,6 +473,62 @@ def build_bom(directory, version, architectures, requirements, license_id,
     }
 
 
+def build_sstp_bom(directory, revision):
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Invalid SSTP source commit")
+
+    version = runpy.run_path(
+        str(ROOT / "build/build-sstp-targets.py")
+    )["VERSION"]
+
+    packages = sstp_assets(ROOT)
+    source = f"sstp-client-{version}-source.tar.gz"
+    expected = set(packages) | {source}
+
+    found = {
+        p.name for p in directory.iterdir()
+        if p.name.endswith((".apk", ".ipk", ".tar.gz", ".zip"))
+    }
+
+    if found != expected:
+        raise ValueError("Independent SSTP artifact mismatch")
+
+    for name in expected:
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Invalid SSTP release asset")
+
+    root_ref = "release:sstp-client:" + version
+    components = [
+        sstp_component(directory, name) for name in packages
+    ]
+
+    components.append(component(
+        "artifact:" + source, source, "file",
+        sha256=file_digest(directory / source),
+        properties=[prop("archiveRole", "corresponding source")],
+    ))
+
+    return {
+        "$schema": SCHEMA_URL,
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "version": 1,
+        "metadata": {
+            "component": component(
+                root_ref, "sstp-client", version=version,
+                license_id="GPL-2.0-or-later",
+                source="https://gitlab.com/sstp-project/sstp-client",
+                properties=[prop("sourceCommit", revision)],
+            )
+        },
+        "components": components,
+        "compositions": [
+            {"aggregate": "incomplete", "assemblies": [root_ref]}
+        ],
+    }
+
+
 def validate_schema(bom, directory):
     # The caller supplies the pinned local schema files. Never resolve a
     # reference over the network during validation.
@@ -498,7 +554,20 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--schema-dir", required=True, type=Path)
     parser.add_argument("--smoke-arch", help="Validate one CI architecture without optional archives")
+    parser.add_argument("--sstp-only", action="store_true")
     args = parser.parse_args()
+
+    if args.sstp_only:
+        if args.smoke_arch:
+            parser.error("SSTP inventory requires the complete matrix")
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+        bom = build_sstp_bom(args.directory, revision)
+        validate_schema(bom, args.schema_dir)
+        output = args.directory / "sstp-client.cdx.json"
+        output.write_text(json.dumps(bom, indent=2) + "\n")
+        return
     version, architectures, requirements, license_id = package_manifest(ROOT)
     if args.smoke_arch:
         if args.smoke_arch not in architectures:
@@ -510,7 +579,14 @@ def main():
                     revision, cores=[] if args.smoke_arch else core_specs(ROOT),
                     smoke=bool(args.smoke_arch),
                     runtime=runtime_components(ROOT, requirements),
-                    sstp=[] if args.smoke_arch else sstp_assets(ROOT))
+                    sstp=[])
+    if not args.smoke_arch:
+        reference = args.directory / "sstp-release.json"
+        if (reference.is_symlink() or not reference.is_file()
+                or reference.read_bytes() !=
+                (ROOT / "build/sstp-release.json").read_bytes()):
+            raise ValueError("Missing or incorrect independent SSTP reference")
+
     validate_schema(bom, args.schema_dir)
     output = args.directory / "zirgozar.cdx.json"
     output.write_text(json.dumps(bom, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
