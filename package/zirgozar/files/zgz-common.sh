@@ -644,7 +644,7 @@ selected_xray_hysteria2() {
 }
 
 find_xray() {
-	local _x_hysteria=0
+	_x_hysteria=0
 	_cfg="$1"
 	[ -z "$_cfg" ] || xray_flatten_config "$_cfg" || return 1
 	if [ -s "$_cfg" ] && grep -qE '"protocol"[[:space:]]*:[[:space:]]*"hysteria"' "$_cfg"; then _x_hysteria=1; fi
