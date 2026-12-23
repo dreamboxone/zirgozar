@@ -44,7 +44,8 @@ set -e
 
 # A render uses one snapshot of the main settings. Loading it once avoids
 # launching uci for each field and keeps both halves of a setting consistent.
-if [ -r /lib/functions.sh ] && [ -x /sbin/uci ]; then
+# Aether scans use private UCI settings rather than the live router snapshot.
+if [ "${1:-}" != aether-scan ] && [ -r /lib/functions.sh ] && [ -x /sbin/uci ]; then
 	. /lib/functions.sh
 	if NO_EXPORT=1 config_load zirgozar && [ "${CONFIG_config_TYPE:-}" = zirgozar ]; then
 		cfg() {
@@ -85,6 +86,239 @@ fi
 
 [ -s "$BEST" ] || { echo "no server selected yet" >&2; exit 1; }
 crypto_selected_allowed || config_error "Security approval is required for the selected configuration."
+aether_entry_config() {
+aether_via="$(aether_via)" || aether_via=""
+_aether_out=direct
+_aether_entry=''
+if bridge_is_aether && [ -z "$aether_via" ]; then
+	_ae_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json")"
+	_ae_mask="$(aether_entry_setting fm)" || _ae_mask=''
+	_ae_mode="$(aether_entry_setting dialMode)" || _ae_mode=''
+	_ae_timeout="$(aether_entry_timeout)" || _ae_timeout=''
+	valid_dial_mode "$_ae_mode" || { echo 'Invalid Aether dialMode name.' >&2; exit 1; }
+	if [ -n "$_ae_mask$_ae_mode$_ae_timeout" ]; then
+		_ae_stream="\"sockopt\":{\"mark\":${ZGZ_OUT_MARK}"
+		if [ -n "$_ae_mode" ]; then _ae_stream="$_ae_stream,\"dialMode\":\"$(json_escape "$_ae_mode")\""; fi
+		if [ -n "$_ae_timeout" ]; then _ae_stream="$_ae_stream,\"tcpUserTimeout\":$_ae_timeout"; fi
+		_ae_stream="$_ae_stream}"
+		if [ -n "$_ae_mask" ]; then
+			printf '%s\n' "$_ae_mask" | ucode -e 'import { readfile } from "fs"; let v=json(readfile("/dev/stdin")); exit(type(v)=="object" ? 0 : 1);' >/dev/null 2>&1 || { echo 'Aether FinalMask must be a JSON object.' >&2; exit 1; }
+			_ae_stream="$_ae_stream,\"finalmask\":$_ae_mask"
+		fi
+		_aether_out=aether-entry
+		_aether_entry="{\"tag\":\"aether-entry\",\"protocol\":\"freedom\",\"settings\":{\"domainStrategy\":\"UseIP\"},\"streamSettings\":{$_ae_stream}},"
+	fi
+fi
+if [ -n "$aether_via" ]; then
+	if ! chain_outbound "$aether_via" >/dev/null 2>&1; then
+		say_message "The Aether exit-node is missing or cannot be used by Xray. Choose a usable exit-node on its config page."
+		exit 1
+	fi
+	_aether_out="chain-$aether_via"
+fi
+}
+
+add_host() {
+	[ -n "$dns_hosts" ] && dns_hosts="$dns_hosts,"
+	dns_hosts="$dns_hosts\"$(json_escape "$1")\":\"$(json_escape "$2")\""
+}
+
+
+node_dns_server() (
+	endpoint="$1"; per_node="${2:-0}"; scheme=udp; port=''
+	case "$endpoint" in
+		udp://*|tcp://*|https://*) scheme="${endpoint%%://*}"; endpoint="${endpoint#*://}" ;;
+		*://*)
+			[ "$per_node" = 1 ] || return 1
+			printf '"address":"%s"' "$(json_escape "$endpoint")"
+			return 0
+			;;
+	esac
+	authority="${endpoint%%/*}"
+	tail="${endpoint#"$authority"}"
+	[ "$scheme" = https ] || [ -z "$tail" ] || return 1
+	host="$authority"
+	case "$authority" in
+		\[*\]:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
+		*:*:*) ;;
+		*:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
+	esac
+	case "$host" in \[*\]) host="${host#\[}"; host="${host%\]}" ;; esac
+	if ! dns_ip_literal "$host"; then
+		# Keep hostname-based resolvers explicitly configured on a node.
+		[ "$per_node" = 1 ] || return 1
+		case "$host" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+	fi
+	if [ -n "$port" ]; then
+		case "$port" in *[!0-9]*) return 1 ;; esac
+		[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
+		port="$(printf '%s\n' "$port" | sed 's/^0*//')"
+	fi
+	if [ "$scheme" = udp ]; then
+		printf '"address":"%s","port":%s' "$host" "${port:-53}"
+	else
+		uri="$host"
+		case "$host" in *:*) uri="[$host]" ;; esac
+		printf '"address":"%s"' "$(json_escape "$scheme://$uri${port:+:$port}$tail")"
+	fi
+)
+
+
+node_dns_one() {
+	local res host options
+	res="$(uci -q get "zirgozar.$1.dns_resolver" 2>/dev/null)" || res=""
+	[ -n "$res" ] || return 0
+	host="$(section_links "$1" 2>/dev/null | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | head -1 | cut -f4)"
+	case "$host" in *[a-zA-Z]*) : ;; *) return 0 ;; esac
+	case "$host" in *:*) return 0 ;; esac
+	options="$(node_dns_server "$res" 1)" || { warn "Invalid DNS resolver '$res' for node $1"; return 0; }
+	node_dns_n=$((node_dns_n + 1))
+	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-node$node_dns_n\",$options,\"domains\":[\"full:$(json_escape "$host")\"],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
+	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-node$node_dns_n\"],\"outboundTag\":\"direct\"}${rules:+,$rules}"
+	return 0
+}
+
+load_dns_hosts() {
+# Domain Override, one "name address" pair per line.
+cfg dns_hosts '' | tr '\r' '\n' | while read -r _hn _ha _rest; do
+	[ -n "$_hn" ] && [ -n "$_ha" ] || continue
+	printf '%s\t%s\n' "$_hn" "$_ha"
+done > "$ZGZ_RUN/dns_hosts.tsv" 2>/dev/null || true
+meedc_override=0
+while IFS="	" read -r _hn _ha; do
+	case "$_hn" in
+		[Mm][Ee][Ee][Dd][Cc].[Nn][Ee][Tt]) _hn=meedc.net; meedc_override=1 ;;
+	esac
+	[ -n "$_hn" ] && add_host "$_hn" "$_ha"
+done < "$ZGZ_RUN/dns_hosts.tsv"
+rm -f "$ZGZ_RUN/dns_hosts.tsv"
+# The portal frontend accepts meedc.net over TLS and redirects it to www.meedc.ir.
+[ "$meedc_override" = 1 ] || add_host meedc.net 78.38.228.130
+}
+
+
+# Render only the entry path needed by an isolated Aether scan.
+aether_scan_config() (
+    bridge_is_aether || config_error 'No Aether config is selected.'
+
+    DOMSTRAT="$(node_domain_strategy)"
+    export DOMSTRAT
+
+    aether_entry_config
+
+    dependencies="$(chain_outbounds \
+        "${aether_via:+\"dialerProxy\":\"chain-$aether_via\"}")" ||
+        config_error 'Invalid global pre-proxy or Aether upstream dependency.'
+
+    chain_outs="$(printf '%s\n' "$dependencies" |
+        awk 'NF { printf "%s,\n", $0 }')"
+
+    dd_record="$(direct_dns_record)" || {
+        if [ "$(cfg direct_dns_protocol '')" = auto_secure ]; then
+            config_error 'Auto Secure Direct DNS unavailable. No authenticated DoH resolver could be selected.'
+        fi
+        config_error 'Invalid Direct DNS address or port.'
+    }
+
+    IFS=' ' read -r dd_proto dd_addr dd_port <<EOF
+$dd_record
+EOF
+
+    direct_native_udp=0
+
+    if [ "$(cfg direct_dns_protocol '')" = udp ] &&
+        [ "$(cfg_bool direct_dns_native_udp 0)" = 1 ]; then
+        [ "$dd_port" = 53 ] ||
+            config_error 'Xray local UDP DNS requires port 53.'
+        direct_native_udp=1
+    fi
+
+    fields="$(direct_dns_xray_fields "$dd_record" "$direct_native_udp")" ||
+        config_error 'Invalid Direct DNS transport.'
+
+    dns_tls_out="$(direct_dns_tls_outbound "$dd_record")" ||
+        config_error 'Invalid Direct DNS TLS settings.'
+
+    dns_route="$(direct_dns_route "$dd_record")"
+
+    dns_hosts="$(direct_dns_doh_hosts "$dd_record")" ||
+        config_error 'Invalid Direct DoH bootstrap.'
+
+    load_dns_hosts
+
+    direct_qs="$(cfg direct_dns_query_strategy UseIP)"
+
+    rules="{\"type\":\"field\",\"inboundTag\":[\"dns-direct\",\"dns-module\"],\"outboundTag\":\"$dns_route\"}"
+    rules="$rules,{\"type\":\"field\",\"inboundTag\":[\"aether-via\"],\"outboundTag\":\"$_aether_out\"}"
+
+    dns_servers=""
+    node_dns_n=0
+
+    # Apply DNS overrides only to dependencies of this scan.
+    for ref in $(printf '%s\n' "$dependencies" |
+        grep -oE '"tag":"chain-[A-Za-z0-9_]+"' |
+        sed 's/^"tag":"chain-//; s/"$//' | sort -u); do
+        node_dns_one "$ref"
+    done
+
+    node_names="$(printf '%s\n' "$dependencies" |
+        grep -oE '"(address|endpoint)":"[^"]*"' |
+        sed 's/^"[a-z]*":"//; s/"$//; s/:[0-9]*$//' |
+        grep '[a-zA-Z]' |
+        grep -v -e '^\[' -e ':' |
+        sort -u |
+        awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
+
+    node_dns="$(cfg node_dns '')"
+
+    if [ -n "$node_dns" ] && [ -n "$node_names" ]; then
+        if options="$(node_dns_server "$node_dns")"; then
+            dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-nodes\",$options,\"domains\":[$node_names],\"skipFallback\":true,\"finalQuery\":true}"
+            rules="{\"type\":\"field\",\"inboundTag\":[\"dns-nodes\"],\"outboundTag\":\"direct\"},$rules"
+        fi
+    fi
+
+    dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-direct\",$fields,\"finalQuery\":true,\"skipFallback\":true}"
+
+    cat <<EOF
+{
+  "log":{"loglevel":"warning"},
+  "inbounds":[{
+    "tag":"aether-via",
+    "listen":"127.0.0.1",
+    "port":$(cfg aether_upstream_port 10809),
+    "protocol":"socks",
+    "settings":{"udp":true}
+  }],
+  "outbounds":[
+    {"tag":"block","protocol":"blackhole"},
+    $chain_outs
+    $_aether_entry
+    ${dns_tls_out:+$dns_tls_out,}
+    {
+      "tag":"direct",
+      "protocol":"freedom",
+      "settings":{"domainStrategy":"UseIP"${freedom_close}${freedom_firewall}},
+      "streamSettings":{"sockopt":{"mark":${ZGZ_OUT_MARK}}}
+    }
+  ],
+  "dns":{
+    "tag":"dns-module",
+    "hosts":{$dns_hosts},
+    "servers":[$dns_servers],
+    "queryStrategy":"$(json_escape "$direct_qs")"
+  },
+  "routing":{"domainStrategy":"AsIs","rules":[$rules]}
+}
+EOF
+)
+
+
+if [ "${1:-}" = "aether-scan" ]; then
+    aether_scan_config
+    exit $?
+fi
+
 best_payload="$(LC_ALL=C awk -v STORED_OUTBOUND=1 -f "$ZGZ_LIB/zgz-parse" "$BEST")" ||
 	config_error "The selected node does not contain a readable outbound."
 native_hy2=''
@@ -206,35 +440,8 @@ if [ -n "$ovpn_via" ]; then
 	add_rule "{\"type\":\"field\",\"inboundTag\":[\"ovpn-via\"],\"outboundTag\":\"chain-$ovpn_via\"}"
 fi
 
-aether_via="$(aether_via)" || aether_via=""
-_aether_out=direct
-_aether_entry=''
-if bridge_is_aether && [ -z "$aether_via" ]; then
-	_ae_id="$(sed -n 's/.*"id":"\([A-Za-z0-9_]*\)".*/\1/p' "$ZGZ_ETC/bridge.json")"
-	_ae_mask="$(aether_entry_setting fm)" || _ae_mask=''
-	_ae_mode="$(aether_entry_setting dialMode)" || _ae_mode=''
-	_ae_timeout="$(aether_entry_timeout)" || _ae_timeout=''
-	valid_dial_mode "$_ae_mode" || { echo 'Invalid Aether dialMode name.' >&2; exit 1; }
-	if [ -n "$_ae_mask$_ae_mode$_ae_timeout" ]; then
-		_ae_stream="\"sockopt\":{\"mark\":${ZGZ_OUT_MARK}"
-		if [ -n "$_ae_mode" ]; then _ae_stream="$_ae_stream,\"dialMode\":\"$(json_escape "$_ae_mode")\""; fi
-		if [ -n "$_ae_timeout" ]; then _ae_stream="$_ae_stream,\"tcpUserTimeout\":$_ae_timeout"; fi
-		_ae_stream="$_ae_stream}"
-		if [ -n "$_ae_mask" ]; then
-			printf '%s\n' "$_ae_mask" | ucode -e 'import { readfile } from "fs"; let v=json(readfile("/dev/stdin")); exit(type(v)=="object" ? 0 : 1);' >/dev/null 2>&1 || { echo 'Aether FinalMask must be a JSON object.' >&2; exit 1; }
-			_ae_stream="$_ae_stream,\"finalmask\":$_ae_mask"
-		fi
-		_aether_out=aether-entry
-		_aether_entry="{\"tag\":\"aether-entry\",\"protocol\":\"freedom\",\"settings\":{\"domainStrategy\":\"UseIP\"},\"streamSettings\":{$_ae_stream}},"
-	fi
-fi
-if [ -n "$aether_via" ]; then
-	if ! chain_outbound "$aether_via" >/dev/null 2>&1; then
-		say_message "The Aether exit-node is missing or cannot be used by Xray. Choose a usable exit-node on its config page."
-		exit 1
-	fi
-	_aether_out="chain-$aether_via"
-fi
+aether_entry_config
+
 if bridge_is_aether; then
 	add_rule "{\"type\":\"field\",\"inboundTag\":[\"aether-via\"],\"outboundTag\":\"$_aether_out\"}"
 fi
@@ -1274,11 +1481,6 @@ if [ "$(cfg ipv6 off)" = "proxy" ]; then
 fi
 
 dns_hosts="$(direct_dns_doh_hosts "$dd_record")" || config_error 'Invalid Direct DoH bootstrap.'
-add_host() {
-	[ -n "$dns_hosts" ] && dns_hosts="$dns_hosts,"
-	dns_hosts="$dns_hosts\"$(json_escape "$1")\":\"$(json_escape "$2")\""
-}
-
 # Separate the address and port before building the transport URI.
 remote_ip="${remote_dns%%#*}"; remote_port=53
 case "$remote_dns" in
@@ -1361,21 +1563,7 @@ remote_options="$remote_query_filters"
 [ -z "$remote_ecs" ] || remote_options="\"clientIp\":\"$(json_escape "$remote_ecs")\",$remote_options"
 remote_server="{\"tag\":\"dns-remote\",$remote_server,$remote_options}"
 
-# Domain Override, one "name address" pair per line.
-cfg dns_hosts '' | tr '\r' '\n' | while read -r _hn _ha _rest; do
-	[ -n "$_hn" ] && [ -n "$_ha" ] || continue
-	printf '%s\t%s\n' "$_hn" "$_ha"
-done > "$ZGZ_RUN/dns_hosts.tsv" 2>/dev/null || true
-meedc_override=0
-while IFS="	" read -r _hn _ha; do
-	case "$_hn" in
-		[Mm][Ee][Ee][Dd][Cc].[Nn][Ee][Tt]) _hn=meedc.net; meedc_override=1 ;;
-	esac
-	[ -n "$_hn" ] && add_host "$_hn" "$_ha"
-done < "$ZGZ_RUN/dns_hosts.tsv"
-rm -f "$ZGZ_RUN/dns_hosts.tsv"
-# The portal frontend accepts meedc.net over TLS and redirects it to www.meedc.ir.
-[ "$meedc_override" = 1 ] || add_host meedc.net 78.38.228.130
+load_dns_hosts
 
 # What the Direct DNS answers for: the names that go straight out, and the
 # names of every node this configuration dials - its own, its pre-proxy's,
@@ -1410,45 +1598,6 @@ if [ -s "$ZGZ_ETC/bridge.json" ]; then
 		awk 'NF { printf "%s\"full:%s\"", (n++ ? "," : ""), $0 }')"
 	[ -n "$_ovn" ] && node_names="${node_names:+$node_names,}$_ovn"
 fi
-node_dns_server() (
-	endpoint="$1"; per_node="${2:-0}"; scheme=udp; port=''
-	case "$endpoint" in
-		udp://*|tcp://*|https://*) scheme="${endpoint%%://*}"; endpoint="${endpoint#*://}" ;;
-		*://*)
-			[ "$per_node" = 1 ] || return 1
-			printf '"address":"%s"' "$(json_escape "$endpoint")"
-			return 0
-			;;
-	esac
-	authority="${endpoint%%/*}"
-	tail="${endpoint#"$authority"}"
-	[ "$scheme" = https ] || [ -z "$tail" ] || return 1
-	host="$authority"
-	case "$authority" in
-		\[*\]:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
-		*:*:*) ;;
-		*:*) host="${authority%:*}"; port="${authority##*:}"; [ -n "$port" ] || return 1 ;;
-	esac
-	case "$host" in \[*\]) host="${host#\[}"; host="${host%\]}" ;; esac
-	if ! dns_ip_literal "$host"; then
-		# Keep hostname-based resolvers explicitly configured on a node.
-		[ "$per_node" = 1 ] || return 1
-		case "$host" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
-	fi
-	if [ -n "$port" ]; then
-		case "$port" in *[!0-9]*) return 1 ;; esac
-		[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || return 1
-		port="$(printf '%s\n' "$port" | sed 's/^0*//')"
-	fi
-	if [ "$scheme" = udp ]; then
-		printf '"address":"%s","port":%s' "$host" "${port:-53}"
-	else
-		uri="$host"
-		case "$host" in *:*) uri="[$host]" ;; esac
-		printf '"address":"%s"' "$(json_escape "$scheme://$uri${port:+:$port}$tail")"
-	fi
-)
-
 # The nodes' own names go to the direct resolver - or to the one the DNS tab
 # names for them, every node's, a subscription's included, straight out.
 direct_names=""
@@ -1490,19 +1639,6 @@ esac
 # own, ahead of the direct one so that it is the one asked, and its queries go
 # straight out like the direct resolver's. "udp://ip[:port]", "tcp://..." and
 # "https://..." as Xray reads them; a bare address is UDP.
-node_dns_one() {
-	local res host options
-	res="$(uci -q get "zirgozar.$1.dns_resolver" 2>/dev/null)" || res=""
-	[ -n "$res" ] || return 0
-	host="$(section_links "$1" 2>/dev/null | LC_ALL=C awk -v LIMIT=1 -f "$ZGZ_LIB/zgz-parse" 2>/dev/null | head -1 | cut -f4)"
-	case "$host" in *[a-zA-Z]*) : ;; *) return 0 ;; esac
-	case "$host" in *:*) return 0 ;; esac
-	options="$(node_dns_server "$res" 1)" || { warn "Invalid DNS resolver '$res' for node $1"; return 0; }
-	node_dns_n=$((node_dns_n + 1))
-	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-node$node_dns_n\",$options,\"domains\":[\"full:$(json_escape "$host")\"],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"
-	rules="{\"type\":\"field\",\"inboundTag\":[\"dns-node$node_dns_n\"],\"outboundTag\":\"direct\"}${rules:+,$rules}"
-	return 0
-}
 node_dns_n=0
 if [ -n "$node_dns_options" ] && [ -n "$node_names" ]; then
 	dns_servers="${dns_servers:+$dns_servers,}{\"tag\":\"dns-nodes\",$node_dns_options,\"domains\":[$node_names],\"skipFallback\":true,\"finalQuery\":true,\"queryStrategy\":\"$direct_qs\"}"

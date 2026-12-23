@@ -35,7 +35,7 @@ function open(draft, apply) {
 	var closed = false, running = true, timer, found = null, protocol = '';
 	var status = E('p', {}, _('Starting Aether scan…'));
 	var endpoints = E('bdi', { dir: 'ltr', style: 'display:block;white-space:pre-wrap' });
-	var log = E('pre', { dir: 'ltr', style: 'max-height:260px;overflow:auto;white-space:pre-wrap;text-align:left' });
+	var log = E('pre', { dir: 'ltr', class: 'mk-aether-scan-log', style: 'max-height:260px;overflow:auto;white-space:pre-wrap;text-align:left' });
 	var box = E('div', {}, [
 		E('p', {}, _('The scan verifies HTTPS through WARP without saving the form. Tor or Psiphon inside WARP is tested separately by URL Test.')),
 		status, endpoints, log

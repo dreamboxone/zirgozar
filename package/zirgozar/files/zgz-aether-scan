@@ -15,25 +15,46 @@ alive() {
 	return 1
 }
 scan_https_ready() {
-	_code="$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 --noproxy '' \
+	if _code="$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 --noproxy '' \
 		--proxy socks5h://127.0.0.1:24923 --connect-timeout 5 --max-time 10 \
-		-sS -o /dev/null -w '%{http_code}' -- https://www.gstatic.com/generate_204 2>/dev/null)" || return 1
-	[ "$_code" = 204 ]
+		-sS -o /dev/null -w '%{http_code}' -- https://www.gstatic.com/generate_204 2>/dev/null)"; then
+		[ "$_code" = 204 ] && return 0
+		printf failed > "$DIR/probe"
+	else
+		_rc=$?
+		case "$_rc" in
+			5|6) printf dns_failed > "$DIR/probe" ;;
+			35|51|58|60|77|82|83|90|91) printf tls_failed > "$DIR/probe" ;;
+			28) printf timeout > "$DIR/probe" ;;
+			7|52|55|56|97) printf connection_failed > "$DIR/probe" ;;
+			*) printf transport_failed > "$DIR/probe" ;;
+		esac
+	fi
+	return 1
 }
 scan_verify_candidate() {
 	if ! ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.before" 2>/dev/null; then
-		: > "$DIR/probe"; return 1
+		: > "$DIR/probe"
+		return 1
 	fi
 	printf checking > "$DIR/probe"
-	# A successful request must belong to the same serving generation, not a
-	# new connection selected while curl was waiting on a held SOCKS port.
-	if scan_https_ready && kill -0 "$AP" 2>/dev/null && kill -0 "$XP" 2>/dev/null &&
-		ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.after" 2>/dev/null &&
-		cmp -s "$DIR/ready.before" "$DIR/ready.after" &&
-		ucode -e 'import {readfile} from "fs"; printf("%J\n",json(readfile(ARGV[0])).result);' "$DIR/ready.before" > "$DIR/result.new"; then
+	_verified=0
+	if scan_https_ready; then _verified=1; fi
+
+	if ! kill -0 "$AP" 2>/dev/null || ! kill -0 "$XP" 2>/dev/null ||
+		! ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" snapshot > "$DIR/ready.after" 2>/dev/null ||
+		! cmp -s "$DIR/ready.before" "$DIR/ready.after"; then
+		printf tunnel_changed > "$DIR/probe"
+		return 1
+	fi
+
+	[ "$_verified" = 1 ] || return 1
+
+	if ucode -e 'import {readfile} from "fs"; printf("%J\n",json(readfile(ARGV[0])).result);' "$DIR/ready.before" > "$DIR/result.new"; then
 		return 0
 	fi
-	printf failed > "$DIR/probe"
+
+	printf transport_failed > "$DIR/probe"
 	return 1
 }
 case "$MODE" in
@@ -142,10 +163,9 @@ cp "$WORK/payload.json" "$ZGZ_ETC/bridge.json"
 mkdir -p "$ZGZ_ETC/aether/$SID"
 if [ -d "$ORIGINAL_ETC/aether/$SID" ]; then cp -R "$ORIGINAL_ETC/aether/$SID/." "$ZGZ_ETC/aether/$SID/"; fi
 printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923},"streamSettings":{"network":"tcp"}}' > "$ZGZ_ETC/best.json"
-"$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/full.json" 2>> "$DIR/build.log" || fail_scan 'The scan configuration could not be built.'
+"$ZGZ_LIB/zgz-mkconfig" aether-scan > "$WORK/upstream.json" 2>> "$DIR/build.log" || fail_scan "$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" build-diagnostic || printf '%s' 'The scan configuration could not be built.')"
 # Only the fixed, locally derived scan payload is used to launch Aether.
 mv -f "$WORK/scan.json" "$ZGZ_ETC/bridge.json"
-ucode -e 'import {readfile} from "fs"; let d=json(readfile(ARGV[0])); printf("%J",{log:{loglevel:"warning"},inbounds:[{tag:"aether-via",listen:"127.0.0.1",port:24924,protocol:"socks",settings:{udp:true}}],outbounds:d.outbounds,dns:d.dns,routing:d.routing});' "$WORK/full.json" > "$WORK/upstream.json"
 X="$(find_xray "$WORK/upstream.json")" || fail_scan 'No compatible Xray is available for this Aether entry.'
 ZGZ_AETHER_SCAN=1 "$ZGZ_LIB/zgz-aether" check >> "$DIR/build.log" 2>&1 || fail_scan 'The Aether draft contains unsupported settings.'
 "$X" run -config "$WORK/upstream.json" > "$DIR/upstream.log" 2>&1 & XP=$!
