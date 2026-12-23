@@ -5,6 +5,22 @@ import { readfile, writefile } from 'fs';
 let dir = ARGV[0];
 function text(name) { return trim(readfile(dir + '/' + name) || ''); }
 
+// Report known failures without exposing configuration data.
+if (ARGV[1] == 'build-diagnostic') {
+	let log = text('build.log');
+	if (index(log, 'Auto Secure Direct DNS unavailable.') >= 0)
+		print('The scan could not start because Auto Secure Direct DNS is unavailable.');
+	else if (match(log, /Invalid (Direct DNS|Direct DoH|Iran DNS)|Xray local UDP DNS requires/))
+		print('The scan could not start because DNS settings are invalid.');
+	else if (index(log, 'Security approval is required') >= 0)
+		print('Security approval is required for the selected configuration.');
+	else if (match(log, /Invalid global pre-proxy|Balancing member|balancing node|Balancing fallback/))
+		print('The scan could not start because an upstream routing configuration is invalid.');
+	else
+		print('The scan configuration could not be built.');
+	exit(0);
+}
+
 // Derive a discovery-only payload in the private worker directory.
 // Keep entry carriers and country policy; remove exit carriers and pinned peers.
 if (ARGV[1] == 'prepare') {
@@ -69,7 +85,7 @@ for (let line in split(log, '\n')) {
 	if (match(line, /exit location \S+ rejected/)) {
 		countryRejected = true; failure = 'country_failed'; candidate = {}; found = {}; continue;
 	}
-	if (match(line, /tunnel (ended|closed)|exit location changed|no usable .* (gateway|endpoint) found|hunting for a working/)) {
+	if (match(line, /tunnel (ended|closed)|exit location changed|no usable .* (gateway|endpoint) found|hunting for a working|connection is stalled|data-plane validation timed out|last known-good gateway .* no longer responds/)) {
 		candidate = {}; found = {}; continue;
 	}
 	m = match(line, /the scan reached gateways only with the server name ([A-Za-z0-9.-]+)([; ]|$)/);
@@ -113,23 +129,46 @@ if (ARGV[1] == 'endpoints') {
 	printf('%J\n', found); exit(0);
 }
 if (ARGV[1] == 'diagnostic') {
-	if ((found.endpoint || found.outer) && text('probe') == 'failed')
-		print('The WARP tunnel became ready, but the HTTPS probe did not return HTTP 204.');
-	else if (failure == 'tls_failed') print('Aether certificate pin verification failed during the test.');
-	else if (failure == 'registration_failed') print('Aether account registration did not complete.');
-	else if (failure == 'carrier_failed') print('The Aether entry carrier did not become ready.');
-	else if (countryRejected || failure == 'country_failed') print('Aether endpoints were found, but the requested exit country was not accepted.');
-	else if (hadReady) print('The WARP tunnel became ready, but the HTTPS probe did not return HTTP 204.');
-	else if (hadCandidate) print('Aether endpoints were found, but the WARP tunnel did not become ready.');
-	else if (ARGV[2] == 'stopped') print('Aether stopped before a working endpoint was found.');
-	else print('No Aether endpoint was found before the scan timed out.');
+	let probe = text('probe');
+
+	if (failure == 'tls_failed')
+		print('Aether certificate pin verification failed during the test.');
+	else if (failure == 'registration_failed')
+		print('Aether account registration did not complete.');
+	else if (failure == 'carrier_failed')
+		print('The Aether entry carrier did not become ready.');
+	else if (countryRejected || failure == 'country_failed')
+		print('Aether endpoints were found, but the requested exit country was not accepted.');
+	else if (probe == 'tunnel_changed' || (hadReady && !found.endpoint && !found.outer))
+		print('The WARP tunnel disconnected or changed before HTTPS verification completed.');
+	else if (found.endpoint || found.outer) {
+		if (probe == 'dns_failed')
+			print('DNS resolution failed during the HTTPS probe.');
+		else if (probe == 'tls_failed')
+			print('TLS verification or negotiation failed during the HTTPS probe.');
+		else if (probe == 'timeout')
+			print('The HTTPS probe through WARP timed out.');
+		else if (probe == 'connection_failed' || probe == 'transport_failed')
+			print('The HTTPS connection through WARP failed.');
+		else if (probe == 'failed')
+			print('The WARP tunnel became ready, but the HTTPS probe did not return HTTP 204.');
+		else
+			print('The WARP tunnel was not verified before the scan ended.');
+	}
+	else if (hadCandidate)
+		print('Aether endpoints were found, but the WARP tunnel did not become ready.');
+	else if (ARGV[2] == 'stopped')
+		print('Aether stopped before a working endpoint was found.');
+	else
+		print('No Aether endpoint was found before the scan timed out.');
 	exit(0);
 }
+
 let saved;
 try { saved = json(text('result.json')); } catch (e) { saved = {}; }
 printf('%J\n', {
 	ok: true, state: state, running: state == 'starting' || state == 'running',
 	protocol: proto, result: saved || {}, candidate: candidate,
-	checking_https: (found.endpoint || found.outer) && text('probe') != '',
+	checking_https: state == 'running' && (found.endpoint || found.outer) && text('probe') == 'checking',
 	message: text('message'), log: join('\n', slice(split(substr(log, -8192), '\n'), -10))
 });

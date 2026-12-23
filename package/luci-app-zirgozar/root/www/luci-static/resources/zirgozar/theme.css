@@ -1478,3 +1478,9 @@ body.pwp-active:where(:not(.pwp-follow)) #modal_overlay>.modal{
 	white-space:normal;
 	overflow-wrap:anywhere;
 }
+
+/* Keep the Aether scan log readable in every application theme. */
+#modal_overlay:where(body.pwp-active *) > .modal pre.mk-aether-scan-log {
+    background: var(--soft, #f6f8fd) !important;
+    color: var(--text, #1b2540) !important;
+}

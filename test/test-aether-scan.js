@@ -86,11 +86,43 @@ try {
  assert.equal(args.at(-1),'https://www.gstatic.com/generate_204');
  for (const [http,rc,change] of [['000',28,0],['200',0,0],['302',0,0],['204',28,0],['204',0,1]])
   assert.notEqual(attempt(http,rc,change).status,0);
- assert.equal(fs.readFileSync(path.join(dir,'probe'),'utf8'),'failed');
+ assert.equal(fs.readFileSync(path.join(dir,'probe'),'utf8'),'tunnel_changed');
  assert.notEqual(attempt('204',0,0,named).status,0);
  assert.ok(!fs.existsSync(path.join(dir,'args')),'no HTTPS request before the serving log');
  run(named+ready); fs.writeFileSync(path.join(dir,'probe'),'failed');
  assert.match(spawnSync('ucode',[parser,dir,'diagnostic'],{encoding:'utf8'}).stdout,/HTTPS probe did not return HTTP 204/);
+
+ const diagnostic = () => spawnSync('ucode',
+  [parser,dir,'diagnostic'],{encoding:'utf8'}).stdout;
+
+ for (const [rc,state,message] of [
+  [6,'dns_failed',/DNS resolution failed/],
+  [60,'tls_failed',/TLS verification or negotiation failed/],
+  [28,'timeout',/timed out/],
+  [7,'connection_failed',/HTTPS connection through WARP failed/]
+ ]) {
+  assert.notEqual(attempt('000',rc,0).status,0);
+  assert.equal(fs.readFileSync(path.join(dir,'probe'),'utf8'),state);
+  assert.match(diagnostic(),message);
+ }
+
+ run(named+ready+'no PING response from edge within 20s; connection is stalled\n');
+ assert.notEqual(spawnSync('ucode',[parser,dir,'snapshot']).status,0);
+ assert.match(diagnostic(),/disconnected or changed/);
+
+ for (const [detail,expected] of [
+  ['Auto Secure Direct DNS unavailable.',/Auto Secure Direct DNS is unavailable/],
+  ['Invalid Direct DNS address or port.',/DNS settings are invalid/],
+  ['Invalid global pre-proxy fixture',/upstream routing configuration is invalid/],
+  ['unknown private diagnostic',/^The scan configuration could not be built\.$/]
+ ]) {
+  fs.writeFileSync(path.join(dir,'build.log'),detail);
+  const result=spawnSync('ucode',[parser,dir,'build-diagnostic'],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout.trim(),expected);
+  assert.ok(!result.stdout.includes('private diagnostic'));
+ }
+
  const routeSource=fs.readFileSync(path.join(path.dirname(parser),'zgz-aether'),'utf8');
  const blockFn=routeSource.slice(routeSource.indexOf('aether_scan_blocks() {'),routeSource.indexOf('active_url_ms() {'));
  const routes=path.join(dir,'routes.conf');

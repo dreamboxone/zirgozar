@@ -68,6 +68,151 @@ if grep -q '"api_host":"api.devices.cloudflare.com"' "$WORK/advanced.tsv" && gre
 if grep -qx -- '--upstream' "$ZGZ_RUN/aether-argv"; then bad 'a plain Aether config is sent back through the core'; else ok 'a plain Aether config goes straight out, marked'; fi
 "$ZGZ_LIB/zgz-mkconfig" nogeo > "$WORK/direct.json"
 if node "$RIG_SRC/test/test-aether.js" direct "$WORK/direct.json"; then ok 'direct Aether keeps marked egress and bootstrap DNS outside its tunnel'; else bad 'direct Aether has a bootstrap loop'; fi
+
+# Isolated Aether scan configuration.
+"$ZGZ_LIB/zgz-mkconfig" aether-scan > "$WORK/isolated-direct.json"
+
+if node -e '
+const assert = require("node:assert/strict");
+const c = require(process.argv[1]);
+assert.equal(c.inbounds.length, 1);
+assert.equal(c.inbounds[0].tag, "aether-via");
+assert.equal(c.inbounds[0].listen, "127.0.0.1");
+assert.equal(c.inbounds[0].settings.udp, true);
+assert.equal(c.outbounds[0].protocol, "blackhole");
+assert.equal(c.outbounds.find(x => x.tag === "direct").streamSettings.sockopt.mark, 255);
+assert.ok(c.routing.rules.some(r => r.inboundTag?.includes("aether-via") && r.outboundTag === "direct"));
+assert.ok(!c.outbounds.some(x => x.tag === "proxy"));
+assert.ok(!c.routing.balancers);
+assert.ok(c.dns.servers.length);
+' "$WORK/isolated-direct.json"; then
+    ok 'isolated Aether scan has only its required entry path'
+else
+    bad 'isolated Aether scan configuration is incorrect'
+fi
+
+
+OLD_DIRECT_PROTOCOL="$(cfg direct_dns_protocol '')"
+OLD_DIRECT_DNS="$(cfg direct_dns '')"
+OLD_TLS_NAME="$(cfg direct_dns_tls_server_name cloudflare-dns.com)"
+
+rig_set direct_dns 1.1.1.1
+rig_set direct_dns_protocol doh
+
+"$ZGZ_LIB/zgz-mkconfig" aether-scan > "$WORK/isolated-doh.json"
+
+if node -e '
+const assert = require("node:assert/strict");
+const c = require(process.argv[1]);
+const dns = c.dns.servers.find(x => x.tag === "dns-direct");
+const url = new URL(dns.address);
+assert.equal(url.protocol, "https:");
+assert.ok(c.dns.hosts[url.hostname]);
+assert.ok(c.routing.rules.some(r =>
+    r.inboundTag?.includes("dns-direct") &&
+    r.outboundTag === "direct"));
+' "$WORK/isolated-doh.json"; then
+    ok 'isolated scan preserves encrypted DoH and pinned bootstrap'
+else
+    bad 'isolated scan lost secure DoH settings'
+fi
+
+rig_set direct_dns_protocol tls
+rig_set direct_dns_tls_server_name cloudflare-dns.com
+
+"$ZGZ_LIB/zgz-mkconfig" aether-scan > "$WORK/isolated-dot.json"
+
+if node -e '
+const assert = require("node:assert/strict");
+const c = require(process.argv[1]);
+const o = c.outbounds.find(x => x.tag === "dns-tls-direct");
+assert.equal(o.streamSettings.security, "tls");
+assert.equal(o.streamSettings.tlsSettings.allowInsecure, false);
+assert.equal(o.streamSettings.tlsSettings.minVersion, "1.2");
+assert.equal(o.streamSettings.sockopt.mark, 255);
+assert.ok(c.routing.rules.some(r =>
+    r.inboundTag?.includes("dns-direct") &&
+    r.outboundTag === "dns-tls-direct"));
+' "$WORK/isolated-dot.json"; then
+    ok 'isolated scan preserves authenticated DoT'
+else
+    bad 'isolated scan lost secure DoT settings'
+fi
+
+if [ -n "${RIG_XRAY:-}" ] && [ -x "$RIG_XRAY" ]; then
+    for KIND in doh dot; do
+        if "$RIG_XRAY" run -test \
+            -config "$WORK/isolated-$KIND.json" \
+            > "$WORK/isolated-secure.log" 2>&1; then
+            ok "Xray accepts isolated Aether $KIND DNS"
+        else
+            bad "Xray rejects isolated Aether $KIND DNS"
+            cat "$WORK/isolated-secure.log"
+        fi
+    done
+fi
+
+rig_set direct_dns_protocol unsupported
+
+if "$ZGZ_LIB/zgz-mkconfig" aether-scan >/dev/null 2>&1; then
+    bad 'isolated scan accepts invalid DNS protocol'
+else
+    ok 'isolated scan rejects invalid DNS without fallback'
+fi
+
+rig_set direct_dns "$OLD_DIRECT_DNS"
+rig_set direct_dns_protocol "$OLD_DIRECT_PROTOCOL"
+rig_set direct_dns_tls_server_name "$OLD_TLS_NAME"
+
+OLD_REMOTE_DNS="$(cfg remote_dns_protocol tcp)"
+
+rig_set remote_dns_protocol invalid
+
+if "$ZGZ_LIB/zgz-mkconfig" aether-scan > "$WORK/isolated-invalid-remote.json" 2>/dev/null &&
+   cmp -s "$WORK/isolated-direct.json" "$WORK/isolated-invalid-remote.json"; then
+    ok 'isolated scan ignores unrelated invalid Remote DNS'
+else
+    bad 'isolated scan depends on Remote DNS'
+fi
+
+rig_set remote_dns_protocol "$OLD_REMOTE_DNS"
+
+rig_set a1.aether_exit_node n1
+
+"$ZGZ_LIB/zgz-mkconfig" aether-scan > "$WORK/isolated-chain.json"
+
+if node -e '
+const assert = require("node:assert/strict");
+const c = require(process.argv[1]);
+assert.ok(c.outbounds.some(x => x.tag === "chain-n1"));
+assert.ok(c.routing.rules.some(r => r.inboundTag?.includes("aether-via") && r.outboundTag === "chain-n1"));
+' "$WORK/isolated-chain.json"; then
+    ok 'isolated scan preserves selected upstream'
+else
+    bad 'isolated scan lost its selected upstream'
+fi
+
+rig_set a1.aether_exit_node missing_scan_node
+
+if "$ZGZ_LIB/zgz-mkconfig" aether-scan >/dev/null 2>&1; then
+    bad 'isolated scan accepts a missing upstream'
+else
+    ok 'isolated scan rejects missing upstream without direct fallback'
+fi
+
+rig_set a1.aether_exit_node _direct
+
+if [ -n "${RIG_XRAY:-}" ] && [ -x "$RIG_XRAY" ]; then
+    for KIND in direct chain; do
+        if "$RIG_XRAY" run -test -config "$WORK/isolated-$KIND.json" > "$WORK/isolated-core.log" 2>&1; then
+            ok "Xray accepts isolated Aether $KIND configuration"
+        else
+            bad "Xray rejects isolated Aether $KIND configuration"
+            cat "$WORK/isolated-core.log"
+        fi
+    done
+fi
+
 rig_set a1.aether_exit_node n1
 "$ZGZ_LIB/zgz-aether" run
 node "$RIG_SRC/test/test-aether.js" upstream "$ZGZ_RUN/aether-argv" || bad 'wrong upstream direction'

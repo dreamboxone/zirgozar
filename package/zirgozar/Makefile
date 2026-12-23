@@ -280,7 +280,16 @@ if ! /usr/libexec/zgz-server remove-legacy; then
 	[ ! -f "$upgrade_configs" ] || exit 1
 fi
 /usr/libexec/zgz-lb retire-console-password >/dev/null 2>&1 || { echo 'zirgozar: could not retire the old HAProxy console password' >&2; exit 1; }
-# Keep the private snapshot until both configuration migrations succeed.
+# BEGIN DIRECT DNS COMPATIBILITY MIGRATION
+# Apply the compatibility default once to existing installations.
+# Keep subsequent administrator choices across package upgrades.
+if ! uci -q get zirgozar.config.direct_dns_compatible_migrated | grep -Fxq 1; then
+        uci set "zirgozar.config.direct_dns_protocol=" || exit 1
+        uci set "zirgozar.config.direct_dns_compatible_migrated=1" || exit 1
+        uci commit zirgozar || exit 1
+fi
+# END DIRECT DNS COMPATIBILITY MIGRATION
+# Keep the private snapshot until configuration migrations succeed.
 rm -f "$upgrade_configs" || exit 1
 /usr/libexec/zgz-nodes retire-patterniha >/dev/null 2>&1 || true
 /usr/libexec/zgz-router rebind >/dev/null 2>&1 || true
