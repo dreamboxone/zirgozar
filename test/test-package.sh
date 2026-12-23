@@ -71,8 +71,59 @@ echo "== upgrading preserves saved DNS, server and client settings"
 		printf '%s\n' '#!/bin/sh' 'exit "${SERVER_MIGRATION_STATUS:-0}"' > "$root/libexec/zgz-server"
 		printf '%s\n' '#!/bin/sh' 'exit "${CONSOLE_MIGRATION_STATUS:-0}"' > "$root/libexec/zgz-lb"
 		chmod +x "$root/libexec/zgz-server" "$root/libexec/zgz-lb" || exit 1
+
+                # Model only the UCI operations used by the DNS migration.
+                mkdir -p "$root/bin" || exit 1
+                export UCI_TEST_ROOT="$root"
+                export PATH="$root/bin:$PATH"
+                cat > "$root/bin/uci" <<'UCI'
+#!/bin/sh
+set -eu
+
+conf="$UCI_TEST_ROOT/etc/config/zirgozar"
+delta="$UCI_TEST_ROOT/dns-delta"
+
+case "$*" in
+    '-q get zirgozar.config.direct_dns_compatible_migrated')
+        grep -q "option direct_dns_compatible_migrated '1'" "$conf" || exit 1
+        printf '1\n'
+        ;;
+    'set zirgozar.config.direct_dns_protocol=')
+        mkdir -p "$delta"
+        touch "$delta/protocol"
+        ;;
+    'set zirgozar.config.direct_dns_compatible_migrated=1')
+        mkdir -p "$delta"
+        touch "$delta/marker"
+        ;;
+    'commit zirgozar')
+        [ "${DNS_COMMIT_STATUS:-0}" = 0 ] || exit 1
+        [ -f "$delta/protocol" ] && [ -f "$delta/marker" ] || exit 1
+        sed '/option direct_dns_protocol /d; /option direct_dns_compatible_migrated /d' \
+            "$conf" > "$delta/config"
+        printf "    option direct_dns_compatible_migrated '1'\n" >> "$delta/config"
+        cat "$delta/config" > "$conf"
+        rm -rf "$delta"
+        ;;
+    *)
+        printf 'Unexpected UCI operation: %s\n' "$*" >&2
+        exit 1
+        ;;
+esac
+UCI
+                chmod +x "$root/bin/uci" || exit 1
+
 		for config in zirgozar zirgozar_server zirgozar_clients; do
-			printf 'saved %s\n' "$config" > "$root/etc/config/$config"
+			if [ "$config" = zirgozar ]; then
+                                printf '%s\n' \
+                                    "config zirgozar 'config'" \
+                                    "    option direct_dns_protocol 'auto_secure'" \
+                                    "    option direct_dns '8.8.8.8'" \
+                                    "    option remote_dns_protocol 'tcp'" \
+                                    > "$root/etc/config/$config"
+                        else
+                                printf 'saved %s\n' "$config" > "$root/etc/config/$config"
+                        fi
 			cp "$root/etc/config/$config" "$root/$config.expected"
 		done
 		chmod 0644 "$root/etc/config/zirgozar_server"
@@ -95,8 +146,39 @@ echo "== upgrading preserves saved DNS, server and client settings"
 			cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
 			[ "$(stat -c %a "$root/etc/config/$config")" = 600 ] || exit 1
 		done
-		sh "$root/migrate.sh" || exit 1
-		[ ! -e "$archive" ] || exit 1
+
+                # A failed DNS commit must retain the recovery snapshot.
+                if DNS_COMMIT_STATUS=1 sh "$root/migrate.sh"; then exit 1; fi
+                [ -f "$archive" ] || exit 1
+                cmp "$root/zirgozar.expected" "$root/etc/config/zirgozar" || exit 1
+                rm -rf "$root/dns-delta"
+
+                # Successful migration changes only the intended DNS fields.
+                sh "$root/migrate.sh" || exit 1
+                [ ! -e "$archive" ] || exit 1
+
+                sed '/option direct_dns_protocol /d' \
+                    "$root/zirgozar.expected" > "$root/dns.expected"
+                printf "    option direct_dns_compatible_migrated '1'\n" \
+                    >> "$root/dns.expected"
+
+                cmp "$root/dns.expected" "$root/etc/config/zirgozar" || exit 1
+
+                for config in zirgozar_server zirgozar_clients; do
+                        cmp "$root/$config.expected" "$root/etc/config/$config" || exit 1
+                done
+
+                # A later administrator choice must survive another upgrade.
+                printf "    option direct_dns_protocol 'doh'\n" \
+                    >> "$root/etc/config/zirgozar"
+                cp "$root/etc/config/zirgozar" "$root/dns.expected"
+
+                sh "$root/save.sh" || exit 1
+                [ -f "$archive" ] || exit 1
+
+                DNS_COMMIT_STATUS=1 sh "$root/migrate.sh" || exit 1
+                [ ! -e "$archive" ] || exit 1
+                cmp "$root/dns.expected" "$root/etc/config/zirgozar" || exit 1
 	done
 ) && ok "both package hooks can recover settings after a failed migration" ||
 	bad "a package hook failed to recover settings after a failed migration"
