@@ -104,6 +104,10 @@ class ScopeTests(unittest.TestCase):
 import os
 from pathlib import Path
 import sys
+if sys.argv[1:3] == ["attestation", "trusted-root"]:
+    print('{"fixture":true}')
+    sys.exit(0)
+
 assert sys.argv[1:3] == ["attestation", "verify"]
 name = Path(sys.argv[3]).name
 assert sys.argv[4:] == [
@@ -111,7 +115,9 @@ assert sys.argv[4:] == [
     "--signer-workflow",
     os.environ["GITHUB_REPOSITORY"] + "/.github/workflows/release.yml",
     "--source-ref", os.environ["GITHUB_REF"],
-    "--bundle", os.environ["RUNNER_TEMP"] + "/release-provenance.intoto.jsonl"
+    "--bundle", os.environ["RUNNER_TEMP"] + "/release-provenance.intoto.jsonl",
+    "--custom-trusted-root",
+    os.environ["RUNNER_TEMP"] + "/sigstore-trusted-root.jsonl"
 ]
 (Path(os.environ["CALLS"]) / name).touch()
 if os.environ["MODE"] == "failed" and name == "package-5.apk":
