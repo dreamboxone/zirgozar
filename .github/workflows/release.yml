@@ -1241,13 +1241,26 @@ jobs:
           # Publish the Sigstore bundles as JSON Lines for Scorecard discovery.
           provenance="$RUNNER_TEMP/release-provenance.intoto.jsonl"
           jq -ce . "$BUNDLE_PATH" > "$provenance"
+          trusted_root="$RUNNER_TEMP/sigstore-trusted-root.jsonl"
+          for attempt in 1 2 3; do
+            if gh attestation trusted-root > "$trusted_root.tmp" &&
+               test -s "$trusted_root.tmp"; then
+              mv "$trusted_root.tmp" "$trusted_root"
+              break
+            fi
+            rm -f "$trusted_root.tmp"
+            test "$attempt" -lt 3 || exit 1
+            sleep "$((attempt * 5))"
+          done
+          test -s "$trusted_root"
           printf '%s\0' release/* |
             xargs -0 -n 1 -P 4 bash -c '
-              gh attestation verify "$2" \
+              gh attestation verify "$3" \
                 --repo "$GITHUB_REPOSITORY" \
                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-                --source-ref "$GITHUB_REF" --bundle "$1"
-            ' _ "$provenance"
+                --source-ref "$GITHUB_REF" --bundle "$1" \
+                --custom-trusted-root "$2"
+            ' _ "$provenance" "$trusted_root"
           cp "$provenance" release/
           cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
 
