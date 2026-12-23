@@ -166,6 +166,36 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Review runtime core inventory"):
             sbom.runtime_components(root, [])
 
+    def test_application_inventory_rejects_bundled_sstp(self):
+        name = sbom.sstp_assets(ROOT)[0]
+        (self.directory / name).write_bytes(b"unexpected SSTP package")
+
+        with self.assertRaisesRegex(ValueError, "unexpected="):
+            self.build()
+
+    def test_independent_sstp_inventory(self):
+        directory = self.directory / "sstp"
+        directory.mkdir()
+
+        for name in sbom.sstp_assets(ROOT):
+            (directory / name).write_bytes(b"fixture")
+
+        (directory / "sstp-client-1.0.22-r3-source.tar.gz").write_bytes(
+            b"source"
+        )
+
+        bom = sbom.build_sstp_bom(directory, REVISION)
+
+        self.assertEqual(len(bom["components"]), 53)
+        self.assertEqual(
+            bom["metadata"]["component"]["name"], "sstp-client"
+        )
+
+        (directory / "unexpected.apk").write_bytes(b"unexpected")
+
+        with self.assertRaisesRegex(ValueError, "artifact mismatch"):
+            sbom.build_sstp_bom(directory, REVISION)
+
     def test_sstp_release_inventory(self):
         names = sbom.sstp_assets(ROOT)
         self.assertEqual(len(names), 52)

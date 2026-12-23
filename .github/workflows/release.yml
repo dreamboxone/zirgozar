@@ -15,7 +15,7 @@ name: Build and release packages
 on:
   push:
     branches: [master]
-    tags: [ 'v*' ]
+    tags: [ 'v[0-9]*' ]
   pull_request:
   workflow_dispatch:
 
@@ -68,6 +68,29 @@ jobs:
           set -eu
           git fetch --no-tags origin master:refs/remotes/origin/master
           python3 .release-policy/.github/scripts/verify-release-tag.py "$RELEASE_TAG" "$GITHUB_SHA" .release-policy/docs/security/release-signers
+      - name: Verify pinned SSTP compatibility
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -euo pipefail
+          pin=$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' build/sstp-release.json)
+          baseline=$(jq -er '.build_inputs_commit | select(test("^[0-9a-f]{40}$"))' build/sstp-release.json)
+          git merge-base --is-ancestor "$pin" "$baseline"
+          git merge-base --is-ancestor "$baseline" HEAD
+          git diff --exit-code "$baseline" HEAD -- \
+            build/patches/sstp-client \
+            build/prepare-sstp.py \
+            build/build-sstp.sh \
+            build/build-sstp-targets.py \
+            build/collect-sstp.py \
+            build/archive-sstp-source.sh \
+            build/fetch-sstp-sdk.py \
+            build/verify-sdk.py \
+            build/sstp-sdk-lock.json \
+            build/sstp-sdk-targets.json \
+            build/ci-architectures.json \
+            build/ci-install-apt.sh \
+            build/keys/zirgozar.pem \
+            build/keys/openwrt-build-signing.asc
       - name: Test CI scope selection
         run: python3 test/test-ci-scope.py
       - name: Select CI scope
@@ -898,27 +921,6 @@ jobs:
       - name: Verify Psiphon server entries
         run: python3 build/fetch-psiphon-entries.py package/zirgozar/files/psiphon-server-entries
 
-      - name: Build security-patched SSTP release packages
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        env:
-          SSTP_ARCH: ${{ matrix.openwrt_arch }}
-        run: |
-          set -euo pipefail
-          plan=$(python3 build/build-sstp-targets.py "$SSTP_ARCH" --plan)
-          if [ -z "$plan" ]; then
-            echo "No supported SSTP SDK for this architecture"
-            exit 0
-          fi
-
-          sudo -E sh build/ci-install-apt.sh \
-            build-essential clang flex bison g++ gawk gcc-multilib \
-            gettext git libncurses-dev libssl-dev python3-setuptools \
-            rsync unzip zlib1g-dev file wget perl bzip2
-
-          python3 build/build-sstp-targets.py "$SSTP_ARCH" \
-            --output "$PWD/dist/sstp" \
-            --downloads "$RUNNER_TEMP/sstp-downloads"
-
       - name: Build and sign APK packages for ${{ matrix.openwrt_arch }}
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
@@ -946,16 +948,6 @@ jobs:
           mkdir -p dist
           # Package files must be owned by root:root.
           sudo -E ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
-          # Sign supplemental APKs only after their native build.
-          if [ "$RELEASE_BUILD" = true ]; then
-            for package in dist/sstp/*.apk; do
-              [ -f "$package" ] || continue
-              "$APK_BIN" adbsign --allow-untrusted \
-                --sign-key "$key" "$package"
-              "$APK_BIN" --keys-dir "$keys" verify "$package"
-            done
-          fi
-
           cp "$keys/zirgozar.pem" dist/zirgozar-build.pem
           echo "ZGZ_APK_KEYS_DIR=$keys" >> "$GITHUB_ENV"
 
@@ -1084,8 +1076,6 @@ jobs:
             dist/*.apk
             dist/*.ipk
             dist/zirgozar-build.pem
-            dist/sstp/*.apk
-            dist/sstp/*.ipk
 
   softfloat:
     needs: [scope, test, security]
@@ -1208,10 +1198,9 @@ jobs:
             cp "$dir/zirgozar-$version.apk" "release/zirgozar-$version.$arch.apk"
             cp "$dir/zirgozar_${version}_${arch}.ipk" release/
           done
-          python3 build/collect-sstp.py artifacts release
-          sh build/archive-sstp-source.sh release
           ls -l release/
           cp build/keys/zirgozar.pem release/zirgozar.pem
+          cp build/sstp-release.json release/sstp-release.json
           python3 build/package-chunks.py release --index-only
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
 

@@ -4,6 +4,7 @@
 """Build a signed native feed in a new directory; never deploy it."""
 import argparse
 import gzip
+import json
 import importlib.util
 import shutil
 import subprocess
@@ -76,6 +77,44 @@ def check_apk_downloads(apk, apk_root, index, directory, keyring, arch, work,
         *sorted(downloaded.glob("*.apk")))
 
 
+def snapshot_independent_sstp(source, destination, arches):
+    source = source.resolve(strict=True)
+    pin = json.loads(
+        Path(__file__).with_name("sstp-release.json").read_text()
+    )
+
+    destination.mkdir()
+
+    for name in ("SHA256SUMS", "release-provenance.intoto.jsonl"):
+        path = source / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Invalid SSTP verification input: {name}")
+        shutil.copyfile(path, destination / name)
+
+    manifest = destination / "SHA256SUMS"
+
+    if STAGING.digest(manifest) != pin["manifest_sha256"]:
+        raise ValueError("Independent SSTP manifest digest mismatch")
+
+    run("gh", "attestation", "verify", manifest,
+        "--repo", "dreamboxone/zirgozar",
+        "--signer-workflow", pin["signer_workflow"],
+        "--source-ref", "refs/tags/" + pin["tag"],
+        "--source-digest", pin["commit"],
+        "--bundle", destination / "release-provenance.intoto.jsonl")
+
+    expected, _ = STAGING.independent_sstp_assets(source, arches)
+
+    names = set(expected) | {"sstp-client-1.0.22-r3-source.tar.gz"}
+
+    for name in sorted(names):
+        shutil.copyfile(source / name, destination / name)
+
+    STAGING.independent_sstp_assets(destination, arches)
+
+    return destination
+
+
 def build(args):
     output = args.output.absolute()
     if output.exists() or output.is_symlink():
@@ -117,13 +156,26 @@ def build(args):
         actual = {p.name for p in release.iterdir() if p.name.endswith((".apk", ".ipk"))}
         if actual != {n for n in records if n.endswith((".apk", ".ipk"))}:
             raise ValueError("Unexpected or missing release packages")
-        for name in sorted(actual | {"zirgozar.pem"}):
+        metadata = {"zirgozar.pem"}
+        if "sstp-release.json" in records:
+            metadata.add("sstp-release.json")
+        for name in sorted(actual | metadata):
             source = release / name
             if source.is_symlink() or not source.is_file():
                 raise ValueError(f"Invalid release asset: {name}")
             shutil.copyfile(source, snapshot / name)
         feed = work / "feed"
-        STAGING.stage(snapshot, feed, args.version, args.arch)
+        if "sstp-release.json" in records:
+            reference = snapshot / "sstp-release.json"
+            if reference.read_bytes() != Path(__file__).with_name(
+                    "sstp-release.json").read_bytes():
+                raise ValueError("Application SSTP reference differs from reviewed pin")
+
+        supplemental = None
+        if getattr(args, "sstp_release", None) is not None:
+            supplemental = snapshot_independent_sstp(
+                args.sstp_release, work / "independent-sstp", args.arch)
+        STAGING.stage(snapshot, feed, args.version, args.arch, supplemental)
         if (feed / "zirgozar.pem").read_bytes() != apk_pub.read_bytes():
             raise ValueError("Release APK key differs from the trusted public key")
         derived = work / "derived.pem"
@@ -250,6 +302,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--arch", action="append", required=True)
+    parser.add_argument("--sstp-release", type=Path)
     args = parser.parse_args()
     try:
         build(args)

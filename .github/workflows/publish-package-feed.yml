@@ -60,6 +60,41 @@ jobs:
             --source-digest "$source_sha"
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Fetch independently pinned SSTP packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/feed-release/SHA256SUMS"
+
+          # Historical application releases include their own SSTP assets.
+          if grep -qE '  sstp-client-1[.]0[.]22-r3-source[.]tar[.]gz$' "$manifest"; then
+            exit 0
+          fi
+
+          if grep -qE ' [ *]sstp-release[.]json$' "$manifest"; then
+            app_tag="$APP_TAG"
+            gh release download "$app_tag" --repo "$GITHUB_REPOSITORY"               --dir "$RUNNER_TEMP/feed-release"               --pattern sstp-release.json
+            (
+              cd "$RUNNER_TEMP/feed-release"
+              grep -E ' [ *]sstp-release[.]json$' SHA256SUMS | sha256sum --strict -c -
+            )
+            cmp build/sstp-release.json "$RUNNER_TEMP/feed-release/sstp-release.json"
+          fi
+
+          tag=$(jq -er .tag build/sstp-release.json)
+          directory="$RUNNER_TEMP/feed-sstp"
+          mkdir "$directory"
+
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --dir "$directory" \
+            --pattern 'sstp-client-*.apk' \
+            --pattern 'sstp-client_*.ipk' \
+            --pattern 'sstp-client-*-source.tar.gz' \
+            --pattern SHA256SUMS \
+            --pattern release-provenance.intoto.jsonl
+
       - name: Fetch checksum-pinned OpenWrt SDK tools
         run: |
           set -euo pipefail
@@ -108,9 +143,14 @@ jobs:
           test "${#arches[@]}" -gt 0
           arch_args=()
           for arch in "${arches[@]}"; do arch_args+=(--arch "$arch"); done
+          sstp_args=()
+          if [ -d "$RUNNER_TEMP/feed-sstp" ]; then
+            sstp_args+=(--sstp-release "$RUNNER_TEMP/feed-sstp")
+          fi
+
           sudo --preserve-env=GH_TOKEN env "PATH=$host:$PATH" python3 build/build-package-feed.py \
             --release "$RUNNER_TEMP/feed-release" --output "$RUNNER_TEMP/feed-site" \
-            --version "${RELEASE_TAG#v}" "${arch_args[@]}" \
+            --version "${RELEASE_TAG#v}" "${arch_args[@]}" "${sstp_args[@]}" \
             --apk "$apk" --usign "$host/usign" \
             --ipkg-index "$sdk/ipk-sdk/scripts/ipkg-make-index.sh" \
             --apk-key "$keys/apk.key" --apk-public-key build/keys/zirgozar.pem \

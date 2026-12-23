@@ -186,6 +186,80 @@ class FeedStagingTest(unittest.TestCase):
 
         self.assertFalse(self.output.exists())
 
+    def prepare_independent_sstp(self):
+        names = self.prepare_sstp_release()
+        directory = self.root / "independent-sstp"
+        directory.mkdir()
+
+        manifest = self.release / "SHA256SUMS"
+        (directory / "SHA256SUMS").write_bytes(manifest.read_bytes())
+
+        for name in names + ["sstp-client-1.0.22-r3-source.tar.gz"]:
+            (self.release / name).rename(directory / name)
+            self.names.remove(name)
+
+        self.write_manifest()
+        return directory, names
+
+    def test_new_release_requires_independent_sstp(self):
+        directory, _ = self.prepare_independent_sstp()
+        name = "sstp-release.json"
+        (self.release / name).write_text('{"fixture":true}')
+        self.names.append(name)
+        self.write_manifest()
+
+        with self.assertRaisesRegex(ValueError, "source required"):
+            self.stage()
+
+        MODULE.stage(self.release, self.output,
+                     self.version, self.arches, directory)
+
+        self.assertEqual(len(list(
+            self.output.glob("openwrt-25.12.6/*/*.apk"))), 25)
+
+    def test_independent_sstp_layout(self):
+        directory, _ = self.prepare_independent_sstp()
+
+        MODULE.stage(self.release, self.output,
+                     self.version, self.arches, directory)
+
+        self.assertEqual(len(list(
+            self.output.glob("openwrt-25.12.6/*/*.apk"))), 25)
+
+        self.assertEqual(len(list(
+            self.output.glob("openwrt-24.10.6/*/*.ipk"))), 27)
+
+    def test_independent_sstp_tampering(self):
+        directory, names = self.prepare_independent_sstp()
+        (directory / names[0]).write_bytes(b"modified")
+
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+            MODULE.stage(self.release, self.output,
+                         self.version, self.arches, directory)
+
+        self.assertFalse(self.output.exists())
+
+    def test_independent_sstp_missing_package(self):
+        directory, names = self.prepare_independent_sstp()
+        (directory / names[0]).unlink()
+
+        with self.assertRaisesRegex(ValueError, "matrix mismatch"):
+            MODULE.stage(self.release, self.output,
+                         self.version, self.arches, directory)
+
+        self.assertFalse(self.output.exists())
+
+    def test_independent_sstp_modified_source(self):
+        directory, _ = self.prepare_independent_sstp()
+
+        (directory / "sstp-client-1.0.22-r3-source.tar.gz").write_bytes(b"modified")
+
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+            MODULE.stage(self.release, self.output,
+                         self.version, self.arches, directory)
+
+        self.assertFalse(self.output.exists())
+
     def test_existing_feed_preserved(self):
         self.output.mkdir()
         sentinel = self.output / "previous"
