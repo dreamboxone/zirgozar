@@ -97,6 +97,51 @@ class SstpHelperTests(unittest.TestCase):
                     result.stdout,
                 )
 
+    def test_matrix_extension(self):
+        extension = module("extend-sstp-matrix")
+        import copy
+        targets = json.loads((ROOT / "sstp-sdk-targets.json").read_text())
+        lock = json.loads((ROOT / "sstp-sdk-lock.json").read_text())
+        old_targets, old_lock = copy.deepcopy(targets), copy.deepcopy(lock)
+        for arch in extension.ARCHES:
+            old_targets[extension.RELEASE][arch] = None
+            del old_lock[extension.RELEASE][arch]
+        extension.check_extension(copy.deepcopy(old_targets), copy.deepcopy(old_lock), targets, lock)
+        bad = copy.deepcopy(lock)
+        bad[extension.RELEASE]["x86_64"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "matrix changed"):
+            extension.check_extension(copy.deepcopy(old_targets), copy.deepcopy(old_lock), targets, bad)
+        previous, artifacts, output = (self.root / p for p in ("previous", "artifacts", "release"))
+        for p in (previous, artifacts, output):
+            p.mkdir()
+        names = extension.added_names()
+        records = []
+        for arch, packages in COLLECT.expected_assets().items():
+            for name in packages:
+                if name in names:
+                    dest = artifacts / ("zirgozar-packages-" + arch) / "sstp"
+                    dest.mkdir(parents=True, exist_ok=True)
+                    (dest / name).write_bytes(b"new package")
+                else:
+                    (previous / name).write_bytes(name.encode())
+                    records.append(extension.STAGE["digest"](previous / name) + "  " + name)
+        manifest = previous / "SHA256SUMS"
+        manifest.write_text("\n".join(records) + "\n")
+        (previous / "release-provenance.intoto.jsonl").write_text("fixture")
+        with patch.object(extension, "PREVIOUS_HASH", extension.STAGE["digest"](manifest)):
+            victim = next(previous.glob("*.apk"))
+            original = victim.read_bytes()
+            victim.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                extension.reuse(previous, artifacts, output)
+            victim.write_bytes(original)
+            extension.reuse(previous, artifacts, output)
+        COLLECT.collect(artifacts, output)
+        self.assertEqual(len(list(output.glob("*.apk"))) + len(list(output.glob("*.ipk"))), 81)
+        receipt = json.loads((output / "sstp-reused.json").read_text())
+        self.assertEqual(len(receipt["reused_packages"]), 79)
+        self.assertEqual(set(receipt["new_packages"]), names)
+
     def test_build_plan_and_cli(self):
         plan = TARGETS.build_plan("x86_64")
         self.assertEqual(len(plan), 3)
@@ -159,7 +204,7 @@ class SstpHelperTests(unittest.TestCase):
             for name in names:
                 (source / name).write_bytes(b"package")
         COLLECT.collect(artifacts, output)
-        self.assertEqual(len(list(output.iterdir())), 79)
+        self.assertEqual(len(list(output.iterdir())), 81)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             COLLECT.collect(artifacts, output)
         output2 = self.root / "out2"

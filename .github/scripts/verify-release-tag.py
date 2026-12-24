@@ -15,7 +15,7 @@ def run(*args, **kwargs):
 
 
 def verify(tag, policy, expected):
-    if not re.fullmatch(r'(?:v[0-9][A-Za-z0-9._-]*|v-sstp-[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+)', tag):
+    if not re.fullmatch(r'(?:v[0-9][A-Za-z0-9._-]*|v-sstp-[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+(?:-matrix2)?)', tag):
         raise ValueError('Invalid release tag name')
     if not re.fullmatch(r'[0-9a-f]{40}', expected):
         raise ValueError('Expected the full release commit SHA')

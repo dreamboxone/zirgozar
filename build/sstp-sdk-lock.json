@@ -261,6 +261,16 @@
       "filename": "openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
       "sha256": "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc",
       "target": "x86/64"
+    },
+    "mips64_mips64r2": {
+      "filename": "openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9",
+      "target": "malta/be64"
+    },
+    "mips64el_mips64r2": {
+      "filename": "openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d",
+      "target": "malta/le64"
     }
   },
   "25.12.7": {
