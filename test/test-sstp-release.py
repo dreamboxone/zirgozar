@@ -190,7 +190,7 @@ class SstpHelperTests(unittest.TestCase):
 
         for arch in extension.ARCHES:
             with self.subTest(arch=arch):
-                def fake_run(command, **kwargs):
+                def fake_run(command, *, arch=arch, **kwargs):
                     self.assertTrue(kwargs["check"])
                     if command[0] == "sh":
                         self.assertEqual(command[3:], [arch, "build", extension.RELEASE])
