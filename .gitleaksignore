@@ -12,3 +12,6 @@ ed8586e5d25c99b5bfdf0b1fdd45ac7439c0aaf9:install.sh:generic-api-key:24
 
 # Verified public APK signing key digest in installer history.
 efbc7548b9ddb74d32b7a3b10e0848178432c84f:install.sh:generic-api-key:47
+
+# SHA-256 of the public OpenWrt signing key in the original complete-release commit.
+7438cca0d461aaf2d044cf2487294733e9c95979:build/complete-release-targets.py:generic-api-key:29

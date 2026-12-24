@@ -57,7 +57,7 @@ export COVERAGE_FILE="$out/python.data"
 for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py \
     test/test-language-warnings.py test/test-package-feed.py test/test-package-feed-index.py \
     test/test-verify-sdk.py test/test-release-inputs.py test/test-upstream-advisories.py \
-    test/test-sstp-release.py; do
+    test/test-sstp-release.py test/test-complete-apk.py test/test-collect-complete-apk.py     test/test-complete-ci.py test/test-complete-transactions.py test/test-complete-release-matrix.py test/test-complete-release-targets.py; do
     /usr/bin/python3 -m coverage run --append --source=build --branch "$test"
 done
 /usr/bin/python3 -m coverage report -m | tee "$out/python.txt"

@@ -7,16 +7,24 @@ import os
 import re
 import shutil
 import subprocess
-import sys
-import tempfile
 import threading
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote
 
 SSTP = 'sstp-client_1.0.22-r3_24.10.6_x86_64.ipk'
 MANIFEST_HASH = '67b710f6b777a694d6b9f937bedbaa2e2f4ca59487569c68bbaea7163b9089c8'
 KERNEL = '6.6.127~50daf8372d971124fb3519e8d87e02ae-r1'
+
+
+@dataclass(frozen=True)
+class Archive:
+    name: str
+    checksum: str
+    url: str
+    destination: Path
+    partial: Path
 
 
 def digest(path):
@@ -50,9 +58,10 @@ def essential_status(original):
 
 
 def main():
-    audit, lab, manifest = (Path(arg).resolve() for arg in sys.argv[1:])
-    if lab.parent != audit or not lab.name.startswith('collector.'):
-        raise ValueError('Expected isolated collector workspace')
+    # The caller runs in a private build directory with a fixed layout.
+    audit = Path.cwd()
+    lab = audit / 'collector'
+    manifest = lab / 'zgz-sstp/SHA256SUMS'
     if not (lab / 'bin/opkg').is_file():
         raise ValueError('Missing isolated opkg')
     if digest(manifest) != MANIFEST_HASH:
@@ -63,6 +72,9 @@ def main():
     if matches != [digest(sstp)]:
         raise ValueError('SSTP digest mismatch')
 
+    output = audit / 'packages'
+    output.mkdir()
+    (lab / 'zgz-cache').mkdir()
     feeds, records = {}, {}
     lists = lab / 'zgz-lists'
     lists.mkdir(exist_ok=True)
@@ -71,6 +83,8 @@ def main():
         if not items or items[0] != 'src/gz':
             continue
         _, name, url = items[:3]
+        if not re.fullmatch(r'openwrt_[a-z]+', name):
+            raise ValueError(f'Invalid feed name: {name}')
         if not url.startswith('https://downloads.openwrt.org/releases/24.10.6/'):
             raise ValueError(f'Unexpected feed: {url}')
         index = audit / 'indexes' / name
@@ -88,13 +102,17 @@ def main():
             filename, checksum = row.get('Filename'), row.get('SHA256sum')
             if not filename or not checksum:
                 continue
-            basename = Path(filename).name
-            if filename not in (basename, './' + basename) or not re.fullmatch('[a-f0-9]{64}', checksum):
-                raise ValueError(f'Invalid index entry: {filename}')
-            key = name, basename
-            if key in records and records[key]['SHA256sum'] != checksum:
-                raise ValueError(f'Conflicting index entry: {key}')
-            records[key] = row
+            basename = filename.removeprefix('./')
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_+.~-]*\.ipk', basename):
+                raise ValueError(f'Invalid index filename: {filename}')
+            if not re.fullmatch(r'[a-f0-9]{64}', checksum):
+                raise ValueError(f'Invalid checksum for {filename}')
+            route = f'/{name}/{basename}'
+            archive = Archive(row['Package'], checksum, f'{feeds[name]}/{quote(basename)}',
+                              output / basename, output / f'{basename}.part')
+            if route in records and records[route] != archive:
+                raise ValueError(f'Conflicting index entry: {route}')
+            records[route] = archive
 
     status = lab / 'usr/lib/opkg/status'
     restored = essential_status((audit / 'root/usr/lib/opkg/status').read_text())
@@ -106,38 +124,29 @@ def main():
         if row:
             print(row['Package'], row['Version'], row['Status'], flush=True)
 
-    session = Path(tempfile.mkdtemp(prefix='collection.', dir=lab))
-    output = session / 'packages'
-    output.mkdir()
-    cache = session / 'cache'
-    cache.mkdir()
-    served = {}
-    print('Collection workspace:', session, flush=True)
+    served = set()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            parts = unquote(urlsplit(self.path).path).strip('/').split('/')
-            if len(parts) != 2 or tuple(parts) not in records:
+            archive = records.get(unquote(self.path))
+            if archive is None:
                 self.send_error(404)
                 return
-            feed, filename = parts
-            row = records[feed, filename]
-            expected = row['SHA256sum']
-            dest = output / filename
-            partial = output / (filename + '.part')
+            dest = archive.destination
+            partial = archive.partial
             try:
                 if not dest.exists():
                     subprocess.run(['curl', '-q', '-fsSL', '--retry', '4',
                                     '--connect-timeout', '20', '--max-time', '180',
                                     '--proto', '=https', '--proto-redir', '=https',
-                                    feeds[feed] + '/' + quote(filename), '-o', str(partial)], check=True)
-                    if digest(partial) != expected:
-                        raise ValueError(f'IPK digest mismatch: {filename}')
+                                    archive.url, '-o', str(partial)], check=True)
+                    if digest(partial) != archive.checksum:
+                        raise ValueError(f'IPK digest mismatch: {dest.name}')
                     partial.replace(dest)
-                    print('Authenticated:', filename, flush=True)
-                if digest(dest) != expected:
-                    raise ValueError(f'Conflicting IPK digest: {filename}')
-                served[filename] = row['Package']
+                    print('Authenticated:', dest.name, flush=True)
+                if digest(dest) != archive.checksum:
+                    raise ValueError(f'Conflicting IPK digest: {dest.name}')
+                served.add(archive)
             except Exception as exc:
                 partial.unlink(missing_ok=True)
                 print('Download failed:', exc, flush=True)
@@ -171,7 +180,7 @@ def main():
     thread.start()
     try:
         subprocess.run(['chroot', str(lab), '/bin/opkg', '-f', '/zgz-opkg-local.conf',
-                        '--cache', '/' + str(cache.relative_to(lab)), '--download-only',
+                        '--cache', '/zgz-cache', '--download-only',
                         'install', *deps, '/zgz-sstp/' + SSTP], env=env, check=True)
     finally:
         server.shutdown()
@@ -179,12 +188,11 @@ def main():
         thread.join()
         if digest(status) != original_hash:
             raise RuntimeError('Isolated package status changed')
-    missing = set(deps) - set(served.values())
+    missing = set(deps) - {archive.name for archive in served}
     if missing:
         raise ValueError(f'Required archives not collected: {sorted(missing)}')
     shutil.copy2(sstp, output / SSTP)
-    (lab / 'verified-ipk-path').write_text(str(output) + '\n')
-    print('Verified official IPK packages:', len(served))
+    print('Verified official IPK packages:', len({archive.destination for archive in served}))
     print('Verified SSTP package: 1')
     print('Package directory:', output)
     print('===== IPK BASE COLLECTION COMPLETE =====')

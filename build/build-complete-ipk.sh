@@ -33,17 +33,18 @@ while read -r type name url rest; do
     gzip -dc "$index/Packages.gz" > "$index/Packages"
 done < "$work/root/etc/opkg/distfeeds.conf"
 
-lab=$(mktemp -d "$work/collector.XXXXXX")
+lab="$work/collector"
+mkdir "$lab"
 cp -a "$work/root/." "$lab/"
 mkdir -p "$lab/zgz-sstp" "$lab/var/lock"
 sstp='sstp-client_1.0.22-r3_24.10.6_x86_64.ipk'
 gh release download v-sstp-1.0.22-r3-matrix2 --repo dreamboxone/zirgozar \
     --pattern "$sstp" --pattern SHA256SUMS --dir "$lab/zgz-sstp"
 export ZGZ_DEPS
-python3 "$root/build/collect-complete-ipk.py" "$work" "$lab" "$lab/zgz-sstp/SHA256SUMS"
+(cd "$work" && python3 "$root/build/collect-complete-ipk.py")
 
 mkdir "$work/payload" "$work/payload/rollback"
-mv "$(cat "$lab/verified-ipk-path")" "$work/payload/packages"
+mv "$work/packages" "$work/payload/packages"
 cp "$main" "$work/payload/packages/"
 rollback=dnsmasq_2.93-r1_x86_64.ipk
 digest=ef71d1792f625d8c414c1872f53b9096e0c12758f7b65d10f4b9a23a7b823355

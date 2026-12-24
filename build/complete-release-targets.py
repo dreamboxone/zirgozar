@@ -26,7 +26,7 @@ FETCH = FETCHER['fetch']
 VERIFY = FETCHER['VERIFIER']['verify_signature']
 SELECT_SDK = FETCHER['select_sdk']
 PART = r'[A-Za-z0-9_-]+'
-OFFICIAL_KEY_HASH = '27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f8'
+OFFICIAL_KEY_HASH = '27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f8'  # gitleaks:allow -- SHA-256 of the public OpenWrt signing key
 
 
 # Malta produces SDKs but may not publish profiles.json. These architecture
