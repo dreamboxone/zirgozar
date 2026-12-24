@@ -57,7 +57,7 @@ has_ovpn_node() {
 link_wanted() {
 	_lw="$(cat)"
 	if printf '%s\n' "$_lw" | grep -qE "l2tp(\+ipsec)?://"; then
-		echo "xl2tpd ppp-mod-pppol2tp ucode-mod-socket"
+		echo "ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ucode-mod-socket"
 		if printf '%s\n' "$_lw" | grep -qE "l2tp\+ipsec://|[?&](psk=|ipsec=1)"; then
 			echo "strongswan-default strongswan-swanctl"
 		fi
@@ -65,13 +65,13 @@ link_wanted() {
 	# PPTP: pppd's own plugin, the kernel's PPTP and GRE, and MPPE, which
 	# almost every PPTP server insists on.
 	if printf '%s\n' "$_lw" | grep -q "pptp://"; then
-		echo "ppp-mod-pptp kmod-mppe"
+		echo "ppp ppp-mod-pptp kmod-mppe"
 	fi
 	# SSTP: sstp-client, and OpenSSL's legacy provider for the MD4 its
 	# password hash is made with - without it the link is refused with
 	# "Could not create password hash".
 	if printf '%s\n' "$_lw" | grep -q "sstp://"; then
-		echo "sstp-client kmod-mppe libopenssl-legacy"
+		echo "ppp sstp-client kmod-mppe libopenssl-legacy"
 	fi
 	# IKEv2: strongSwan with the ciphers today's servers ask for (OpenSSL's
 	# GCM and elliptic curves), EAP for a username and password - MD4 for
@@ -91,6 +91,10 @@ wireguard_wanted() {
 	[ -d /sys/module/wireguard ] || echo kmod-wireguard
 }
 
+# Keep this inventory identical to the native and standalone metadata.
+# The secure SSTP client is supplied by its separately authenticated feed.
+REQUIRED_PACKAGES="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-eap-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv ucode-mod-socket wireguard-tools kmod-wireguard kmod-tun xz"
+
 # What is needed, given how this router does firewalling.
 wanted() {
 	# A connection may be tested before it has been saved in UCI. Install
@@ -106,15 +110,11 @@ wanted() {
 		haproxy) command -v haproxy >/dev/null 2>&1 || echo haproxy; return 0 ;;
 		wireguard) wireguard_wanted; return 0 ;;
 	esac
-	if [ "$(cfg_bool wireguard_native 0 2>/dev/null || echo 0)" = 1 ]; then wireguard_wanted; fi
+	printf '%s\n' "$REQUIRED_PACKAGES"
 	if [ "$(cfg_bool balancing_enable 0 2>/dev/null || echo 0)" = 1 ] && ! command -v haproxy >/dev/null 2>&1; then echo haproxy; fi
-	echo "dnsmasq-full curl ca-bundle ip-full"
 	case "$(firewall_backend)" in
-		nft) echo "kmod-nft-tproxy kmod-nft-socket kmod-nft-fib" ;;
 		ipt) echo "iptables-mod-tproxy iptables-mod-conntrack-extra" ;;
 	esac
-	# only needed to install a core later, so not worth failing over
-	echo "unzip"
 	uci -q show zirgozar 2>/dev/null | link_wanted
 	# An OpenVPN config is carried by OpenVPN itself, and by nothing else.
 	# Any build of it will do; the OpenSSL one when there is none.
@@ -452,10 +452,22 @@ installed() {
 }
 
 missing() {
-	for _p in $(wanted); do
+	for _p in $(wanted | tr ' ' '\n' | awk 'NF && !seen[$0]++'); do
 		installed "$_p" || echo "$_p"
 	done
 	return 0
+}
+
+# Check before starting a native tunnel. Never refresh repositories or change
+# the package database here: the previous tunnel may already be stopped.
+cmd_require() {
+	local absent
+	absent="$(missing | tr '\n' ' ' | sed 's/ *$//')"
+	[ -n "$absent" ] || return 0
+	warn "Required packages missing: $absent"
+	# The log retains the exact names; the stable message can be translated.
+	say_message "Required router packages are missing or unavailable. Check the Runtime Logs page."
+	return 1
 }
 
 # ------------------------------------------------------------- does it work
@@ -648,6 +660,10 @@ case "${1:-check}" in
 		DEPS_PROTOCOL="${2:-}"
 		case "$DEPS_PROTOCOL" in ''|ikev2|pptp|sstp|l2tp|l2tp+ipsec|openvpn|wireguard|haproxy) cmd_install ;; *) exit 1 ;; esac
 		;;
+	require)
+		DEPS_PROTOCOL="${2:-}"
+		case "$DEPS_PROTOCOL" in ''|ikev2|pptp|sstp|l2tp|l2tp+ipsec|openvpn|wireguard|haproxy) cmd_require ;; *) exit 1 ;; esac
+		;;
 	for)     cmd_for ;;
-	*) echo "usage: $0 check|install|auto|for" >&2; exit 1 ;;
+	*) echo "usage: $0 check|install|auto|require|for" >&2; exit 1 ;;
 esac

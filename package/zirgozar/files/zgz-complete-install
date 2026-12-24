@@ -1,0 +1,177 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+# Verify and extract an authenticated carrier. Native APK owns installation.
+set -eu
+umask 077
+fail() { printf 'Complete installation: %s\n' "$*" >&2; exit 1; }
+
+mode=${1:-}
+case "$mode" in
+	identity) [ "$#" = 1 ] || fail 'Invalid arguments' ;;
+	plan) [ "$#" = 3 ] || [ "$#" = 4 ] || fail 'Invalid arguments' ;;
+	install) [ "$#" = 3 ] || fail 'Invalid arguments' ;;
+	*) fail 'Usage: zgz-complete-install identity | plan CARRIER VERSION [TEST_ROOT] | install CARRIER VERSION' ;;
+esac
+root=${4:-/}
+[ -d "$root" ] || fail 'Missing root'
+root=$(cd "$root" && pwd -P)
+[ -r "$root/etc/openwrt_release" ] || fail 'Cannot identify firmware'
+# Read the firmware identity as data, not shell code.
+field() { sed -n "s/^$1='\([^']*\)'$/\1/p" "$root/etc/openwrt_release"; }
+release=$(field DISTRIB_RELEASE)
+target=$(field DISTRIB_TARGET)
+arch=$(field DISTRIB_ARCH)
+valid() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -Eq "$2"; }
+valid "$release" '^25\.12\.[0-9]+$' || fail 'Unsupported firmware release'
+valid "$target" '^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$' || fail 'Invalid target'
+valid "$arch" '^[A-Za-z0-9_-]+$' || fail 'Invalid architecture'
+listing=$(apk --root "$root" --arch "$arch" --no-network list --installed kernel) || fail 'Cannot identify installed kernel'
+kernel=$(printf '%s\n' "$listing" | sed -n 's/^kernel-\([0-9.]*\)~\([0-9a-f]*\)-r\([0-9]*\) .*/\1-\3-\2/p')
+valid "$kernel" '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[0-9a-f]{32,64}$' || fail 'Cannot identify kernel ABI'
+if [ "$root" = / ]; then
+	[ "$(uname -r)" = "${kernel%%-*}" ] || fail 'Running kernel differs from installed kernel'
+fi
+if [ "$mode" = identity ]; then
+	printf '%s-%s-%s-%s\n' "$release" "$(printf '%s' "$target" | tr / -)" "$arch" "$kernel"
+	exit 0
+fi
+carrier=$2
+version=$3
+valid "$version" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid version'
+[ -f "$carrier" ] || fail 'Missing carrier'
+carrier=$(cd "$(dirname "$carrier")" && printf '%s/%s\n' "$PWD" "$(basename "$carrier")")
+key="$root/etc/apk/keys/zirgozar.pem"
+# SHA256 of the independently distributed public release key.
+key_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow
+printf '%s  %s\n' "$key_hash" "$key" | sha256sum -c - >/dev/null || fail 'Project key does not match release trust policy'
+work=$(mktemp -d /tmp/zgz-complete-install.XXXXXX) || fail 'Cannot create private workspace'
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$work/keys" "$work/carrier" "$work/packages"
+cp "$key" "$work/keys/zirgozar.pem"
+apk --keys-dir "$work/keys" verify "$carrier" || fail 'Carrier signature rejected'
+size=$(wc -c < "$carrier")
+# Conservative budget for carrier extraction, compressed inner archive,
+# expanded repositories and APK's temporary work. Do not fill RAM/flash.
+free_kib() { df -Pk "$1" | awk 'NR == 2 {print $4}'; }
+[ "$(free_kib "$work")" -ge "$((size / 1024 * 3 + 16384))" ] || fail 'Insufficient temporary storage'
+apk --keys-dir "$work/keys" extract --destination "$work/carrier" --no-chown "$carrier"
+printf 'complete-apk-v1\n%s\n%s\n%s\n%s\n%s\n' "$version" "$release" "$target" "$arch" "$kernel" > "$work/identity"
+cmp "$work/identity" "$work/carrier/identity" || fail 'Carrier does not match this firmware and version'
+# Only extract the inner archive authenticated by the pinned release key.
+# The builder rejects symlinks and unexpected members; hard links deduplicate APKs.
+tar -xzf "$work/carrier/packages.tar.gz" -C "$work/packages"
+base="$work/packages"
+main="$base/zirgozar-$version.apk"
+sstp="$base/sstp/sstp-client-1.0.22-r3.apk"
+for f in "$main" "$sstp" "$base/sstp/packages.adb"; do
+	apk --keys-dir "$work/keys" verify "$f" || fail 'Project package signature rejected'
+done
+# Never downgrade SSTP. Do not silently replace an unknown same-version client.
+current=$(apk --root "$root" --arch "$arch" --no-network list --installed sstp-client) || fail 'Cannot inspect installed SSTP'
+current=$(printf '%s\n' "$current" | sed -n 's/^sstp-client-\([^ ]*\) .*/\1/p')
+if [ -n "$current" ]; then
+	case "$(apk version -t "$current" 1.0.22-r3)" in
+		'<') : ;;
+		'=')
+			[ "$root" = / ] || fail 'Same-version SSTP policy requires a live binary check'
+			output=$(sstpc --version 2>/dev/null) || fail 'Cannot verify installed SSTP'
+			printf '%s\n' "$output" | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Unrecognized installed SSTP policy' ;;
+		*) fail 'Refusing SSTP downgrade' ;;
+	esac
+fi
+official_keys="$root/rom/etc/apk/keys"
+if [ ! -d "$official_keys" ]; then
+    official_key="$root/etc/apk/keys/openwrt-25.12.pem"
+    official_hash=27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f8
+    printf '%s  %s\n' "$official_hash" "$official_key" |
+        sha256sum -c - >/dev/null ||
+        fail 'OpenWrt official key verification failed'
+    mkdir "$work/official-keys"
+    cp "$official_key" "$work/official-keys/"
+    official_keys="$work/official-keys"
+fi
+
+set -- --root "$root" --arch "$arch" --repositories-file /dev/null --no-network
+for feed in "targets/$target/packages" "targets/$target/kmods/$kernel" \
+	"packages/$arch/base" "packages/$arch/luci" "packages/$arch/packages" \
+	"packages/$arch/routing" "packages/$arch/telephony" "packages/$arch/video"; do
+	index="$base/openwrt/$feed/packages.adb"
+	apk --keys-dir "$official_keys" verify "$index" || fail 'Official repository signature rejected'
+	set -- "$@" --repository "file://$index"
+done
+set -- "$@" --repository "file://$base/sstp/packages.adb"
+# APK's installed database and the local signed repositories determine the plan.
+# No forced dependency resolution, no global upgrade and no remote repositories.
+[ -f "$base/support-packages" ] || fail 'Missing native support inventory'
+for required in iptables-mod-tproxy iptables-mod-conntrack-extra; do
+	grep -Fxq "$required" "$base/support-packages" || fail 'Incomplete native support inventory'
+done
+transaction() {
+	set -- "$@" add "$main" 'sstp-client=1.0.22-r3'
+	while IFS= read -r name; do
+		valid "$name" '^[A-Za-z0-9][A-Za-z0-9_.+~-]*$' || fail 'Invalid native support package'
+		case "$name" in
+			kernel|zirgozar|sstp-client|openvpn-openssl|openvpn-mbedtls|openvpn-wolfssl|haproxy)
+				fail 'Unexpected native support package' ;;
+		esac
+		set -- "$@" "$name"
+	done < "$base/support-packages"
+	apk "$@"
+}
+plan=$(transaction "$@" --simulate 2>&1) || {
+    printf '%s\n' "$plan" >&2
+    fail 'Offline dependency resolution failed'
+}
+printf '%s\n' "$plan"
+
+flash_needed=$((size / 1024 * 3 + 8192))
+
+installed_version=$(apk --root "$root" --arch "$arch" --no-network list --installed zirgozar) ||
+    fail 'Cannot inspect installed Zirgozar'
+
+installed_version=$(printf '%s\n' "$installed_version" |
+    awk '$1 ~ /^zirgozar-/ {
+        sub(/^zirgozar-/, "", $1)
+        print $1
+    }')
+
+printf 'Installed version: %s\n' "$installed_version"
+
+if valid "$installed_version" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' &&
+    printf '%s\n' "$plan" |
+    awk -v old="$installed_version" -v new="$version" '
+        NF {
+            $1 = $1
+            if ($0 == "(1/1) Upgrading zirgozar (" old " -> " new ")")
+                matched++
+            else if ($1 == "OK:")
+                summary++
+            else
+                unexpected++
+        }
+        END {
+            exit !(matched == 1 && summary == 1 && unexpected == 0)
+        }
+    '
+then
+    echo "Single-package upgrade detected"
+    mkdir "$work/size-probe"
+    apk --keys-dir "$work/keys" extract --destination "$work/size-probe" --no-chown "$main"
+    main_kib=$(du -sk "$work/size-probe" | awk '{print $1}')
+    flash_needed=$((main_kib + 8192))
+    rm -rf "$work/size-probe"
+fi
+
+printf 'Required installation storage: %s KiB\n' "$flash_needed"
+printf 'Available installation storage: %s KiB\n' "$(free_kib "$root")"
+
+[ "$(free_kib "$root")" -ge "$flash_needed" ] ||
+    fail 'Insufficient installation storage'
+[ "$mode" = install ] || exit 0
+transaction "$@" || fail 'Offline package transaction failed'
+output=$(sstpc --version 2>/dev/null) || fail 'Installed SSTP executable failed verification'
+printf '%s\n' "$output" | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy mismatch'
+[ "$(cat /etc/zirgozar/version)" = "$version" ] || [ "$(cat /etc/zirgozar/version.apk-new 2>/dev/null)" = "$version" ] || fail 'Installed application version mismatch'
+printf 'Complete offline installation succeeded: %s\n' "$version"

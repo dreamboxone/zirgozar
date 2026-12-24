@@ -1672,6 +1672,8 @@ return baseclass.extend({ strings: {
 	"Iran routing is switched on but geoip.dat and geosite.dat are not on the router yet - press Update beside them. Until then everything goes through the tunnel.": "伊朗的路线被打开了,但是Geoip.dat和geosite.dat还没有在路由器上 — — 按最新消息在旁边。 在此之前,一切都会穿过隧道。",
 	"The routing data on this router is not the pair this expects: the core refused geoip:ir and geosite:ir. Connected with the Iran split off. Press Update beside the routing data on the settings page to fetch the right files.": "此路由器上的路由数据不是所期望的配对:核心拒绝的geip:ir和geosite:ir. 连接到伊朗后被分割开来。 在设置页面上的路由数据旁按最新消息来获取正确的文件 。",
 	"This router has neither nftables nor iptables available, so traffic cannot be redirected.": "此路由器既无nftables可用,也无iptables可用,因此流量无法重定向.",
+	"Required router packages are missing or unavailable. Check the Runtime Logs page.": "缺少所需的路由器软件包或软件包不可用。请查看运行日志。",
+	"The nftables TProxy capability test failed. Check the matching kernel modules and Runtime Logs page.": "nftables TProxy 功能检查失败。请检查匹配的内核模块和运行日志。",
 	"This kernel cannot do transparent proxying with nftables. Install kmod-nft-tproxy (the Dependencies button on the settings page will do it).": "此内核不能使用 nftables 进行透明代理. 安装 kmod- nft- tproxy( 设置页面上的依赖按钮将这样做) 。",
 	"This kernel cannot do transparent proxying with iptables. Install iptables-mod-tproxy (the Dependencies button on the settings page will do it).": "此内核无法使用 iptables 进行透明代理 。 安装 iptables- mod- tproxy( 设置页面上的依赖按钮将这样做 ) 。",
 	"Could not find the directory dnsmasq reads its extra configuration from, so name lookups are being redirected straight into the tunnel instead. Local machine names will not resolve while connected.": "无法找到目录 dnsmasq 读取其额外配置, 因此名称搜索正被直接重定向到隧道中。 本地机器名称在连接时不会解析 。",

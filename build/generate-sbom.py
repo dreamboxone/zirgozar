@@ -375,13 +375,14 @@ def sstp_component(directory, filename):
 
 
 def build_bom(directory, version, architectures, requirements, license_id,
-              revision, cores=(), smoke=False, runtime=(), sstp=()):
+              revision, cores=(), smoke=False, runtime=(), sstp=(), complete=()):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected the exact Git source commit")
     packages = expected_packages(version, architectures)
     expected = {item[0] for item in packages}
     expected.update(file for spec in cores for file in spec[3:])
     expected.update(sstp)
+    expected.update(row["asset"] for row in complete)
     sstp_source = "sstp-client-1.0.22-r3-source.tar.gz"
     if sstp:
         expected.add(sstp_source)
@@ -421,7 +422,7 @@ def build_bom(directory, version, architectures, requirements, license_id,
     for name, ref in zip(requirements, dep_refs, strict=True):
         components.append(component(ref, name, "library", properties=[
             prop("relationship", "declared OpenWrt package requirement"),
-            prop("versionStatus", "resolved by the target router; not bundled"),
+            prop("versionStatus", "resolved by the target router; not embedded in native application packages"),
         ]))
     main_refs = {}
     bundled = {}
@@ -447,6 +448,18 @@ def build_bom(directory, version, architectures, requirements, license_id,
             item["properties"].append(prop("embeddedComponentEvidence", main_refs[arch]))
         dependencies.append({"ref": ref, "dependsOn": dep_refs})
         components.append(item)
+
+    for row in complete:
+        filename = row["asset"]
+        components.append(component(
+            "artifact:" + filename, filename, "file", version=version,
+            sha256=file_digest(directory / filename), properties=[
+                prop("archiveRole", "extract-only complete native dependency carrier"),
+                prop("openwrtRelease", row["release"]),
+                prop("target", row["target"]), prop("architecture", row["arch"]),
+                prop("kernelABI", row["kernel"]),
+                prop("inventoryScope", "outer carrier only; inner dependencies not enumerated here"),
+            ]))
 
     for name, tag, repo, binary, source in cores:
         item = component("core:" + name, name, version=tag, source=repo, properties=[
@@ -575,11 +588,13 @@ def main():
         architectures = [args.smoke_arch]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                        text=True, timeout=10).strip()
+    complete = [] if args.smoke_arch else runpy.run_path(
+        str(ROOT / "build/complete-release-assets.py"))["rows"](args.directory, version)
     bom = build_bom(args.directory, version, architectures, requirements, license_id,
                     revision, cores=[] if args.smoke_arch else core_specs(ROOT),
                     smoke=bool(args.smoke_arch),
                     runtime=runtime_components(ROOT, requirements),
-                    sstp=[])
+                    sstp=[], complete=complete)
     if not args.smoke_arch:
         reference = args.directory / "sstp-release.json"
         if (reference.is_symlink() or not reference.is_file()

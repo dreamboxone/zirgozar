@@ -130,7 +130,7 @@ exit 1
 SH
 chmod +x "$RIG/lib/zgz-deps" "$RIG/bin/modprobe"
 ensure_dependencies
-check "$(cat "$ZGZ_RUN/protocol-install.calls")" 'install ikev2' 'connection bootstrap installs the scoped protocol prerequisites'
+check "$(cat "$ZGZ_RUN/protocol-install.calls")" 'require ikev2' 'connection bootstrap checks prerequisites without installing packages'
 
 # The active connection path must bypass localhost interception as well.
 rig_set localhost_proxy 1

@@ -17,7 +17,9 @@ functions = 'self_fail() {' + source.split('self_fail() {', 1)[1].split('\ncmd_r
 with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
     base = Path(directory)
     for manager in ('apk', 'opkg'):
-        for layout in ('unified', 'unified-no-ui-asset', 'legacy', 'missing-ui', 'bad-layout', 'bad-package', 'install-error', 'hook-warning', 'refresh-error', 'dependency-error', 'stale-version'):
+        for layout in ('unified', 'unified-no-ui-asset', 'legacy', 'missing-ui', 'bad-layout', 'bad-package', 'install-error', 'hook-warning', 'refresh-error', 'dependency-error', 'stale-version', 'future-no-layout'):
+            if layout == 'future-no-layout' and manager != 'apk':
+                continue
             work = base / f'{manager}-{layout}'
             release = work / 'release'
             release.mkdir(parents=True)
@@ -36,6 +38,11 @@ with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
                 (release / ui).write_bytes(b'compatibility' if layout != 'legacy' else b'legacy UI')
             if layout in ('unified', 'unified-no-ui-asset', 'bad-layout', 'bad-package', 'install-error', 'hook-warning', 'refresh-error', 'dependency-error', 'stale-version'):
                 (release / 'PACKAGE_LAYOUT').write_text('unified-v1\n')
+            if layout == 'future-no-layout':
+                (release / 'PACKAGE_LAYOUT').write_text('unified-v1\n')
+                new_main = main.replace('5.8.5-r2', '5.10.2-r5')
+                (release / main).rename(release / new_main)
+                main = new_main
             sums = ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' + p.name + '\n'
                            for p in release.iterdir())
             (release / 'SHA256SUMS').write_text(sums)
@@ -95,9 +102,11 @@ transaction() {
 }
 '''
             if manager == 'apk':
-                prelude += 'apk() { if [ "$1" = info ]; then echo dnsmasq-full; else package_call "$@"; fi; }\n'
+                prelude += 'apk() { case "$1" in info) echo dnsmasq-full ;; version) if [ "$SCENARIO" = future-no-layout ]; then echo ">"; else echo "<"; fi ;; *) package_call "$@" ;; esac; }\n'
             else:
                 prelude += 'opkg() { if [ "$1" = list-installed ]; then echo dnsmasq-full; else package_call "$@"; fi; }\n'
+            if layout == 'future-no-layout':
+                prelude = prelude.replace('v5.8.5-r2', 'v5.10.2-r5')
             # No real services or persistent cache paths are touched by tests.
             safe = functions.replace('/etc/init.d/zirgozar', '/bin/true').replace(
                 '/usr/libexec/zirgozar/.update-cache/', str(work / 'cache') + '/')
@@ -127,6 +136,9 @@ transaction() {
                 report = (work / 'runtime-log').read_text()
                 assert f'{manager} package installation failed (exit 23)' in report
                 assert 'ERROR: could not write executable: Read-only file system' in report
+            if layout == 'future-no-layout':
+                assert not (work / 'refresh-phase').exists()
+                assert 'release is incomplete' in (run / 'result').read_text()
             if layout == 'refresh-error':
                 assert not (work / 'preflight').exists()
                 assert 'Could not refresh package repositories' in (run / 'result').read_text()
@@ -195,3 +207,148 @@ curl() {
             assert (work / 'calls').read_text().splitlines() == (
                 [primary, mirror] if scenario in ('transport', 'bad-mirror') else [primary])
             print(f'PASS: {manager} release mirror {scenario}')
+
+# Complete releases select a carrier by exact firmware/target/ABI identity.
+# Once announced, missing or rejected carriers must never use legacy feeds.
+with tempfile.TemporaryDirectory(prefix='zgz-complete-update-') as directory:
+    base = Path(directory)
+    identity = '25.12.7-ipq40xx-chromium-test-6.12.122-1-' + 'a' * 32
+    carrier = f'zirgozar-complete-5.8.5-r2.{identity}.apk'
+    for scenario in ('success', 'missing', 'bad-layout', 'bad-carrier', 'wrong-identity', 'plan-error', 'install-error'):
+        work = base / scenario
+        release, run, etc, lib = (work / n for n in ('release', 'run', 'etc', 'lib'))
+        for path in (release, run, etc, lib):
+            path.mkdir(parents=True)
+        (etc / 'version').write_text('5.8.5-r1\n')
+        (release / 'zirgozar-5.8.5-r2.test.apk').write_bytes(b'legacy')
+        (release / 'PACKAGE_LAYOUT').write_text('unified-v1\n')
+        (release / 'COMPLETE_LAYOUT').write_text('complete-apk-v1\n')
+        if scenario != 'missing':
+            (release / carrier).write_bytes(b'carrier')
+        (release / 'SHA256SUMS').write_text(''.join(
+            hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + f.name + '\n'
+            for f in release.iterdir()))
+        if scenario == 'bad-layout':
+            (release / 'COMPLETE_LAYOUT').write_text('corrupt\n')
+        if scenario == 'bad-carrier':
+            (release / carrier).write_bytes(b'corrupt')
+        helper = lib / 'zgz-complete-install'
+        helper.write_text('''#!/bin/sh
+case "$1" in
+identity) echo "$IDENTITY"; exit 0 ;;
+plan|install)
+    printf '%s\\n' "$1" >> "$WORK/helper-calls"
+    [ "${2##*/}" = "$CARRIER" ] && [ "$3" = 5.8.5-r2 ] || exit 1
+    [ "$SCENARIO" != "$1-error" ] || exit 1
+    if [ "$1" = install ]; then echo 5.8.5-r2 > "$ZGZ_ETC/version"; fi ;;
+*) exit 1 ;;
+esac
+''')
+        helper.chmod(0o755)
+        script = work / 'run.sh'
+        script.write_text('''set -eu
+log() { :; }
+warn() { :; }
+log_line() { :; }
+openwrt_arch() { echo test; }
+latest_tag() { echo v5.8.5-r2; }
+zgz_version() { cat "$ZGZ_ETC/version"; }
+apk() { touch "$WORK/legacy-called"; return 1; }
+pkg_refresh() { touch "$WORK/legacy-called"; return 1; }
+public_release_curl() {
+    destination=''
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = -o ]; then shift; destination="$1"; else url="$1"; fi
+        shift
+    done
+    if [ -n "$destination" ]; then cp "$RELEASE/${url##*/}" "$destination";
+    else cat "$RELEASE/${url##*/}"; fi
+}
+download_checked() { cp "$RELEASE/${1##*/}" "$2"; }
+''' + functions.replace('/etc/init.d/zirgozar', '/bin/true') + '\ninstall_self\n')
+        env = dict(os.environ, WORK=str(work), RELEASE=str(release), SELF_DIR=str(work / 'download'),
+                   SELF_REPO='test/repo', SELF_RESULT=str(run / 'result'), ZGZ_RUN=str(run),
+                   ZGZ_ETC=str(etc), ZGZ_VERSION_FILE=str(etc / 'version'), ZGZ_LIB=str(lib),
+                   SCENARIO=scenario, CARRIER=carrier,
+                   IDENTITY=identity if scenario != 'wrong-identity' else identity + 'bad')
+        result = subprocess.run(['sh', str(script)], env=env, capture_output=True, text=True, timeout=30)
+        assert (result.returncode == 0) == (scenario == 'success'), (scenario, result.stderr)
+        assert not (work / 'legacy-called').exists(), scenario
+        calls = (work / 'helper-calls').read_text().splitlines() if (work / 'helper-calls').exists() else []
+        assert calls == ({'success': ['plan', 'install'], 'plan-error': ['plan'],
+                          'install-error': ['plan', 'install']}.get(scenario, [])), (scenario, calls)
+        assert not (run / 'self-update-phase').exists(), scenario
+        print(f'PASS: complete updater {scenario}, no legacy fallback')
+
+# Fresh installs and one-time migrations use a verified native APK only as
+# bootstrap. No package-manager transaction is allowed before the carrier plan.
+installer = (ROOT / 'install.sh').read_text()
+bootstrap = 'install_complete_apk() {' + installer.split('install_complete_apk() {', 1)[1].split('\n}', 1)[0] + '\n}'
+bootstrap = bootstrap.replace('/etc/apk/keys/zirgozar.pem', '$WORK/pinned.pem')
+with tempfile.TemporaryDirectory(prefix='zgz-complete-bootstrap-') as directory:
+    base = Path(directory)
+    for scenario in ('success', 'missing-layout', 'bad-layout', 'bad-bootstrap',
+                     'missing-helper', 'bad-identity', 'missing-carrier',
+                     'bad-carrier', 'plan-error', 'install-error'):
+        work = base / scenario
+        work.mkdir()
+        (work / 'pinned.pem').write_text('fixture key')
+        (work / 'bootstrap.apk').write_text('fixture package')
+        helper = work / 'fixture-helper'
+        helper.write_text('''#!/bin/sh
+printf '%s\\n' "$1" >> "$WORK/helper-calls"
+case "$1" in
+identity) if [ "$SCENARIO" = bad-identity ]; then echo '../bad'; else echo "$IDENTITY"; fi ;;
+plan|install)
+    test "${2##*/}" = "$CARRIER" && test "$3" = 5.10.2-r5 || exit 1
+    [ "$SCENARIO" != "$1-error" ] ;;
+*) exit 1 ;;
+esac
+''')
+        helper.chmod(0o755)
+        script = work / 'run.sh'
+        script.write_text('''set -eu
+work=$WORK
+package=bootstrap.apk
+version=5.10.2-r5
+die() { echo "$*" >&2; exit 1; }
+fetch_asset() {
+    case "$2" in
+    COMPLETE_LAYOUT)
+        [ "$SCENARIO" != missing-layout ] || return 1
+        if [ "$SCENARIO" = bad-layout ]; then echo wrong; else echo complete-apk-v1; fi > "$1" ;;
+    "$CARRIER") [ "$SCENARIO" != missing-carrier ] || return 1; echo carrier > "$1" ;;
+    *) return 1 ;;
+    esac
+}
+apk() {
+    [ "$1" = --keys-dir ] && [ "$2" = "$WORK/keys" ] || exit 99
+    cmp "$2/zirgozar.pem" "$WORK/pinned.pem" || exit 99
+    shift 2
+    case "$1" in
+    verify)
+        printf '%s\\n' "${2##*/}" >> "$WORK/verified"
+        case "$SCENARIO:${2##*/}" in
+        bad-bootstrap:bootstrap.apk|bad-carrier:zirgozar-complete-*) return 1 ;;
+        esac ;;
+    extract)
+        grep -Fxq bootstrap.apk "$WORK/verified" || exit 99
+        [ "$2" = --destination ] && [ "$4" = --no-chown ] || exit 99
+        mkdir -p "$3/usr/libexec"
+        [ "$SCENARIO" = missing-helper ] || cp "$WORK/fixture-helper" "$3/usr/libexec/zgz-complete-install" ;;
+    *) exit 99 ;;
+    esac
+}
+''' + bootstrap + '\ninstall_complete_apk\n')
+        identity = '25.12.7-ipq40xx-chromium-test-6.12.122-1-' + 'a' * 32
+        env = dict(os.environ, WORK=str(work), SCENARIO=scenario, IDENTITY=identity,
+                   CARRIER=f'zirgozar-complete-5.10.2-r5.{identity}.apk')
+        result = subprocess.run(['sh', str(script)], env=env, capture_output=True, text=True, timeout=30)
+        assert (result.returncode == 0) == (scenario == 'success'), (scenario, result.stderr)
+        assert result.returncode != 99, (scenario, 'Unexpected package-manager call')
+        calls = (work / 'helper-calls').read_text().splitlines() if (work / 'helper-calls').exists() else []
+        expected = {'success': ['identity', 'plan', 'install'],
+                    'plan-error': ['identity', 'plan'], 'install-error': ['identity', 'plan', 'install'],
+                    'bad-identity': ['identity'], 'missing-carrier': ['identity'], 'bad-carrier': ['identity']}
+        assert calls == expected.get(scenario, []), (scenario, calls, result.stderr)
+        print(f'PASS: complete bootstrap {scenario}')

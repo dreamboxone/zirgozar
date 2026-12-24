@@ -1504,6 +1504,52 @@ self_seed_package() {
 	fi
 }
 
+# Complete releases keep the old native asset for older clients, but this
+# updater must not fall back to remote dependencies if the carrier is missing.
+self_install_complete() {
+	local version="$1" sums="$2" hash="$3" identity name url rc=0 now v
+	public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+		-o "$SELF_DIR/COMPLETE_LAYOUT" "${sums%/*}/COMPLETE_LAYOUT" 2>/dev/null &&
+		[ "$(sha256sum "$SELF_DIR/COMPLETE_LAYOUT" | awk '{ print $1 }')" = "$hash" ] &&
+		[ "$(cat "$SELF_DIR/COMPLETE_LAYOUT")" = complete-apk-v1 ] || {
+		self_fail "The latest release is incomplete."; return 1;
+	}
+	identity="$("$ZGZ_LIB/zgz-complete-install" identity)" || {
+		self_fail "The latest release has no package for this router."; return 1;
+	}
+	name="zirgozar-complete-$version.$identity.apk"
+	url="${sums%/*}/$name"
+	log "update: downloading $name"
+	self_download_package "$url" complete || { self_fail "Download failed."; return 1; }
+	echo preparing > "$ZGZ_RUN/self-update-phase"
+	"$ZGZ_LIB/zgz-complete-install" plan "$SELF_DIR/$name" "$version" >"$SELF_DIR/log" 2>&1 || rc=$?
+	if [ "$rc" != 0 ]; then
+		self_log_failure "offline dependency check" "$rc"
+		self_fail "The required packages could not be resolved. The Log page has the details."; return 1
+	fi
+	echo installing > "$ZGZ_RUN/self-update-phase"
+	"$ZGZ_LIB/zgz-complete-install" install "$SELF_DIR/$name" "$version" >"$SELF_DIR/log" 2>&1 || rc=$?
+	if [ "$rc" != 0 ]; then
+		self_log_failure "offline package installation" "$rc"
+		self_fail "The package manager refused the new version. The Log page has the details."; return 1
+	fi
+	for v in "$ZGZ_ETC/version.apk-new" "$ZGZ_ETC/version-opkg"; do
+		[ ! -f "$v" ] || mv -f "$v" "$ZGZ_ETC/version"
+	done
+	now="$(zgz_version)"
+	[ "$now" = "$version" ] || { self_fail "The installed version does not match the requested release."; return 1; }
+	echo restarting > "$ZGZ_RUN/self-update-phase"
+	/etc/init.d/zirgozar enable >/dev/null 2>&1 || true
+	/etc/init.d/zirgozar restart >/dev/null 2>&1 || true
+	echo finalizing > "$ZGZ_RUN/self-update-phase"
+	# A carrier is large and contains system packages. Do not retain it in flash.
+	rm -rf "$SELF_DIR"
+	printf 'ok %s\n' "$now" > "$SELF_RESULT"
+	rm -f "$ZGZ_RUN/self-update-phase"
+	log "update: now version $now"
+	return 0
+}
+
 install_self() {
 	rm -f "$SELF_RESULT" "$ZGZ_RUN/no-room"
 	echo downloading > "$ZGZ_RUN/self-update-phase"
@@ -1597,6 +1643,17 @@ $_b/$_n"
 		_unified=1
 	fi
 	[ "$_unified" = 1 ] || [ -n "$_luci" ] || { self_fail "The latest release is incomplete."; return 1; }
+	if [ "$_pm" = apk ]; then
+		_complete_hash="$(awk '$2 == "COMPLETE_LAYOUT" || $2 == "*COMPLETE_LAYOUT" { print $1; exit }' "$SELF_DIR/SHA256SUMS")"
+		if [ -n "$_complete_hash" ]; then
+			self_install_complete "$_new" "$_sums" "$_complete_hash"
+			return $?
+		fi
+		case "$(apk version -t "$_new" 5.10.2-r4)" in
+			'<'|'=') : ;;
+			*) self_fail "The latest release is incomplete."; return 1 ;;
+		esac
+	fi
 	log "update: downloading $(basename "$_main")"
 	self_download_package "$_main" main || { self_fail "Download failed."; return 1; }
 	set -- "$SELF_DIR/$(basename "$_main")"
@@ -1632,6 +1689,10 @@ $_b/$_n"
 	# the native resolver, even if dnsmasq-full is already installed.
 	echo preparing > "$ZGZ_RUN/self-update-phase"
 	log "update: refreshing package repositories"
+	if [ "$_pm" = apk ]; then
+		ensure_kmods_feed >>"$SELF_DIR/log" 2>&1 ||
+			warn "Matching kernel feed could not be prepared; checking the configured signed repositories."
+	fi
 	if ! pkg_refresh "$_pm" "$SELF_DIR/log" partial; then
 		self_fail "Could not refresh package repositories. The Log page has the details."
 		return 1

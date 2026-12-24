@@ -1,0 +1,970 @@
+{
+  "release": "25.12.6",
+  "discovery": "directory-listing",
+  "targets": [
+    {
+      "release": "25.12.6",
+      "target": "apm821xx/nand",
+      "arch": "powerpc_464fp",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "apm821xx/sata",
+      "arch": "powerpc_464fp",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "armsr/armv7",
+      "arch": "arm_cortex-a15_neon-vfpv4",
+      "kernel": "6.12.112-1-30028b278c7723afe2edd04be365895c",
+      "identity": "25.12.6-armsr-armv7-arm_cortex-a15_neon-vfpv4-6.12.112-1-30028b278c7723afe2edd04be365895c",
+      "status": "authenticated",
+      "profiles_sha256": "b12de857b211d62a1be0e5b50ef3bed10d534d8d19e6e06fbf13161c7621f3e9",
+      "target_index_sha256": "5ca50ce294fc1caabcfa780ae395396ab1ae3f22f1380fefeaaab790aa166cad",
+      "kmods_index_sha256": "821bf3771dab70b5bc5880fe0fe7888988e104294aa480d064b086e247d7c94f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "armsr/armv8",
+      "arch": "aarch64_generic",
+      "kernel": "6.12.112-1-67e205f26d0458c4d12f1fd315216398",
+      "identity": "25.12.6-armsr-armv8-aarch64_generic-6.12.112-1-67e205f26d0458c4d12f1fd315216398",
+      "status": "authenticated",
+      "profiles_sha256": "7bde6bd0c4255c17cd9628d407a2d0bd2a5e3000d131bba0b5f46faaa646a733",
+      "target_index_sha256": "e2814aa9b2ca16dece606dd4f4c88b5b5e01e3913d1127d97e54023245c3657a",
+      "kmods_index_sha256": "a9a137f0e30c823ec9a142aedafc2d34029bc6739e33ce4778d644ba32473da3"
+    },
+    {
+      "release": "25.12.6",
+      "target": "at91/sam9x",
+      "arch": "arm_arm926ej-s",
+      "kernel": "6.12.112-1-84d8121935806929e917c2efacaa779f",
+      "identity": "25.12.6-at91-sam9x-arm_arm926ej-s-6.12.112-1-84d8121935806929e917c2efacaa779f",
+      "status": "authenticated",
+      "profiles_sha256": "6537f59cc0e08640d35ee0931ddb2dcd95ef6c4de2c29766faa3a095ea274994",
+      "target_index_sha256": "044367e95e849262c5f30622ed26bee2683b1371047663f6a0b4aabfc26f1014",
+      "kmods_index_sha256": "480e7504891b277c8b293cbd9d689b0ccb3c2c04774aa43780b4a6c8b810097b"
+    },
+    {
+      "release": "25.12.6",
+      "target": "at91/sama5",
+      "arch": "arm_cortex-a5_vfpv4",
+      "kernel": "6.12.112-1-a46ad6075f3229435abd67e70b6ce1e0",
+      "identity": "25.12.6-at91-sama5-arm_cortex-a5_vfpv4-6.12.112-1-a46ad6075f3229435abd67e70b6ce1e0",
+      "status": "authenticated",
+      "profiles_sha256": "0c52bb5bcac51b676317af43d2227106b407ff60ee41346476a95fe75f0eeb35",
+      "target_index_sha256": "2443093e98d3410f4d63e909132ae62e243d4471959b2a19125d4b2dfbea5e01",
+      "kmods_index_sha256": "f4d83d5153c94f1c342ef620f292a89d660a070847fc4e58e9d7bbc0bf94ebe5"
+    },
+    {
+      "release": "25.12.6",
+      "target": "at91/sama7",
+      "arch": "arm_cortex-a7_vfpv4",
+      "kernel": "6.12.112-1-d64062b46fdc9a4fea442ca416e05528",
+      "identity": "25.12.6-at91-sama7-arm_cortex-a7_vfpv4-6.12.112-1-d64062b46fdc9a4fea442ca416e05528",
+      "status": "authenticated",
+      "profiles_sha256": "00e87eac677293bbf80b8b00773a51eda772adabfc647f7d37da4c0c93a79fae",
+      "target_index_sha256": "bac8acfdabb649eecfe1a8f354dc8c485b9c324533eac701c7b640ad651cfea7",
+      "kmods_index_sha256": "42f45c830ab0a0e1e93b6d52a4a725dcc9f8b49f66354f29b3f80eb43ec63899"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ath79/generic",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-7f15b2e770f44b07009c08f8e8971baf",
+      "identity": "25.12.6-ath79-generic-mips_24kc-6.12.112-1-7f15b2e770f44b07009c08f8e8971baf",
+      "status": "authenticated",
+      "profiles_sha256": "e2f1dbb608d10600b74f6d2cdd4c8da284fb00f880667aa8272a5e67bd7b6953",
+      "target_index_sha256": "c31ca851a135c90e4bf29e8953f4e4282cbec98ce99c9271ccd80ce20688b3cb",
+      "kmods_index_sha256": "923a1e7654f891ef0880993c66ab6066f98a38465631e1a1ceeb64e1646a3aba"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ath79/mikrotik",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-7d17e55a264d52d78f1b9a218b142831",
+      "identity": "25.12.6-ath79-mikrotik-mips_24kc-6.12.112-1-7d17e55a264d52d78f1b9a218b142831",
+      "status": "authenticated",
+      "profiles_sha256": "bb2e62830a88361b3ff16614fce0453d5d463cf13bdd772a7c27a956774d5df5",
+      "target_index_sha256": "cc46ee606f8c5810cab835a3e86d5516599b306785f00588d95d6ae169b40f6f",
+      "kmods_index_sha256": "0515c2b3f062b38532315c701dac44ac418114e0cbafc7a90a4773539a254056"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ath79/nand",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-59cfbc0272b0b8cdf438481b60598656",
+      "identity": "25.12.6-ath79-nand-mips_24kc-6.12.112-1-59cfbc0272b0b8cdf438481b60598656",
+      "status": "authenticated",
+      "profiles_sha256": "b78edbe07411af0b12e76c803d579e556b635d0e4510be329a68f3f1c609ce3b",
+      "target_index_sha256": "32486b607c69ecae2308bae8f6f53746b0942dbd98fc904b702d68453c470a79",
+      "kmods_index_sha256": "be426f9eeee37309025c28a12bb558db527ea77622e34cad03ba1579154a415e"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ath79/tiny",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-18f17b0626e8c4964f4dfaf2a8fa901e",
+      "identity": "25.12.6-ath79-tiny-mips_24kc-6.12.112-1-18f17b0626e8c4964f4dfaf2a8fa901e",
+      "status": "authenticated",
+      "profiles_sha256": "199500a5005ba9885a5a7c402df78af25264af52732ec3aa1c4c031ca7354f01",
+      "target_index_sha256": "0145dd7b120420e4b1d1dc5c9af76586369f58aebe12cf6148e8ff0988262b3a",
+      "kmods_index_sha256": "0a7fefa1509cd7e396d33b507e52697fea38b1a51bdb45820cf01f3bc69cec8d"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm27xx/bcm2708",
+      "arch": "arm_arm1176jzf-s_vfp",
+      "kernel": "6.12.112-1-85437b65016b80063c55f8a29af35647",
+      "identity": "25.12.6-bcm27xx-bcm2708-arm_arm1176jzf-s_vfp-6.12.112-1-85437b65016b80063c55f8a29af35647",
+      "status": "authenticated",
+      "profiles_sha256": "46a7157959f48a60bd95f1f7f31d0d71308f6ee240c20cbfbba8aba96ac404e2",
+      "target_index_sha256": "006c02683d6607b4ebcd37b08de4192e45ef9924dd33a13651ea83c40f111a69",
+      "kmods_index_sha256": "a936034cbf4a50f9bb5b624ea14009d0c532b3cde17e667a0db6f1db77e05efb"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm27xx/bcm2709",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-dcd149baf3c09ec262c27f5ccc5bb5b6",
+      "identity": "25.12.6-bcm27xx-bcm2709-arm_cortex-a7_neon-vfpv4-6.12.112-1-dcd149baf3c09ec262c27f5ccc5bb5b6",
+      "status": "authenticated",
+      "profiles_sha256": "a7e945b8f9e841bea1adee9076c258e73f5bd34a215b237d594a361edc729833",
+      "target_index_sha256": "0b660138b1036e223d0b828f9f9c132961c29ed502d3429512b945bee9b05115",
+      "kmods_index_sha256": "7b4ba00b7c10c0d56d84e424ee11bd4c9a3900183738fd98b43cc4459881c179"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm27xx/bcm2710",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-e510a22e6538cc1ca942b398af9c5906",
+      "identity": "25.12.6-bcm27xx-bcm2710-aarch64_cortex-a53-6.12.112-1-e510a22e6538cc1ca942b398af9c5906",
+      "status": "authenticated",
+      "profiles_sha256": "4df5e9211d1560f1fbfd7f3b5d4f9948ca74daaa09fac112a86cae3369e92622",
+      "target_index_sha256": "2acd56c6930b4fdc8f89705902935d331e21af39faaa629c0f76b74c543bb3ff",
+      "kmods_index_sha256": "9cdf46b6366099cfc139bec54d43dcc1b208eeeb26d5d973b1665b18af3cd9c9"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm27xx/bcm2711",
+      "arch": "aarch64_cortex-a72",
+      "kernel": "6.12.112-1-46807ee337a11df7be7d383dc0872b8e",
+      "identity": "25.12.6-bcm27xx-bcm2711-aarch64_cortex-a72-6.12.112-1-46807ee337a11df7be7d383dc0872b8e",
+      "status": "authenticated",
+      "profiles_sha256": "893fec2f94be30604d9a1d1e3af73666730b377c8b9057a76f26b88088dce830",
+      "target_index_sha256": "909da5cc6a9c58cd438acc12c61c84f44d397ec5b11751ebcbc62231ce808b10",
+      "kmods_index_sha256": "170744d15accf3d32947b2d259872cd7a6002bb8fb536dd5d3715fa411130ccf"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm27xx/bcm2712",
+      "arch": "aarch64_cortex-a76",
+      "kernel": "6.12.112-1-294a8151df6d94c4f262106e0654471f",
+      "identity": "25.12.6-bcm27xx-bcm2712-aarch64_cortex-a76-6.12.112-1-294a8151df6d94c4f262106e0654471f",
+      "status": "authenticated",
+      "profiles_sha256": "a8cedf4676eb7d70ecaf44a86f0e4ac70d08335b9d2cdf7665d0ff586b41fdcb",
+      "target_index_sha256": "68543fc5d6c51cb9c319c219172c0433d33e4c623153f6b59e25a48e1c530291",
+      "kmods_index_sha256": "2cffa661916bc4e753d9d0051b3779bf4918bcb9f3148fd049335179fc748cec"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm47xx/generic",
+      "arch": "mipsel_mips32",
+      "kernel": "6.12.112-1-4716b5c6b095bd29c79da610b14a5e57",
+      "identity": "25.12.6-bcm47xx-generic-mipsel_mips32-6.12.112-1-4716b5c6b095bd29c79da610b14a5e57",
+      "status": "authenticated",
+      "profiles_sha256": "0310ab8560f8cb8f1a823db3cee292e88f205c0325585798294fb7f529f46583",
+      "target_index_sha256": "241f26c2b1e8b8aec1c471aac87834ecc9fcf6c18fcf5cfafb93481ce1fbf370",
+      "kmods_index_sha256": "c34506de5d2179a54863d9f89d4059055fe7d7a2fcfab69f869980a7059633ea"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm47xx/legacy",
+      "arch": "mipsel_mips32",
+      "kernel": "6.12.112-1-23eb3bfa5abf07f99aed006030a25334",
+      "identity": "25.12.6-bcm47xx-legacy-mipsel_mips32-6.12.112-1-23eb3bfa5abf07f99aed006030a25334",
+      "status": "authenticated",
+      "profiles_sha256": "936acf1d922a9f780ab8d85bfd8c625be17b3cb53c8bfb2e7522086cabd65145",
+      "target_index_sha256": "8856a9033c1616aa8a791d4ca5502c86f666274bdc97610a0ac9e6757316404e",
+      "kmods_index_sha256": "5ca7348da3037a5021aec28c26e093f976a077cbaf84eb58ee5c9e76ee8dde8a"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm47xx/mips74k",
+      "arch": "mipsel_74kc",
+      "kernel": "6.12.112-1-6d34886e03f3b9f6903f83667b8c9746",
+      "identity": "25.12.6-bcm47xx-mips74k-mipsel_74kc-6.12.112-1-6d34886e03f3b9f6903f83667b8c9746",
+      "status": "authenticated",
+      "profiles_sha256": "4744cd65c09a24ba3010e34ba9a659dd7b79b17d403816052a24e3c2f2dc7b76",
+      "target_index_sha256": "8faf01a5531a34940ceef71b45d40d9cc59742b9122c6f3c76af6f5ffe8fafb1",
+      "kmods_index_sha256": "28973707119cc7fc134d7f482052ad14e2d4d87f5e6c19c7c5d030a1150e107f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm4908/generic",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-5862e7f164e96dec2c6ef6b0c6e175bc",
+      "identity": "25.12.6-bcm4908-generic-aarch64_cortex-a53-6.12.112-1-5862e7f164e96dec2c6ef6b0c6e175bc",
+      "status": "authenticated",
+      "profiles_sha256": "c96c25fdb5245cb633eed201e8155567ecb8b2dd2be7c1b47b4b7944993d6fe2",
+      "target_index_sha256": "159f028a9049abb5a44c37f21468f630a3b7a6bf2faf1fd043e953afa87e421a",
+      "kmods_index_sha256": "5f4dce39a7d8a50ee8a557b32fd23c892bd17fcb9a417cd189bc39ed56f14d29"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bcm53xx/generic",
+      "arch": "arm_cortex-a9",
+      "kernel": "6.12.112-1-cc5644d4f08749407cb44d307b9ee372",
+      "identity": "25.12.6-bcm53xx-generic-arm_cortex-a9-6.12.112-1-cc5644d4f08749407cb44d307b9ee372",
+      "status": "authenticated",
+      "profiles_sha256": "76006daf433fb8b09f3e95430040bfe12c2efb14d68caadcf43d2257d672816c",
+      "target_index_sha256": "79c943e85c054e0107b71038829bb92bfb9fbfa201748ba1e539efc6417a6a43",
+      "kmods_index_sha256": "ed011eb379c6acb19407395728de57b4e60e9aa0fa27f3a12731cdec7acab18f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bmips/bcm6318",
+      "arch": "mips_mips32",
+      "kernel": "6.12.112-1-b65f38bcdf66fc750414ce9825de9212",
+      "identity": "25.12.6-bmips-bcm6318-mips_mips32-6.12.112-1-b65f38bcdf66fc750414ce9825de9212",
+      "status": "authenticated",
+      "profiles_sha256": "fbc2052205c2cc30c8682a11a5c8b4bebabe16f20f405d4f8c61d8df99e92265",
+      "target_index_sha256": "3e17d967e5d9bebbd9e4be21c852539c67531feb5accbb085c15fda3c1c8dda2",
+      "kmods_index_sha256": "b2bb905072b657d1eb5bbe3d3e7ab2a3d93da98462c84eeb5ad35154787f87a7"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bmips/bcm63268",
+      "arch": "mips_mips32",
+      "kernel": "6.12.112-1-5e3861eb91991bf84e05ae4a556cf7c5",
+      "identity": "25.12.6-bmips-bcm63268-mips_mips32-6.12.112-1-5e3861eb91991bf84e05ae4a556cf7c5",
+      "status": "authenticated",
+      "profiles_sha256": "64a6ab4396a4f71361d4605898f037239c46f87a73d96a188aafff9acc21b43c",
+      "target_index_sha256": "6afd1bed255102bd99dac7ccd8d139da4ad7210079baa5341afdccdc5ff5f57f",
+      "kmods_index_sha256": "77f7061428bdea2d0cfafff059bdf5c09b9bb78ef99030d1b551bf42220e8a4d"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bmips/bcm6328",
+      "arch": "mips_mips32",
+      "kernel": "6.12.112-1-00ec51ca2e55ebc6e625e50848a7aefb",
+      "identity": "25.12.6-bmips-bcm6328-mips_mips32-6.12.112-1-00ec51ca2e55ebc6e625e50848a7aefb",
+      "status": "authenticated",
+      "profiles_sha256": "e1096dc09ee21b7fd331ef7be11ef0e0958c41653954108c56087e00ca9e33e2",
+      "target_index_sha256": "8bb4b69abc6bc3651d22a8a063f8e825e11c671346b48e9e0fa3523dd827fd35",
+      "kmods_index_sha256": "cb164ac04f4bd788cfe068a2b2bc2ebad92d60d47cd22b48c786c742dcc3897a"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bmips/bcm6358",
+      "arch": "mips_mips32",
+      "kernel": "6.12.112-1-db5f055c12039ef8349cb14f4faec29c",
+      "identity": "25.12.6-bmips-bcm6358-mips_mips32-6.12.112-1-db5f055c12039ef8349cb14f4faec29c",
+      "status": "authenticated",
+      "profiles_sha256": "3d6e9bb911fce11ca195605b494d968ca0216c9fb4bb78793589ff065b9a4d11",
+      "target_index_sha256": "3e3d67fbc05b5ee05b905c30ac6857c3d880aa747b4586f0079fa7a8eb008d49",
+      "kmods_index_sha256": "fcacf6aac9e0512b1f54fe6e4d72993e5638b19c215c49d7d6743d925a84421a"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bmips/bcm6362",
+      "arch": "mips_mips32",
+      "kernel": "6.12.112-1-f37842e65830930b154c4d74f1acf7f5",
+      "identity": "25.12.6-bmips-bcm6362-mips_mips32-6.12.112-1-f37842e65830930b154c4d74f1acf7f5",
+      "status": "authenticated",
+      "profiles_sha256": "35efa3060f84b192e2498c365b7279e9fd775784413f3827ecf28965d1c2de9e",
+      "target_index_sha256": "10e78bde6c0835411d5c9422328cf0cedf09748dc672df6f6b1ec33703c5b9b2",
+      "kmods_index_sha256": "956dc530f1040a1ecf8b96c6b9d74f7d904325e73094d331cfc88fe5ea286e8f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "bmips/bcm6368",
+      "arch": "mips_mips32",
+      "kernel": "6.12.112-1-4eb08eec3bf41839fe2fe909016245f4",
+      "identity": "25.12.6-bmips-bcm6368-mips_mips32-6.12.112-1-4eb08eec3bf41839fe2fe909016245f4",
+      "status": "authenticated",
+      "profiles_sha256": "c02476f8ad70897edcb6b59f0c5614fe9794aa7fe1f5e1b972ca58f0922b0fb9",
+      "target_index_sha256": "abff96dab015c4dfca0fdc90e047cae6ea12ce69d5a727dd5054ee49c8237f36",
+      "kmods_index_sha256": "6d54a71dd9cfa43eb6b4ddf3a79d5d0effd7b0b7683645badc25bbe1311107b2"
+    },
+    {
+      "release": "25.12.6",
+      "target": "d1/generic",
+      "arch": "riscv64_generic",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "gemini/generic",
+      "arch": "arm_fa526",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "imx/cortexa53",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-1f2030c584e6554b6e9e7e60301baeab",
+      "identity": "25.12.6-imx-cortexa53-aarch64_cortex-a53-6.12.112-1-1f2030c584e6554b6e9e7e60301baeab",
+      "status": "authenticated",
+      "profiles_sha256": "16c6672169d9455f4c31da710f85962b5e8818167a9662642245b3b8e00b47c4",
+      "target_index_sha256": "c32fb10827214495aee8375ada6ee368becc43b7d6b7145bfbe366b3df43c14d",
+      "kmods_index_sha256": "f6e82700be95b90feff062e238d30b5b7613a09b73112dee5685de318f9493b0"
+    },
+    {
+      "release": "25.12.6",
+      "target": "imx/cortexa7",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-580fe14b244796e92ae7cdb368be37b0",
+      "identity": "25.12.6-imx-cortexa7-arm_cortex-a7_neon-vfpv4-6.12.112-1-580fe14b244796e92ae7cdb368be37b0",
+      "status": "authenticated",
+      "profiles_sha256": "dcbddedc28448b60d5fc8077eec070132b225272879693888f5e75f99d51315a",
+      "target_index_sha256": "f4044eedde501a90acff63ca7e98b9a12e80a58a2718e4f38ebd643c47e10f0f",
+      "kmods_index_sha256": "8a6fb4d07f36352a18e87edd81b570361c66fc856f62c242c9d849dbecebd079"
+    },
+    {
+      "release": "25.12.6",
+      "target": "imx/cortexa9",
+      "arch": "arm_cortex-a9_neon",
+      "kernel": "6.12.112-1-002254f3a4d66cc4ecf01717e3e2e5ad",
+      "identity": "25.12.6-imx-cortexa9-arm_cortex-a9_neon-6.12.112-1-002254f3a4d66cc4ecf01717e3e2e5ad",
+      "status": "authenticated",
+      "profiles_sha256": "7fe24085ede3094397f0c9ba892f92e6fd50158c430dbe3f86aa790a13cdfdae",
+      "target_index_sha256": "6d7ee002533ce2f78d2daf1300b88959f1355373deaced943e3d82fe9896629a",
+      "kmods_index_sha256": "8c03eade665527ea7f86000835a85638c2f4e1113ce3200a33f319fa0044b9f7"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ipq40xx/chromium",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-3598f509d83d9f379aba87b858684bbb",
+      "identity": "25.12.6-ipq40xx-chromium-arm_cortex-a7_neon-vfpv4-6.12.112-1-3598f509d83d9f379aba87b858684bbb",
+      "status": "authenticated",
+      "profiles_sha256": "999a4407f65b9991986f36c86cb126137508514b1fb06b8955bfc5d9a89b878a",
+      "target_index_sha256": "b8299b0a83f8421335f188eb87042a70dcd1ee56e029f3a394af688495baba93",
+      "kmods_index_sha256": "fc771a886974bdc1592bb43c991b6106be2a0c31ced551d82264d600d0a38830"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ipq40xx/generic",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-1ef2780854971e23a655b05e5b5c3630",
+      "identity": "25.12.6-ipq40xx-generic-arm_cortex-a7_neon-vfpv4-6.12.112-1-1ef2780854971e23a655b05e5b5c3630",
+      "status": "authenticated",
+      "profiles_sha256": "a3367c1076667d3ccc7210ee4039c845495b932d582ee36255fa40e88ecdedfa",
+      "target_index_sha256": "f846cf1e2eb8b007ac56baa019580be14baac0f01b740a24799d3033e35c3131",
+      "kmods_index_sha256": "c63ba540bd30f109341b3a1cdca63a890d1e2168bb59e07cc746bc9bf60f2e77"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ipq40xx/mikrotik",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-8af0b6e5ed58f9005e15c283542087a7",
+      "identity": "25.12.6-ipq40xx-mikrotik-arm_cortex-a7_neon-vfpv4-6.12.112-1-8af0b6e5ed58f9005e15c283542087a7",
+      "status": "authenticated",
+      "profiles_sha256": "a55f2313799554c8ab7c050b962a7adf288ad28db78f9925a962728e4d2fb9ea",
+      "target_index_sha256": "340837da7aa29543f360ee4df16e653a0891cefc5d83ed172ee6281f757bf83b",
+      "kmods_index_sha256": "d3e3fd3471eeb97c6f1543617fcdecd6aed81ce4060b7b5b57cb69b55599d6fb"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ipq806x/chromium",
+      "arch": "arm_cortex-a15_neon-vfpv4",
+      "kernel": "6.12.112-1-ba9142fc1df76564aa1d6b12ec870c8a",
+      "identity": "25.12.6-ipq806x-chromium-arm_cortex-a15_neon-vfpv4-6.12.112-1-ba9142fc1df76564aa1d6b12ec870c8a",
+      "status": "authenticated",
+      "profiles_sha256": "60792e080c12d3f0c4f7dc1e4a7facedc9cca975080b705c79d821e10f4c8648",
+      "target_index_sha256": "6f3189baaa4bf26c037cb0b5993dbce23459aa9397de97311d217ea2b1d40d1f",
+      "kmods_index_sha256": "81c924f6f346f375eb9f3bb622fa1b67b1b68da6898d84d3df45f4779eb7efbf"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ipq806x/generic",
+      "arch": "arm_cortex-a15_neon-vfpv4",
+      "kernel": "6.12.112-1-d02d560e5ee1f3349f5f7f3a5ddabc82",
+      "identity": "25.12.6-ipq806x-generic-arm_cortex-a15_neon-vfpv4-6.12.112-1-d02d560e5ee1f3349f5f7f3a5ddabc82",
+      "status": "authenticated",
+      "profiles_sha256": "6b17bca178b6a894ac0a728ce58057a2f61723dc74dc8c89680a9ba2d41ffe10",
+      "target_index_sha256": "06e79bcbaa110dbde8684a21255ef227e71a9cec2751a71297962dfd1778494b",
+      "kmods_index_sha256": "fcfb0ed1471393932394c6caf8810e7ec5b09176188cbd46e9cc1aab9868b340"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ixp4xx/generic",
+      "arch": "armeb_xscale",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "kirkwood/generic",
+      "arch": "arm_xscale",
+      "kernel": "6.12.112-1-3111a561bff35e9cf86e6ff2a5ba88bc",
+      "identity": "25.12.6-kirkwood-generic-arm_xscale-6.12.112-1-3111a561bff35e9cf86e6ff2a5ba88bc",
+      "status": "authenticated",
+      "profiles_sha256": "9497c5da0598df48ac3b305e7b320044a63704f1f3927b1d4942f9b84c971767",
+      "target_index_sha256": "5da5b26dd9b67904fd1ac26d0507f8a87870e81cafcca0c91bbaa265a4a2da04",
+      "kmods_index_sha256": "44549a92796c55f79cccd297c203b696bcb5ac39f4ffeef6733e4c700caff049"
+    },
+    {
+      "release": "25.12.6",
+      "target": "lantiq/xrx200",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-5c65a31299697b7da22bc96909a8a26f",
+      "identity": "25.12.6-lantiq-xrx200-mips_24kc-6.12.112-1-5c65a31299697b7da22bc96909a8a26f",
+      "status": "authenticated",
+      "profiles_sha256": "1884074bab34b917b999435601c4f460a4b8f94e0fdbfe6e115cfccf976fe406",
+      "target_index_sha256": "0bbc9dbff86f59e516f397eb2f1bde5bc93c2033d7ac056d2410472387070bd8",
+      "kmods_index_sha256": "9104e325c9b45314f7d9df32e244b0c2b9a80f3d1c1c3f9f00bb74059171d889"
+    },
+    {
+      "release": "25.12.6",
+      "target": "lantiq/xrx200_legacy",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-45211b56d3f412dce6c59ce448a7f221",
+      "identity": "25.12.6-lantiq-xrx200_legacy-mips_24kc-6.12.112-1-45211b56d3f412dce6c59ce448a7f221",
+      "status": "authenticated",
+      "profiles_sha256": "2de39bd60e2dff91f7cbb2a0484f2998a17ed6663cc1ab775b52c11c169635f6",
+      "target_index_sha256": "fa5a3a7b242d13463eda8610fd90ae240fcb64c93aee806a1bc32113c528a9b9",
+      "kmods_index_sha256": "75c81a5b8b2f407754e369ec2832bed385c46160800d089ee09da2f3957b922c"
+    },
+    {
+      "release": "25.12.6",
+      "target": "lantiq/xway",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-bc067bd07004b05fa3b0e3959570ab7b",
+      "identity": "25.12.6-lantiq-xway-mips_24kc-6.12.112-1-bc067bd07004b05fa3b0e3959570ab7b",
+      "status": "authenticated",
+      "profiles_sha256": "54acf2136e8d9e5412e44afea2fc10a80135f605600c528950892341a1de8b74",
+      "target_index_sha256": "75921e223492d12954fe85cca610dce3cd319beb3700e85bf657985f86feb1a2",
+      "kmods_index_sha256": "e44f838a405bd44ae4aa5b874c72959abdcf7b82f44110874e0a6beb2eed1cf0"
+    },
+    {
+      "release": "25.12.6",
+      "target": "layerscape/armv7",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-d3c8879557ee3117aff6022b0b17927c",
+      "identity": "25.12.6-layerscape-armv7-arm_cortex-a7_neon-vfpv4-6.12.112-1-d3c8879557ee3117aff6022b0b17927c",
+      "status": "authenticated",
+      "profiles_sha256": "ca9f4e5488b6e757f8b09bd171105e6ef0a0494d22036c493f3471363408aaf8",
+      "target_index_sha256": "ed3c542b1a642a9ec6c056f5cd125639ce163fca9519c226a43f9e75d0c28b8b",
+      "kmods_index_sha256": "8be0e379d5151cd7a3689a38706c6cb6fcb238867cd5136383ea529b67c0914e"
+    },
+    {
+      "release": "25.12.6",
+      "target": "layerscape/armv8_64b",
+      "arch": "aarch64_generic",
+      "kernel": "6.12.112-1-eee50c43f702eed768eb3ac4606d2cd8",
+      "identity": "25.12.6-layerscape-armv8_64b-aarch64_generic-6.12.112-1-eee50c43f702eed768eb3ac4606d2cd8",
+      "status": "authenticated",
+      "profiles_sha256": "a169485e20458bf0993e8342e5936ec3e9ba1a278b2220f606f2d8e517bacaf9",
+      "target_index_sha256": "224d4ae31f6cf2b3b5d6b9e7dec75881b522fdabde3b1bb93725827437ba6839",
+      "kmods_index_sha256": "0047f0a4101afd9dfdf9c76e4d844d394923bd71cfc26d157dbec9b4f9b0b090"
+    },
+    {
+      "release": "25.12.6",
+      "target": "loongarch64/generic",
+      "arch": "loongarch64_generic",
+      "kernel": "6.12.112-1-79c413c22e73685d4e075c239ba8b191",
+      "identity": "25.12.6-loongarch64-generic-loongarch64_generic-6.12.112-1-79c413c22e73685d4e075c239ba8b191",
+      "status": "authenticated",
+      "profiles_sha256": "2bb073e4fb33abf4212db0da1a43790f4b2e89f6c89ce19acbca2185160c3943",
+      "target_index_sha256": "1e64d5b96f4f45c3a4ebce8766c221abb6f83e82d9108ad40d2180209d2ed8a4",
+      "kmods_index_sha256": "055003d39a8ff00b3a56fa7d5d7298cf7cdd310556ba1e2ae5f8f95130133649"
+    },
+    {
+      "release": "25.12.6",
+      "target": "malta/be",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-8cc6d0ba90b2bac9c188107669fc38eb",
+      "identity": "25.12.6-malta-be-mips_24kc-6.12.112-1-8cc6d0ba90b2bac9c188107669fc38eb",
+      "status": "authenticated",
+      "sdk_filename": "openwrt-sdk-25.12.6-malta-be_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "894b33ea459ba854cd71a1aa88679bb14cf9bbf9e046c515f992e4e8b5bb2630",
+      "target_index_sha256": "32ae6f38be925ed405c1e9af2bd28f12ed173dfa9d44044dc4a9997171ec6380",
+      "kmods_index_sha256": "f8372633e5ba2ac44fee2aa0741b7bdc2e9cd1428d677025883cc2f7fe0173a6"
+    },
+    {
+      "release": "25.12.6",
+      "target": "malta/be64",
+      "arch": "mips64_mips64r2",
+      "kernel": "6.12.112-1-2b6049253e62c35a998ce7390e90d58d",
+      "identity": "25.12.6-malta-be64-mips64_mips64r2-6.12.112-1-2b6049253e62c35a998ce7390e90d58d",
+      "status": "authenticated",
+      "sdk_filename": "openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9",
+      "target_index_sha256": "cf4942e21f980c520bb3df2b0616fd0ea3cfdb62e4bcc8cae02653173893da62",
+      "kmods_index_sha256": "3946af84671396b5d3790e57889cc06b5968ed72d210b4dbcd96339c5b8c5da4"
+    },
+    {
+      "release": "25.12.6",
+      "target": "malta/le",
+      "arch": "mipsel_24kc",
+      "kernel": "6.12.112-1-781222125253ddb3b248afedb2143c4c",
+      "identity": "25.12.6-malta-le-mipsel_24kc-6.12.112-1-781222125253ddb3b248afedb2143c4c",
+      "status": "authenticated",
+      "sdk_filename": "openwrt-sdk-25.12.6-malta-le_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "4fcad35c5fdf343be9d1ddc893847c27fff9f6acd3ebe35ca44929f964c9135d",
+      "target_index_sha256": "dd67f452a63d3f2f089992156214de7a6735f4edff708a5568d303f4077b8af6",
+      "kmods_index_sha256": "cef58a41c0422be5b87cdd3a9c94eadbbab00db8ca8bf5abf30a24629306e763"
+    },
+    {
+      "release": "25.12.6",
+      "target": "malta/le64",
+      "arch": "mips64el_mips64r2",
+      "kernel": "6.12.112-1-484906eb511c4463cdfb84ad7bd79cb9",
+      "identity": "25.12.6-malta-le64-mips64el_mips64r2-6.12.112-1-484906eb511c4463cdfb84ad7bd79cb9",
+      "status": "authenticated",
+      "sdk_filename": "openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d",
+      "target_index_sha256": "0eeb307effa07030015a5741ccbe7300820c560582d6f3a30326f965bf5f9faf",
+      "kmods_index_sha256": "96e0ee7636dc633c913e1ebd5d2fb3c233191a9002db9dfd2cbf2bfe26ec0d88"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mediatek/filogic",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-f0a7348f9cb959e1bf4d0447669b031e",
+      "identity": "25.12.6-mediatek-filogic-aarch64_cortex-a53-6.12.112-1-f0a7348f9cb959e1bf4d0447669b031e",
+      "status": "authenticated",
+      "profiles_sha256": "7777650dad424408da530c4702fd23e53fee8c24f5d95dbd2e1ba0d443b88724",
+      "target_index_sha256": "16ec279947a2b2edfa04af69bc89b871620f6f31a3cb4fb3db1157f50aa40bb2",
+      "kmods_index_sha256": "54503e75532158632692349b7072c8d381ef892253c5cc9778a5d5f88f969ce5"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mediatek/mt7622",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-685dcedeed3538a4cc670fc3fd59eac1",
+      "identity": "25.12.6-mediatek-mt7622-aarch64_cortex-a53-6.12.112-1-685dcedeed3538a4cc670fc3fd59eac1",
+      "status": "authenticated",
+      "profiles_sha256": "c0d6be93a04a5c6bea2ed1ba2a7961acb708b7b0655e42bb5de2c0876c1062b3",
+      "target_index_sha256": "dbd733b7f4cc9224116f81af73f2065594f7036bd52570cfee71a428bade51e6",
+      "kmods_index_sha256": "da8528ca8eb4ecd41c5d334e830c7820a80090980719a9eb7a6063dc6aa5b338"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mediatek/mt7623",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-fde880c54552ac018087ae84a1e1ecad",
+      "identity": "25.12.6-mediatek-mt7623-arm_cortex-a7_neon-vfpv4-6.12.112-1-fde880c54552ac018087ae84a1e1ecad",
+      "status": "authenticated",
+      "profiles_sha256": "1231401ed7b95031a4c46f71f22a57ff37ac5aed8add334067dcb49fa30efeb8",
+      "target_index_sha256": "36e19a25255ebb704e4fb19a063fc2a6bbbf77710c140b15d747efca56249bea",
+      "kmods_index_sha256": "6f2249003cb449063ddf5617e25778cc289c8cecdae99fe702d02b4b4d216321"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mediatek/mt7629",
+      "arch": "arm_cortex-a7",
+      "kernel": "6.12.112-1-09765f081fd14ee1a76a787c12e4eeb8",
+      "identity": "25.12.6-mediatek-mt7629-arm_cortex-a7-6.12.112-1-09765f081fd14ee1a76a787c12e4eeb8",
+      "status": "authenticated",
+      "profiles_sha256": "7e1c19a004a7d6ffac3050044e3c84ce7438b735e28c8adc173423fabf9e1f29",
+      "target_index_sha256": "af46fd183cbb41c7a55b38ecad37a1bf94dc2825f4cf3ce43cc82d6475398afb",
+      "kmods_index_sha256": "497a5ef3c14aec6d81d41e051752e28f24d99ec399cde84a8d55033f14947df8"
+    },
+    {
+      "release": "25.12.6",
+      "target": "microchipsw/lan969x",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-772839dcb72bdeab6f9e1f94e900e738",
+      "identity": "25.12.6-microchipsw-lan969x-aarch64_cortex-a53-6.12.112-1-772839dcb72bdeab6f9e1f94e900e738",
+      "status": "authenticated",
+      "profiles_sha256": "cf27b33318e95ee4c31ec8ea4cff515d63a7475a36e0726b95ae459f94ac1510",
+      "target_index_sha256": "05d979b06e2df2edd7e54fd745a4fc4a11f97943a5f7ed4523f526d3c14651e9",
+      "kmods_index_sha256": "b54133b0e6e4340c3acbcca5314dfa64846877ef62239504014c6249906fdf4c"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mpc85xx/p1010",
+      "arch": "powerpc_8548",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mpc85xx/p1020",
+      "arch": "powerpc_8548",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mpc85xx/p2020",
+      "arch": "powerpc_8548",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mvebu/cortexa53",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-d5378c29f13d6717cb70a8be4229c5e3",
+      "identity": "25.12.6-mvebu-cortexa53-aarch64_cortex-a53-6.12.112-1-d5378c29f13d6717cb70a8be4229c5e3",
+      "status": "authenticated",
+      "profiles_sha256": "ee23241479095b998d3fd3fbe3dd054984ce521297ec6d5b516ce3a775499f2f",
+      "target_index_sha256": "53e9ca53214455e0e98a72ec53c95d8ce1e16b4b9005cc831d482db2ea961524",
+      "kmods_index_sha256": "1b252f044af48b91f713ce3a9cc5289ff8f50cba0324169b94c49c9a3ce23068"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mvebu/cortexa72",
+      "arch": "aarch64_cortex-a72",
+      "kernel": "6.12.112-1-940a5d70716156e5d6a891077693af5e",
+      "identity": "25.12.6-mvebu-cortexa72-aarch64_cortex-a72-6.12.112-1-940a5d70716156e5d6a891077693af5e",
+      "status": "authenticated",
+      "profiles_sha256": "4af879c928067bb37a9d8bcad8f6c473dcea951f61ffbd03f92c2d12ad29d40a",
+      "target_index_sha256": "5f1fa21f0f1cb4543ffd32668347ea2d5f3249c777fcd2c36a9f72100d392bfc",
+      "kmods_index_sha256": "f989c414f8ededd18c69c9a898b3e73e05ca7dd179b1d34096d4a1477f948d2e"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mvebu/cortexa9",
+      "arch": "arm_cortex-a9_vfpv3-d16",
+      "kernel": "6.12.112-1-037a86ef8b52fd32f0b29c89287a0a9e",
+      "identity": "25.12.6-mvebu-cortexa9-arm_cortex-a9_vfpv3-d16-6.12.112-1-037a86ef8b52fd32f0b29c89287a0a9e",
+      "status": "authenticated",
+      "profiles_sha256": "58bc34858c371c8030b7d5902e7c9a24d9ebe62315c0a765415a9d479f35c260",
+      "target_index_sha256": "298c84e729413c307e901efef99a817d035719c992fdd611120dfd9de84662e3",
+      "kmods_index_sha256": "53d4a87833c793caed8c762903f2ad658e38da74829459aee714aeb5e3844e1c"
+    },
+    {
+      "release": "25.12.6",
+      "target": "mxs/generic",
+      "arch": "arm_arm926ej-s",
+      "kernel": "6.12.112-1-340de9edf2046b92814c0978ba2a493c",
+      "identity": "25.12.6-mxs-generic-arm_arm926ej-s-6.12.112-1-340de9edf2046b92814c0978ba2a493c",
+      "status": "authenticated",
+      "profiles_sha256": "67be93d83bb9700ba004d7e4a9ecdf4edcb825812122eb7c884799a4433519e1",
+      "target_index_sha256": "b6052a307e64edbee2817fc4b9141d5198ba2bce7312ce151834d49b1fde954b",
+      "kmods_index_sha256": "9ad7af23125000e644d7a6d0336bbfd6494360ac74b74aef012d713801cbb117"
+    },
+    {
+      "release": "25.12.6",
+      "target": "octeon/generic",
+      "arch": "mips64_octeonplus",
+      "kernel": "6.12.112-1-ac53e9c7c9c0421b7d758bb3e9fdbfe4",
+      "identity": "25.12.6-octeon-generic-mips64_octeonplus-6.12.112-1-ac53e9c7c9c0421b7d758bb3e9fdbfe4",
+      "status": "authenticated",
+      "profiles_sha256": "c39afcbccf2d8605dda46902c0dc97facabbb7091a9629abba4a8fe927283787",
+      "target_index_sha256": "caaac2ef83313ed2f180917ee51e23e9c93ff2dbdbf9b186d0523d24e519d052",
+      "kmods_index_sha256": "eb53326aca07890fe6d050de7c9620ee27cecde1bcd3c0a7bdd8751d8aabb16f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "omap/generic",
+      "arch": "arm_cortex-a8_vfpv3",
+      "kernel": "6.12.112-1-dc6dd8290fc2363dcdc3ac7b713073e6",
+      "identity": "25.12.6-omap-generic-arm_cortex-a8_vfpv3-6.12.112-1-dc6dd8290fc2363dcdc3ac7b713073e6",
+      "status": "authenticated",
+      "profiles_sha256": "6528dc93bc19bb4ef6ce79f5858a3d7902d06f611a5cf95b087e7b31be639a6b",
+      "target_index_sha256": "29c6892ded97475ede719961cffb817b2db10fd7c0151f7d2584f730ae7cc212",
+      "kmods_index_sha256": "8971f10d3ff2d7a9ce0f241744823da88057e294638f6677fe1ed2f63239754b"
+    },
+    {
+      "release": "25.12.6",
+      "target": "pistachio/generic",
+      "arch": "mipsel_24kc_24kf",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "qoriq/generic",
+      "arch": "powerpc64_e5500",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "qualcommax/ipq50xx",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-175dffd337a18721108278990fd69f67",
+      "identity": "25.12.6-qualcommax-ipq50xx-aarch64_cortex-a53-6.12.112-1-175dffd337a18721108278990fd69f67",
+      "status": "authenticated",
+      "sdk_filename": "openwrt-sdk-25.12.6-qualcommax-ipq50xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "ac000dad1a2d14e1af7bc1baf77bdb181f3e9e4db1cf7c98b75252869d79b788",
+      "target_index_sha256": "77eb477c2020a5d77117957e1444ef39c6f4be4e5afefb85a6648e9523f818dc",
+      "kmods_index_sha256": "919b8d950b254406416106d0b65a9cf55d35b620f4d10146d7a587cf3c471754"
+    },
+    {
+      "release": "25.12.6",
+      "target": "qualcommax/ipq60xx",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-b5fefb5a894e3008353ac9f988245f52",
+      "identity": "25.12.6-qualcommax-ipq60xx-aarch64_cortex-a53-6.12.112-1-b5fefb5a894e3008353ac9f988245f52",
+      "status": "authenticated",
+      "profiles_sha256": "38feb1abc5fd10da6e5e7e8569b3a7cba677fc59c983d00538ce0cb3d853fc69",
+      "target_index_sha256": "5f2ff1de546da932b894945302b2cc6590aecefd9fd9f03eecda09862e144518",
+      "kmods_index_sha256": "5b7d3b244379feabb3db6f96a1dc085ee0f266bfb285ed9bcc628f87ceb0d12f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "qualcommax/ipq807x",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-327ce20fe883782ba8374bd7e0ba8fc0",
+      "identity": "25.12.6-qualcommax-ipq807x-aarch64_cortex-a53-6.12.112-1-327ce20fe883782ba8374bd7e0ba8fc0",
+      "status": "authenticated",
+      "profiles_sha256": "7d20d81377a87741ada427fbbf114f977a690a921c3eb953d13c5f305cebe3d2",
+      "target_index_sha256": "321c71d11acdabe56c09496edfa1129d550ddd9fa5077bb3f34bae05f3d36ca8",
+      "kmods_index_sha256": "dcfd1d1b1483c4c23523f612e441b0ae4c306a1beaed8c50b8b082b6f2d3cd1f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ramips/mt7620",
+      "arch": "mipsel_24kc",
+      "kernel": "6.12.112-1-f56fa02660ba5659af3f99fee561d73a",
+      "identity": "25.12.6-ramips-mt7620-mipsel_24kc-6.12.112-1-f56fa02660ba5659af3f99fee561d73a",
+      "status": "authenticated",
+      "profiles_sha256": "30ab30f614b5640aa02ea3723395caac7477e8068c3fb3116c90cb83c7bfab60",
+      "target_index_sha256": "957599abc31e32d5cb081f9557d4f10c6f7dfe6589477d00978e24b1c2c8d048",
+      "kmods_index_sha256": "0c72f92fdf0b4cbe253c254bd28215fcdab7eb4b39429453dc27091966fc48a9"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ramips/mt7621",
+      "arch": "mipsel_24kc",
+      "kernel": "6.12.112-1-aa81475ddbdbcc69877f69037ae40cd8",
+      "identity": "25.12.6-ramips-mt7621-mipsel_24kc-6.12.112-1-aa81475ddbdbcc69877f69037ae40cd8",
+      "status": "authenticated",
+      "profiles_sha256": "a1013565d928b311770234162a581b07cf3b75fe0c611234d8f998ff118cff6c",
+      "target_index_sha256": "4271f84cfa9ba5d1351d8bae95c0eebc560b6aa9409d851907743fe20da94b50",
+      "kmods_index_sha256": "ae1632db46a1e1aff788ab174838e3adb10d772b2c80c69d369fff0f47e5e368"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ramips/mt76x8",
+      "arch": "mipsel_24kc",
+      "kernel": "6.12.112-1-a846a534ded0ac8aee22713ce7931f3e",
+      "identity": "25.12.6-ramips-mt76x8-mipsel_24kc-6.12.112-1-a846a534ded0ac8aee22713ce7931f3e",
+      "status": "authenticated",
+      "profiles_sha256": "c6603ad7edcf13d6109f6610e61a495797faae386005bb2743c9616cd8886faf",
+      "target_index_sha256": "38fa8795731cfda0a7f56bb26dc8066320385a1cdbb8f57284dcc15ff25fe6e1",
+      "kmods_index_sha256": "c99dac0c36e59a8ca6d5b01ae6eb7757cf15c1454f3b12b4c8e7bcacbed3765e"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ramips/rt305x",
+      "arch": "mipsel_24kc",
+      "kernel": "6.12.112-1-ae6b2bb6ea09f05487bcd8f07e80683b",
+      "identity": "25.12.6-ramips-rt305x-mipsel_24kc-6.12.112-1-ae6b2bb6ea09f05487bcd8f07e80683b",
+      "status": "authenticated",
+      "profiles_sha256": "7cbe925b1d6b992dd53908f7d8875ea1162c02710cffe0fc56820a77ebf42c79",
+      "target_index_sha256": "bd58fa94fdb8ba7269f5d9c0541feff8df59b43da2421dbd311d6f03e3082e0a",
+      "kmods_index_sha256": "39effc870f9e7b69ab64f93655c25e7cc5b8beb6b52246f899a7c32bf95f186c"
+    },
+    {
+      "release": "25.12.6",
+      "target": "ramips/rt3883",
+      "arch": "mipsel_74kc",
+      "kernel": "6.12.112-1-380cb1e0309f308bc7235bd6d9d4e737",
+      "identity": "25.12.6-ramips-rt3883-mipsel_74kc-6.12.112-1-380cb1e0309f308bc7235bd6d9d4e737",
+      "status": "authenticated",
+      "profiles_sha256": "5c3c73909f84c1619a9cc722263aa786affe6cf86d94ceeecbd73423a88bd5f8",
+      "target_index_sha256": "baf4b9334a7ed315ec08c4d4e432efbab13aedd92ae87d6c0c9e430cf708acd0",
+      "kmods_index_sha256": "254cf24f1e621a9e225e9ac0a9fa4fa491f07c7a3366d26a3aa0bd8d3a0bd32d"
+    },
+    {
+      "release": "25.12.6",
+      "target": "realtek/rtl838x",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-5792b860fd6765fc3ca738e0f5a4c793",
+      "identity": "25.12.6-realtek-rtl838x-mips_24kc-6.12.112-1-5792b860fd6765fc3ca738e0f5a4c793",
+      "status": "authenticated",
+      "profiles_sha256": "94621e3969feced65f69c05d8546db54e803206ca1ef0dd448ae85c83e960ae5",
+      "target_index_sha256": "cc262647d3de190e830ebf5ba341b5bd5594245f29514bfca4adecdafbcdee63",
+      "kmods_index_sha256": "4a8e1c56be6978679cd59c50ae20ce37dfe526832c775d9ffbe0490318936c48"
+    },
+    {
+      "release": "25.12.6",
+      "target": "realtek/rtl839x",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-04bf368045cc67c00ee5822167d59e72",
+      "identity": "25.12.6-realtek-rtl839x-mips_24kc-6.12.112-1-04bf368045cc67c00ee5822167d59e72",
+      "status": "authenticated",
+      "profiles_sha256": "57cfffd88dd45afb667ea6d5bf63d823dfa39f0e4ab8df3a9a8f4974b02b416a",
+      "target_index_sha256": "887b81378f7be53830ea2662091b07f7826a1933a0719946f77a7e344cdc7d77",
+      "kmods_index_sha256": "868d6cd7c8a06df9ccd219aab81a0be2c0bd3c46e37eae9257d9fcd86c8b0b8e"
+    },
+    {
+      "release": "25.12.6",
+      "target": "realtek/rtl930x",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-e1acff57aed6cee158c4a3a5fb257438",
+      "identity": "25.12.6-realtek-rtl930x-mips_24kc-6.12.112-1-e1acff57aed6cee158c4a3a5fb257438",
+      "status": "authenticated",
+      "profiles_sha256": "51bcca0e39b0cf53d60c2d46f8a0561bfa1261a7347264c87417bd93f65a214c",
+      "target_index_sha256": "a936093f22a978488efa0740b730429e2e2acea2f6da0ea0c964a8f2f4a2d5e6",
+      "kmods_index_sha256": "9455e17c281a473138a103a24e268a92b55fcebf45f95d85bf791d5ce00d90d1"
+    },
+    {
+      "release": "25.12.6",
+      "target": "realtek/rtl930x_nand",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-2264577bb3d22d62c7a5aacba45cb6c9",
+      "identity": "25.12.6-realtek-rtl930x_nand-mips_24kc-6.12.112-1-2264577bb3d22d62c7a5aacba45cb6c9",
+      "status": "authenticated",
+      "profiles_sha256": "750aa929f70227099ff9c51c47e3b3bb72fb1943444ed06f0ed679b944d35561",
+      "target_index_sha256": "5325663d39e3fb364b47b7d10e082580d80cb8d04e7022338e6e122226d496f4",
+      "kmods_index_sha256": "606a7589f73513ac076ecd926fc434dd13d30c12343a34b61a1f707d178a1e9f"
+    },
+    {
+      "release": "25.12.6",
+      "target": "realtek/rtl931x",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-f8b05cd24025df6a059f0a9f56156870",
+      "identity": "25.12.6-realtek-rtl931x-mips_24kc-6.12.112-1-f8b05cd24025df6a059f0a9f56156870",
+      "status": "authenticated",
+      "profiles_sha256": "0e06fbff2bed8376e1816238c16bf5b6ee7ecec7164ee40a683dffe6def649f7",
+      "target_index_sha256": "eb0f0834e4b65486eb68daf9ea6bdcaa0a4b412bdfe50133c5e12c82958541bf",
+      "kmods_index_sha256": "cadabba4340df64995ec4a0c100b301396569b9bc04f44f94a4569ade2f7015d"
+    },
+    {
+      "release": "25.12.6",
+      "target": "realtek/rtl931x_nand",
+      "arch": "mips_24kc",
+      "kernel": "6.12.112-1-8e48cd939ca4d0fd9437576065cf46b7",
+      "identity": "25.12.6-realtek-rtl931x_nand-mips_24kc-6.12.112-1-8e48cd939ca4d0fd9437576065cf46b7",
+      "status": "authenticated",
+      "profiles_sha256": "f3fe24ae1cb420d95b6efb5365ea89259640560bb92c36938489b8b823230bc2",
+      "target_index_sha256": "46970151faab67c396591e1ef20cdb4ac6318a7f7b72b28dcca9fcf216331d47",
+      "kmods_index_sha256": "452d7b4cddedc3cb50074f19ed76c5af1f8ca31171b669b721170c37bef853de"
+    },
+    {
+      "release": "25.12.6",
+      "target": "rockchip/armv8",
+      "arch": "aarch64_generic",
+      "kernel": "6.12.112-1-5eacf764ba9415e5d7ff4aecb2e45c4d",
+      "identity": "25.12.6-rockchip-armv8-aarch64_generic-6.12.112-1-5eacf764ba9415e5d7ff4aecb2e45c4d",
+      "status": "authenticated",
+      "profiles_sha256": "f57f7e55a448705b93931972ec620b5a9d45247782d938cf4cef1f8e67599b63",
+      "target_index_sha256": "43fc226d4c94e8aac6f5e9b3ee29fd87cbbac606a3e5b95e47b8dfe46f35e437",
+      "kmods_index_sha256": "0f3abbe85a4aaa36579018559cdb6aca31ef84c7346111793ff4224f3276940d"
+    },
+    {
+      "release": "25.12.6",
+      "target": "sifiveu/generic",
+      "arch": "riscv64_generic",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "siflower/sf21",
+      "arch": "riscv64_generic",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "starfive/generic",
+      "arch": "riscv64_generic",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "stm32/stm32mp1",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-bbe0604970b1ab89cab1f1ff47b0e93d",
+      "identity": "25.12.6-stm32-stm32mp1-arm_cortex-a7_neon-vfpv4-6.12.112-1-bbe0604970b1ab89cab1f1ff47b0e93d",
+      "status": "authenticated",
+      "profiles_sha256": "096f474a2ce3b0dd2e77d87d1f756b16afb2d83507d34a8d641075e7dafc1710",
+      "target_index_sha256": "98980fe4ec3d8b0158839b87aee4a80c545d81155c53cd02eb6eafa4c90782ca",
+      "kmods_index_sha256": "7f45248657a1ab8e30a3b4241f9759b1f5881957a5d11cc1ecb4c9c670c5a8ac"
+    },
+    {
+      "release": "25.12.6",
+      "target": "sunxi/arm926ejs",
+      "arch": "arm_arm926ej-s",
+      "kernel": "6.12.112-1-bffff5c6f0bd45b106b3f9fa8cd6248b",
+      "identity": "25.12.6-sunxi-arm926ejs-arm_arm926ej-s-6.12.112-1-bffff5c6f0bd45b106b3f9fa8cd6248b",
+      "status": "authenticated",
+      "profiles_sha256": "6d6615f37a6ed5dbaa2222b9457ec7f9d0361b8c5224c7a418bcd8c7f44fde37",
+      "target_index_sha256": "eefa207491734d364eccf79f0cb09ee85753562ba77eb00a2fda6be0baf08812",
+      "kmods_index_sha256": "caa3e155e0b8a761c65895a2d03d10592974971615710303c63b99e8caa380db"
+    },
+    {
+      "release": "25.12.6",
+      "target": "sunxi/cortexa53",
+      "arch": "aarch64_cortex-a53",
+      "kernel": "6.12.112-1-c14e247f027f6b80ba04396715847004",
+      "identity": "25.12.6-sunxi-cortexa53-aarch64_cortex-a53-6.12.112-1-c14e247f027f6b80ba04396715847004",
+      "status": "authenticated",
+      "profiles_sha256": "86d76062449703f00e968f7b47ca0d5e7f3731eb0efdaca14b45d2f1508e1be7",
+      "target_index_sha256": "37449fd7369d4196d63c81e71269f3f87b997684e033b31421df07094080c6bc",
+      "kmods_index_sha256": "160272f40b7aff532a3a25edc73e425cec676270d552be98a0f5fef680ab495e"
+    },
+    {
+      "release": "25.12.6",
+      "target": "sunxi/cortexa7",
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "kernel": "6.12.112-1-a4736c187010605faf8d95c72ad96e10",
+      "identity": "25.12.6-sunxi-cortexa7-arm_cortex-a7_neon-vfpv4-6.12.112-1-a4736c187010605faf8d95c72ad96e10",
+      "status": "authenticated",
+      "profiles_sha256": "ac33d43fa60e7f23d9a3225266a97ab5e0db1a926023333965d975ba289db2b1",
+      "target_index_sha256": "cf8b5873e9b60e2bc3fd38245bdb99b5c0f3cf615342dfeab311309726b4dad0",
+      "kmods_index_sha256": "081897b627222cd645b8bb03ff9cdfb399dc7b87861035ca95354d9df26e56a8"
+    },
+    {
+      "release": "25.12.6",
+      "target": "sunxi/cortexa8",
+      "arch": "arm_cortex-a8_vfpv3",
+      "kernel": "6.12.112-1-8b9d4becfbb5d4036fb86280f4e1f11d",
+      "identity": "25.12.6-sunxi-cortexa8-arm_cortex-a8_vfpv3-6.12.112-1-8b9d4becfbb5d4036fb86280f4e1f11d",
+      "status": "authenticated",
+      "profiles_sha256": "bc71d7f4a3e75c0b1caa2beceddc8e40d1d72ee224bc963d1379df1392a26e5f",
+      "target_index_sha256": "8f49d683c46280723d0ad449610c183ba120f41bb577b27d1c8dedf4e948787a",
+      "kmods_index_sha256": "4cb9b7e1a08aed53f7eefa9989bd123468367e111d88c04e36458e73d25aab93"
+    },
+    {
+      "release": "25.12.6",
+      "target": "tegra/generic",
+      "arch": "arm_cortex-a9_vfpv3-d16",
+      "kernel": "6.12.112-1-aaa2e4adff85bd537f8c26cc442d3e35",
+      "identity": "25.12.6-tegra-generic-arm_cortex-a9_vfpv3-d16-6.12.112-1-aaa2e4adff85bd537f8c26cc442d3e35",
+      "status": "authenticated",
+      "profiles_sha256": "95c24de6c1052672aa5a504be696c926303e373664bb35621b3ccfb788a0d2ee",
+      "target_index_sha256": "ee5e120f0978412368a856ed908d56b2135c4d9a3f829893ed0c4c89325e9c7a",
+      "kmods_index_sha256": "9379b6c8ddc5d2abbcf7ede465272135709116b0219be1c92d226eb70a008418"
+    },
+    {
+      "release": "25.12.6",
+      "target": "x86/64",
+      "arch": "x86_64",
+      "kernel": "6.12.112-1-b4125196ecec75391093e1e2edeba490",
+      "identity": "25.12.6-x86-64-x86_64-6.12.112-1-b4125196ecec75391093e1e2edeba490",
+      "status": "authenticated",
+      "profiles_sha256": "3bb642d27e71be7845aa0802e29fed5ff628da655da2e0656a0ae85b8c751272",
+      "target_index_sha256": "e02db5e65f73e48359cc4fc75e8995d021ab392548d978d2cea8ed89c33c395c",
+      "kmods_index_sha256": "ce8105f6fe7a6070c5964fd02174d637606ccf96d6d8f42078e6efe726a0c6cb"
+    },
+    {
+      "release": "25.12.6",
+      "target": "x86/generic",
+      "arch": "i386_pentium4",
+      "kernel": "6.12.112-1-87a1956e9c0e98a41de66ca5d2374ff9",
+      "identity": "25.12.6-x86-generic-i386_pentium4-6.12.112-1-87a1956e9c0e98a41de66ca5d2374ff9",
+      "status": "authenticated",
+      "profiles_sha256": "e5f154de68a5c88c8f49c599bd7e733499e84a304845676dce459e2aa12d03b4",
+      "target_index_sha256": "d6eeef8c6f4e3b0c3820d169104195397bef676741bef39bab483e02a801ec91",
+      "kmods_index_sha256": "f4f672b6b29198e712d224b41d1fb1770532628107b683e0cd9634fa7700eedf"
+    },
+    {
+      "release": "25.12.6",
+      "target": "x86/geode",
+      "arch": "i386_pentium-mmx",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "x86/legacy",
+      "arch": "i386_pentium-mmx",
+      "status": "architecture-not-in-build-matrix"
+    },
+    {
+      "release": "25.12.6",
+      "target": "zynq/generic",
+      "arch": "arm_cortex-a9_neon",
+      "kernel": "6.12.112-1-ae24847679775ceb14a3d3c24ef38548",
+      "identity": "25.12.6-zynq-generic-arm_cortex-a9_neon-6.12.112-1-ae24847679775ceb14a3d3c24ef38548",
+      "status": "authenticated",
+      "profiles_sha256": "37385cb338391e22b92e65fd5681578a09f70ab5b88d60f8ca069b34e7f852f0",
+      "target_index_sha256": "695cf24906b21035382ed678997a4bdba74a238a8c99f02a4c8fd8be765ed5ba",
+      "kmods_index_sha256": "443b42af928963e00c32dfdbda5dd7eb93a025bedf37519560e919d710d0c743"
+    }
+  ]
+}
