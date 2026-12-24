@@ -5,8 +5,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.10.2
-PKG_RELEASE:=4
+PKG_VERSION:=5.10.3
+PKG_RELEASE:=1
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
 PKG_LICENSE:=AGPL-3.0-or-later
@@ -16,14 +16,14 @@ include $(INCLUDE_DIR)/package.mk
 # Kept in step with build/packages.inc.sh, which is what the release builds
 # use. A helper that reaches one of them and not the other is a helper that
 # is missing on exactly half of the installations.
-ZGZ_SCRIPTS:=zgz-nodes zgz-probe zgz-connect zgz-refresh zgz-parse zgz-crypto-policy zgz-mkconfig zgz-rules zgz-dns zgz-dns-local zgz-stats zgz-led zgz-test zgz-geo zgz-cores zgz-delta zgz-delta-plan zgz-deps zgz-bridge zgz-xray-profile zgz-xray-hysteria2 zgz-xray-outbound zgz-xray-switch zgz-xray-cache zgz-openvpn zgz-wireguard zgz-router zgz-sbconfig zgz-sbstats zgz-server zgz-warp zgz-aether zgz-aether-scan zgz-aether-scan-result zgz-l2tp zgz-l2tpconfig zgz-pppvpn zgz-ikev2 zgz-ikev2config zgz-finalmask-check zgz-doh-bootstrap zgz-doh-wire zgz-dns-stream zgz-lb zgz-balancing zgz-acl-tunnel zgz-rpc zgz-clients-firewall
+ZGZ_SCRIPTS:=zgz-nodes zgz-probe zgz-connect zgz-refresh zgz-parse zgz-crypto-policy zgz-mkconfig zgz-rules zgz-dns zgz-dns-local zgz-stats zgz-led zgz-test zgz-geo zgz-cores zgz-complete-install zgz-delta zgz-delta-plan zgz-deps zgz-bridge zgz-xray-profile zgz-xray-hysteria2 zgz-xray-outbound zgz-xray-switch zgz-xray-cache zgz-openvpn zgz-wireguard zgz-router zgz-sbconfig zgz-sbstats zgz-server zgz-warp zgz-aether zgz-aether-scan zgz-aether-scan-result zgz-l2tp zgz-l2tpconfig zgz-pppvpn zgz-ikev2 zgz-ikev2config zgz-finalmask-check zgz-doh-bootstrap zgz-doh-wire zgz-dns-stream zgz-lb zgz-balancing zgz-acl-tunnel zgz-rpc zgz-clients-firewall
 
 define Package/zirgozar
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Transparent proxy client built on Xray
   URL:=https://github.com/dreamboxone/zirgozar
-  DEPENDS:=+dnsmasq-full +jshn +libubox +curl +ca-bundle +nftables +kmod-nft-tproxy +kmod-nft-socket +kmod-nft-fib +ip-full +unzip +ucode +ucode-mod-fs +luci-base +rpcd-mod-iwinfo +conntrack +coreutils-stat
+  DEPENDS:=+dnsmasq-full +jshn +libubox +curl +ca-bundle +nftables +kmod-nft-tproxy +kmod-nft-socket +kmod-nft-fib +ip-full +unzip +ucode +ucode-mod-fs +luci-base +rpcd-mod-iwinfo +conntrack +coreutils-stat +ppp +xl2tpd +ppp-mod-pppol2tp +kmod-l2tp +kmod-pppol2tp +ppp-mod-pptp +kmod-mppe +libopenssl-legacy +strongswan-default +strongswan-swanctl +strongswan-mod-openssl +strongswan-mod-eap-identity +strongswan-mod-eap-mschapv2 +strongswan-mod-md4 +strongswan-mod-eap-md5 +kmod-xfrm-interface +kmod-crypto-gcm +kmod-crypto-seqiv +ucode-mod-socket +wireguard-tools +kmod-wireguard +kmod-tun +xz
 endef
 
 define Package/zirgozar/description

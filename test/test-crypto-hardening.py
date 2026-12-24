@@ -29,6 +29,9 @@ for directory in (files, root / "build"):
             stripped = line.lstrip()
             if stripped.startswith("#") or stripped.startswith("echo ") or "ZGZ_DEPS=" in line or "command -v curl" in line or "(curl $code" in line:
                 continue
+            # A static dependency inventory names packages, not shell commands.
+            if re.fullmatch(r'REQUIRED_PACKAGES="[A-Za-z0-9+_. -]+"', stripped):
+                continue
             for match in re.finditer(r"(?<![\w-])curl\s+", line):
                 options = line[match.end():].lstrip()
                 assert options.startswith("-q ") or options == "-q" or options.startswith("-q\t"), \

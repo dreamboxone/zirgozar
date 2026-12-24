@@ -1760,8 +1760,8 @@ cmd_up() {
 	case "$_backend" in
 		nft)
 			if ! nft_probe tproxy; then
-				say_message "This kernel cannot do transparent proxying with nftables. Install kmod-nft-tproxy (the Dependencies button on the settings page will do it)."
-				echo "kmod-nft-tproxy is missing" >&2
+				say_message "The nftables TProxy capability test failed. Check the matching kernel modules and Runtime Logs page."
+				warn "nftables TProxy capability test failed: $(head -c 500 "$ZGZ_RUN/nft-probe.tproxy.log" 2>/dev/null || true)"
 				routing_down
 				exit 1
 			fi

@@ -157,6 +157,8 @@ def build(args):
         if actual != {n for n in records if n.endswith((".apk", ".ipk"))}:
             raise ValueError("Unexpected or missing release packages")
         metadata = {"zirgozar.pem"}
+        if "COMPLETE_LAYOUT" in records or "complete-targets.json" in records:
+            metadata.update({"COMPLETE_LAYOUT", "complete-targets.json"})
         if "sstp-release.json" in records:
             metadata.add("sstp-release.json")
         for name in sorted(actual | metadata):

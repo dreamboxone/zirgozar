@@ -64,6 +64,74 @@ fetch_asset() {
     wget -4 -T 90 --header='Accept: application/octet-stream' -O "$1" "$asset_url"
 }
 
+# The architecture-only package is a signed bootstrap for fresh installs and
+# routers whose installed updater predates complete carriers. Extract it, but
+# never install it before the complete offline transaction has been planned.
+install_complete_apk() {
+    fetch_asset "$work/COMPLETE_LAYOUT" COMPLETE_LAYOUT || die 'Complete release layout missing.'
+    [ "$(cat "$work/COMPLETE_LAYOUT")" = complete-apk-v1 ] || die 'Invalid complete release layout.'
+    mkdir -p "$work/keys" "$work/bootstrap"
+    cp /etc/apk/keys/zirgozar.pem "$work/keys/zirgozar.pem"
+    apk --keys-dir "$work/keys" verify "$work/$package" || die 'Bootstrap package signature rejected.'
+    apk --keys-dir "$work/keys" extract --destination "$work/bootstrap" --no-chown "$work/$package" || die 'Bootstrap extraction failed.'
+    helper="$work/bootstrap/usr/libexec/zgz-complete-install"
+    [ -f "$helper" ] && [ -x "$helper" ] || die 'Signed bootstrap has no complete installer.'
+    identity=$(sh "$helper" identity) || die 'Cannot determine complete package identity.'
+    case "$identity" in ''|*[!a-zA-Z0-9_.-]*) die 'Invalid complete package identity.' ;; esac
+    carrier="zirgozar-complete-$version.$identity.apk"
+    fetch_asset "$work/$carrier" "$carrier" || die 'Complete package unavailable for this firmware.'
+    apk --keys-dir "$work/keys" verify "$work/$carrier" || die 'Complete package signature rejected.'
+    sh "$helper" plan "$work/$carrier" "$version" || die 'Offline dependency check failed.'
+    sh "$helper" install "$work/$carrier" "$version" || die 'Complete offline installation failed.'
+}
+
+install_complete_ipk() {
+    kernel=6.6.127~50daf8372d971124fb3519e8d87e02ae-r1
+    [ "$(uname -r)" = 6.6.127 ] &&
+        opkg status kernel | grep -Fxq "Version: $kernel" || die 'Unsupported kernel ABI.'
+    carrier="zirgozar-complete-$version-openwrt-24.10.6-x86_64.tar.gz"
+    fetch_asset "$work/$carrier" "$carrier" || die 'Complete IPK unavailable.'
+    digest=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$carrier\"].digest")
+    actual=$(sha256sum "$work/$carrier" | awk '{print $1}')
+    [ "${#actual}" = 64 ] && [ "$digest" = "sha256:$actual" ] || die 'Complete IPK checksum mismatch.'
+
+    mkdir "$work/offline" "$work/opkg-empty"
+    printf '%s\n' 'dest root /' 'arch all 1' 'arch noarch 1' 'arch x86_64 10' \
+        'option check_signature' > "$work/opkg.conf"
+    offline_opkg() {
+        (unset OFFLINE_ROOT; OPKG_CONF_DIR="$work/opkg-empty" opkg -f "$work/opkg.conf" "$@")
+    }
+    tar -xzf "$work/$carrier" -C "$work/offline" || die 'Complete IPK extraction failed.'
+    (cd "$work/offline" && sha256sum -c SHA256SUMS) || die 'Complete IPK contents failed verification.'
+
+    main="$work/offline/packages/$package"
+    cmp -s "$work/$package" "$main" || die 'Bundled IPK differs from release IPK.'
+    full="$work/offline/packages/dnsmasq-full_2.93-r1_x86_64.ipk"
+    rollback="$work/offline/rollback/dnsmasq_2.93-r1_x86_64.ipk"
+    [ -s "$full" ] && [ -s "$rollback" ] || die 'Incomplete DNS packages.'
+    if offline_opkg status dnsmasq | grep -q '^Status: .* installed$'; then
+        backup=$(mktemp -d /tmp/zgz-dnsmasq-rollback.XXXXXX)
+        cp -p /etc/config/dhcp /etc/dnsmasq.conf "$rollback" "$backup/"
+        offline_opkg remove dnsmasq || die "Could not remove stock dnsmasq; backup: $backup"
+        cp -p "$backup/dhcp" /etc/config/dhcp
+        cp -p "$backup/dnsmasq.conf" /etc/dnsmasq.conf
+        set --
+        for dependency in "$work/offline/packages/"*.ipk; do
+            [ "$dependency" = "$main" ] || set -- "$@" "$dependency"
+        done
+        if ! offline_opkg install "$@" || ! /etc/init.d/dnsmasq restart; then
+            offline_opkg remove dnsmasq-full || true
+            offline_opkg install "$backup/$(basename "$rollback")" ||
+                die "DNS rollback failed; backup: $backup"
+            cp -p "$backup/dhcp" /etc/config/dhcp
+            cp -p "$backup/dnsmasq.conf" /etc/dnsmasq.conf
+            /etc/init.d/dnsmasq restart || die "DNS restart failed; backup: $backup"
+            die "dnsmasq-full installation failed; DNS restored from $backup"
+        fi
+    fi
+    offline_opkg install "$work/offline/packages/"*.ipk || die 'Complete offline IPK installation failed.'
+}
+
 [ "$(id -u)" -eq 0 ] || die 'Run this script as root on the router.'
 [ -r /etc/openwrt_release ] || die 'Only OpenWrt firmware is supported.'
 . /etc/openwrt_release
@@ -86,7 +154,7 @@ printf 'OpenWrt %s, architecture %s, package manager %s\n' "$DISTRIB_RELEASE" "$
 
 work=$(mktemp -d /tmp/zirgozar-install.XXXXXX)
 ZGZ_FEED_STATE="$work/mirror"
-trap 'rm -f "$work"/*; rmdir "$work"' EXIT
+trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 fetch "$work/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
 tag=$(jsonfilter -i "$work/release.json" -e '@.tag_name')
@@ -115,8 +183,22 @@ if [ "$manager" = apk ]; then
         mkdir -p /etc/apk/keys
         mv "$work/zirgozar.pem" /etc/apk/keys/zirgozar.pem
     fi
-    pkg_network apk update
-    pkg_network apk add --upgrade "$work/$package"
+    complete_url=$(jsonfilter -i "$work/release.json" -e '@.assets[@.name="COMPLETE_LAYOUT"].url' || true)
+    if [ -n "$complete_url" ]; then
+        install_complete_apk
+    else
+        # Historical releases remain installable during the transition only.
+        # Never silently fall back to online dependencies for a new release.
+        case "$(apk version -t "$version" 5.10.2-r4)" in
+            '<'|'=') ;;
+            *) die 'The latest release lacks a complete package layout.' ;;
+        esac
+        pkg_network apk update
+        pkg_network apk add --upgrade "$work/$package"
+    fi
+elif [ "$DISTRIB_RELEASE" = 24.10.6 ] && [ "${DISTRIB_TARGET:-}" = x86/64 ] &&
+    [ "$DISTRIB_ARCH" = x86_64 ] && opkg compare-versions "$version" ge 5.10.3-r1; then
+    install_complete_ipk
 else
     pkg_network opkg update
     # Download the replacement and rollback packages before touching DNS.

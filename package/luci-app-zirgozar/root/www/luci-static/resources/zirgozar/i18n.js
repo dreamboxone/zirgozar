@@ -2075,6 +2075,8 @@ var FA = {
 		'داده‌های مسیریابی روی روتر درست نیستند: هسته geoip:ir و geosite:ir را نپذیرفت. اتصال بدون جداسازی ایران برقرار شد. در صفحه «به‌روزرسانی برنامه» داده‌های مسیریابی را به‌روز کنید.',
 	'This router has neither nftables nor iptables available, so traffic cannot be redirected.':
 		'روی این روتر نه nftables هست و نه iptables، پس ترافیک را نمی‌توان هدایت کرد.',
+	"Required router packages are missing or unavailable. Check the Runtime Logs page.": "بسته‌های لازم روتر نصب نیستند یا قابل استفاده نیستند. صفحه گزارش اجرا را بررسی کنید.",
+	"The nftables TProxy capability test failed. Check the matching kernel modules and Runtime Logs page.": "آزمایش قابلیت TProxy در nftables ناموفق بود. ماژول‌های متناسب با کرنل و صفحه گزارش اجرا را بررسی کنید.",
 	'This kernel cannot do transparent proxying with nftables. Install kmod-nft-tproxy (the Dependencies button on the settings page will do it).':
 		'کرنل این روتر با nftables پروکسی شفاف انجام نمی‌دهد. kmod-nft-tproxy را نصب کنید (دکمه نصب وابستگی‌ها در صفحه «به‌روزرسانی برنامه»).',
 	'This kernel cannot do transparent proxying with iptables. Install iptables-mod-tproxy (the Dependencies button on the settings page will do it).':

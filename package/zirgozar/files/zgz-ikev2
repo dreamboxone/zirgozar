@@ -63,9 +63,8 @@ ensure_dependencies() {
 	[ -d /sys/module/xfrm_interface ] || modprobe xfrm_interface >/dev/null 2>&1 || true
 	[ -d /sys/module/xfrm_interface ] || needed=1
 	if [ "$needed" = 1 ]; then
-		log 'IKEv2: installing the prerequisites for this connection'
-		"$ZGZ_LIB/zgz-deps" install ikev2 > "$ZGZ_RUN/ikev2-deps.log" 2>&1 ||
-			fail 'IKEv2 needs strongSwan EAP and XFRM. Dependency installation failed. Check Router requirements.'
+		"$ZGZ_LIB/zgz-deps" require ikev2 > "$ZGZ_RUN/ikev2-deps.log" 2>&1 ||
+			fail 'Required router packages are missing or unavailable. Check the Runtime Logs page.'
 	fi
 }
 

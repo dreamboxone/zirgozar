@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+name: Complete APK carriers
+on:
+  workflow_call:
+    secrets:
+      ZGZ_RELEASE_APK_KEY:
+        required: true
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: master
+          path: .release-policy
+          persist-credentials: false
+      - name: Verify release tag
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          test "$GITHUB_REF" = "refs/tags/v$PKGVER"
+          git fetch --no-tags origin master:refs/remotes/origin/master
+          python3 .release-policy/.github/scripts/verify-release-tag.py "v$PKGVER" "$GITHUB_SHA" .release-policy/docs/security/release-signers
+      - name: Plan exact firmware carriers
+        id: plan
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          test "$GITHUB_REF" = "refs/tags/v$PKGVER"
+          echo "matrix=$(python3 build/complete-release-matrix.py --inventory build/complete-targets-25.12.6.json --inventory build/complete-targets-25.12.7.json --version "$PKGVER" plan)" >> "$GITHUB_OUTPUT"
+          echo '27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f8  build/keys/openwrt-25.12.pem' | sha256sum -c -
+      - name: Restore authenticated SDK archive cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/sstp-downloads
+          key: sstp-sdk-archives-v1-${{ runner.os }}-${{ runner.arch }}-x86_64-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}
+      - name: Prepare shared APK tool and independent SSTP packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive=$(python3 build/fetch-sstp-sdk.py 25.12.7 x86_64 --output-dir "$RUNNER_TEMP/sstp-downloads")
+          mkdir -p "$RUNNER_TEMP/complete-sdk" complete-inputs/sstp
+          tar -xf "$archive" -C "$RUNNER_TEMP/complete-sdk" --strip-components=1
+          cp -L "$RUNNER_TEMP/complete-sdk/staging_dir/host/bin/apk" complete-inputs/apk
+          complete-inputs/apk --version
+          tag=$(jq -er .tag build/sstp-release.json)
+          pin=$(jq -er .commit build/sstp-release.json)
+          workflow=$(jq -er .signer_workflow build/sstp-release.json)
+          hash=$(jq -er .manifest_sha256 build/sstp-release.json)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir complete-inputs/sstp \
+            --pattern SHA256SUMS --pattern release-provenance.intoto.jsonl \
+            --pattern 'sstp-client-1.0.22-r3.25.12.6.*.apk' \
+            --pattern 'sstp-client-1.0.22-r3.25.12.7.*.apk'
+          printf '%s  %s\n' "$hash" complete-inputs/sstp/SHA256SUMS | sha256sum -c -
+          gh attestation verify complete-inputs/sstp/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$workflow" --source-ref "refs/tags/$tag" --source-digest "$pin" \
+            --bundle complete-inputs/sstp/release-provenance.intoto.jsonl
+          python3 build/verify-complete-sstp.py complete-inputs/sstp
+      - name: Upload shared complete-package inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zirgozar-complete-inputs
+          path: complete-inputs/
+          if-no-files-found: error
+          compression-level: 0
+
+  build:
+    needs: plan
+    name: complete (${{ matrix.release }} / ${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: zirgozar-complete-inputs
+          path: complete-inputs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: zirgozar-packages-${{ matrix.arch }}
+          path: main-input
+      - name: Assemble and verify complete native dependencies
+        env:
+          FIRMWARE: ${{ matrix.release }}
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          chmod +x complete-inputs/apk
+          complete-inputs/apk --version
+          cmp main-input/zirgozar-build.pem build/keys/zirgozar.pem
+          mkdir -p main-packages complete-output
+          cp "main-input/zirgozar-$PKGVER.apk" "main-packages/zirgozar-$PKGVER.$ARCH.apk"
+          python3 build/verify-complete-sstp.py complete-inputs/sstp
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/complete-key.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          test -n "$ZGZ_RELEASE_APK_KEY"
+          printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$key"
+          unset ZGZ_RELEASE_APK_KEY
+          umask 022
+          sudo python3 build/complete-release-matrix.py \
+            --inventory "build/complete-targets-$FIRMWARE.json" --version "$PKGVER" build \
+            --target "$TARGET" --apk "$PWD/complete-inputs/apk" \
+            --project-key "$PWD/build/keys/zirgozar.pem" --official-keys "$PWD/build/keys" \
+            --sign-key "$key" --main-dir "$PWD/main-packages" \
+            --sstp-dir "$PWD/complete-inputs/sstp" --carrier-dir "$PWD/complete-output"
+          sudo chmod 644 complete-output/*.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: zirgozar-complete-carrier-${{ matrix.identity }}
+          path: complete-output/*.apk
+          if-no-files-found: error
+          compression-level: 0

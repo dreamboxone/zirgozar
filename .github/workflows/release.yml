@@ -253,7 +253,14 @@ jobs:
 
       - name: Check dependency installation outcomes
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
-        run: python3 test/test-deps-install.py
+        run: |
+          python3 test/test-deps-install.py
+          python3 test/test-complete-apk.py
+          python3 test/test-collect-complete-apk.py
+          python3 test/test-complete-bootstrap.py
+          python3 test/test-complete-release-targets.py
+          python3 test/test-complete-release-matrix.py
+          python3 test/test-complete-ci.py
 
       - name: Check empty config choices
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
@@ -1124,8 +1131,18 @@ jobs:
           path: release/*
           if-no-files-found: error
 
+  complete-apk:
+    needs: [scope, build]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.scope.result == 'success' && needs.build.result == 'success' }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/complete-apk.yml
+    secrets:
+      ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+
   release:
-    needs: [scope, build, package-feed, softfloat]
+    needs: [scope, build, package-feed, softfloat, complete-apk]
     permissions:
       contents: write
       id-token: write
@@ -1137,7 +1154,8 @@ jobs:
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
       needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
       needs.build.result == 'success' && needs.package-feed.result == 'success' &&
-      needs.softfloat.result == 'success' }}
+      needs.softfloat.result == 'success' &&
+      needs.complete-apk.result == 'success' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1198,8 +1216,46 @@ jobs:
           ls -l release/
           cp build/keys/zirgozar.pem release/zirgozar.pem
           cp build/sstp-release.json release/sstp-release.json
-          python3 build/package-chunks.py release --index-only
           printf 'unified-v1\n' > release/PACKAGE_LAYOUT
+
+      - name: Collect verified complete firmware carriers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: zirgozar-complete-carrier-*
+          merge-multiple: true
+          path: release
+
+      - name: Collect shared complete-package verification tool
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: zirgozar-complete-inputs
+          path: complete-inputs
+
+      - name: Build complete IPK for OpenWrt 24.10.6 x86/64
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -c 'import sys; assert sys.version_info >= (3, 11)'
+          . build/packages.inc.sh
+          sudo --preserve-env=GH_TOKEN bash build/build-complete-ipk.sh \
+            "release/zirgozar_${PKGVER}_x86_64.ipk" \
+            "release/zirgozar-complete-$PKGVER-openwrt-24.10.6-x86_64.tar.gz"
+
+      - name: Require exact complete release layout
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          chmod +x complete-inputs/apk
+          python3 build/complete-release-matrix.py \
+            --inventory build/complete-targets-25.12.6.json \
+            --inventory build/complete-targets-25.12.7.json --version "$PKGVER" verify \
+            --apk complete-inputs/apk --project-key build/keys/zirgozar.pem --carrier-dir release
+          jq -s '{inventories: .}' build/complete-targets-25.12.6.json \
+            build/complete-targets-25.12.7.json > release/complete-targets.json
+          printf 'complete-apk-v1\n' > release/COMPLETE_LAYOUT
+          python3 build/complete-release-assets.py release "$PKGVER"
+          python3 build/package-chunks.py release --index-only
 
       - name: Generate and validate release SBOM
         run: |
@@ -1252,7 +1308,7 @@ jobs:
 
       - name: Prepare release notes
         run: |
-          printf '\n/artifacts/\n/release/\n' >> .git/info/exclude
+          printf '\n/artifacts/\n/release/\n/complete-inputs/\n' >> .git/info/exclude
           sh build/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/zirgozar-release-notes.md"
 
       - name: Publish the release

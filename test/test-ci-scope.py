@@ -30,9 +30,9 @@ class ScopeTests(unittest.TestCase):
     def test_release_checks_explicit_tag_dependencies(self):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
         release = workflow.split("\n  release:\n", 1)[1].split("\n    steps:", 1)[0]
-        self.assertIn("needs: [scope, build, package-feed, softfloat]", release)
+        self.assertIn("needs: [scope, build, package-feed, softfloat, complete-apk]", release)
         self.assertIn("!cancelled() && startsWith(github.ref, 'refs/tags/v')", release)
-        for job in ("scope", "build", "package-feed", "softfloat"):
+        for job in ("scope", "build", "package-feed", "softfloat", "complete-apk"):
             self.assertIn(f"needs.{job}.result == 'success'", release)
         self.assertIn("needs.scope.outputs.mode == 'full'", release)
         publisher = (source.parents[1] / ".github/goreleaser.yml").read_text()

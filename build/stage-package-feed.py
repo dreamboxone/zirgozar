@@ -134,7 +134,15 @@ def stage(release, output, version, arches, sstp_release=None):
     supplemental = sstp_feed_assets(arches, records)
     expected.update(supplemental)
     packages = {n for n in records if n.endswith((".apk", ".ipk"))}
-    if packages != expected - {"zirgozar.pem"}:
+    # Complete carriers are extract-only archives, not native feed entries.
+    complete = runpy.run_path(str(Path(__file__).with_name("complete-release-assets.py")))["rows"](release, version)
+    carriers = {row["asset"] for row in complete}
+    if complete:
+        for name in sorted(carriers | {"COMPLETE_LAYOUT", "complete-targets.json"}):
+            path = release / name
+            if path.is_symlink() or not path.is_file() or digest(path) != records.get(name):
+                raise ValueError(f"Invalid complete release asset: {name}")
+    if packages != (expected - {"zirgozar.pem"}) | carriers:
         raise ValueError("Release packages do not match the expected matrix")
     actual_packages = {p.name for p in release.iterdir()
                        if p.name.endswith((".apk", ".ipk"))}

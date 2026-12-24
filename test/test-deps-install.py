@@ -25,7 +25,11 @@ release_deps = re.search(
 
 assert '+coreutils-stat' in native_deps
 assert 'coreutils-stat' in release_deps
-print('Node cache security dependency declared in both package definitions')
+assert {p.removeprefix('+') for p in native_deps} == set(release_deps)
+required = re.search(r'^REQUIRED_PACKAGES="([^"]+)"', source.read_text(), re.M).group(1).split()
+assert set(required) == set(release_deps)
+assert {"xl2tpd", "ppp-mod-pppol2tp", "kmod-l2tp", "kmod-pppol2tp", "ppp-mod-pptp", "strongswan-swanctl", "strongswan-mod-eap-mschapv2", "kmod-xfrm-interface", "kmod-wireguard", "wireguard-tools", "kmod-nft-tproxy", "conntrack", "coreutils-stat", "xz", "ucode-mod-socket", "kmod-tun", "libopenssl-legacy"} <= set(required)
+print('Native package metadata and runtime requirements match')
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -134,10 +138,10 @@ exit 0
     assert '--force-overwrite' not in source.read_text()
     print('SSTP dependency: unpatched clients rejected; reviewed policy accepted')
     protocol_packages = {
-        'l2tp://user:pass@example.com': {'xl2tpd', 'ppp-mod-pppol2tp', 'ucode-mod-socket'},
-        'l2tp+ipsec://user:pass@example.com?psk=test': {'xl2tpd', 'ppp-mod-pppol2tp', 'ucode-mod-socket', 'strongswan-default', 'strongswan-swanctl'},
-        'pptp://user:pass@example.com': {'ppp-mod-pptp', 'kmod-mppe'},
-        'sstp://user:pass@example.com': {'sstp-client', 'kmod-mppe', 'libopenssl-legacy'},
+        'l2tp://user:pass@example.com': {'ppp', 'xl2tpd', 'ppp-mod-pppol2tp', 'kmod-l2tp', 'kmod-pppol2tp', 'ucode-mod-socket'},
+        'l2tp+ipsec://user:pass@example.com?psk=test': {'ppp', 'xl2tpd', 'ppp-mod-pppol2tp', 'kmod-l2tp', 'kmod-pppol2tp', 'ucode-mod-socket', 'strongswan-default', 'strongswan-swanctl'},
+        'pptp://user:pass@example.com': {'ppp', 'ppp-mod-pptp', 'kmod-mppe'},
+        'sstp://user:pass@example.com': {'ppp', 'sstp-client', 'kmod-mppe', 'libopenssl-legacy'},
         'ikev2://user:pass@example.com': {'strongswan-default', 'strongswan-swanctl', 'strongswan-mod-openssl',
             'strongswan-mod-eap-identity', 'strongswan-mod-eap-mschapv2', 'strongswan-mod-md4', 'strongswan-mod-eap-md5',
             'kmod-xfrm-interface', 'kmod-crypto-gcm', 'kmod-crypto-seqiv', 'ucode-mod-socket'},
@@ -162,6 +166,46 @@ cmd_check
     assert 'dnsmasq-full' in json.loads(probe.stdout)['missing']
     assert not (root / 'unexpected-install').exists(), 'Requirements check must never install packages'
     print('Dependency check: reports missing dnsmasq-full without modifying the router')
+    probe = subprocess.run(['sh', '-c', """. "$TEST_ROOT/deps-functions"
+missing() { echo xl2tpd; }
+pkg_refresh() { touch "$TEST_ROOT/unexpected-install"; return 1; }
+pkg_exec() { touch "$TEST_ROOT/unexpected-install"; return 1; }
+cmd_require && exit 2
+missing() { :; }
+cmd_require
+"""], env=env, capture_output=True, text=True)
+    assert probe.returncode == 0, probe.stderr
+    assert 'Required router packages' in (root / 'message').read_text()
+    assert 'xl2tpd' in (root / 'runtime.log').read_text()
+    assert not (root / 'unexpected-install').exists()
+    print('Connection prerequisites are checked without network or installation')
+    # Exercise the shipped nft probe without touching host firewall state.
+    (root / 'nft-probe-functions').write_text(re.search(
+        r'^nft_probe\(\) \{[\s\S]*?^\}', common, re.M).group(0))
+    probe = subprocess.run(['sh', '-ec', """. "$ZGZ_LIB/zgz-common.sh"
+. "$TEST_ROOT/nft-probe-functions"
+nft() {
+    case "$1" in
+        -f) cat > "$TEST_ROOT/probe-rule"
+            if [ ! -f "$TEST_ROOT/probe-ok" ]; then
+                echo 'kernel capability unavailable' >&2
+                return 1
+            fi ;;
+        delete) : ;;
+        *) exit 99 ;;
+    esac
+}
+echo 0 > "$ZGZ_RUN/caps.tproxy"
+if nft_probe tproxy; then exit 2; fi
+[ ! -e "$ZGZ_RUN/caps.tproxy" ]
+grep -q 'kernel capability unavailable' "$ZGZ_RUN/nft-probe.tproxy.log"
+touch "$TEST_ROOT/probe-ok"
+nft_probe tproxy
+[ "$(cat "$ZGZ_RUN/caps.tproxy")" = 1 ]
+grep -q 'tproxy ip to' "$TEST_ROOT/probe-rule"
+"""], env=env, capture_output=True, text=True)
+    assert probe.returncode == 0, (probe.stdout, probe.stderr)
+    print('TProxy capability failure is recorded and retried; successful probe is cached')
 
     (root / 'apk').write_text('''#!/bin/sh
 case "$1" in

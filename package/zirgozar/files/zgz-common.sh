@@ -1807,14 +1807,12 @@ ks_on() {
 # nft parses a ruleset happily and then fails at commit time when a module is
 # missing, and `nft -c` does not catch that either: it checks syntax, not the
 # kernel. The only honest test is to load a throwaway table and look. Done
-# once per boot and remembered.
+# once per boot after success. A failure is retried rather than cached.
 nft_probe() {
+	(
 	_what="$1"
 	_cache="$ZGZ_RUN/caps.$_what"
-	if [ -f "$_cache" ]; then
-		[ "$(cat "$_cache" 2>/dev/null)" = "1" ] && return 0
-		return 1
-	fi
+	[ "$(cat "$_cache" 2>/dev/null)" != "1" ] || return 0
 
 	case "$_what" in
 		tproxy) _rule='meta l4proto tcp tproxy ip to 127.0.0.1:65500 accept' ;;
@@ -1822,14 +1820,16 @@ nft_probe() {
 		*) return 1 ;;
 	esac
 
-	if printf 'table inet zgz_probe {\n chain c {\n  type filter hook prerouting priority mangle; policy accept;\n  %s\n }\n}\n' "$_rule" | nft -f - >/dev/null 2>&1; then
-		nft delete table inet zgz_probe >/dev/null 2>&1 || true
+	_probe_table="zgz_probe_$$"
+	if printf 'table inet %s {\n chain c {\n  type filter hook prerouting priority mangle; policy accept;\n  %s\n }\n}\n' "$_probe_table" "$_rule" | nft -f - >/dev/null 2>"$ZGZ_RUN/nft-probe.$_what.log"; then
+		nft delete table inet "$_probe_table" >/dev/null 2>&1 || true
 		echo 1 > "$_cache" 2>/dev/null || true
 		return 0
 	fi
-	nft delete table inet zgz_probe >/dev/null 2>&1 || true
-	echo 0 > "$_cache" 2>/dev/null || true
+	nft delete table inet "$_probe_table" >/dev/null 2>&1 || true
+	rm -f "$_cache"
 	return 1
+	)
 }
 
 ipt_probe() {
