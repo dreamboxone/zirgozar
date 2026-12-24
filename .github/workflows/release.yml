@@ -1246,11 +1246,13 @@ jobs:
         run: |
           set -euo pipefail
           . build/packages.inc.sh
-          chmod +x complete-inputs/apk
+          mkdir -p complete-inputs/apk-runtime
+          tar -xzf complete-inputs/apk-runtime.tar.gz -C complete-inputs/apk-runtime
+          complete-inputs/apk-runtime/bin/apk --version
           python3 build/complete-release-matrix.py \
             --inventory build/complete-targets-25.12.6.json \
             --inventory build/complete-targets-25.12.7.json --version "$PKGVER" verify \
-            --apk complete-inputs/apk --project-key build/keys/zirgozar.pem --carrier-dir release
+            --apk complete-inputs/apk-runtime/bin/apk --project-key build/keys/zirgozar.pem --carrier-dir release
           jq -s '{inventories: .}' build/complete-targets-25.12.6.json \
             build/complete-targets-25.12.7.json > release/complete-targets.json
           printf 'complete-apk-v1\n' > release/COMPLETE_LAYOUT
