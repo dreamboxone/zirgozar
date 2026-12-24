@@ -63,10 +63,14 @@ jobs:
     needs: scope
     uses: ./.github/workflows/package-feed.yml
     with:
-      build_sstp: true
+      # The release matrix already builds and validates both native formats.
+      # Keep the native package-manager tests, without compiling SSTP twice.
+      build_sstp: false
 
   build:
-    needs: [scope, security, native]
+    # Build without publishing credentials while independent checks run.
+    # Publication still requires every check and build to succeed.
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -78,6 +82,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+
+      - name: Inspect SSTP build plan
+        id: plan
+        env:
+          SSTP_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          plan=$(python3 build/build-sstp-targets.py "$SSTP_ARCH" --plan)
+          if [ -n "$plan" ]; then
+            echo 'required=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'required=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache authenticated SDK archives
+        if: ${{ steps.plan.outputs.required == 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sstp-downloads
+          key: sstp-sdk-archives-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.arch }}-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}
 
       - name: Build patched SSTP packages
         env:
@@ -134,6 +158,12 @@ jobs:
           python3 build/collect-sstp.py artifacts release
           sh build/archive-sstp-source.sh release
 
+      - name: Restore SDK archives for signing
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sstp-downloads
+          key: sstp-sdk-archives-v1-${{ runner.os }}-${{ runner.arch }}-x86_64-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}
+
       - name: Sign and verify SSTP APK packages
         env:
           ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
@@ -141,7 +171,7 @@ jobs:
           set -euo pipefail
           archive=$(python3 build/fetch-sstp-sdk.py \
             25.12.6 x86_64 \
-            --output-dir "$RUNNER_TEMP/sdk-download")
+            --output-dir "$RUNNER_TEMP/sstp-downloads")
           mkdir "$RUNNER_TEMP/sdk"
           tar -xf "$archive" -C "$RUNNER_TEMP/sdk" --strip-components=1
           apk="$RUNNER_TEMP/sdk/staging_dir/host/bin/apk"
