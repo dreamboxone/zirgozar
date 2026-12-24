@@ -76,7 +76,7 @@ class ScopeTests(unittest.TestCase):
         native = workflow.split("\n  native:\n", 1)[1].split("\n  build:\n", 1)[0]
         build = workflow.split("\n  build:\n", 1)[1].split("\n  release:\n", 1)[0]
         release = workflow.split("\n  release:\n", 1)[1]
-        self.assertIn("build_sstp: false", native)
+        self.assertIn("uses: ./.github/workflows/package-feed.yml", native)
         self.assertIn("    needs: scope\n", build)
         self.assertIn("    needs: [scope, security, native, build]\n", release)
         self.assertNotIn("continue-on-error", build + release)
@@ -460,50 +460,23 @@ else:
                 raw = ci.git("diff", "--raw", "-z", "--no-renames", base, "HEAD", "--")
                 self.assertEqual(ci.classify(raw), "full")
 
-    def test_sstp_build_scope(self):
-        ref = "refs/pull/1/merge"
-        with patch.object(ci, "git") as git:
-            self.assertFalse(ci.sstp_build_required(BASE, HEAD, "refs/tags/v1"))
-            self.assertTrue(ci.sstp_build_required(BASE, HEAD, "refs/tags/v-sstp-1.0.22-r3"))
-            self.assertTrue(ci.sstp_build_required("", HEAD, ref))
-            git.assert_not_called()
-            git.side_effect = subprocess.CalledProcessError(1, "git")
-            self.assertTrue(ci.sstp_build_required(BASE, HEAD, ref))
-
-        with tempfile.TemporaryDirectory() as work, patch.object(ci, "ROOT", Path(work)):
-            ci.git("init", "-q")
-            ci.git("config", "user.name", "CI test")
-            ci.git("config", "user.email", "ci@example.invalid")
-            ci.git("commit", "--allow-empty", "-qm", "base")
-            base = ci.git("rev-parse", "HEAD").decode().strip()
-
-            def commit_path(path):
-                file = ci.ROOT / path
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text("changed\n")
-                ci.git("add", path)
-                ci.git("commit", "-qm", path)
-                return ci.git("rev-parse", "HEAD").decode().strip()
-
-            for path, required in (
-                (UI.decode(), False),
-                ("package/zirgozar/files/zgz-dns", False),
-                ("docs/security/sstp-tls-validation.md", False),
-                ("build/patches/sstp-client/security.patch", True),
-                ("package/network/services/sstp-client/Makefile", True),
-                ("build/sstp-sdk-lock.json", True),
-                ("build/build-sstp.sh", True),
-                (".github/workflows/package-feed.yml", True),
-            ):
-                with self.subTest(path=path):
-                    head = commit_path(path)
-                    self.assertEqual(ci.sstp_build_required(base, head, ref), required)
-                    base = head
-
-            ci.git("mv", "build/build-sstp.sh", "build/old-builder.sh")
-            ci.git("commit", "-qm", "rename builder")
-            head = ci.git("rev-parse", "HEAD").decode().strip()
-            self.assertTrue(ci.sstp_build_required(base, head, ref))
+    def test_native_feed_does_not_compile_sstp(self):
+        root = source.parents[1]
+        feed = (root / ".github/workflows/package-feed.yml").read_text()
+        for name in ("package-feed.yml", "release.yml", "release-sstp.yml"):
+            with self.subTest(workflow=name):
+                workflow = (root / ".github/workflows" / name).read_text()
+                self.assertNotIn("build_sstp", workflow)
+        self.assertNotIn("build/build-sstp.sh", feed)
+        self.assertNotIn("build/build-sstp-targets.py", feed)
+        self.assertIn("python3 test/test-package-feed-native.py", feed)
+        self.assertIn("python3 test/test-package-feed.py", feed)
+        self.assertIn("sha256sum --check", feed)
+        release = (root / ".github/workflows/release-sstp.yml").read_text()
+        self.assertIn("python3 build/build-sstp-targets.py", release)
+        self.assertIn("python3 build/extend-sstp-matrix.py build", release)
+        self.assertIn("Verify signed SSTP provenance", release)
+        self.assertNotIn("build_sstp", source.read_text())
 
     def test_manifest(self):
         with tempfile.TemporaryDirectory() as work:

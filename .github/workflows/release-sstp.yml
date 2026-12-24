@@ -72,10 +72,6 @@ jobs:
   native:
     needs: scope
     uses: ./.github/workflows/package-feed.yml
-    with:
-      # The release matrix already builds and validates both native formats.
-      # Keep the native package-manager tests, without compiling SSTP twice.
-      build_sstp: false
 
   build:
     # Build without publishing credentials while independent checks run.
