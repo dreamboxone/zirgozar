@@ -56,8 +56,11 @@ jobs:
           archive=$(python3 build/fetch-sstp-sdk.py 25.12.7 x86_64 --output-dir "$RUNNER_TEMP/sstp-downloads")
           mkdir -p "$RUNNER_TEMP/complete-sdk" complete-inputs/sstp
           tar -xf "$archive" -C "$RUNNER_TEMP/complete-sdk" --strip-components=1
-          cp -L "$RUNNER_TEMP/complete-sdk/staging_dir/host/bin/apk" complete-inputs/apk
-          complete-inputs/apk --version
+          python3 build/bundle-apk-runtime.py "$RUNNER_TEMP/complete-sdk/staging_dir/host" complete-inputs/apk-runtime.tar.gz
+          smoke=$(mktemp -d "$RUNNER_TEMP/apk-smoke.XXXXXX")
+          tar -xzf complete-inputs/apk-runtime.tar.gz -C "$smoke"
+          "$smoke/bin/apk" --version
+          rm -rf "$smoke"
           tag=$(jq -er .tag build/sstp-release.json)
           pin=$(jq -er .commit build/sstp-release.json)
           workflow=$(jq -er .signer_workflow build/sstp-release.json)
@@ -110,8 +113,9 @@ jobs:
         run: |
           set -euo pipefail
           . build/packages.inc.sh
-          chmod +x complete-inputs/apk
-          complete-inputs/apk --version
+          mkdir -p complete-inputs/apk-runtime
+          tar -xzf complete-inputs/apk-runtime.tar.gz -C complete-inputs/apk-runtime
+          complete-inputs/apk-runtime/bin/apk --version
           cmp main-input/zirgozar-build.pem build/keys/zirgozar.pem
           mkdir -p main-packages complete-output
           cp "main-input/zirgozar-$PKGVER.apk" "main-packages/zirgozar-$PKGVER.$ARCH.apk"
@@ -125,7 +129,7 @@ jobs:
           umask 022
           sudo python3 build/complete-release-matrix.py \
             --inventory "build/complete-targets-$FIRMWARE.json" --version "$PKGVER" build \
-            --target "$TARGET" --apk "$PWD/complete-inputs/apk" \
+            --target "$TARGET" --apk "$PWD/complete-inputs/apk-runtime/bin/apk" \
             --project-key "$PWD/build/keys/zirgozar.pem" --official-keys "$PWD/build/keys" \
             --sign-key "$key" --main-dir "$PWD/main-packages" \
             --sstp-dir "$PWD/complete-inputs/sstp" --carrier-dir "$PWD/complete-output"
