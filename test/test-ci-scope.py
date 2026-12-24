@@ -71,6 +71,31 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("build/archive-sstp-source.sh", sstp)
         self.assertIn("Verify signed SSTP release tag", sstp)
 
+    def test_sstp_independent_build_and_sdk_cache(self):
+        workflow = (source.parents[1] / ".github/workflows/release-sstp.yml").read_text()
+        native = workflow.split("\n  native:\n", 1)[1].split("\n  build:\n", 1)[0]
+        build = workflow.split("\n  build:\n", 1)[1].split("\n  release:\n", 1)[0]
+        release = workflow.split("\n  release:\n", 1)[1]
+        self.assertIn("build_sstp: false", native)
+        self.assertIn("    needs: scope\n", build)
+        self.assertIn("    needs: [scope, security, native, build]\n", release)
+        self.assertNotIn("continue-on-error", build + release)
+        self.assertNotIn("secrets.", build)
+        self.assertNotIn("contents: write", build)
+        self.assertIn("actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9", build)
+        self.assertIn("actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9", release)
+        self.assertIn("steps.plan.outputs.required == 'true'", build)
+        self.assertIn("${{ matrix.arch }}-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}", build)
+        self.assertIn("-x86_64-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}", release)
+        self.assertNotIn("restore-keys:", build + release)
+        for job in (build, release):
+            self.assertIn("path: ${{ runner.temp }}/sstp-downloads", job)
+        self.assertIn('--downloads "$RUNNER_TEMP/sstp-downloads"', build)
+        self.assertIn('--output-dir "$RUNNER_TEMP/sstp-downloads"', release)
+        self.assertIn('python3 build/fetch-sstp-sdk.py', release)
+        self.assertIn('python3 build/build-sstp-targets.py "$SSTP_ARCH"', build)
+        self.assertNotIn('dist/sstp', build.split('name: Cache authenticated SDK archives', 1)[1].split('name: Build patched SSTP packages', 1)[0])
+
     @staticmethod
     def release_step(name):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
