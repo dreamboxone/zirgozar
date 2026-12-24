@@ -30,7 +30,7 @@ def expected_assets():
             if target is None:
                 continue
 
-            if release == "25.12.6":
+            if release in ("25.12.6", "25.12.7"):
                 name = f"sstp-client-{VERSION}.{release}.{arch}.apk"
             elif release == "24.10.6":
                 name = f"sstp-client_{VERSION}_{release}_{arch}.ipk"

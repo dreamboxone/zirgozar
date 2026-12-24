@@ -186,7 +186,7 @@ class InventoryTests(unittest.TestCase):
 
         bom = sbom.build_sstp_bom(directory, REVISION)
 
-        self.assertEqual(len(bom["components"]), 53)
+        self.assertEqual(len(bom["components"]), 80)
         self.assertEqual(
             bom["metadata"]["component"]["name"], "sstp-client"
         )
@@ -215,7 +215,7 @@ class InventoryTests(unittest.TestCase):
             "required": ["bomFormat", "components"],
             "properties": {
                 "bomFormat": {"const": "CycloneDX"},
-                "components": {"minItems": 53, "maxItems": 53},
+                "components": {"minItems": 80, "maxItems": 80},
             },
         }))
 
@@ -235,7 +235,7 @@ class InventoryTests(unittest.TestCase):
         output = directory / "sstp-client.cdx.json"
         bom = json.loads(output.read_text())
 
-        self.assertEqual(len(bom["components"]), 53)
+        self.assertEqual(len(bom["components"]), 80)
         self.assertEqual(
             bom["metadata"]["component"]["name"], "sstp-client"
         )
@@ -255,8 +255,9 @@ class InventoryTests(unittest.TestCase):
 
     def test_sstp_release_inventory(self):
         names = sbom.sstp_assets(ROOT)
-        self.assertEqual(len(names), 52)
-        self.assertEqual(len(set(names)), 52)
+        self.assertEqual(len(names), 79)
+        self.assertEqual(len(set(names)), 79)
+        self.assertEqual(sum(".25.12.7." in n for n in names), 27)
 
         for name in names:
             (self.directory / name).write_bytes(b"fixture SSTP package")

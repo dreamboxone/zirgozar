@@ -228,36 +228,39 @@ def build(args):
         sstp_work.mkdir()
 
         for arch in sorted(args.arch):
-            apk_dir = feed / "openwrt-25.12.6" / arch
+            for release_version in ("25.12.6", "25.12.7"):
+                apk_dir = feed / ("openwrt-" + release_version) / arch
 
-            if apk_dir.is_dir():
-                package = apk_dir / "sstp-client-1.0.22-r3.apk"
+                if apk_dir.is_dir():
+                    package = apk_dir / "sstp-client-1.0.22-r3.apk"
 
-                if not package.is_file():
-                    raise ValueError("Missing SSTP APK")
+                    if not package.is_file():
+                        raise ValueError("Missing SSTP APK")
 
-                run(apk, "--keys-dir", keyring, "verify", package)
+                    run(apk, "--keys-dir", keyring, "verify", package)
 
-                run(apk, "--keys-dir", keyring, "mkndx",
-                    "--sign-key", apk_key,
-                    "--pkgname-spec", "${name}-${version}.apk",
-                    "--output", "packages.adb",
-                    package.name, cwd=apk_dir)
+                    run(apk, "--keys-dir", keyring, "mkndx",
+                        "--sign-key", apk_key,
+                        "--pkgname-spec", "${name}-${version}.apk",
+                        "--output", "packages.adb",
+                        package.name, cwd=apk_dir)
 
-                index = apk_dir / "packages.adb"
+                    index = apk_dir / "packages.adb"
 
-                if not index.is_file() or not index.stat().st_size:
-                    raise ValueError("Missing SSTP APK index")
+                    if not index.is_file() or not index.stat().st_size:
+                        raise ValueError("Missing SSTP APK index")
 
-                apk_root = sstp_work / f"apk-root-{arch}"
-                root_keys = apk_root / "etc/apk/keys"
-                root_keys.mkdir(parents=True)
-                shutil.copyfile(apk_pub, root_keys / "zirgozar.pem")
+                    release_work = sstp_work / release_version
+                    release_work.mkdir(exist_ok=True)
+                    apk_root = release_work / f"apk-root-{arch}"
+                    root_keys = apk_root / "etc/apk/keys"
+                    root_keys.mkdir(parents=True)
+                    shutil.copyfile(apk_pub, root_keys / "zirgozar.pem")
 
-                check_apk_downloads(
-                    apk, apk_root, index, apk_dir,
-                    keyring, arch, sstp_work, "sstp-client",
-                )
+                    check_apk_downloads(
+                        apk, apk_root, index, apk_dir,
+                        keyring, arch, release_work, "sstp-client",
+                    )
 
             ipk_dir = feed / "openwrt-24.10.6" / arch
 

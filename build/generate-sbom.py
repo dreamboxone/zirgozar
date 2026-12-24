@@ -338,11 +338,11 @@ def sstp_assets(root):
 
 def sstp_component(directory, filename):
     match = re.fullmatch(
-        r"sstp-client-1\.0\.22-r3\.25\.12\.6\.([a-z0-9_-]+)\.apk",
+        r"sstp-client-1\.0\.22-r3\.(25\.12\.[67])\.([a-z0-9_-]+)\.apk",
         filename,
     )
     if match:
-        release, fmt = "25.12.6", "apk"
+        release, arch, fmt = match[1], match[2], "apk"
     else:
         match = re.fullmatch(
             r"sstp-client_1\.0\.22-r3_24\.10\.6_([a-z0-9_-]+)\.ipk",
@@ -350,7 +350,7 @@ def sstp_component(directory, filename):
         )
         if not match:
             raise ValueError(f"Invalid SSTP asset: {filename}")
-        release, fmt = "24.10.6", "ipk"
+        release, arch, fmt = "24.10.6", match[1], "ipk"
 
     item = component(
         "artifact:" + filename,
@@ -361,7 +361,7 @@ def sstp_component(directory, filename):
         source="https://gitlab.com/sstp-project/sstp-client",
         properties=[
             prop("packageName", "sstp-client"),
-            prop("architecture", match[1]),
+            prop("architecture", arch),
             prop("openwrtRelease", release),
             prop("format", fmt),
             prop("tlsPolicy", "1"),

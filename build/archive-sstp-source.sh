@@ -49,6 +49,7 @@ else
 
     for revision in \
         093d551675b1119a06ef224d419905e8d6b2af1a \
+        68f46d5b72031fee03fb43cce1ec09899c4e7dc2 \
         ef7746c5e9ffc9ba128c4cf76e9e22fb52872f7a
     do
         git -C "$FEED" fetch --no-tags --depth=1 \
@@ -73,6 +74,7 @@ export_recipe() {
 }
 
 export_recipe 25.12.6 093d551675b1119a06ef224d419905e8d6b2af1a
+export_recipe 25.12.7 68f46d5b72031fee03fb43cce1ec09899c4e7dc2
 export_recipe 24.10.6 ef7746c5e9ffc9ba128c4cf76e9e22fb52872f7a
 
 for file in \

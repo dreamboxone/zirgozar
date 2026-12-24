@@ -262,5 +262,142 @@
       "sha256": "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc",
       "target": "x86/64"
     }
+  },
+  "25.12.7": {
+    "aarch64_cortex-a53": {
+      "filename": "openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "de190954b4beff475f1b1a4dcd076ad55612a66ab3db4e01abada876ef8348bb",
+      "target": "mediatek/filogic"
+    },
+    "aarch64_cortex-a72": {
+      "filename": "openwrt-sdk-25.12.7-bcm27xx-bcm2711_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "8b3a13f5ab99037556db6bd52e3c0e337b44f817d222e65cddde322cf31c4d50",
+      "target": "bcm27xx/bcm2711"
+    },
+    "aarch64_cortex-a76": {
+      "filename": "openwrt-sdk-25.12.7-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "b2af26efdf503dec5b58a6743074b177f3c13c176696b2c6260fe0413c3285ef",
+      "target": "bcm27xx/bcm2712"
+    },
+    "aarch64_generic": {
+      "filename": "openwrt-sdk-25.12.7-armsr-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "ad105188a7a5152096a49123c679d0a2ffdb921dedb3c0d048b726568abf4d34",
+      "target": "armsr/armv8"
+    },
+    "arm_arm1176jzf-s_vfp": {
+      "filename": "openwrt-sdk-25.12.7-bcm27xx-bcm2708_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "bf69542694b65b8c9814c39790d237f5d6658ebad65764256600c7bfbc60c0ff",
+      "target": "bcm27xx/bcm2708"
+    },
+    "arm_arm926ej-s": {
+      "filename": "openwrt-sdk-25.12.7-at91-sam9x_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "b15a189715494534b99409d48f4f792e2a25260b89bef4f15bfa57dd67c64a52",
+      "target": "at91/sam9x"
+    },
+    "arm_cortex-a15_neon-vfpv4": {
+      "filename": "openwrt-sdk-25.12.7-armsr-armv7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "ba9e4b8533b7cae0c838258ea6dc57248ed781c3cc5ab703c3ea6d090b5d141d",
+      "target": "armsr/armv7"
+    },
+    "arm_cortex-a5_vfpv4": {
+      "filename": "openwrt-sdk-25.12.7-at91-sama5_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "fd6bd4a9818709ebc5088d4fe138754f907dea5b5894792603a726d5f3381394",
+      "target": "at91/sama5"
+    },
+    "arm_cortex-a7": {
+      "filename": "openwrt-sdk-25.12.7-mediatek-mt7629_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "e44d563b3ca91274c47f794cbb0139252c0e61233111a176134d47b1b96617f6",
+      "target": "mediatek/mt7629"
+    },
+    "arm_cortex-a7_neon-vfpv4": {
+      "filename": "openwrt-sdk-25.12.7-ipq40xx-chromium_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "62eef3a02b516f672860be9ee56f61564244432f275ce38f9410704178eb51bd",
+      "target": "ipq40xx/chromium"
+    },
+    "arm_cortex-a7_vfpv4": {
+      "filename": "openwrt-sdk-25.12.7-at91-sama7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "570bba3bed8db2b678822cb0de7f2aa73bbac0da7fb0c37d2133c1185ef9207f",
+      "target": "at91/sama7"
+    },
+    "arm_cortex-a8_vfpv3": {
+      "filename": "openwrt-sdk-25.12.7-omap-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "456e7df00dac1474056e081d94b20db01eae0eee2d9d201a8647aba287a17c33",
+      "target": "omap/generic"
+    },
+    "arm_cortex-a9": {
+      "filename": "openwrt-sdk-25.12.7-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "61aad6e58e1d48b685dccb7d3409976dae74d941c5a9a1f2c6c477726c90074b",
+      "target": "bcm53xx/generic"
+    },
+    "arm_cortex-a9_neon": {
+      "filename": "openwrt-sdk-25.12.7-imx-cortexa9_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "deab9ce8baf02e9eab1f6c182aee8193a1ebd8423d11e4cd9791a0e8eee165ea",
+      "target": "imx/cortexa9"
+    },
+    "arm_cortex-a9_vfpv3-d16": {
+      "filename": "openwrt-sdk-25.12.7-mvebu-cortexa9_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "e6e3945ae9470d21b6fad0c80faebadc4a80e0fa5bfd01b77dd946fb5bf6bd37",
+      "target": "mvebu/cortexa9"
+    },
+    "arm_xscale": {
+      "filename": "openwrt-sdk-25.12.7-kirkwood-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "sha256": "6e89f19ffb4bf2d1885881f2155c3b9494bc5f5719358a891234316f26783c75",
+      "target": "kirkwood/generic"
+    },
+    "i386_pentium4": {
+      "filename": "openwrt-sdk-25.12.7-x86-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "2d4eb090c0b4977a38c9a8fcec8ddd45bda5224023c735326052b6a2947fd8a5",
+      "target": "x86/generic"
+    },
+    "loongarch64_generic": {
+      "filename": "openwrt-sdk-25.12.7-loongarch64-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "d1c5887f81af355d4b585688b57128045bf302e9867868d84960244a25fff3ad",
+      "target": "loongarch64/generic"
+    },
+    "mips64_mips64r2": {
+      "filename": "openwrt-sdk-25.12.7-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "2691612f947a643c60eae755639ac7cf0cddbdcbf39785ed9430838a651d9ebd",
+      "target": "malta/be64"
+    },
+    "mips64_octeonplus": {
+      "filename": "openwrt-sdk-25.12.7-octeon-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "69c2abf31249ece2d70536f7f8aa480a573f499653c9951e81e0db66038f8817",
+      "target": "octeon/generic"
+    },
+    "mips64el_mips64r2": {
+      "filename": "openwrt-sdk-25.12.7-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "400c6cda7c47b073962d32ab86a4fa963889212e001d136ee082b09b68cea496",
+      "target": "malta/le64"
+    },
+    "mips_24kc": {
+      "filename": "openwrt-sdk-25.12.7-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "3a247b11c2873effa721c5bc1a116942a46d940364b0fc3479bb8e24ae0f0819",
+      "target": "ath79/generic"
+    },
+    "mips_mips32": {
+      "filename": "openwrt-sdk-25.12.7-bmips-bcm6318_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "beb9fad436f3688467fafea281bbaaa66933e19a36c4f4a2b92246bfc1c03010",
+      "target": "bmips/bcm6318"
+    },
+    "mipsel_24kc": {
+      "filename": "openwrt-sdk-25.12.7-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "9d11a54d3cebc81879a9c4b1a68e871cbeba230ac89a4502ee36a21bbd888077",
+      "target": "ramips/mt7621"
+    },
+    "mipsel_74kc": {
+      "filename": "openwrt-sdk-25.12.7-bcm47xx-mips74k_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "813a42f3f9aecd89f8f4dae80e33a091f83a3a9af26701a80b5d29428686daa1",
+      "target": "bcm47xx/mips74k"
+    },
+    "mipsel_mips32": {
+      "filename": "openwrt-sdk-25.12.7-bcm47xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "169a34f70cb494462bbe1be4df867fa5edd34640a3be70892caa43efc3022588",
+      "target": "bcm47xx/generic"
+    },
+    "x86_64": {
+      "filename": "openwrt-sdk-25.12.7-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "361302a2b1b006e4391155ad604f14f394f6e2d7ce6e196a959c786158e5dde7",
+      "target": "x86/64"
+    }
   }
 }
