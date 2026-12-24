@@ -140,7 +140,7 @@ class FeedStagingTest(unittest.TestCase):
             ])
             supplemental.extend(sorted(names))
 
-        self.assertEqual(len(supplemental), 79)
+        self.assertEqual(len(supplemental), 81)
         self.names.extend(supplemental)
 
         for name in self.names:
@@ -156,7 +156,7 @@ class FeedStagingTest(unittest.TestCase):
         apk = list(self.output.glob("openwrt-25.12.6/*/*.apk"))
         ipk = list(self.output.glob("openwrt-24.10.6/*/*.ipk"))
 
-        self.assertEqual(len(apk), 25)
+        self.assertEqual(len(apk), 27)
         self.assertEqual(len(list(self.output.glob("openwrt-25.12.7/*/*.apk"))), 27)
         self.assertEqual(len(ipk), 27)
 
@@ -216,7 +216,7 @@ class FeedStagingTest(unittest.TestCase):
                      self.version, self.arches, directory)
 
         self.assertEqual(len(list(
-            self.output.glob("openwrt-25.12.6/*/*.apk"))), 25)
+            self.output.glob("openwrt-25.12.6/*/*.apk"))), 27)
         self.assertEqual(len(list(
             self.output.glob("openwrt-25.12.7/*/*.apk"))), 27)
 
@@ -227,7 +227,7 @@ class FeedStagingTest(unittest.TestCase):
                      self.version, self.arches, directory)
 
         self.assertEqual(len(list(
-            self.output.glob("openwrt-25.12.6/*/*.apk"))), 25)
+            self.output.glob("openwrt-25.12.6/*/*.apk"))), 27)
         self.assertEqual(len(list(
             self.output.glob("openwrt-25.12.7/*/*.apk"))), 27)
 

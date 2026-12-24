@@ -438,7 +438,7 @@ class BuildOrchestrationTest(unittest.TestCase):
         apk = list(self.output.glob("openwrt-25.12.6/*/*.apk"))
         ipk = list(self.output.glob("openwrt-24.10.6/*/*.ipk"))
 
-        self.assertEqual(len(apk), 25)
+        self.assertEqual(len(apk), 27)
         self.assertEqual(len(ipk), 27)
 
         extra_apk = list(self.output.glob("openwrt-25.12.7/*/*.apk"))

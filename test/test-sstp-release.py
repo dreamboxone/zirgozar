@@ -97,6 +97,138 @@ class SstpHelperTests(unittest.TestCase):
                     result.stdout,
                 )
 
+    def test_matrix_extension(self):
+        extension = module("extend-sstp-matrix")
+        import copy
+        targets = json.loads((ROOT / "sstp-sdk-targets.json").read_text())
+        lock = json.loads((ROOT / "sstp-sdk-lock.json").read_text())
+        old_targets, old_lock = copy.deepcopy(targets), copy.deepcopy(lock)
+        for arch in extension.ARCHES:
+            old_targets[extension.RELEASE][arch] = None
+            del old_lock[extension.RELEASE][arch]
+        extension.check_extension(copy.deepcopy(old_targets), copy.deepcopy(old_lock), targets, lock)
+        bad = copy.deepcopy(lock)
+        bad[extension.RELEASE]["x86_64"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "matrix changed"):
+            extension.check_extension(copy.deepcopy(old_targets), copy.deepcopy(old_lock), targets, bad)
+        previous, artifacts, output = (self.root / p for p in ("previous", "artifacts", "release"))
+        for p in (previous, artifacts, output):
+            p.mkdir()
+        names = extension.added_names()
+        records = []
+        for arch, packages in COLLECT.expected_assets().items():
+            for name in packages:
+                if name in names:
+                    dest = artifacts / ("zirgozar-packages-" + arch) / "sstp"
+                    dest.mkdir(parents=True, exist_ok=True)
+                    (dest / name).write_bytes(b"new package")
+                else:
+                    (previous / name).write_bytes(name.encode())
+                    records.append(extension.STAGE["digest"](previous / name) + "  " + name)
+        manifest = previous / "SHA256SUMS"
+        manifest.write_text("\n".join(records) + "\n")
+        (previous / "release-provenance.intoto.jsonl").write_text("fixture")
+        with patch.object(extension, "PREVIOUS_HASH", extension.STAGE["digest"](manifest)):
+            victim = next(previous.glob("*.apk"))
+            original = victim.read_bytes()
+            victim.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                extension.reuse(previous, artifacts, output)
+            victim.write_bytes(original)
+            extension.reuse(previous, artifacts, output)
+        COLLECT.collect(artifacts, output)
+        self.assertEqual(len(list(output.glob("*.apk"))) + len(list(output.glob("*.ipk"))), 81)
+        receipt = json.loads((output / "sstp-reused.json").read_text())
+        self.assertEqual(len(receipt["reused_packages"]), 79)
+        self.assertEqual(set(receipt["new_packages"]), names)
+
+    def test_extension_checks_unchanged_inputs(self):
+        import copy
+        extension = module("extend-sstp-matrix")
+        targets = json.loads((ROOT / "sstp-sdk-targets.json").read_text())
+        lock = json.loads((ROOT / "sstp-sdk-lock.json").read_text())
+        old_targets, old_lock = copy.deepcopy(targets), copy.deepcopy(lock)
+        for arch in extension.ARCHES:
+            old_targets[extension.RELEASE][arch] = None
+            del old_lock[extension.RELEASE][arch]
+
+        with patch.object(extension.subprocess, "run") as run, \
+             patch.object(extension.subprocess, "check_output",
+                          side_effect=[json.dumps(old_targets), json.dumps(old_lock)]) as show:
+            extension.check()
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("--is-ancestor", run.call_args_list[0].args[0])
+        self.assertIn(extension.PREVIOUS, run.call_args_list[0].args[0])
+        self.assertIn("--exit-code", run.call_args_list[1].args[0])
+        self.assertIn("build/patches", run.call_args_list[1].args[0])
+        self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+        self.assertEqual(show.call_count, 2)
+        with patch.object(extension.subprocess, "run",
+                          side_effect=subprocess.CalledProcessError(1, "git")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                extension.check()
+
+        with self.assertRaisesRegex(ValueError, "previously unavailable"):
+            extension.check_extension(copy.deepcopy(targets), copy.deepcopy(lock), targets, lock)
+        bad = copy.deepcopy(lock)
+        arch = next(iter(extension.ARCHES))
+        bad[extension.RELEASE][arch]["target"] = "wrong/target"
+        with self.assertRaisesRegex(ValueError, "Unexpected new SDK target"):
+            extension.check_extension(copy.deepcopy(old_targets), copy.deepcopy(old_lock), targets, bad)
+
+    def test_extension_build_is_limited_to_missing_packages(self):
+        extension = module("extend-sstp-matrix")
+        output = self.root / "out"
+        output.mkdir()
+        downloads = self.root / "downloads"
+        archive = self.root / "sdk.tar.zst"
+
+        with patch.object(extension.subprocess, "check_output") as fetch:
+            with self.assertRaisesRegex(ValueError, "Unexpected extension architecture"):
+                extension.build("x86_64", output, downloads)
+            fetch.assert_not_called()
+
+        for arch in extension.ARCHES:
+            with self.subTest(arch=arch):
+                def fake_run(command, *, arch=arch, **kwargs):
+                    self.assertTrue(kwargs["check"])
+                    if command[0] == "sh":
+                        self.assertEqual(command[3:], [arch, "build", extension.RELEASE])
+                        package = (Path(command[2]) / "bin/packages" / arch /
+                                   "packages/sstp-client-1.0.22-r3.apk")
+                        package.parent.mkdir(parents=True)
+                        package.write_bytes(arch.encode())
+
+                with patch.object(extension.subprocess, "check_output",
+                                  return_value=str(archive) + "\n") as fetch, \
+                     patch.object(extension.subprocess, "run", side_effect=fake_run) as run:
+                    extension.build(arch, output, downloads)
+                    self.assertEqual(fetch.call_args.args[0][-4:],
+                                     [extension.RELEASE, arch, "--output-dir", str(downloads)])
+                    self.assertEqual(run.call_args_list[0].args[0][:3], ["tar", "-xf", str(archive)])
+                    self.assertEqual(run.call_count, 2)
+                    with self.assertRaisesRegex(ValueError, "Duplicate extension package"):
+                        extension.build(arch, output, downloads)
+                name = f"sstp-client-1.0.22-r3.{extension.RELEASE}.{arch}.apk"
+                self.assertEqual((output / name).read_bytes(), arch.encode())
+        self.assertEqual({p.name for p in output.iterdir()}, extension.added_names())
+
+    def test_extension_cli_dispatch(self):
+        extension = module("extend-sstp-matrix")
+        arch = next(iter(extension.ARCHES))
+        cases = [
+            (["check"], "check", ()),
+            (["build", arch, "--output", "out", "--downloads", "downloads"],
+             "build", (arch, Path("out"), Path("downloads"))),
+            (["reuse", "previous", "artifacts", "release"],
+             "reuse", (Path("previous"), Path("artifacts"), Path("release"))),
+        ]
+        for args, function, expected in cases:
+            with self.subTest(args=args), patch.object(extension, function) as action, \
+                 patch.object(sys, "argv", ["extend-sstp-matrix.py", *args]):
+                extension.main()
+                action.assert_called_once_with(*expected)
+
     def test_build_plan_and_cli(self):
         plan = TARGETS.build_plan("x86_64")
         self.assertEqual(len(plan), 3)
@@ -159,7 +291,7 @@ class SstpHelperTests(unittest.TestCase):
             for name in names:
                 (source / name).write_bytes(b"package")
         COLLECT.collect(artifacts, output)
-        self.assertEqual(len(list(output.iterdir())), 79)
+        self.assertEqual(len(list(output.iterdir())), 81)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             COLLECT.collect(artifacts, output)
         output2 = self.root / "out2"
