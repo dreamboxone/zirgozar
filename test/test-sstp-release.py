@@ -99,7 +99,8 @@ class SstpHelperTests(unittest.TestCase):
 
     def test_build_plan_and_cli(self):
         plan = TARGETS.build_plan("x86_64")
-        self.assertEqual(len(plan), 2)
+        self.assertEqual(len(plan), 3)
+        self.assertIn("25.12.7", {release for release, _ in plan})
         with self.assertRaisesRegex(ValueError, "Unknown architecture"):
             TARGETS.build_plan("invalid")
         with patch.object(sys, "argv", ["build-sstp-targets.py", "x86_64", "--plan"]):
@@ -130,7 +131,7 @@ class SstpHelperTests(unittest.TestCase):
                 release = command[5]
                 packages = sdk / "bin/packages" / arch / "packages"
                 packages.mkdir(parents=True)
-                if release == "25.12.6":
+                if release in ("25.12.6", "25.12.7"):
                     name = f"sstp-client-{TARGETS.VERSION}.apk"
                 else:
                     name = f"sstp-client_{TARGETS.VERSION}_{arch}.ipk"
@@ -141,7 +142,8 @@ class SstpHelperTests(unittest.TestCase):
             TARGETS.build("x86_64", output, downloads)
             with self.assertRaisesRegex(ValueError, "already exists"):
                 TARGETS.build("x86_64", output, downloads)
-        self.assertEqual(len(list(output.iterdir())), 2)
+        self.assertEqual(len(list(output.iterdir())), 3)
+        self.assertTrue((output / "sstp-client-1.0.22-r3.25.12.7.x86_64.apk").is_file())
         self.assertTrue(any(c[0] == "tar" for c in calls))
         self.assertTrue(archives)
 
@@ -157,7 +159,7 @@ class SstpHelperTests(unittest.TestCase):
             for name in names:
                 (source / name).write_bytes(b"package")
         COLLECT.collect(artifacts, output)
-        self.assertEqual(len(list(output.iterdir())), 52)
+        self.assertEqual(len(list(output.iterdir())), 79)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             COLLECT.collect(artifacts, output)
         output2 = self.root / "out2"

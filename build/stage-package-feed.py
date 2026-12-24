@@ -50,8 +50,14 @@ def sstp_feed_assets(arches, records):
     for arch, names in expected.items():
         for name in names:
             if name.endswith(".apk"):
+                match = re.fullmatch(
+                    r"sstp-client-1\.0\.22-r3\.(25\.12\.[67])\."
+                    + re.escape(arch) + r"\.apk", name,
+                )
+                if not match:
+                    raise ValueError("Invalid SSTP APK asset")
                 destination = (
-                    Path("openwrt-25.12.6") / arch
+                    Path("openwrt-" + match[1]) / arch
                     / "sstp-client-1.0.22-r3.apk"
                 )
             elif name.endswith(".ipk"):

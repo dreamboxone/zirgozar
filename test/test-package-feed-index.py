@@ -441,7 +441,9 @@ class BuildOrchestrationTest(unittest.TestCase):
         self.assertEqual(len(apk), 25)
         self.assertEqual(len(ipk), 27)
 
-        for package in apk:
+        extra_apk = list(self.output.glob("openwrt-25.12.7/*/*.apk"))
+        self.assertEqual(len(extra_apk), 27)
+        for package in apk + extra_apk:
             self.assertTrue(
                 (package.parent / "packages.adb").is_file()
             )

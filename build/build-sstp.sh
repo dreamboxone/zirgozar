@@ -22,6 +22,12 @@ case "$OPENWRT" in
         PACKAGES_COMMIT=093d551675b1119a06ef224d419905e8d6b2af1a
         PKG="$SDK/bin/packages/$ARCH/packages/sstp-client-$VERSION.apk"
         ;;
+    25.12.7)
+        FORMAT=apk
+        BASE_COMMIT=9b2171e9c4934faed2e074f9075c26686b55b505
+        PACKAGES_COMMIT=68f46d5b72031fee03fb43cce1ec09899c4e7dc2
+        PKG="$SDK/bin/packages/$ARCH/packages/sstp-client-$VERSION.apk"
+        ;;
     24.10.6)
         FORMAT=ipk
         BASE_COMMIT=ec8eeaa8fbd3122b9b9e68b7db02707884a19c9c
@@ -47,7 +53,7 @@ case "$MODE" in
             feeds.conf.default
 
         case "$OPENWRT" in
-            25.12.6)
+            25.12.6|25.12.7)
                 grep -Fx \
                     "src-git --root=package base https://git.openwrt.org/openwrt/openwrt.git^$BASE_COMMIT" \
                     feeds.conf.default

@@ -54,7 +54,7 @@ def select_sdk(manifest, release, target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("release", choices=("25.12.6", "24.10.6"))
+    parser.add_argument("release", choices=("25.12.6", "25.12.7", "24.10.6"))
     parser.add_argument("arch")
 
     mode = parser.add_mutually_exclusive_group(required=True)

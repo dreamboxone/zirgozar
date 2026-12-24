@@ -74,7 +74,7 @@ def build(arch, output, downloads):
 
             packages = sdk / "bin/packages" / arch / "packages"
 
-            if release == "25.12.6":
+            if release in ("25.12.6", "25.12.7"):
                 source = packages / f"sstp-client-{VERSION}.apk"
                 name = f"sstp-client-{VERSION}.{release}.{arch}.apk"
             elif release == "24.10.6":
