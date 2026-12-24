@@ -238,7 +238,9 @@ class CompleteTransactions(unittest.TestCase):
             self.assertIn(self.work / row['asset'], calls[0])
             with patch.object(sys, 'argv', [*args, 'plan']), patch('builtins.print') as output:
                 main()
-            self.assertEqual(len(json.loads(output.call_args.args[0])['include']), 79)
+            rows = json.loads(output.call_args.args[0])['include']
+            self.assertEqual(len(rows), 78)
+            self.assertNotIn('zynq/generic', {row['target'] for row in rows})
             for targets in (['missing/target'], ['x86/64', 'x86/64']):
                 verify = ['verify', *shared]
                 for item in targets:
