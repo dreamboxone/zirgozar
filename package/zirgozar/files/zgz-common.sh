@@ -1809,7 +1809,8 @@ ks_on() {
 # kernel. The only honest test is to load a throwaway table and look. Done
 # once per boot after success. A failure is retried rather than cached.
 nft_probe() {
-	local _what="$1" _cache _rule _probe_table
+	(
+	_what="$1"
 	_cache="$ZGZ_RUN/caps.$_what"
 	[ "$(cat "$_cache" 2>/dev/null)" != "1" ] || return 0
 
@@ -1828,6 +1829,7 @@ nft_probe() {
 	nft delete table inet "$_probe_table" >/dev/null 2>&1 || true
 	rm -f "$_cache"
 	return 1
+	)
 }
 
 ipt_probe() {

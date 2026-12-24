@@ -1507,7 +1507,8 @@ self_seed_package() {
 # Complete releases keep the old native asset for older clients, but this
 # updater must not fall back to remote dependencies if the carrier is missing.
 self_install_complete() {
-	local version="$1" sums="$2" hash="$3" identity name url rc=0 now v
+	(
+	version="$1" sums="$2" hash="$3" rc=0
 	public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
 		-o "$SELF_DIR/COMPLETE_LAYOUT" "${sums%/*}/COMPLETE_LAYOUT" 2>/dev/null &&
 		[ "$(sha256sum "$SELF_DIR/COMPLETE_LAYOUT" | awk '{ print $1 }')" = "$hash" ] &&
@@ -1548,6 +1549,7 @@ self_install_complete() {
 	rm -f "$ZGZ_RUN/self-update-phase"
 	log "update: now version $now"
 	return 0
+	)
 }
 
 install_self() {
