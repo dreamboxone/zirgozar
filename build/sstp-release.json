@@ -1,8 +1,8 @@
 {
   "version": "1.0.22-r3",
-  "tag": "v-sstp-1.0.22-r3",
-  "commit": "078b879324ebfef201dd6e3a6ef0f61282e67110",
-  "manifest_sha256": "c11cf32e8079b71785d056e2d97fc1c22e66d47de96381b7fbac45e25012983d",
+  "tag": "v-sstp-1.0.22-r3-matrix2",
+  "commit": "a0de08fa96e0dfe4145a07d62692f819491ebe19",
+  "manifest_sha256": "67b710f6b777a694d6b9f937bedbaa2e2f4ca59487569c68bbaea7163b9089c8",
   "signer_workflow": "dreamboxone/zirgozar/.github/workflows/release-sstp.yml",
-  "build_inputs_commit": "078b879324ebfef201dd6e3a6ef0f61282e67110"
+  "build_inputs_commit": "a0de08fa96e0dfe4145a07d62692f819491ebe19"
 }

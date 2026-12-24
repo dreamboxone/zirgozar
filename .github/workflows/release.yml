@@ -47,7 +47,6 @@ jobs:
       mode: ${{ steps.select.outputs.mode }}
       matrix: ${{ steps.select.outputs.matrix }}
       reuse_run: ${{ steps.select.outputs.reuse_run }}
-      build_sstp: ${{ steps.select.outputs.build_sstp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,8 +138,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/package-feed.yml
-    with:
-      build_sstp: ${{ needs.scope.outputs.build_sstp != 'false' }}
   # Everything that can be checked without building a package. It runs first
   # and the build waits on it, because a package that ships a script with a
   # syntax error in it is worse than no package at all.
