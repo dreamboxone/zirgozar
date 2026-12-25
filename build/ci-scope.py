@@ -29,7 +29,8 @@ CHECKS_ONLY = frozenset((
     b"test/test-wifi-mac-validation.js", b"test/test-home-ui.js",
     b"test/test-status-ui.js", b"test/test-nodes-ui.js", b"test/test-aether-ui.js",
 ))
-DOCS_ONLY = frozenset((b"README.md", b"README.en.md", b"CONTRIBUTING.md",
+DOCS_ONLY = frozenset((b"README.md", b"README.en.md", b"README.ru.md", b"README.zh.md",
+                       b"CONTRIBUTING.md",
                        b"GOVERNANCE.md", b"CODE_OF_CONDUCT.md", b"ROADMAP.md",
                        b"SECURITY.md", b"AUDIT.md"))
 SHA = re.compile(r"[0-9a-f]{40}")
