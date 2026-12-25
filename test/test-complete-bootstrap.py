@@ -98,7 +98,7 @@ class Bootstrap(unittest.TestCase):
             root = Path(tmp)
             binpath = root / 'bin'
             binpath.mkdir()
-            for name in ('sh', 'cat', 'sed', 'grep', 'cp', 'sha256sum', 'mktemp', 'rm', 'mkdir', 'mv', 'chmod', 'awk'):
+            for name in ('sh', 'cat', 'sed', 'grep', 'cp', 'sha256sum', 'mktemp', 'rm', 'mkdir', 'mv', 'chmod', 'awk', 'wc'):
                 (binpath / name).symlink_to(shutil.which(name))
             for name in ('id', 'jsonfilter', 'wget', 'apk'):
                 f = binpath / name

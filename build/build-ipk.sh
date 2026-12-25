@@ -32,6 +32,9 @@ DIST="$ROOT/dist"
 
 sh "$ROOT/build/build-amnezia.sh" "$ARCH"
 sh "$ROOT/build/fetch-hev.sh" "$ARCH" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+for helper in zgz-amnezia hev-socks5-tproxy; do
+	[ -s "$ROOT/prebuilt/$ARCH/$helper" ] && [ -x "$ROOT/prebuilt/$ARCH/$helper" ] || exit 1
+done
 
 echo ">>> arch    : $ARCH"
 echo ">>> version : $PKGVER"
@@ -62,7 +65,7 @@ finalize() {
 	if [ "$name" = zirgozar ]; then
 		chmod 0600 "$idir/etc/config/zirgozar" "$idir/etc/config/zirgozar_server" "$idir/etc/config/zirgozar_clients"
 	fi
-	for d in usr/bin usr/sbin etc/init.d etc/hotplug.d/firewall usr/libexec usr/libexec/rpcd usr/libexec/zirgozar; do
+	for d in usr/bin usr/sbin etc/init.d etc/hotplug.d/firewall usr/libexec usr/libexec/rpcd usr/libexec/zirgozar usr/libexec/zirgozar/native; do
 		if [ -d "$idir/$d" ]; then
 			find "$idir/$d" -maxdepth 1 -type f -exec chmod 0755 {} +
 		fi
@@ -77,7 +80,7 @@ finalize() {
 		echo "Package: $name"
 		[ "$name" != zirgozar ] || echo 'Replaces: luci-app-zirgozar'
 		echo "Version: $PKGVER"
-		echo "Depends: $deps" | sed 's/ /, /g; s/Depends:, /Depends: /'
+		[ -z "$deps" ] || printf 'Depends: %s\n' "$(zgz_ipk_deps "$deps")"
 		echo "Source: $URL"
 		echo "SourceName: $name"
 		echo "License: $LICENSE"
@@ -127,6 +130,13 @@ finalize() {
 	archive -C "$cdir" -cf "$asm/control.tar.gz" .
 
 	out="$DIST/${name}_${PKGVER}_${arch}.ipk"
+	if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+		case "$name" in
+			zirgozar) out="$DIST/luci-app-zirgozar-$PKGVER.ipk" ;;
+			zirgozar-native) out="$DIST/dependencies/$arch/${name}_${PKGVER}_${arch}.ipk" ;;
+		esac
+		mkdir -p "$(dirname "$out")"
+	fi
 	rm -f "$out"
 	archive -C "$asm" -cf "$out" \
 		./debian-binary ./data.tar.gz ./control.tar.gz
@@ -136,7 +146,13 @@ finalize() {
 
 stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
 stage_luci_assets "$WORK" "$ROOT"
-finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
+if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+	stage_native_helpers "$WORK" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+	finalize zirgozar-native "$ARCH" "" "Native helpers for Zirgozar"
+	finalize zirgozar all "$ZGZ_SPLIT_DEPS" "$ZGZ_DESC"
+else
+	finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
+fi
 
 
 echo

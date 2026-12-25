@@ -53,6 +53,9 @@ fi
 
 sh "$ROOT/build/build-amnezia.sh" "$ARCH"
 sh "$ROOT/build/fetch-hev.sh" "$ARCH" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+for helper in zgz-amnezia hev-socks5-tproxy; do
+	[ -s "$ROOT/prebuilt/$ARCH/$helper" ] && [ -x "$ROOT/prebuilt/$ARCH/$helper" ] || exit 1
+done
 
 echo ">>> apk tool : $APK"
 echo ">>> arch     : $ARCH"
@@ -89,7 +92,7 @@ finalize() {
 	fi
 	# derive what must be executable from where it lives, so a helper added
 	# later cannot be shipped non-executable by accident
-	for d in usr/bin usr/sbin etc/init.d etc/hotplug.d/firewall usr/libexec usr/libexec/rpcd usr/libexec/zirgozar; do
+	for d in usr/bin usr/sbin etc/init.d etc/hotplug.d/firewall usr/libexec usr/libexec/rpcd usr/libexec/zirgozar usr/libexec/zirgozar/native; do
 		if [ -d "$idir/$d" ]; then
 			find "$idir/$d" -maxdepth 1 -type f -exec chmod 0755 {} +
 		fi
@@ -148,10 +151,18 @@ finalize() {
 	find "$idir" "$adir" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 
 	out="$DIST/$name-$PKGVER.apk"
+	if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+		case "$name" in
+			zirgozar) out="$DIST/luci-app-zirgozar-$PKGVER.apk" ;;
+			zirgozar-native) out="$DIST/dependencies/$arch/$name-$PKGVER.apk" ;;
+		esac
+		mkdir -p "$(dirname "$out")"
+	fi
 	rm -f "$out"
 	set --
 	[ "$name" != zirgozar ] || set -- --info "replaces:luci-app-zirgozar"
 	[ -z "$SIGN_KEY" ] || set -- "$@" --sign-key "$SIGN_KEY"
+	[ -z "$deps" ] || set -- "$@" --info "depends:$deps"
 
 	"$APK" mkpkg \
 		--info "name:$name" \
@@ -162,7 +173,6 @@ finalize() {
 		--info "origin:$name" \
 		--info "url:$URL" \
 		--info "maintainer:$MAINTAINER" \
-		--info "depends:$deps" \
 		"$@" \
 		--script "pre-install:$adir/pre-upgrade" \
 		--script "post-install:$adir/post-install" \
@@ -178,7 +188,13 @@ finalize() {
 stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
 stage_luci_assets "$WORK" "$ROOT"
 install -D -m 0644 "$ROOT/build/keys/zirgozar.pem" "$WORK/zirgozar/etc/apk/keys/zirgozar.pem"
-finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
+if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+	stage_native_helpers "$WORK" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+	finalize zirgozar-native "$ARCH" "" "Native helpers for Zirgozar"
+	finalize zirgozar noarch "$ZGZ_SPLIT_DEPS" "$ZGZ_DESC"
+else
+	finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
+fi
 
 
 echo

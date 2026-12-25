@@ -11,7 +11,7 @@
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
 VERSION=5.10.4
-RELEASE=1
+RELEASE=2
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -37,6 +37,36 @@ MAINTAINER="routekernel <https://t.me/routekernel1>"
 # application, not when a user first selects a tunnel.
 ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-eap-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv ucode-mod-socket wireguard-tools kmod-wireguard kmod-tun xz"
 export ZGZ_DEPS
+
+# The universal application is independent of CPU architecture. Its native
+# helpers and the authenticated SSTP build are mandatory dependencies.
+ZGZ_SPLIT_DEPS="$ZGZ_DEPS zirgozar-native=$PKGVER sstp-client=1.0.22-r3 iptables-mod-tproxy iptables-mod-conntrack-extra"
+export ZGZ_SPLIT_DEPS
+
+# Use native version syntax rather than assuming that APK and OPKG share it.
+zgz_ipk_deps() {
+	sep=''
+	for dep in $1; do
+		case "$dep" in
+			# OPKG can choose the conflicting nojson provider of nftables.
+			# The JSON provider also satisfies dnsmasq-full's dependency.
+			nftables) printf '%s%s' "$sep" nftables-json ;;
+			*=*) printf '%s%s (= %s)' "$sep" "${dep%%=*}" "${dep#*=}" ;;
+			*) printf '%s%s' "$sep" "$dep" ;;
+		esac
+		sep=', '
+	done
+	printf '\n'
+}
+
+# Keep the old public executable paths in the main package as relative
+# symlinks. The dependency owns distinct paths, so an upgrade does not hand
+# ownership of files from the old application to another package.
+stage_native_helpers() {
+	mkdir -p "$1/zirgozar-native/usr/libexec/zirgozar/native"
+	install -m 0755 "$2" "$1/zirgozar-native/usr/libexec/zirgozar/native/zgz-amnezia"
+	install -m 0755 "$3" "$1/zirgozar-native/usr/libexec/zirgozar/native/hev-socks5-tproxy"
+}
 
 ZGZ_DESC="Transparent proxy client for OpenWrt built on Xray, for Iran. Reads its server list every quarter of an hour, sifts a hundred servers with one handshake each and then measures only the ones that answered, ten at a time, until it finds one fast enough. Optional Iran routing split, per-day traffic accounting, and both nftables and iptables."
 
@@ -70,8 +100,14 @@ stage_zgz() {
 
 	install -d "$i/usr/libexec/zirgozar" "$i/etc/config" "$i/etc/init.d" \
 	           "$i/usr/libexec/rpcd" "$i/etc/zirgozar" "$i/etc/zirgozar/geo"
-	install -m 0755 "$hev" "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
-	install -m 0755 "$amnezia" "$i/usr/libexec/zirgozar/zgz-amnezia"
+	if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+		ln -s native/hev-socks5-tproxy "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
+		ln -s native/zgz-amnezia "$i/usr/libexec/zirgozar/zgz-amnezia"
+		install -m 0755 "$root/install.sh" "$i/usr/libexec/zgz-install-online"
+	else
+		install -m 0755 "$hev" "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
+		install -m 0755 "$amnezia" "$i/usr/libexec/zirgozar/zgz-amnezia"
+	fi
 	install -m 0600 "$f/zirgozar.config"   "$i/etc/config/zirgozar"
 	install -m 0600 "$f/zirgozar_clients.config" "$i/etc/config/zirgozar_clients"
 	install -m 0600 "$f/zirgozar_server.config" "$i/etc/config/zirgozar_server"
@@ -243,9 +279,11 @@ postinst_step 15 /etc/init.d/zirgozar-killswitch enable
 # The package manager's remove step took it down for the upgrade; the setting
 # says whether it comes back.
 postinst_step 15 /usr/libexec/zgz-rules ks apply
-/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
-exit 0
 EOF
+	if [ "${ZGZ_SPLIT_PACKAGES:-0}" != 1 ]; then
+		printf '%s\n' '/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &' >> "$work/zirgozar.postinst"
+	fi
+	printf 'exit 0\n' >> "$work/zirgozar.postinst"
 
 	cat > "$work/zirgozar.preinst" <<'EOF'
 [ -z "${IPKG_INSTROOT:-}" ] || exit 0

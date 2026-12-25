@@ -1,0 +1,160 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+# Run from the extracted architecture ZIP. No external repositories are used.
+set -eu
+umask 077
+fail() { printf 'Offline installation: %s\n' "$*" >&2; exit 1; }
+valid() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -Eq "$2"; }
+mode=install
+case "$#" in
+    0) : ;;
+    1) case "$1" in --plan) mode=plan ;; --dependencies-only) mode=deps ;; *) fail 'Invalid option' ;; esac ;;
+    *) fail 'Usage: sh install.sh [--plan|--dependencies-only]' ;;
+esac
+[ "$(id -u)" = 0 ] || fail 'Run as root'
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+case "$base" in *[!A-Za-z0-9_./+~-]*) fail 'Extract into a directory without spaces or special characters' ;; esac
+[ -r /etc/openwrt_release ] || fail 'OpenWrt is required'
+field() { sed -n "s/^$1='\([^']*\)'$/\1/p" /etc/openwrt_release; }
+release=$(field DISTRIB_RELEASE)
+target=$(field DISTRIB_TARGET)
+arch=$(field DISTRIB_ARCH)
+valid "$release" '^25\.12\.[0-9]+$' || fail 'Unsupported firmware'
+valid "$target" '^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+$' || fail 'Invalid target'
+valid "$arch" '^[a-zA-Z0-9_-]+$' || fail 'Invalid architecture'
+command -v apk >/dev/null || fail 'APK package manager required'
+listing=$(apk --no-network list --installed kernel) || fail 'Cannot identify installed kernel'
+kernel=$(printf '%s\n' "$listing" | sed -n 's/^kernel-\([0-9.]*\)~\([0-9a-f]*\)-r\([0-9]*\) .*/\1-\3-\2/p')
+valid "$kernel" '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[0-9a-f]{32,64}$' || fail 'Cannot identify exact kernel ABI'
+[ "$(uname -r)" = "${kernel%%-*}" ] || fail 'Running kernel differs from installed kernel'
+variant="$base/variants/$release-$(printf '%s' "$target" | tr / -)-$arch-$kernel"
+[ -d "$variant" ] && [ ! -L "$variant" ] || fail 'No matching firmware and kernel in this ZIP'
+set -- "$base"/luci-app-zirgozar-*.apk
+[ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one application APK'
+main=$1
+version=${main##*/}; version=${version#luci-app-zirgozar-}; version=${version%.apk}
+valid "$version" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid application version'
+project="$variant/project"
+native="$project/zirgozar-native-$version.apk"
+sstp="$project/sstp-client-1.0.22-r3.apk"
+set -- "$project"/xray-core-*.apk
+[ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one Xray APK'
+xray=$1
+work=$(mktemp -d /tmp/zgz-offline.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$work/project" "$work/official" "$work/keys"
+# Pin the same independently distributed public keys as the online installer.
+verify_hash() { printf '%s  %s\n' "$1" "$2" | sha256sum -c - >/dev/null; }
+project_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5
+official_hash=27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f8
+verify_hash "$project_hash" "$base/zirgozar.pem" || fail 'Project public key rejected'
+if [ -e /etc/apk/keys/zirgozar.pem ] || [ -L /etc/apk/keys/zirgozar.pem ]; then
+    [ ! -L /etc/apk/keys/zirgozar.pem ] && verify_hash "$project_hash" /etc/apk/keys/zirgozar.pem || fail 'Existing project key rejected'
+fi
+cp "$base/zirgozar.pem" "$work/project/zirgozar.pem"
+official=/rom/etc/apk/keys/openwrt-25.12.pem
+[ -f "$official" ] || official=/etc/apk/keys/openwrt-25.12.pem
+verify_hash "$official_hash" "$official" || fail 'Official public key rejected'
+cp "$official" "$work/official/openwrt-25.12.pem"
+cp "$work/project/zirgozar.pem" "$work/official/openwrt-25.12.pem" "$work/keys/"
+for path in "$main" "$native" "$sstp" "$xray" "$project/packages.adb"; do
+    [ -s "$path" ] && [ ! -L "$path" ] || fail "Missing or invalid package: $path"
+    apk --keys-dir "$work/project" verify "$path" || fail 'Project signature rejected'
+done
+# Validate identity from signed package metadata, not just filenames.
+metadata() {
+    dump=$(apk --keys-dir "$work/project" adbdump "$1") || return 1
+    printf '%s\n' "$dump" | sed -n '/^info:/,/^paths:/p'
+}
+check_meta() {
+    meta=$(metadata "$1") || fail 'Cannot read package metadata'
+    [ "$(printf '%s\n' "$meta" | sed -n 's/^  name: //p')" = "$2" ] &&
+    [ "$(printf '%s\n' "$meta" | sed -n 's/^  arch: //p')" = "$3" ] &&
+    [ "$(printf '%s\n' "$meta" | sed -n 's/^  version: //p')" = "$4" ] || fail 'Package metadata mismatch'
+}
+check_meta "$main" zirgozar noarch "$version"
+check_meta "$native" zirgozar-native "$arch" "$version"
+check_meta "$sstp" sstp-client "$arch" 1.0.22-r3
+xversion=${xray##*/}; xversion=${xversion#xray-core-}; xversion=${xversion%.apk}
+valid "$xversion" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid Xray version'
+check_meta "$xray" xray-core "$arch" "$xversion"
+installed_version() {
+    installed=$(apk --no-network list --installed "$1") || return 1
+    printf '%s\n' "$installed" | awk -v prefix="$1-" 'index($1,prefix)==1 { print substr($1,length(prefix)+1) }'
+}
+not_downgrade() {
+    current=$(installed_version "$1") || fail 'Cannot inspect installed version'
+    [ -n "$current" ] || return 0
+    comparison=$(apk version -t "$current" "$2") || fail 'Cannot compare package versions'
+    case "$comparison" in
+        '<'|'=') : ;;
+        '>') fail "Refusing to downgrade $1" ;;
+        *) fail 'Invalid package version comparison' ;;
+    esac
+}
+not_downgrade zirgozar "$version"
+not_downgrade zirgozar-native "$version"
+not_downgrade sstp-client 1.0.22-r3
+if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
+    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+fi
+set -- --keys-dir "$work/keys" --repositories-file /dev/null --no-network --no-cache
+for feed in "targets/$target/packages" "targets/$target/kmods/$kernel" \
+    "packages/$arch/base" "packages/$arch/luci" "packages/$arch/packages" \
+    "packages/$arch/routing" "packages/$arch/telephony" "packages/$arch/video"; do
+    index="$variant/openwrt/$feed/packages.adb"
+    [ -s "$index" ] && [ ! -L "$index" ] || fail "Missing repository: $feed"
+    apk --keys-dir "$work/official" verify "$index" || fail 'Official repository signature rejected'
+    set -- "$@" --repository "file://$index"
+done
+set -- "$@" --repository "file://$project/packages.adb"
+if [ "$mode" = deps ]; then
+    # Resolve exactly the dependency expressions in the signed universal APK.
+    meta=$(metadata "$main") || fail 'Cannot read dependency metadata'
+    deps=$(printf '%s\n' "$meta" | awk '
+        /^  depends: # [0-9]+ items?/ { active=1; next }
+        active && /^    - / { sub(/^    - /, ""); print; next }
+        active { exit }
+    ')
+    [ -n "$deps" ] || fail 'Missing dependency metadata'
+    set -- "$@" add "$native" "$sstp"
+    for dep in $deps; do
+        valid "$dep" '^[A-Za-z0-9_][A-Za-z0-9_.+~-]*(=[A-Za-z0-9_.+~-]+)?$' || fail 'Invalid dependency expression'
+        set -- "$@" "$dep"
+    done
+else
+    set -- "$@" add "$main" "$native" "$sstp"
+    # Never overwrite a separately managed executable. The native package is
+    # needed only if no working standard Xray is already available.
+    configured=$(uci -q get zirgozar.config.core_xray 2>/dev/null || true)
+    case "$configured" in */xray-patterniha|xray-patterniha) configured='' ;; esac
+    core_dir=$(uci -q get zirgozar.config.core_dir 2>/dev/null || true)
+    keep_xray=0
+    for path in "$configured" "${core_dir:-/usr/libexec/zirgozar}/xray" /usr/libexec/zirgozar/xray /usr/bin/xray /usr/local/bin/xray; do
+        if [ -f "$path" ] && [ -x "$path" ]; then keep_xray=1; fi
+    done
+    if [ "$keep_xray" = 1 ]; then
+        printf 'Existing Xray retained.\n'
+    else
+        not_downgrade xray-core "$xversion"
+        set -- "$@" "$xray"
+    fi
+fi
+printf 'Firmware: %s; target: %s; architecture: %s; kernel: %s\n' "$release" "$target" "$arch" "$kernel"
+apk "$@" --simulate || fail 'Offline dependency resolution failed'
+[ "$mode" != plan ] || exit 0
+# Register trust only after signature checks and a successful solver plan.
+sh "$base/install-key.sh" --file "$base/zirgozar.pem" || fail 'Cannot register project key'
+apk "$@" || fail 'Native offline transaction failed'
+apk --no-network info -e zirgozar-native sstp-client >/dev/null || fail 'Missing native dependencies'
+sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+if [ "$mode" = deps ]; then
+    printf 'Dependencies installed. Upload %s in LuCI.\n' "${main##*/}"
+else
+    [ "$(cat /etc/zirgozar/version)" = "$version" ] || fail 'Installed application version mismatch'
+    [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] || fail 'Missing executable helper'
+    [ "$keep_xray" = 1 ] || [ -x /usr/bin/xray ] || [ -x /usr/libexec/zirgozar/xray ] || fail 'Xray executable missing'
+    printf 'Offline installation completed: %s\n' "$version"
+fi

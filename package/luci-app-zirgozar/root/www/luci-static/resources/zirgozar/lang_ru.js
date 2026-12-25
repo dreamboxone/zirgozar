@@ -1269,6 +1269,8 @@ return baseclass.extend({ strings: {
 	"The package manager refused the new version. The Log page has the details.": "Менеджер пакетов отказался от новой версии. На странице журнала есть подробности.",
 	"Could not refresh package repositories. The Log page has the details.": "Не удалось обновить репозитории пакетов. Подробности в журнале.",
 	"The required packages could not be resolved. The Log page has the details.": "Не удалось разрешить зависимости пакетов. Подробности в журнале.",
+	"Could not prepare update.": "Не удалось подготовить обновление.",
+	"Could not install the requested release.": "Не удалось установить запрошенный выпуск.",
 	"The installed version does not match the requested release.": "Установленная версия не соответствует запрошенному выпуску.",
 	"View log": "Посмотреть журнал",
 	"WireGuard Native": "WireGuard в ядре",

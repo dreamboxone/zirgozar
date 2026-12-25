@@ -30,9 +30,9 @@ class ScopeTests(unittest.TestCase):
     def test_release_checks_explicit_tag_dependencies(self):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
         release = workflow.split("\n  release:\n", 1)[1].split("\n    steps:", 1)[0]
-        self.assertIn("needs: [scope, build, package-feed, softfloat, complete-apk]", release)
+        self.assertIn("needs: [scope, build, package-feed, softfloat, universal-bundles, draft-release, deploy-feed]", release)
         self.assertIn("!cancelled() && startsWith(github.ref, 'refs/tags/v')", release)
-        for job in ("scope", "build", "package-feed", "softfloat", "complete-apk"):
+        for job in ("scope", "build", "package-feed", "softfloat", "universal-bundles", "draft-release", "deploy-feed"):
             self.assertIn(f"needs.{job}.result == 'success'", release)
         self.assertIn("needs.scope.outputs.mode == 'full'", release)
         publisher = (source.parents[1] / ".github/goreleaser.yml").read_text()
@@ -50,10 +50,10 @@ class ScopeTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, workflow)
 
-        self.assertIn(
-            "cp build/sstp-release.json release/sstp-release.json",
-            workflow,
-        )
+        self.assertNotIn("cp build/sstp-release.json release/", workflow)
+        self.assertIn("build/universal-release.py verify --directory release", workflow)
+        self.assertIn("--verify-tag --draft", workflow)
+        self.assertIn("--draft=false --latest", workflow)
         self.assertIn("Verify pinned SSTP compatibility", workflow)
 
     def test_independent_sstp_workflow(self):
@@ -110,7 +110,7 @@ class ScopeTests(unittest.TestCase):
         return "\n".join(lines)
 
     def test_parallel_provenance_is_fail_closed(self):
-        script = self.release_step("Verify and attach signed release provenance")
+        script = self.release_step("Verify and retain signed release provenance")
         for mode in ("valid", "failed"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -167,35 +167,17 @@ if os.environ["MODE"] == "failed" and name == "package-5.apk":
                 self.assertEqual(result.returncode == 0, mode == "valid")
                 for name in ("release-provenance.intoto.jsonl",
                              "release-provenance.sigstore.json"):
-                    self.assertEqual((assets / name).exists(), mode == "valid")
+                    self.assertEqual((root / "evidence" / name).exists(), mode == "valid")
 
-    def test_supplemental_asset_transfer_is_fail_closed(self):
-        inventory = self.release_step("Inventory supplemental assets")
-        transfer = self.release_step("Verify supplemental asset transfer")
-        for mode in ("valid", "corrupted", "missing", "extra"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                assets = root / "release"
-                assets.mkdir()
-                for i in range(12):
-                    (assets / f"asset-{i}").write_text(str(i))
-                env = dict(os.environ, RUNNER_TEMP=str(root))
-                result = subprocess.run(
-                    ["bash", "-c", inventory], cwd=root, env=env,
-                    capture_output=True, text=True, timeout=30
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                if mode == "corrupted":
-                    (assets / "asset-0").write_text("corrupted")
-                elif mode == "missing":
-                    (assets / "asset-0").unlink()
-                elif mode == "extra":
-                    (assets / "unexpected").touch()
-                result = subprocess.run(
-                    ["bash", "-c", transfer], cwd=root, env=env,
-                    capture_output=True, text=True, timeout=30
-                )
-                self.assertEqual(result.returncode == 0, mode == "valid")
+    def test_supplemental_assets_are_reused_without_publication(self):
+        workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
+        soft = workflow.split("\n  softfloat:\n", 1)[1].split("\n  universal-bundles:\n", 1)[0]
+        self.assertIn('tag=v5.10.4-r1', soft)
+        self.assertIn('git diff --exit-code', soft)
+        self.assertIn('gh attestation verify previous/SHA256SUMS', soft)
+        self.assertIn('expected <= names and expected <= records.keys()', soft)
+        self.assertNotIn('gh release create', soft)
+        self.assertNotIn('name: zirgozar-softfloat', workflow)
 
 
     def test_authenticated_shared_sdk(self):

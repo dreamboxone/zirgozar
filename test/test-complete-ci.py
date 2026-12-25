@@ -58,31 +58,35 @@ class CompleteCI(unittest.TestCase):
                     rows(directory, '5.10.3-r1')
 
     def test_candidate_workflow_requires_inputs_and_verifies_matrix(self):
-        text = (ROOT / '.github/workflows/complete-apk.yml').read_text()
-        plan = text.split('\n  plan:\n', 1)[1].split('\n  build:\n', 1)[0]
-        build = text.split('\n  build:\n', 1)[1]
+        text = (ROOT / '.github/workflows/universal-bundles.yml').read_text()
+        plan = text.split('\n  plan:\n',1)[1].split('\n  main:\n',1)[0]
         self.assertIn('gh attestation verify', plan)
         self.assertIn('verify-release-tag.py', plan)
-        self.assertIn('complete-release-matrix.py', plan)
-        self.assertIn('needs: plan', build)
-        for firmware in ('25.12.6', '25.12.7'):
-            self.assertIn(f'complete-targets-{firmware}.json', plan)
-            self.assertIn(f'sstp-client-1.0.22-r3.{firmware}.*.apk', plan)
-        self.assertIn('matrix.release', build)
-        self.assertIn('complete-targets-$FIRMWARE.json', build)
-        self.assertIn('verify-complete-sstp.py', build)
+        self.assertIn('build/universal-release.py plan', plan)
+        self.assertIn('independent_sstp_assets', plan)
+        self.assertIn('needs: [plan, main, xray]', text)
+        self.assertIn('build/universal-release.py collect', text)
+        self.assertIn('build/universal-release.py online', text)
+        self.assertIn('build/universal-release.py zip', text)
+        self.assertIn('build/universal-release.py stage-feed', text)
         self.assertNotIn('gh release create', text)
         self.assertNotIn('contents: write', text)
         self.assertNotIn('continue-on-error', text)
         release = (ROOT / '.github/workflows/release.yml').read_text()
-        self.assertIn('uses: ./.github/workflows/complete-apk.yml', release)
-        self.assertIn("needs.complete-apk.result == 'success'", release)
-        self.assertIn('pattern: zirgozar-complete-carrier-*', release)
-        self.assertNotIn('pattern: zirgozar-complete-carrier-*', text)
-        verify = release.split('Require exact complete release layout', 1)[1].split('Generate and validate release SBOM', 1)[0]
-        self.assertIn('complete-release-matrix.py', verify)
-        self.assertIn(' verify ', verify)
-        self.assertLess(release.index('Require exact complete release layout'), release.index('Calculate final release checksums'))
+        self.assertIn('uses: ./.github/workflows/universal-bundles.yml', release)
+        self.assertIn("needs.universal-bundles.result == 'success'", release)
+        self.assertIn('pattern: universal-zip-*', release)
+        self.assertNotIn('pattern: zirgozar-complete-carrier-*', release)
+        self.assertLess(release.index('Require exact universal public release layout'), release.index('Attest final release assets'))
+        self.assertLess(release.index('Attest final release assets'), release.index('Upload verified assets as a draft only'))
+        self.assertLess(release.index('Upload verified assets as a draft only'), release.index('Deploy exact signed online feed'))
+        self.assertLess(release.index('Deploy exact signed online feed'), release.index('Publish only the already verified draft'))
+        self.assertIn("needs.deploy-feed.result == 'success'", release)
+        manual = (ROOT / '.github/workflows/publish-package-feed.yml').read_text()
+        self.assertIn('name universal-feed-evidence',manual)
+        self.assertIn('cmp evidence/SHA256SUMS evidence/actual',manual)
+        self.assertIn('zirgozar-package-feed-publication',manual)
+        self.assertIn('zirgozar-package-feed-publication',release)
 
 
 if __name__ == '__main__':

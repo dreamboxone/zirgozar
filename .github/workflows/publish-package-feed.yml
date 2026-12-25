@@ -16,8 +16,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
+  select:
     if: github.repository == 'dreamboxone/zirgozar' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+      layout: ${{ steps.latest.outputs.layout }}
+    steps:
+      - name: Select current stable release layout
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view --repo "$GITHUB_REPOSITORY" --json tagName,assets,isDraft > latest.json
+          tag=$(jq -er '.tagName | select(test("^v[0-9]+[.][0-9]+[.][0-9]+-r[0-9]+$"))' latest.json)
+          test "$(jq -r .isDraft latest.json)" = false
+          version=${tag#v}
+          if jq -e --arg apk "luci-app-zirgozar-$version.apk" --arg ipk "luci-app-zirgozar-$version.ipk" '[.assets[].name] | (index($apk) != null and index($ipk) != null)' latest.json >/dev/null; then
+            layout=universal
+          else
+            layout=legacy
+          fi
+          printf 'tag=%s\nlayout=%s\n' "$tag" "$layout" >> "$GITHUB_OUTPUT"
+
+  prepare:
+    needs: select
+    if: needs.select.outputs.layout == 'legacy'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: package-feed-signing
@@ -182,9 +208,56 @@ jobs:
         with:
           path: ${{ runner.temp }}/feed-site/
 
+  prepare-universal:
+    needs: select
+    if: needs.select.outputs.layout == 'universal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recover authenticated feed snapshot from the exact published release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.select.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+-r[0-9]+$ ]]
+          sha=$(git rev-parse "$TAG^{commit}")
+          python3 .github/scripts/verify-release-tag.py "$TAG" "$sha" docs/security/release-signers
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch "$TAG" --event push --limit 20 --json databaseId,headSha,headBranch,conclusion --jq ".[] | select(.headSha == \"$sha\" and .headBranch == \"$TAG\" and .conclusion == \"success\") | .databaseId" | head -n 1)
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo 'No retained successful signed release run.' >&2; exit 1; }
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name universal-signed-feed --dir site
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name universal-feed-evidence --dir evidence
+          gh attestation verify evidence/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "refs/tags/$TAG" --source-digest "$sha" --bundle evidence/release-provenance.intoto.jsonl
+          (cd site && sha256sum --strict -c ../evidence/SHA256SUMS)
+          (cd site && find . -type f -print0 | sort -z | xargs -0 sha256sum --) > evidence/actual
+          cmp evidence/SHA256SUMS evidence/actual
+          test "$(cat site/release-tag.txt)" = "$TAG"
+      - name: Upload the verified candidate
+        if: inputs.publish == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-package-feed
+          path: site/
+          if-no-files-found: error
+      - name: Upload the authenticated Pages snapshot
+        if: inputs.publish
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: site/
+
   deploy:
-    if: inputs.publish && github.repository == 'dreamboxone/zirgozar' && github.ref == 'refs/heads/master'
-    needs: prepare
+    if: ${{ !cancelled() && inputs.publish && needs.select.result == 'success' && ((needs.select.outputs.layout == 'legacy' && needs.prepare.result == 'success') || (needs.select.outputs.layout == 'universal' && needs.prepare-universal.result == 'success')) }}
+    needs: [select, prepare, prepare-universal]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -198,7 +271,7 @@ jobs:
       - name: Reject a superseded release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_TAG: ${{ needs.select.outputs.tag }}
         run: |
           set -euo pipefail
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)

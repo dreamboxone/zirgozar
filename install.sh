@@ -64,6 +64,182 @@ fetch_asset() {
     wget -4 -T 90 --header='Accept: application/octet-stream' -O "$1" "$asset_url"
 }
 
+# Universal packages use the exact-release signed project feed for the two
+# native prerequisites. All other dependencies come from native OpenWrt feeds.
+# Neither an offline ZIP nor a proxy engine is downloaded by this path.
+valid_version() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; }
+
+online_installed() {
+    if [ "$manager" = apk ]; then
+        online_list=$(apk --no-network list --installed "$1") || return 1
+        printf '%s\n' "$online_list" | awk -v p="$1-" 'index($1,p)==1 { print substr($1,length(p)+1) }'
+    else
+        online_list=$(opkg status "$1") || { [ -z "$online_list" ] || return 1; }
+        printf '%s\n' "$online_list" | awk '/^Version: / { v=$2 } /^Status: .* installed$/ { print v; v="" }'
+    fi
+}
+
+online_no_downgrade() {
+    online_current=$(online_installed "$1") || die "Cannot inspect $1."
+    [ -n "$online_current" ] || return 0
+    if [ "$manager" = apk ]; then
+        case "$(apk version -t "$online_current" "$2")" in '<'|'=') : ;; *) die "Refusing to downgrade $1." ;; esac
+    else
+        opkg compare-versions "$online_current" "<=" "$2" || die "Refusing to downgrade $1."
+    fi
+}
+
+online_key() {
+    [ -f "$1" ] && [ ! -L "$1" ] &&
+        printf '%s  %s\n' "$2" "$1" | sha256sum -c - >/dev/null ||
+        die 'Register the trusted Zirgozar signing key first (install-key.sh).'
+}
+
+online_apk_metadata() {
+    online_meta=$(apk --keys-dir "$work/project-keys" adbdump "$1") || die 'Cannot read APK metadata.'
+    online_meta=$(printf '%s\n' "$online_meta" | sed -n '/^info:/,/^paths:/p')
+    [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  name: //p')" = "$2" ] &&
+        [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  version: //p')" = "$3" ] &&
+        [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  arch: //p')" = "$4" ] || die 'APK package identity mismatch.'
+}
+
+online_ipk_fetch() {
+    # The uncompressed index has already been checked with the pinned usign
+    # key. Require one exact name, version and architecture, then check bytes.
+    online_record=$(awk -v wanted="$1" -v ver="$2" -v arch="$3" '
+        BEGIN { RS=""; FS="\n" }
+        {
+            p=v=a=f=h=""
+            for (i=1;i<=NF;i++) {
+                if ($i ~ /^Package: /) p=substr($i,10)
+                if ($i ~ /^Version: /) v=substr($i,10)
+                if ($i ~ /^Architecture: /) a=substr($i,15)
+                if ($i ~ /^Filename: /) f=substr($i,11)
+                if ($i ~ /^SHA256sum: /) h=substr($i,12)
+            }
+            sub(/^\.\//,"",f)
+            if (p==wanted && v==ver && a==arch) { print f "|" h; n++ }
+        }
+        END { if (n!=1) exit 1 }
+    ' "$work/Packages") || die "Signed index has no unique $1 $2 for $3."
+    online_filename=${online_record%%|*}
+    online_digest=${online_record#*|}
+    [ "$online_filename" = "${1}_${2}_${3}.ipk" ] || die 'Invalid signed IPK filename.'
+    printf '%s\n' "$online_digest" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid signed IPK digest.'
+    # The app is the public release asset; its digest must also appear in the
+    # signed native index. The other packages are downloaded from that feed.
+    if [ "$1" = zirgozar ]; then
+        fetch_asset "$4" "$package" || die 'Application download failed.'
+    else
+        fetch "$4" "$online_feed/$online_filename" || die "Dependency download failed: $1."
+    fi
+    printf '%s  %s\n' "$online_digest" "$4" | sha256sum -c - || die 'IPK signature-index checksum mismatch.'
+}
+
+online_dns_restore() {
+    if [ -n "$(online_installed dnsmasq-full)" ]; then
+        opkg remove dnsmasq-full || die "DNS rollback requires manual repair: $dns_backup"
+    fi
+    opkg install "$dns_rollback" || die "DNS rollback failed: $dns_backup"
+    cp -p "$dns_backup/dhcp" /etc/config/dhcp
+    cp -p "$dns_backup/dnsmasq.conf" /etc/dnsmasq.conf
+    /etc/init.d/dnsmasq restart || die "DNS restart failed: $dns_backup"
+}
+
+online_dns_prepare() {
+    dns_version=$(online_installed dnsmasq) || die 'Cannot inspect DNS packages.'
+    [ -n "$dns_version" ] && [ -z "$(online_installed dnsmasq-full)" ] || return 0
+    # Keep the replacement and an authenticated recovery package available.
+    # Stable feeds may no longer contain the firmware's original version.
+    dns_backup=$(mktemp -d /tmp/zirgozar-dnsmasq-backup.XXXXXX)
+    cp -p /etc/config/dhcp /etc/dnsmasq.conf "$dns_backup/"
+    pkg_network opkg --cache "$dns_backup" install --download-only dnsmasq-full || die "Cannot download DNS replacement: $dns_backup"
+    (cd "$dns_backup" && pkg_network opkg download dnsmasq) || die "Cannot download DNS rollback: $dns_backup"
+    set -- "$dns_backup/dnsmasq_"*"_${DISTRIB_ARCH}.ipk"
+    [ "$#" = 1 ] && [ -s "$1" ] || die "DNS recovery archive missing or ambiguous: $dns_backup"
+    dns_rollback=$1
+    dns_recovery_version=${dns_rollback##*/}
+    dns_recovery_version=${dns_recovery_version#dnsmasq_}
+    dns_recovery_version=${dns_recovery_version%_${DISTRIB_ARCH}.ipk}
+    printf '%s\n' "$dns_recovery_version" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9.+~_-]*$' || die 'Invalid DNS recovery version.'
+    opkg compare-versions "$dns_version" "<=" "$dns_recovery_version" || die 'DNS recovery would downgrade the installed package.'
+    if [ "$dns_recovery_version" != "$dns_version" ]; then
+        set -- "$dns_backup/dnsmasq-full_${dns_recovery_version}_${DISTRIB_ARCH}.ipk"
+        [ -s "$1" ] || die 'DNS recovery and replacement versions differ.'
+        printf 'DNS recovery will use authenticated dnsmasq %s instead of %s if needed.\n' "$dns_recovery_version" "$dns_version"
+    fi
+    opkg --noaction remove dnsmasq || die 'Stock DNS cannot be safely removed.'
+    opkg remove dnsmasq || die "Could not remove stock DNS: $dns_backup"
+    cp -p "$dns_backup/dhcp" /etc/config/dhcp
+    cp -p "$dns_backup/dnsmasq.conf" /etc/dnsmasq.conf
+    if ! pkg_network opkg --cache "$dns_backup" install dnsmasq-full; then
+        online_dns_restore
+        die "DNS replacement failed; original DNS restored: $dns_backup"
+    fi
+    cp -p "$dns_backup/dhcp" /etc/config/dhcp
+    cp -p "$dns_backup/dnsmasq.conf" /etc/dnsmasq.conf
+    if ! /etc/init.d/dnsmasq restart; then
+        online_dns_restore
+        die "DNS restart failed; original DNS restored: $dns_backup"
+    fi
+}
+
+install_universal() {
+    printf '%s\n' "$DISTRIB_RELEASE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die 'No exact project feed for this firmware.'
+    online_feed="https://dreamboxone.github.io/zirgozar/openwrt-$DISTRIB_RELEASE/$DISTRIB_ARCH"
+    main="$work/$package"
+    if [ "$manager" = apk ]; then
+        online_key /etc/apk/keys/zirgozar.pem 5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5
+        mkdir "$work/project-keys"
+        cp /etc/apk/keys/zirgozar.pem "$work/project-keys/zirgozar.pem"
+        native="$work/zirgozar-native-$version.apk"
+        sstp="$work/sstp-client-1.0.22-r3.apk"
+        fetch_asset "$main" "$package" || die 'Application download failed.'
+        fetch "$native" "$online_feed/${native##*/}" || die 'Native helper unavailable for this firmware.'
+        fetch "$sstp" "$online_feed/${sstp##*/}" || die 'SSTP unavailable for this firmware.'
+        apk --keys-dir "$work/project-keys" verify "$main" "$native" "$sstp" || die 'Project package signature rejected.'
+        online_apk_metadata "$main" zirgozar "$version" noarch
+        online_apk_metadata "$native" zirgozar-native "$version" "$DISTRIB_ARCH"
+        online_apk_metadata "$sstp" sstp-client 1.0.22-r3 "$DISTRIB_ARCH"
+    else
+        online_key /etc/opkg/keys/993e47c0a35d38ee 3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0
+        grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || die 'Enable OPKG signature checking first.'
+        if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then die 'Unsafe OPKG configuration.'; fi
+        native="$work/zirgozar-native_${version}_${DISTRIB_ARCH}.ipk"
+        sstp="$work/sstp-client_1.0.22-r3_${DISTRIB_ARCH}.ipk"
+        fetch "$work/Packages.gz" "$online_feed/Packages.gz" || die 'Signed project feed unavailable for this firmware.'
+        fetch "$work/Packages.sig" "$online_feed/Packages.sig" || die 'Project feed signature unavailable.'
+        gzip -dc "$work/Packages.gz" > "$work/Packages" || die 'Invalid project feed index.'
+        usign -V -p /etc/opkg/keys/993e47c0a35d38ee -m "$work/Packages" -x "$work/Packages.sig" || die 'Project feed signature rejected.'
+        online_ipk_fetch zirgozar "$version" all "$main"
+        online_ipk_fetch zirgozar-native "$version" "$DISTRIB_ARCH" "$native"
+        online_ipk_fetch sstp-client 1.0.22-r3 "$DISTRIB_ARCH" "$sstp"
+    fi
+    online_no_downgrade zirgozar "$version"
+    online_no_downgrade zirgozar-native "$version"
+    online_no_downgrade sstp-client 1.0.22-r3
+    if [ "$(online_installed sstp-client)" = 1.0.22-r3 ]; then
+        sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || die 'Installed SSTP policy differs.'
+    fi
+    pkg_network "$manager" update || die 'Could not refresh the native repositories.'
+    if [ "$manager" = apk ]; then
+        pkg_network apk add --simulate --upgrade "$main" "$native" "$sstp" || die 'Native dependency resolution failed.'
+        pkg_network apk add --upgrade "$main" "$native" "$sstp" || die 'Native installation failed.'
+    else
+        dns_backup=''
+        online_dns_prepare
+        if ! pkg_network opkg --noaction install "$main" "$native" "$sstp"; then
+            [ -z "$dns_backup" ] || online_dns_restore
+            die 'Native dependency resolution failed.'
+        fi
+        pkg_network opkg install "$main" "$native" "$sstp" || die 'Native installation failed.'
+    fi
+    [ "$(online_installed zirgozar)" = "$version" ] && [ "$(cat /etc/zirgozar/version)" = "$version" ] &&
+        [ "$(online_installed zirgozar-native)" = "$version" ] && [ "$(online_installed sstp-client)" = 1.0.22-r3 ] || die 'Installed package version mismatch.'
+    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || die 'Installed SSTP policy verification failed.'
+    [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] || die 'Native helper missing.'
+}
+
 # The architecture-only package is a signed bootstrap for fresh installs and
 # routers whose installed updater predates complete carriers. Extract it, but
 # never install it before the complete offline transaction has been planned.
@@ -132,6 +308,12 @@ install_complete_ipk() {
     offline_opkg install "$work/offline/packages/"*.ipk || die 'Complete offline IPK installation failed.'
 }
 
+requested=''
+case "$#" in
+    0) : ;;
+    2) [ "$1" = --version ] && valid_version "$2" || die 'Usage: install.sh [--version VERSION]'; requested=$2 ;;
+    *) die 'Usage: install.sh [--version VERSION]' ;;
+esac
 [ "$(id -u)" -eq 0 ] || die 'Run this script as root on the router.'
 [ -r /etc/openwrt_release ] || die 'Only OpenWrt firmware is supported.'
 . /etc/openwrt_release
@@ -156,11 +338,29 @@ work=$(mktemp -d /tmp/zirgozar-install.XXXXXX)
 ZGZ_FEED_STATE="$work/mirror"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-fetch "$work/release.json" https://api.github.com/repos/dreamboxone/zirgozar/releases/latest
+release_api=https://api.github.com/repos/dreamboxone/zirgozar/releases
+if [ -n "$requested" ]; then
+    fetch "$work/release.json" "$release_api/tags/v$requested"
+else
+    fetch "$work/release.json" "$release_api/latest"
+fi
 tag=$(jsonfilter -i "$work/release.json" -e '@.tag_name')
 case "$tag" in v[0-9]*) ;; *) die 'Cannot determine the latest release.' ;; esac
 version=${tag#v}
-case "$version" in *[!a-zA-Z0-9.+_-]*) die 'Invalid release version.' ;; esac
+valid_version "$version" || die 'Invalid release version.'
+[ -z "$requested" ] || [ "$requested" = "$version" ] || die 'Release version mismatch.'
+if [ "$manager" = apk ]; then extension=apk; else extension=ipk; fi
+package="luci-app-zirgozar-$version.$extension"
+# A historical APK release may have a separate UI asset with the same name.
+# Select the new path only when the old architecture-specific asset is absent.
+if [ "$manager" = apk ]; then legacy="zirgozar-$version.$DISTRIB_ARCH.apk"; else legacy="zirgozar_${version}_${DISTRIB_ARCH}.ipk"; fi
+legacy_url=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$legacy\"].url" || true)
+universal_url=$(jsonfilter -i "$work/release.json" -e "@.assets[@.name=\"$package\"].url" || true)
+if [ -z "$legacy_url" ] && [ -n "$universal_url" ]; then
+    install_universal
+    printf 'Zirgozar %s installed. Open Services > Zirgozar in LuCI and refresh with Ctrl+F5.\n' "$version"
+    exit 0
+fi
 if [ "$manager" = apk ]; then
     package="zirgozar-$version.$DISTRIB_ARCH.apk"
 else
@@ -197,7 +397,7 @@ if [ "$manager" = apk ]; then
         pkg_network apk add --upgrade "$work/$package"
     fi
 elif [ "$DISTRIB_RELEASE" = 24.10.6 ] && [ "${DISTRIB_TARGET:-}" = x86/64 ] &&
-    [ "$DISTRIB_ARCH" = x86_64 ] && opkg compare-versions "$version" ge 5.10.3-r1; then
+    [ "$DISTRIB_ARCH" = x86_64 ] && opkg compare-versions "$version" ">=" 5.10.3-r1; then
     install_complete_ipk
 else
     pkg_network opkg update

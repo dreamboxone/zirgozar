@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+name: Build universal dependency bundles
+on:
+  workflow_call:
+    inputs:
+      xray_version:
+        type: string
+        required: true
+    secrets:
+      ZGZ_RELEASE_APK_KEY:
+        required: true
+      ZGZ_FEED_USIGN_KEY:
+        required: false
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      collections: ${{ steps.matrix.outputs.collections }}
+      groups: ${{ steps.matrix.outputs.groups }}
+      arches: ${{ steps.matrix.outputs.arches }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: master
+          path: .release-policy
+          persist-credentials: false
+      - name: Require signed tag and complete variant matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          test "$GITHUB_REF" = "refs/tags/v$PKGVER"
+          git fetch --no-tags origin master:refs/remotes/origin/master
+          python3 .release-policy/.github/scripts/verify-release-tag.py "v$PKGVER" "$GITHUB_SHA" .release-policy/docs/security/release-signers
+          python3 build/universal-release.py plan > plan.json
+          echo "collections=$(jq -c .collections plan.json)" >> "$GITHUB_OUTPUT"
+          echo "groups=$(jq -c .groups plan.json)" >> "$GITHUB_OUTPUT"
+          echo "arches=$(jq -c '{include: ([.collections.include[].arch] | unique | map({arch:.}))}' plan.json)" >> "$GITHUB_OUTPUT"
+      - name: Authenticate native solver tools and independent SSTP release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/universal-tools"
+          mkdir -p "$work/downloads" "$work/apk-sdk" "$work/ipk-sdk" shared/sstp shared/ipk/bin
+          archive=$(python3 build/fetch-sstp-sdk.py 25.12.7 x86_64 --output-dir "$work/downloads")
+          tar -xf "$archive" -C "$work/apk-sdk" --strip-components=1
+          python3 build/bundle-apk-runtime.py "$work/apk-sdk/staging_dir/host" shared/apk-runtime.tar.gz
+          archive=$(python3 build/fetch-sstp-sdk.py 24.10.6 x86_64 --output-dir "$work/downloads")
+          tar -xf "$archive" -C "$work/ipk-sdk" --strip-components=1
+          cp -L "$work/ipk-sdk/staging_dir/host/bin/usign" "$work/ipk-sdk/staging_dir/host/bin/mkhash" shared/ipk/bin/
+          cp "$work/ipk-sdk/scripts/ipkg-make-index.sh" shared/ipk/
+          test "$(shared/ipk/bin/usign -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
+          test "$(shared/ipk/bin/mkhash sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
+          base=https://downloads.openwrt.org/releases/24.10.6/targets/x86/64
+          curl -q -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 --proto '=https' --proto-redir '=https' "$base/openwrt-24.10.6-x86-64-rootfs.tar.gz" -o shared/opkg-rootfs.tar.gz
+          printf '%s  %s\n' 01b2b505f32316b3061a457cd872dbad5516bed06b4e731bf5b726f9a9e9c43b shared/opkg-rootfs.tar.gz | sha256sum -c -
+          tag=$(jq -er .tag build/sstp-release.json)
+          pin=$(jq -er .commit build/sstp-release.json)
+          workflow=$(jq -er .signer_workflow build/sstp-release.json)
+          hash=$(jq -er .manifest_sha256 build/sstp-release.json)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir shared/sstp \
+            --pattern 'sstp-client-*.apk' --pattern 'sstp-client_*.ipk' \
+            --pattern 'sstp-client-*-source.tar.gz' --pattern SHA256SUMS --pattern release-provenance.intoto.jsonl
+          printf '%s  %s\n' "$hash" shared/sstp/SHA256SUMS | sha256sum -c -
+          gh attestation verify shared/sstp/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$workflow" --source-ref "refs/tags/$tag" --source-digest "$pin" \
+            --bundle shared/sstp/release-provenance.intoto.jsonl
+          python3 - <<'PYTHON'
+          import json, runpy
+          from pathlib import Path
+          stage=runpy.run_path('build/stage-package-feed.py')
+          assets,_=stage['independent_sstp_assets'](Path('shared/sstp'),json.loads(Path('build/ci-architectures.json').read_text()))
+          print('Authenticated independent SSTP packages:',len(assets))
+          PYTHON
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-shared-inputs
+          path: shared/
+          if-no-files-found: error
+          compression-level: 0
+
+  main:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: zirgozar-packages-*
+          path: artifacts
+      - name: Compare both main packages across every architecture
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          python3 build/universal-release.py stage-main --artifacts artifacts --output main --version "$PKGVER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-main
+          path: main/
+          if-no-files-found: error
+          compression-level: 0
+
+  xray:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.arches) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-shared-inputs
+          path: shared
+      - name: Build only the official offline Xray packages
+        env:
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+          ARCH: ${{ matrix.arch }}
+          XRAY_VERSION: ${{ inputs.xray_version }}
+        run: |
+          set -euo pipefail
+          mkdir apk-runtime
+          tar -xzf shared/apk-runtime.tar.gz -C apk-runtime
+          chmod +x apk-runtime/bin/apk apk-runtime/bin/.apk.bin
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/xray-key.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          test -n "$ZGZ_RELEASE_APK_KEY"
+          printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$key"
+          unset ZGZ_RELEASE_APK_KEY
+          openssl pkey -in "$key" -pubout -out "$key.pub"
+          cmp "$key.pub" build/keys/zirgozar.pem
+          umask 022
+          sudo env "PATH=$PATH" sh build/build-offline-xray.sh "$ARCH" "$XRAY_VERSION" "$PWD/apk-runtime/bin/apk" "$key" "$PWD/xray"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-xray-${{ matrix.arch }}
+          path: xray/
+          if-no-files-found: error
+          compression-level: 0
+
+  collect:
+    needs: [plan, main, xray]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: package-feed-signing
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.collections) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-shared-inputs
+          path: shared
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: zirgozar-packages-${{ matrix.arch }}
+          path: native
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-xray-${{ matrix.arch }}
+          path: xray
+      - name: Resolve each exact native closure and sign the online repository
+        env:
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+          ZGZ_FEED_USIGN_KEY: ${{ secrets.ZGZ_FEED_USIGN_KEY }}
+          MANAGER: ${{ matrix.manager }}
+          FIRMWARE: ${{ matrix.release }}
+          ARCH: ${{ matrix.arch }}
+          IDENTITIES: ${{ toJSON(matrix.identities) }}
+          XRAY_VERSION: ${{ inputs.xray_version }}
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          mkdir -p apk-runtime solver variants
+          tar -xzf shared/apk-runtime.tar.gz -C apk-runtime
+          chmod +x shared/ipk/bin/* apk-runtime/bin/apk apk-runtime/bin/.apk.bin
+          sudo tar -xzf shared/opkg-rootfs.tar.gz -C solver
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/universal-key.XXXXXX")
+          trap 'rm -rf -- "$keys"' EXIT
+          case "$MANAGER" in
+            apk) test -n "$ZGZ_RELEASE_APK_KEY"; printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$keys/apk.key" ;;
+            ipk) test -n "$ZGZ_FEED_USIGN_KEY"; printf '%s\n' "$ZGZ_FEED_USIGN_KEY" > "$keys/ipk.key" ;;
+            *) exit 1 ;;
+          esac
+          unset ZGZ_RELEASE_APK_KEY ZGZ_FEED_USIGN_KEY
+          umask 022
+          common=(--manager "$MANAGER" --version "$PKGVER" --artifact "$PWD/native" --sstp "$PWD/shared/sstp"
+            --apk "$PWD/apk-runtime/bin/apk" --apk-key "$keys/apk.key" --ipk-key "$keys/ipk.key"
+            --usign "$PWD/shared/ipk/bin/usign" --ipkg-index "$PWD/shared/ipk/ipkg-make-index.sh")
+          mapfile -t identities < <(jq -er '.[]' <<< "$IDENTITIES")
+          test "${#identities[@]}" -gt 0
+          for identity in "${identities[@]}"; do
+            sudo env "PATH=$PWD/shared/ipk/bin:$PATH" python3 -u build/universal-release.py collect "${common[@]}" \
+              --identity "$identity" --xray "$PWD/xray" --xray-version "$XRAY_VERSION" \
+              --solver-root "$PWD/solver" --output "$PWD/variants/$identity"
+          done
+          sudo env "PATH=$PWD/shared/ipk/bin:$PATH" python3 build/universal-release.py online "${common[@]}" \
+            --release "$FIRMWARE" --arch "$ARCH" --output "$PWD/online"
+          sudo chown -R "$(id -u):$(id -g)" variants online
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-variants-${{ matrix.manager }}-${{ matrix.group }}-${{ matrix.release }}-${{ matrix.arch }}
+          path: variants/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-online-${{ matrix.release }}-${{ matrix.arch }}
+          path: online/
+          if-no-files-found: error
+          compression-level: 0
+
+  zip:
+    needs: [plan, main, collect]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-main
+          path: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: universal-variants-${{ matrix.manager }}-${{ matrix.group }}-*
+          path: collections
+      - name: Assemble one complete architecture ZIP
+        env:
+          MANAGER: ${{ matrix.manager }}
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          mkdir variants
+          for collection in collections/*; do
+            test -d "$collection"
+            for variant in "$collection"/*; do
+              test -d "$variant"
+              test ! -e "variants/${variant##*/}"
+              mv "$variant" variants/
+            done
+          done
+          python3 build/universal-release.py zip --manager "$MANAGER" --group "$GROUP" --variants variants --main main --output release --version "$PKGVER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-zip-${{ matrix.manager }}-${{ matrix.group }}
+          path: release/${{ matrix.name }}
+          if-no-files-found: error
+          compression-level: 0
+
+  feed:
+    needs: [plan, collect]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: universal-online-*
+          path: repositories
+      - name: Assemble complete signed online feed
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          python3 build/universal-release.py stage-feed --artifacts repositories --output site --version "$PKGVER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-signed-feed
+          path: site/
+          if-no-files-found: error
+          compression-level: 0
