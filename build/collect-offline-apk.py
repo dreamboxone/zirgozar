@@ -116,8 +116,16 @@ def collect(args):
         if args.mirror:
             opts.append('--no-network')
         run(*opts, 'update')
-        # --url is APK's own selected package URL, including its repository.
-        packages = selected_packages(run(*opts, 'fetch', '--recursive', '--url', *deps, capture=True), urls)
+        # APK 3 fetch --url normally also downloads into its output directory.
+        # It omits even the URL when a same-sized file already exists there.
+        # Multiple firmware variants share a process working directory in CI,
+        # so use an empty per-variant directory even in simulation mode.
+        # Only the explicit HTTPS fetch below writes the package files.
+        download_dir = work / 'downloaded'
+        download_dir.mkdir()
+        packages = selected_packages(run(*opts, 'fetch', '--recursive', '--simulate',
+                                         '--url', '--output', download_dir, *deps,
+                                         capture=True), urls)
         for (feed, name), url in sorted(packages.items()):
             dest = variant / 'openwrt' / feed / name
             if args.mirror:

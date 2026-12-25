@@ -74,7 +74,7 @@ class CollectOfflineAPK(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MOD['selected_packages'](url, urls)
 
-    def execute(self, *, mismatch=False, mirror=False, bad_key=False):
+    def execute(self, *, mismatch=False, mirror=False, bad_key=False, repeated=False):
         args = self.args
         calls = []
         package = 'kernel-6.12.112-r1.apk'
@@ -88,14 +88,31 @@ class CollectOfflineAPK(unittest.TestCase):
             (args.mirror / self.paths[0] / package).write_bytes(b'package')
             selected = (args.mirror / self.paths[0] / package).as_uri()
 
+        fetch_dirs = []
+        shared_package = 'libc-1.apk'
+        shared_feed = self.paths[2]
+        if repeated:
+            # Reproduce native APK's existing-file shortcut in a shared cwd.
+            # It runs before --url printing, including with --simulate.
+            (self.work / shared_package).write_bytes(b'downloaded')
+
         def run(*cmd, capture=False):
             calls.append(cmd)
             if 'adbdump' in cmd:
                 return self.main if cmd[-1] == args.main else self.sstp
             if 'fetch' in cmd:
-                return selected + '\n'
+                if not repeated:
+                    return selected + '\n'
+                directory = Path(cmd[cmd.index('--output') + 1]) if '--output' in cmd else self.work
+                fetch_dirs.append(directory)
+                self.assertIn('--simulate', cmd)
+                self.assertEqual(list(directory.iterdir()), [])
+                result = [selected]
+                if not (directory / shared_package).exists():
+                    result.append(self.urls[shared_feed] + '/' + shared_package)
+                return '\n'.join(result) + '\n'
             if 'list' in cmd:
-                versions = {'kernel': '6.12.112~' + 'a' * 32 + '-r1', 'zirgozar': args.version,
+                versions = {'kernel': '6.12.112~' + args.kernel.rsplit('-', 1)[1] + '-r1', 'zirgozar': args.version,
                             'zirgozar-native': args.version, 'sstp-client': '1.0.22-r3',
                             'xray-core': '26.12.22-r1'}
                 return f'{cmd[-1]}-{versions[cmd[-1]] if not mismatch else "wrong"} installed\n'
@@ -122,7 +139,21 @@ class CollectOfflineAPK(unittest.TestCase):
             collect(args)
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 collect(args)
-        self.assertEqual(len(list(args.output.rglob('*.apk'))), 1)
+            if repeated:
+                first = args.output
+                args.output = self.work / 'second-variant'
+                args.target = 'x86/generic'
+                args.kernel = '6.12.112-1-' + 'b' * 32
+                self.paths = MOD['LEGACY']['feeds'](args)
+                self.urls = {feed: f'{self.base}/{feed}' for feed in self.paths}
+                selected = self.urls[self.paths[0]] + '/' + package
+                collect(args)
+                self.assertEqual(len(fetch_dirs), 2)
+                self.assertNotEqual(fetch_dirs[0], fetch_dirs[1])
+                for variant in (first, args.output):
+                    self.assertTrue((variant / 'openwrt' / shared_feed / shared_package).is_file())
+                self.assertEqual((self.work / shared_package).read_bytes(), b'downloaded')
+        self.assertEqual(len(list(args.output.rglob('*.apk'))), 2 if repeated else 1)
         self.assertEqual(len(list((args.output / 'openwrt').rglob('packages.adb'))), 8)
         audit = next(c for c in calls if 'xray-core=26.12.22-r1' in c)
         self.assertIn('--no-network', audit)
@@ -134,6 +165,9 @@ class CollectOfflineAPK(unittest.TestCase):
 
     def test_collect_local(self):
         self.execute(mirror=True)
+
+    def test_collect_repeated_variants_with_shared_working_directory(self):
+        self.execute(repeated=True)
 
     def test_cli_and_root_guard(self):
         argv = ['collector']
