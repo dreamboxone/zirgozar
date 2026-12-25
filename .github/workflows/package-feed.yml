@@ -68,7 +68,11 @@ jobs:
         run: |
           set -euo pipefail
           sdk="$RUNNER_TEMP/feed-sdks"
-          host="$sdk/ipk-sdk/staging_dir/host/bin"
+          # Exercise the same relocated IPK runtime used by tagged releases.
+          python3 build/bundle-apk-runtime.py "$sdk/ipk-sdk/staging_dir/host" "$sdk/ipk-runtime.tar.gz" --tools ipk
+          mkdir "$sdk/ipk-runtime"
+          tar -xzf "$sdk/ipk-runtime.tar.gz" -C "$sdk/ipk-runtime"
+          host="$sdk/ipk-runtime/bin"
           apk="$sdk/apk-sdk/staging_dir/host/bin/apk"
           test -x "$apk"
           test -x "$host/usign"

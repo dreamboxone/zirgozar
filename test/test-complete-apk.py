@@ -159,6 +159,37 @@ class ApkRuntimeTests(__import__("unittest").TestCase):
                 archive.getmember("lib/libdep.so").isfile()
             )
 
+    def test_portable_ipk_runtime_archive(self):
+        import tarfile
+
+        for name in ("usign", ".usign.bin", "mkhash", ".mkhash.bin"):
+            path = self.host / "bin" / name
+            path.write_bytes(b"executable fixture")
+            path.chmod(0o755)
+        self.dependencies[".usign.bin"] = ["libdep.so"]
+        self.dependencies[".mkhash.bin"] = ["libc.so.6"]
+        self.bundle(self.host, self.output, ("usign", "mkhash"))
+        with tarfile.open(self.output, "r:gz") as archive:
+            names = set(archive.getnames())
+            for name in ("bin/usign", "bin/.usign.bin", "bin/mkhash",
+                         "bin/.mkhash.bin", "lib/ld-linux-x86-64.so.2",
+                         "lib/runas.so", "lib/libc.so.6", "lib/libdep.so"):
+                self.assertIn(name, names)
+                self.assertTrue(archive.getmember(name).isfile())
+                self.assertTrue(archive.getmember(name).mode & 0o111)
+            self.assertNotIn("bin/apk", names)
+            self.assertNotIn("lib/libLLVM.so.21.1", names)
+        (self.host / "bin" / ".mkhash.bin").unlink()
+        with self.assertRaises(AssertionError):
+            self.bundle(self.host, self.output, ("usign", "mkhash"))
+        # Also support a directly executable ELF tool in the SDK.
+        (self.host / "bin" / "mkhash").write_bytes(b"\x7fELFfixture")
+        self.dependencies["mkhash"] = ["libc.so.6"]
+        self.bundle(self.host, self.output, ("usign", "mkhash"))
+        with tarfile.open(self.output, "r:gz") as archive:
+            self.assertIn("bin/mkhash", archive.getnames())
+            self.assertNotIn("bin/.mkhash.bin", archive.getnames())
+
     def test_reject_invalid_library_name(self):
         for name in ("../escape.so", "/tmp/escape.so", ".."):
             with self.subTest(name=name):
