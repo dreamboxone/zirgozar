@@ -90,10 +90,20 @@
       "sha256": "11ef39fc165c0c1cdeca92c9b7ab7c5d5a4673101f685d883878d3d805e8f5f6",
       "target": "loongarch64/generic"
     },
+    "mips64_mips64r2": {
+      "filename": "openwrt-sdk-24.10.6-malta-be64_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "25c5af662f60a09ad5515adbdbcdd84cbe48e9b5bb43ac12de03b6fc25f70b15",
+      "target": "malta/be64"
+    },
     "mips64_octeonplus": {
       "filename": "openwrt-sdk-24.10.6-octeon-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
       "sha256": "e6b269f05d738165c580cfe4e694261ed50ba88930be7805ec5cf6dac8f10f75",
       "target": "octeon/generic"
+    },
+    "mips64el_mips64r2": {
+      "filename": "openwrt-sdk-24.10.6-malta-le64_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "683d181130a9c42e6578cd59ec61f221c8e35f54a65049c9fc1f52874351f02d",
+      "target": "malta/le64"
     },
     "mips_24kc": {
       "filename": "openwrt-sdk-24.10.6-ath79-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
@@ -227,10 +237,20 @@
       "sha256": "1d7d25860d2acae1074317fde29db49e18c9ba34fa1441d48b40b52c6704d730",
       "target": "loongarch64/generic"
     },
+    "mips64_mips64r2": {
+      "filename": "openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9",
+      "target": "malta/be64"
+    },
     "mips64_octeonplus": {
       "filename": "openwrt-sdk-25.12.6-octeon-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
       "sha256": "80672030b3ff8ac7f089f9b7309f663ab9387f2cda63896ade5353c36e8d2fa2",
       "target": "octeon/generic"
+    },
+    "mips64el_mips64r2": {
+      "filename": "openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d",
+      "target": "malta/le64"
     },
     "mips_24kc": {
       "filename": "openwrt-sdk-25.12.6-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
@@ -261,16 +281,6 @@
       "filename": "openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
       "sha256": "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc",
       "target": "x86/64"
-    },
-    "mips64_mips64r2": {
-      "filename": "openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-      "sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9",
-      "target": "malta/be64"
-    },
-    "mips64el_mips64r2": {
-      "filename": "openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
-      "sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d",
-      "target": "malta/le64"
     }
   },
   "25.12.7": {

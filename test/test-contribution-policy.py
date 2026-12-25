@@ -161,6 +161,10 @@ class PolicyTests(unittest.TestCase):
                  'tag', '-s', '-u', fingerprint, '-m', 'SSTP matrix extension',
                  'v-sstp-1.0.22-r3-matrix2', env=env)
         tags.verify('v-sstp-1.0.22-r3-matrix2', policy.resolve(), self.base)
+        self.git('-c', 'gpg.format=openpgp', '-c', 'gpg.program=gpg',
+                 'tag', '-s', '-u', fingerprint, '-m', 'SSTP IPK matrix extension',
+                 'v-sstp-1.0.22-r3-matrix3', env=env)
+        tags.verify('v-sstp-1.0.22-r3-matrix3', policy.resolve(), self.base)
         self.git('update-ref', 'refs/tags/v2-renamed', self.git('rev-parse', 'refs/tags/v1-fixture'))
         with self.assertRaises(ValueError):
             tags.verify('v2-renamed', policy.resolve(), self.base)

@@ -137,9 +137,9 @@ class SstpHelperTests(unittest.TestCase):
             victim.write_bytes(original)
             extension.reuse(previous, artifacts, output)
         COLLECT.collect(artifacts, output)
-        self.assertEqual(len(list(output.glob("*.apk"))) + len(list(output.glob("*.ipk"))), 81)
+        self.assertEqual(len(list(output.glob("*.apk"))) + len(list(output.glob("*.ipk"))), 83)
         receipt = json.loads((output / "sstp-reused.json").read_text())
-        self.assertEqual(len(receipt["reused_packages"]), 79)
+        self.assertEqual(len(receipt["reused_packages"]), 81)
         self.assertEqual(set(receipt["new_packages"]), names)
 
     def test_extension_checks_unchanged_inputs(self):
@@ -195,7 +195,7 @@ class SstpHelperTests(unittest.TestCase):
                     if command[0] == "sh":
                         self.assertEqual(command[3:], [arch, "build", extension.RELEASE])
                         package = (Path(command[2]) / "bin/packages" / arch /
-                                   "packages/sstp-client-1.0.22-r3.apk")
+                                   f"packages/sstp-client_1.0.22-r3_{arch}.ipk")
                         package.parent.mkdir(parents=True)
                         package.write_bytes(arch.encode())
 
@@ -209,7 +209,7 @@ class SstpHelperTests(unittest.TestCase):
                     self.assertEqual(run.call_count, 2)
                     with self.assertRaisesRegex(ValueError, "Duplicate extension package"):
                         extension.build(arch, output, downloads)
-                name = f"sstp-client-1.0.22-r3.{extension.RELEASE}.{arch}.apk"
+                name = f"sstp-client_1.0.22-r3_{extension.RELEASE}_{arch}.ipk"
                 self.assertEqual((output / name).read_bytes(), arch.encode())
         self.assertEqual({p.name for p in output.iterdir()}, extension.added_names())
 
@@ -291,7 +291,7 @@ class SstpHelperTests(unittest.TestCase):
             for name in names:
                 (source / name).write_bytes(b"package")
         COLLECT.collect(artifacts, output)
-        self.assertEqual(len(list(output.iterdir())), 81)
+        self.assertEqual(len(list(output.iterdir())), 83)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             COLLECT.collect(artifacts, output)
         output2 = self.root / "out2"

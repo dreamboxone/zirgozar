@@ -439,7 +439,11 @@ class BuildOrchestrationTest(unittest.TestCase):
         ipk = list(self.output.glob("openwrt-24.10.6/*/*.ipk"))
 
         self.assertEqual(len(apk), 27)
-        self.assertEqual(len(ipk), 27)
+        self.assertEqual(len(ipk), 29)
+        self.assertTrue(
+            {"mips64_mips64r2", "mips64el_mips64r2"}
+            <= {package.parent.name for package in ipk}
+        )
 
         extra_apk = list(self.output.glob("openwrt-25.12.7/*/*.apk"))
         self.assertEqual(len(extra_apk), 27)
