@@ -63,7 +63,19 @@ def inventory(data, arches, version):
     counts = (len(seen), len(selected), len({r['arch'] for r in selected}), len(seen)-len(selected))
     if counts != COUNTS:
         raise ValueError(f'Incomplete target inventory: {counts}, expected {COUNTS}')
-    return sorted(selected, key=lambda row: row['target'])
+    excluded = set()
+    for row in rows:
+        reason = row.get('complete_carrier_exclusion')
+        if reason is None:
+            continue
+        if (row['target'] != 'zynq/generic'
+                or row['status'] != 'authenticated'
+                or reason != 'missing-kmod-ovpn-backports'):
+            raise ValueError('Invalid complete carrier exclusion')
+        excluded.add(row['target'])
+    return sorted(
+        (row for row in selected if row['target'] not in excluded),
+        key=lambda row: row['target'])
 
 
 def inventory_set(inventories, arches, version, *, require_all=False):
