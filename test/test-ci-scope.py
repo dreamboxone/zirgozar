@@ -386,6 +386,24 @@ else:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn("fixture-apk", result.stdout)
 
+    def test_all_readme_languages_are_documentation_only(self):
+        names = (b"README.md", b"README.en.md", b"README.ru.md", b"README.zh.md")
+        raw = b"".join(entry(name) for name in names)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(ci.classify(entry(name)), "docs")
+                self.assertEqual(ci.classify(entry(name, new=b"120000")), "full")
+                self.assertEqual(ci.classify(entry(name, new=b"100755")), "full")
+        self.assertEqual(ci.classify(raw), "docs")
+        self.assertEqual(ci.classify(raw + entry(b"build/build-apk.sh")), "full")
+        for event, ref in (("pull_request", "refs/pull/180/merge"),
+                           ("push", "refs/heads/master")):
+            with patch.object(ci, "git", side_effect=[b"", raw]):
+                self.assertEqual(ci.select(ARCHES, BASE, HEAD, False, event, ref, REPO),
+                                 ("docs", [], None))
+        self.assertEqual(ci.select(ARCHES, BASE, HEAD, True, "push",
+                                   "refs/tags/v1", REPO), ("full", ARCHES, None))
+
     def test_docs_and_ui(self):
         docs = entry(b"README.md") + entry(b"docs/security/package-feed.md")
         self.assertEqual(ci.classify(docs), "docs")

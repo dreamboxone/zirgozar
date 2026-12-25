@@ -172,6 +172,15 @@ The existing automatic installer and in-app update path remain available. Retain
 
 ### Trust the APK signing key on OpenWrt 25.12 and later
 
+**🔴 Mandatory step on fresh OpenWrt installations**
+
+> [!CAUTION]
+> Before manually installing an APK on a fresh router, register the official Zirgozar signing key using the command below. Otherwise, installation will fail with `UNTRUSTED signature`.
+>
+> The online installer automatically downloads, verifies and registers the key. Do not use `--allow-untrusted`.
+>
+> The current `zirgozar-complete` file is an offline dependency bundle, not a standalone application package. Do not install it directly through LuCI or `apk add`. Use the official installer for complete installation.
+
 Before installing a signed Zirgozar APK for the first time, run this once over SSH so the package manager can verify its signature.
 
 ```sh

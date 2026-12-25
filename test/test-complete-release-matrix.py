@@ -33,6 +33,42 @@ class Matrix(unittest.TestCase):
     def plan(self, data=None):
         return m.inventory(self.data if data is None else data, {'x86_64'}, self.version)
 
+    def test_reviewed_zynq_exclusion(self):
+        data = copy.deepcopy(self.data)
+        row = data['targets'][0]
+        row['target'] = 'zynq/generic'
+        row['identity'] = row['identity'].replace(
+            'test-sub0', 'zynq-generic')
+        self.assertEqual(len(self.plan(data)), 2)
+
+        row['complete_carrier_exclusion'] = (
+            'missing-kmod-ovpn-backports')
+        self.assertEqual(
+            [r['target'] for r in self.plan(data)],
+            ['test/sub1'])
+
+        invalid = copy.deepcopy(data)
+        invalid['targets'][0]['kmods_index_sha256'] = 'bad'
+        with self.assertRaises(ValueError):
+            self.plan(invalid)
+
+        invalid = copy.deepcopy(data)
+        invalid['targets'][0]['complete_carrier_exclusion'] = 'unknown'
+        with self.assertRaises(ValueError):
+            self.plan(invalid)
+
+        invalid = copy.deepcopy(data)
+        invalid['targets'][1]['complete_carrier_exclusion'] = (
+            'missing-kmod-ovpn-backports')
+        with self.assertRaises(ValueError):
+            self.plan(invalid)
+
+        invalid = copy.deepcopy(data)
+        invalid['targets'][2]['complete_carrier_exclusion'] = (
+            'missing-kmod-ovpn-backports')
+        with self.assertRaises(ValueError):
+            self.plan(invalid)
+
     def test_exact_identity_names(self):
         rows = self.plan()
         self.assertEqual(len(rows), 2)

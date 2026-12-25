@@ -138,6 +138,15 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ### 在 OpenWrt 25.12 及更新版本中信任 APK 签名密钥
 
+**🔴 全新 OpenWrt 系统的必需步骤**
+
+> [!CAUTION]
+> 在全新路由器上手动安装 APK 之前，必须使用下面的命令注册 Zirgozar 官方签名密钥，否则安装会出现 `UNTRUSTED signature` 错误。
+>
+> 在线安装脚本会自动下载、验证并注册密钥。请勿使用 `--allow-untrusted`。
+>
+> 当前的 `zirgozar-complete` 文件是离线依赖包集合，而不是独立应用程序安装包。请勿通过 LuCI 或 `apk add` 直接安装该文件。请使用官方安装脚本完成安装。
+
 首次安装已签名的 Zirgozar APK 前，请通过 SSH 执行以下命令一次，以便软件包管理器验证签名。
 
 ```sh

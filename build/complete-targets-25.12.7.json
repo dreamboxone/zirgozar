@@ -963,7 +963,8 @@
       "status": "authenticated",
       "profiles_sha256": "78dfeeb3ab9dd8a755d04ef955b38b39685fd0730cd88ff57992a429b58b1ef3",
       "target_index_sha256": "b6ff81322e8a05414e6f8a249b628207710aa710554d6911b3f9bc312e2d7677",
-      "kmods_index_sha256": "ec2c6bc7368744f7cc4b4856dbc9d9c01515de46ed6f0fa133c3c84175712a91"
+      "kmods_index_sha256": "ec2c6bc7368744f7cc4b4856dbc9d9c01515de46ed6f0fa133c3c84175712a91",
+      "complete_carrier_exclusion": "missing-kmod-ovpn-backports"
     }
   ]
 }
