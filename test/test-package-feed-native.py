@@ -10,6 +10,8 @@ import argparse
 import gzip
 import importlib.util
 import io
+import os
+import runpy
 import shutil
 import subprocess
 import tarfile
@@ -137,6 +139,92 @@ def exercise_apk_upgrade(args, work, source, key, public_key, arch):
         assert f"{name}-{version}" in installed.splitlines()
     assert config.read_bytes() == b"user configuration\n"
     print(f"Native APK upgrade and configuration preservation passed: {arch}")
+
+
+def exercise_apk_collection_isolation(args, work):
+    """Collect two exact firmware variants with real APK in one shared cwd."""
+    work.mkdir()
+    collector = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                    'build/collect-offline-apk.py'))
+    collect = collector['collect']
+    version, arch = '1.0.0-r1', 'x86_64'
+    keys = work / 'keys'
+    keys.mkdir()
+    for name in ('official', 'project'):
+        BUILDER.run('openssl', 'ecparam', '-name', 'prime256v1', '-genkey',
+                    '-noout', '-out', keys / (name + '.key'))
+        BUILDER.run('openssl', 'pkey', '-in', keys / (name + '.key'),
+                    '-pubout', '-out', keys / (name + '.pem'))
+
+    def package(directory, name, ver, pkgarch, signing_key, deps=()):
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f'{name}-{ver}.apk'
+        payload = Path(tempfile.mkdtemp(dir=work))
+        data = payload / 'usr/share' / name
+        data.mkdir(parents=True)
+        (data / 'fixture').write_text(ver + '\n')
+        options = ['--info', f'name:{name}', '--info', f'version:{ver}',
+                   '--info', f'arch:{pkgarch}', '--info', 'description:Collection fixture',
+                   '--info', 'license:AGPL-3.0-or-later']
+        if deps:
+            options += ['--info', 'depends:' + ' '.join(deps)]
+        BUILDER.run(args.apk, 'mkpkg', *options, '--files', payload,
+                    '--sign-key', signing_key, '--output', path)
+        return path
+
+    project = work / 'project'
+    project_key = keys / 'project.key'
+    shared = ('libc', 'iptables-mod-tproxy', 'iptables-mod-conntrack-extra')
+    main = package(project, 'zirgozar', version, 'noarch', project_key,
+                   (*shared, 'kernel', f'zirgozar-native={version}', 'sstp-client=1.0.22-r3'))
+    native = package(project, 'zirgozar-native', version, arch, project_key, ('libc',))
+    sstp = package(project, 'sstp-client', '1.0.22-r3', arch, project_key, ('libc',))
+    xray = package(project, 'xray-core', '1.0.0-r1', arch, project_key, ('libc',))
+    official_key = keys / 'official.key'
+    official_pub = keys / 'official.pem'
+    common = work / 'common'
+    common_packages = [package(common, name, '1.0-r1', arch, official_key) for name in shared]
+    cwd = work / 'shared-cwd'
+    cwd.mkdir()
+    # Native APK skips the URL for an existing same-sized download. A previous
+    # variant may have left these package files in the release job's cwd.
+    for path in common_packages:
+        shutil.copyfile(path, cwd / path.name)
+    old_cwd = Path.cwd()
+    try:
+        os.chdir(cwd)
+        for label, target, suffix in (('first', 'x86/64', 'a'), ('second', 'x86/generic', 'b')):
+            kernel = '6.12.112-1-' + suffix * 32
+            settings = argparse.Namespace(apk=args.apk, version=version, release='25.12.6',
+                                          arch=arch, target=target, kernel=kernel,
+                                          main=main, native=native, sstp=sstp, xray=xray,
+                                          official_key=official_pub, public_key=keys / 'project.pem',
+                                          key=project_key, output=work / label, mirror=work / ('mirror-' + label))
+            feeds = collector['LEGACY']['feeds'](settings)
+            for i, feed in enumerate(feeds):
+                directory = settings.mirror / feed
+                directory.mkdir(parents=True)
+                if i == 0:
+                    package(directory, 'kernel', '6.12.112~' + suffix * 32 + '-r1', arch, official_key)
+                elif i == 2:
+                    for path in common_packages:
+                        shutil.copyfile(path, directory / path.name)
+                else:
+                    package(directory, f'fixture-unused-{i}', '1.0-r1', arch, official_key)
+                BUILDER.run(args.apk, '--keys-dir', keys, 'mkndx', '--sign-key', official_key,
+                            '--pkgname-spec', '${name}-${version}.apk', '--output',
+                            directory / 'packages.adb', *sorted(directory.glob('*.apk')))
+            # Trust a disposable official key only inside this isolated fixture.
+            with patch.dict(collect.__globals__, OFFICIAL_HASH=BUILDER.STAGING.digest(official_pub)):
+                collect(settings)
+            for path in common_packages:
+                assert (settings.output / 'openwrt' / feeds[2] / path.name).read_bytes() == path.read_bytes()
+            assert (settings.output / 'openwrt' / feeds[0] /
+                    ('kernel-6.12.112~' + suffix * 32 + '-r1.apk')).is_file()
+        assert {p.name for p in cwd.iterdir()} == {p.name for p in common_packages}
+    finally:
+        os.chdir(old_cwd)
+    print('Native APK multi-variant collection isolation passed.')
 
 
 def exercise_opkg(args, work, source, ipk_key, ipk_pub, wrong_pub):
@@ -335,6 +423,7 @@ def exercise(args, work):
         altered_index.unlink()
         exercise_apk_upgrade(args, work, apks, apk_key, apk_pub, arch)
     print("Native fixture feed generation, retrieval, APK installation and signature rejection passed.")
+    exercise_apk_collection_isolation(args, work / 'collection-isolation')
     if args.opkg_rootfs:
         exercise_opkg(args, work, settings.output / "openwrt-24.10/x86_64",
                       ipk_key, ipk_pub, wrong_pub)
