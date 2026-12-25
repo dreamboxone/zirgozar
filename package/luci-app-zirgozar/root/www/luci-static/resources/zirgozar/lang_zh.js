@@ -1269,6 +1269,8 @@ return baseclass.extend({ strings: {
 	"The package manager refused the new version. The Log page has the details.": "软件包管理器拒绝了新版本。 Log 页面有细节 。",
 	"Could not refresh package repositories. The Log page has the details.": "无法刷新软件包仓库。详情请查看日志。",
 	"The required packages could not be resolved. The Log page has the details.": "无法解析所需软件包的依赖关系。详情请查看日志。",
+	"Could not prepare update.": "无法准备更新。",
+	"Could not install the requested release.": "无法安装请求的版本。",
 	"The installed version does not match the requested release.": "已安装版本与请求的版本不符。",
 	"View log": "查看日志",
 	"WireGuard Native": "内核 WireGuard",

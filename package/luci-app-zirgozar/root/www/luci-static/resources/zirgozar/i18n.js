@@ -1585,6 +1585,8 @@ var FA = {
 		'هنگام نصب نسخه جدید خطایی رخ داد. جزییات در گزارش اجراست.',
 	"Could not refresh package repositories. The Log page has the details.": "تازه‌سازی مخازن بسته ممکن نشد. جزییات در گزارش اجراست.",
 	"The required packages could not be resolved. The Log page has the details.": "وابستگی‌های موردنیاز قابل تامین نیستند. جزییات در گزارش اجراست.",
+	"Could not prepare update.": "آماده‌سازی به‌روزرسانی ممکن نشد.",
+	"Could not install the requested release.": "نصب نسخه درخواستی ممکن نشد.",
 	"The installed version does not match the requested release.": "نسخه نصب‌شده با نسخه درخواستی مطابقت ندارد.",
 	'View log': 'مشاهده گزارش',
 	'Updating Zirgozar': 'در حال به‌روزرسانی زیرگذر',

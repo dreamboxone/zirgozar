@@ -118,7 +118,7 @@ check "$(asset_for warp-plus)" arm64 'ARM64 still uses the upstream artifact'
 check "$(asset_for vwarp)" arm64 'ARM64 still uses the upstream Vwarp artifact'
 check "$(asset_for aether)" aarch64-musl 'ARM64 still uses the upstream Aether artifact'
 
-eval "$(sed -n '/^install_warpplus() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zgz-cores")"
+eval "$(sed -n '/^softfloat_release_url() {/,/^}/p; /^install_warpplus() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/zgz-cores")"
 SELF_REPO=dreamboxone/zirgozar
 VWARP_REPO=voidr3aper-anon/Vwarp
 zgz_version() { echo 1.2.3-r4; }
@@ -128,8 +128,8 @@ download_checked() { printf '%s\n' "$1"; return 1; }
 TEST_ARCH_ASSETS='arm32-v7a armv7 arm'
 printf 'Features : thumb tls\n' > "$CPUINFO"
 check "$(install_warpplus vwarp || :)" \
-	'https://github.com/dreamboxone/zirgozar/releases/download/v1.2.3-r4/vwarp_linux-arm-softfloat.zip' \
-	'Vwarp downloads its own soft-float archive from the installed Zirgozar release'
+	'https://github.com/dreamboxone/zirgozar/releases/download/v5.10.4-r1/vwarp_linux-arm-softfloat.zip' \
+	'Vwarp downloads its own soft-float archive from the pinned Zirgozar core release'
 
 for fn in softfloat_release_url install_singbox; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" "$RIG_SRC/package/zirgozar/files/zgz-cores")"
@@ -142,10 +142,10 @@ remote_size() { printf '%s\n' "$1" >&2; echo 100; }
 need_room() { return 1; }
 latest_tag() { echo v9.9.9; }
 check "$(install_aether 2>&1 || :)" \
-	'https://github.com/dreamboxone/zirgozar/releases/download/v1.2.3-r4/aether-linux-arm-softfloat.tar.gz' \
+	'https://github.com/dreamboxone/zirgozar/releases/download/v5.10.4-r1/aether-linux-arm-softfloat.tar.gz' \
 	'Aether downloads the soft-float archive from Zirgozar'
 check "$(install_singbox sing-box-lx 2>&1 || :)" \
-	"https://github.com/dreamboxone/zirgozar/releases/download/v1.2.3-r4/sing-box-${LX_SOFTFLOAT_TAG#v}-linux-arm-softfloat.tar.gz" \
+	"https://github.com/dreamboxone/zirgozar/releases/download/v5.10.4-r1/sing-box-${LX_SOFTFLOAT_TAG#v}-linux-arm-softfloat.tar.gz" \
 	'sing-box-lx downloads the pinned soft-float archive from Zirgozar'
 printf 'Features : vfp vfpv3d16\n' > "$CPUINFO"
 check "$(install_aether 2>&1 || :)" \

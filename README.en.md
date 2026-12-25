@@ -146,149 +146,61 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ## 📦 2. Install
 
-Every release carries both package formats, because OpenWrt changed package
-manager in 25.12. Take the package that matches your router:
+Choose the package format used by your firmware. The main package contains both the Zirgozar service and its LuCI interface; its internal package name remains `zirgozar`. No separate LuCI package is required.
 
-| Your OpenWrt | Package manager | The file you need |
-|---|---|---|
-| 25.12 and later | `apk` | `zirgozar-<version>.<arch>.apk` |
-| 24.10, 23.05 | `opkg` | `zirgozar_<version>_<arch>.ipk` |
+| OpenWrt package manager | Main package |
+|---|---|
+| `apk` (25.12 family) | `luci-app-zirgozar-<version>.apk` |
+| `opkg` (24.10 family and compatible supported releases) | `luci-app-zirgozar-<version>.ipk` |
 
-Your architecture is on the `DISTRIB_ARCH` line of `/etc/openwrt_release`.
+The main file is architecture-independent. Native helpers and system dependencies must match the router. For offline installation, choose the `packages_apk_<architecture>.zip` or `packages_ipk_<architecture>.zip` group that contains your exact firmware, target, architecture and kernel ABI. Check the release's available variants; an architecture name alone does not establish compatibility. Never install kernel packages for another firmware.
 
-Packages are built for 30 architectures across ARM, ARM64, MIPS, x86, RISC-V
-and LoongArch, including `arm_cortex-a7_neon-vfpv4`, `aarch64_cortex-a53`,
-`mipsel_24kc` and `x86_64`. The main package must match the router's architecture.
+### 1. Online installation or upgrade (SSH)
 
-On GL.iNet Flint 3 (GL-BE9300) with stock QSDK firmware based on OpenWrt 23.05,
-check `opkg print-architecture` and choose the IPK for
-`aarch64_cortex-a53_neon-vfpv4`.
-
-### Official signed package feed
-
-The [public Zirgozar feed](https://dreamboxone.github.io/zirgozar/) is available for native OpenWrt package managers. It provides APK packages for the 25.12 family and IPK packages for the 24.10 family; select the architecture matching `DISTRIB_ARCH`. See [repository URLs, public keys and verification](docs/security/package-feed.md#public-feed).
-
-The existing automatic installer and in-app update path remain available. Retain the official OpenWrt feeds and do not disable signature verification.
-
-### Trust the APK signing key on OpenWrt 25.12 and later
-
-**🔴 Mandatory step on fresh OpenWrt installations**
-
-> [!CAUTION]
-> Before manually installing an APK on a fresh router, register the official Zirgozar signing key using the command below. Otherwise, installation will fail with `UNTRUSTED signature`.
->
-> The online installer automatically downloads, verifies and registers the key. Do not use `--allow-untrusted`.
->
-> The current `zirgozar-complete` file is an offline dependency bundle, not a standalone application package. Do not install it directly through LuCI or `apk add`. Use the official installer for complete installation.
-
-Before installing a signed Zirgozar APK for the first time, run this once over SSH so the package manager can verify its signature.
+Run the first command as root to register the official signing key, then the second to install or upgrade. The installer uses the default OpenWrt shell, the [signed project feed](https://dreamboxone.github.io/zirgozar/) and the firmware's native repositories. It installs the application and its package dependencies, not independent cores. Do not disable signature verification or use `--allow-untrusted`.
 
 ```sh
-(
-  set -eu
-  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
-  trap 'rm -f "$key"' EXIT
-  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
-  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
-  chmod 0644 "$key"
-  mkdir -p /etc/apk/keys
-  mv "$key" /etc/apk/keys/zirgozar.pem
-)
+wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
 ```
-
-### The easy way: from LuCI itself
-
-In LuCI go to **System → Software** and press **Upload Package…**. Upload and
-install the `zirgozar` package, then press
-**Ctrl+F5** once so the new page appears.
-
-### Automatic installation over SSH
-
-Run this command as `root` on the router. The [installer](install.sh) runs with OpenWrt's default shell; Bash is not required. It detects the firmware version, package manager and architecture, then installs or upgrades the latest release. On APK systems it installs the signing key when needed after checking its pinned SHA-256 checksum. No separate key import is needed.
-
-Starting with 5.9.26-r4, only the `zirgozar` package is published for each architecture and package format. LuCI is included. If an older in-app updater requires a separate `luci-app-zirgozar` asset, use the installation script below to upgrade the existing installation. Do not remove the existing package or configuration first.
-
-See the [OpenWrt upgrade guide](docs/upgrade-openwrt.md) for backups, upgrade checks and recovery.
 
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
 
-During scripted installation or upgrade, a network failure at the primary OpenWrt server triggers a retry at the official mirror for the same release and architecture. Signature verification remains required. After installation, Zirgozar automatically prepares missing dependencies for enabled features.
+Keep the existing installation and configuration when upgrading. Users migrating from older release layouts should use this method once before using the in-app updater. See [upgrade guidance](docs/upgrade-openwrt.md).
 
-Requires OpenWrt, working internet, `wget`, `jsonfilter` and `sha256sum`. On opkg systems, basic dnsmasq is replaced with dnsmasq-full when necessary, preserving DNS/DHCP settings and downloading rollback packages before removal. Backups remain in `/tmp/zirgozar-dnsmasq-backup` until reboot; inspect errors and backups before retrying. Refresh LuCI with **Ctrl+F5** after installation.
+### 2. Full offline installation
 
-### Install package files from `/tmp`
-
-Download the `zirgozar` package matching your router's architecture.
-Connect to the router with [MobaXterm](https://mobaxterm.mobatek.net/download.html)
-and use its file-transfer panel to copy the file to the router's `/tmp` folder.
-
-For older OpenWrt, transfer the `.ipk` file instead. Connect to the router
-over SSH and run the matching package-manager commands below. `/tmp` uses RAM:
-check `df -h /tmp` before copying. These files disappear after a reboot.
-Installation still needs writable storage on `/overlay`, and missing dependencies
-are downloaded from the router's package feeds.
-
-After transferring the files to `/tmp` with MobaXterm, install them in the router's terminal.
-Keep exactly one matching `zirgozar` package in `/tmp`. This command selects the file for the router's architecture automatically:
+Download the matching ZIP from [Releases](https://github.com/dreamboxone/zirgozar/releases). It includes the main package, local signed dependency repositories, Xray and the installer. Extract it on a computer and transfer the extracted directory intact to the router (for example via SCP). Use a path without spaces and check free RAM/storage first. In SSH as root, change to that directory and run:
 
 ```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  if command -v apk >/dev/null 2>&1; then
-    set -- /tmp/zirgozar-*."$DISTRIB_ARCH".apk
-    [ "$#" -eq 1 ] && [ -f "$1" ] || {
-      echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
-    }
-    apk update
-    apk add --upgrade "$1"
-  elif command -v opkg >/dev/null 2>&1; then
-    set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
-    [ "$#" -eq 1 ] && [ -f "$1" ] || {
-      echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
-    }
-    opkg update
-    opkg install "$1"
-  else
-    echo 'apk or opkg was not found.' >&2; exit 1
-  fi
-)
+sh install.sh
 ```
 
-> [!IMPORTANT]
-> **The router needs working internet while you install.** Several things
-> Zirgozar relies on are not in a stock OpenWrt image — `kmod-nft-tproxy`,
-> `curl`, `ip-full` — and the package manager fetches them as it installs. So do
-> this on a connection that works, **before** you need the tunnel.
+The installer checks the exact firmware/ABI and authenticates packages before installing. Internet access on the router is not needed. An existing Xray installation is retained. Other independent cores are installed separately if required.
 
-If that step went wrong, or you installed the file by hand, open the **App
-Update** page and look at **Router requirements**. It puts
-three questions to the running system — can it redirect traffic, can it do
-policy routing, can it fetch over HTTPS — and installs whatever is missing at
-the press of a button. It never touches `xray-core`, so other programs on
-the router are left alone.
+### 3. Manual installation through LuCI
 
-**Dependency installation and repository errors.** The requirements check only reports status. Installing packages or replacing DNS requires the install action. Requirements follow the saved configs: L2TP, PPTP, SSTP, IKEv2 and OpenVPN may need additional router packages or kernel modules.
+Extract and transfer the matching ZIP as above. From its directory run:
 
-On APK routers, a failed repository does not block packages available from healthy indexes when no stale indexes, signature errors or certificate errors are reported. The package manager still checks signatures, dependencies and compatibility. Missing packages remain errors in the logs. This also applies to installing OpenVPN, HAProxy for load balancing, xz for shadowsocks-rust, and preparing DNS for an application update.
+```sh
+sh install.sh --dependencies-only
+```
 
-**Kernel repository errors.** An HTTP error or `unexpected end of file` alone does not prove incompatible firmware. Check the repository URL and connectivity first. Kernel modules must match the firmware and exact kernel ABI. If the firmware vendor does not provide them, use that vendor's matching repository or compatible firmware that includes the required modules. Useful diagnostics:
+Then use **System → Software → Upload Package…** to install the matching `luci-app-zirgozar` main file from the same ZIP. The dependency-only operation prepares the trusted key and dependencies without installing the application or Xray. On IPK, use only the main file authenticated by the signed repository in that ZIP. Refresh LuCI with **Ctrl+F5**.
+
+### Installation checks
+
+The installers prepare `dnsmasq-full` if required and preserve DNS/DHCP settings. The IPK installer prepares a verified recovery package before replacing stock dnsmasq; if the original version is unavailable it can use a compatible newer signed version. Keep backups. Fresh installation adds Zirgozar's normal DNS rebind exceptions. Check firmware and available storage with:
 
 ```sh
 cat /etc/openwrt_release
 uname -r
+df -h /overlay /tmp
 tail -n 60 /var/run/zirgozar/deps-install.log
 ```
 
-> [!TIP]
-> Nothing runs by itself after installation. The tunnel stays off until you turn
-> the **Main switch** on.
-
----
-
-**DNS prerequisite:** packages now require `dnsmasq-full`. For existing installations, the Dependencies installer replaces basic dnsmasq while preserving DNS and DHCP configuration. apk replaces the provider in one transaction. With opkg, all downloads and an offline rollback package are prepared before removal; a failed replacement restores basic dnsmasq. New opkg installations may need this one-time replacement before installing the package, since opkg cannot resolve the conflict automatically. See the [Persian installation example](README.md#-۲-نصب) for the download, replacement and rollback commands. The in-app updater performs this preparation automatically.
+If a matching variant or official dependency is unavailable, stop and check the firmware repositories instead of forcing installation. The tunnel remains off on a fresh install until you enable it.
 
 ## 🚀 3. Your first connection
 
@@ -753,20 +665,11 @@ be made.
 
 ### ⬆️ 4.5 App Update
 
-Application updates can reuse unchanged ranges of previously downloaded packages.
-Only missing ranges are transferred, then the exact release package is verified
-against `SHA256SUMS` and installed with `apk` or `opkg` as usual. The first update
-downloads the complete packages to establish a baseline. An optional cache keeps
-one package per component (at most 64 MB each) under
-`/usr/libexec/zirgozar/.update-cache`, with at least 8 MB of free space reserved.
-Missing cache, incompatible releases, little reusable data or failed range requests
-fall back to a complete download. Deleting this cache only disables reuse until
-the next successful download. This runs only when an update is requested; opening
-a page can refresh stale release metadata automatically, but package downloads require an install or update request.
+Application updates in the universal release layout use the same verified installer and exact-release project dependencies as online installation. Settings and existing cores are retained. For the first upgrade from the older layout, use the SSH installation commands above. Core downloads remain separate actions. Opening the page may refresh release metadata; installation requires an explicit request.
 
 | Card | What it shows |
 |---|---|
-| **App Update** | This program's version and whether a newer one is published. **Update to …** downloads the new version from GitHub, checks it against that release's checksums and installs it with the router's own package manager (apk or opkg); the settings are kept, the tunnel comes back if it was on, and the page reloads by itself |
+| **App Update** | This program's version and whether a newer one is published. **Update to …** downloads the new version from GitHub, verifies the package and matching dependencies and installs it with the router's own package manager (apk or opkg); the settings are kept, the tunnel comes back if it was on, and the page reloads by itself |
 | **Cores** | Installed version, release status, binary path and Check, Install, Reinstall, Update or Remove actions. The Xray release selector also offers pre-releases. Only a newer stable Xray release is suggested as an automatic upgrade |
 | **Router requirements** | One line: everything is ready, or how many things are missing. **Details** opens the questions put to the running system — transparent proxy, policy routing, HTTPS, the firewall in use, missing packages — with **Install them**. They open by themselves when something is missing |
 

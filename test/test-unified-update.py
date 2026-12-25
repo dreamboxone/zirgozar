@@ -352,3 +352,69 @@ apk() {
                     'bad-identity': ['identity'], 'missing-carrier': ['identity'], 'bad-carrier': ['identity']}
         assert calls == expected.get(scenario, []), (scenario, calls, result.stderr)
         print(f'PASS: complete bootstrap {scenario}')
+
+# Universal releases have no public SHA256SUMS or architecture-specific app
+# asset. The installed, authenticated helper must receive an exact version.
+with tempfile.TemporaryDirectory(prefix='zgz-universal-update-') as directory:
+    base = Path(directory)
+    for manager in ('apk', 'opkg'):
+        for scenario in ('success', 'failure', 'stale', 'missing-helper', 'wrong-asset'):
+            work = base / f'{manager}-{scenario}'
+            work.mkdir()
+            run = work / 'run'
+            run.mkdir()
+            etc = work / 'etc'
+            etc.mkdir()
+            lib = work / 'lib'
+            lib.mkdir()
+            (etc / 'version').write_text('5.10.4-r2\n')
+            (etc / 'settings').write_text('preserve\n')
+            ext = 'apk' if manager == 'apk' else 'ipk'
+            asset = f'luci-app-zirgozar-5.10.5-r1.{ext}'
+            if scenario == 'wrong-asset':
+                asset = 'unrelated-' + asset
+            if scenario != 'missing-helper':
+                helper = lib / 'zgz-install-online'
+                helper.write_text('''#!/bin/sh
+set -eu
+[ "$*" = '--version 5.10.5-r1' ]
+printf '%s\\n' "$*" > "$WORK/helper-call"
+[ "$SCENARIO" != failure ] || exit 23
+[ "$SCENARIO" = stale ] || echo 5.10.5-r1 > "$ZGZ_VERSION_FILE"
+''')
+                helper.chmod(0o755)
+            prelude = '''set -eu
+log() { :; }
+warn() { :; }
+log_line() { :; }
+openwrt_arch() { echo x86_64; }
+latest_tag() { echo v5.10.5-r1; }
+public_release_curl() {
+    for last do :; done
+    case "$last" in
+        */SHA256SUMS) return 1 ;;
+        */releases/latest) printf '{"assets":[{"browser_download_url":"https://github.com/test/repo/releases/download/v5.10.5-r1/%s"}]}\\n' "$ASSET" ;;
+        *) return 1 ;;
+    esac
+}
+'''
+            # command -v sees the correct mock manager without invoking a
+            # package transaction. A manager invocation is a fixture failure.
+            prelude += manager + '() { touch "$WORK/legacy-called"; return 99; }\n'
+            safe = functions.replace('/etc/init.d/zirgozar', '/bin/true').replace(
+                '/usr/libexec/zirgozar/.update-cache/', str(work / 'cache') + '/')
+            script = work / 'run.sh'
+            script.write_text(prelude + safe + '\ninstall_self\n')
+            env = dict(os.environ, WORK=str(work), SELF_DIR=str(work / 'download'),
+                       SELF_REPO='test/repo', SELF_RESULT=str(run / 'result'), ZGZ_RUN=str(run),
+                       ZGZ_ETC=str(etc), ZGZ_VERSION_FILE=str(etc / 'version'),
+                       ZGZ_LIB=str(lib), ASSET=asset, SCENARIO=scenario)
+            result = subprocess.run(['sh', str(script)], env=env, capture_output=True, text=True, timeout=30)
+            assert (result.returncode == 0) == (scenario == 'success'), (manager, scenario, result.stdout, result.stderr)
+            assert not (work / 'legacy-called').exists(), (manager, scenario)
+            assert (work / 'helper-call').exists() == (scenario not in ('missing-helper', 'wrong-asset')), (manager, scenario)
+            assert not (run / 'self-update-phase').exists(), (manager, scenario)
+            assert (etc / 'settings').read_text() == 'preserve\n'
+            if scenario == 'success':
+                assert (run / 'result').read_text() == 'ok 5.10.5-r1\n'
+            print(f'PASS: universal updater {manager} {scenario}')

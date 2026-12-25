@@ -129,99 +129,61 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ## 📦 2. 安装
 
-| OpenWrt | 包管理器 | 需要安装的包 |
-|---|---|---|
-| 25.12 及更新 | `apk` | `zirgozar-<version>.<arch>.apk` |
-| 24.10、23.05 | `opkg` | `zirgozar_<version>_<arch>.ipk` |
+请选择固件所用的软件包格式。主包同时包含 Zirgozar 服务和 LuCI 界面，内部包名仍为 `zirgozar`，无需单独安装 LuCI 应用包。
 
-从 `/etc/openwrt_release` 的 `DISTRIB_ARCH` 确认架构，安装包必须匹配。发布覆盖 ARM、ARM64、MIPS、x86、RISC-V、LoongArch 共 30 种架构，例如 `arm_cortex-a7_neon-vfpv4`、`aarch64_cortex-a53`、`mipsel_24kc` 和 `x86_64`。
+| OpenWrt 包管理器 | 主包文件 |
+|---|---|
+| `apk`（25.12 系列） | `luci-app-zirgozar-<version>.apk` |
+| `opkg`（24.10 系列及受支持的兼容版本） | `luci-app-zirgozar-<version>.ipk` |
 
-### 在 OpenWrt 25.12 及更新版本中信任 APK 签名密钥
+主包与架构无关。离线安装请选择包含准确固件版本、target、架构及内核 ABI 的 `packages_apk_<architecture>.zip` 或 `packages_ipk_<architecture>.zip`。检查该发布提供的变体；仅架构相同并不代表兼容。
 
-**🔴 全新 OpenWrt 系统的必需步骤**
+### 1. 通过 SSH 在线安装或升级
 
-> [!CAUTION]
-> 在全新路由器上手动安装 APK 之前，必须使用下面的命令注册 Zirgozar 官方签名密钥，否则安装会出现 `UNTRUSTED signature` 错误。
->
-> 在线安装脚本会自动下载、验证并注册密钥。请勿使用 `--allow-untrusted`。
->
-> 当前的 `zirgozar-complete` 文件是离线依赖包集合，而不是独立应用程序安装包。请勿通过 LuCI 或 `apk add` 直接安装该文件。请使用官方安装脚本完成安装。
-
-首次安装已签名的 Zirgozar APK 前，请通过 SSH 执行以下命令一次，以便软件包管理器验证签名。
+以 root 身份先注册官方签名密钥，再运行安装器。安装器使用[项目签名软件源](https://dreamboxone.github.io/zirgozar/)和固件原生软件源，不自动安装独立核心。不要关闭签名验证，也不要使用 `--allow-untrusted`。
 
 ```sh
-(
-  set -eu
-  key="$(mktemp /tmp/zirgozar-key.XXXXXX)"
-  trap 'rm -f "$key"' EXIT
-  wget -4 -O "$key" https://github.com/dreamboxone/zirgozar/releases/latest/download/zirgozar.pem
-  printf '%s  %s\n' '5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5' "$key" | sha256sum -c -
-  chmod 0644 "$key"
-  mkdir -p /etc/apk/keys
-  mv "$key" /etc/apk/keys/zirgozar.pem
-)
+wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
 ```
-
-### 通过 LuCI 安装
-
-进入 **系统 → 软件包 → 上传软件包**，安装 `zirgozar` 包，然后按一次 **Ctrl+F5**。
-
-### 通过 SSH 自动安装
-
-以 `root` 身份在 OpenWrt 路由器上运行以下命令。[安装脚本](install.sh) 使用系统默认 shell，自动检测系统版本、软件包管理器和架构，安装或升级到最新版本，并在需要时验证 SHA-256 后导入 APK 签名密钥。无需 Bash 或单独导入密钥。需要互联网连接以及 `wget`、`jsonfilter` 和 `sha256sum`。
 
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
 
-使用 opkg 时，如有需要，脚本会保留 DNS/DHCP 配置，在下载回滚软件包后将 dnsmasq 替换为 dnsmasq-full。备份保存在 `/tmp/zirgozar-dnsmasq-backup`，重启后清除。安装完成后按 **Ctrl+F5** 刷新 LuCI。
+升级时不要删除原有程序和配置。从旧发布布局迁移时先执行一次上述命令，之后使用应用内更新。
 
-### 安装已经下载到 `/tmp` 的包
+### 2. 完全离线安装
 
-下载适合路由器架构的 `zirgozar` 包。使用 [MobaXterm](https://mobaxterm.mobatek.net/download.html) 连接路由器，通过文件传输面板将文件复制到路由器的 `/tmp` 文件夹。
-
-旧版 OpenWrt 改传 `.ipk`。`/tmp` 使用 RAM，重启后文件消失；先检查 `df -h /tmp`。安装仍需 `/overlay` 可写空间和下载缺失依赖的网络。
-
-在路由器上运行以下命令；`/tmp` 中应只保留一个适合该架构的 `zirgozar` 包：
+从 [Releases](https://github.com/dreamboxone/zirgozar/releases) 下载匹配的 ZIP，其中包含主包、签名的本地依赖软件源、Xray 和安装器。在电脑上解压，将完整目录传到路由器（例如 SCP）。检查剩余空间，使用不含空格的目录路径，以 root 通过 SSH 进入该目录并执行：
 
 ```sh
-(
-  set -eu
-  . /etc/openwrt_release
-  if command -v apk >/dev/null 2>&1; then
-    set -- /tmp/zirgozar-*."$DISTRIB_ARCH".apk
-    [ "$#" -eq 1 ] && [ -f "$1" ] || {
-      echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
-    }
-    apk update
-    apk add --upgrade "$1"
-  elif command -v opkg >/dev/null 2>&1; then
-    set -- /tmp/zirgozar_*_"$DISTRIB_ARCH".ipk
-    [ "$#" -eq 1 ] && [ -f "$1" ] || {
-      echo 'Keep exactly one matching zirgozar package in /tmp.' >&2; exit 1;
-    }
-    opkg update
-    opkg install "$1"
-  else
-    echo 'apk or opkg was not found.' >&2; exit 1
-  fi
-)
+sh install.sh
 ```
 
-> [!IMPORTANT]
-> 安装时必须已有可用网络。原版 OpenWrt 未必带有 `kmod-nft-tproxy`、`curl`、`ip-full` 等依赖；包管理器需要下载它们。请在需要隧道之前完成安装。
+安装前检查准确固件、ABI 和软件包真实性，路由器无需联网。保留已有 Xray；其他独立核心按需另行安装。
 
-若依赖未装好，打开 **App Update → Router requirements**，检查透明代理、策略路由和 HTTPS 能力，按按钮补装。此操作不会替换其他软件的 `xray-core`。
+### 3. 通过 LuCI 手动安装
 
-安装后主开关保持关闭，程序不会自行启用隧道。
+在解压目录执行：
 
-**DNS 前置条件：** 现在依赖 `dnsmasq-full`。已有安装的依赖安装器会保留 DNS/DHCP 配置并替换普通 dnsmasq：apk 在一次事务中完成；opkg 先下载所需文件和离线回滚包，失败时恢复普通 dnsmasq。全新 opkg 安装可能需先手动替换，命令和回滚步骤见[波斯语安装示例](README.md#-۲-نصب)。应用内更新会自动准备。
+```sh
+sh install.sh --dependencies-only
+```
 
-**依赖与软件源错误。** Router requirements 检查只报告状态；安装软件包或替换 DNS 需要执行安装操作。L2TP、PPTP、SSTP、IKEv2 和 OpenVPN 可能需要额外软件包或内核模块。在 APK 路由器上，如果健康索引可用且没有过期索引、签名或证书错误，单个软件源不可用不会阻止安装其他可用软件包。包管理器仍检查签名、依赖和兼容性。此行为也适用于 OpenVPN、HAProxy、xz 和更新应用时准备 DNS。
+然后进入 **System → Software → Upload Package…**，上传同一个 ZIP 中的 `luci-app-zirgozar` 主包。上述命令准备可信密钥及依赖，不安装应用或 Xray。IPK 仅使用经 ZIP 内签名软件源验证的主包。安装后按 Ctrl+F5。
 
-内核模块必须与固件和确切的内核 ABI 匹配。HTTP 错误或 `unexpected end of file` 本身不能证明固件不兼容；应先检查软件源地址和网络。安装日志位于 `/var/run/zirgozar/deps-install.log`。如果所需模块不存在，需要固件提供者的匹配软件源，或包含模块的兼容固件。OpenVPN/HAProxy 软件源错误不会中断 **Check all** 对 Xray 等独立核心的版本检查。
+### 安装检查
 
-只需安装一个 `zirgozar` 软件包；应用和完整 LuCI 界面包含在同一包内并一起更新。
+必要时安装 `dnsmasq-full` 并保留 DNS/DHCP 配置。IPK 在替换 DNS 前准备已验证的恢复包；若原版本不可用，可使用兼容的较新签名版本。请保留备份。首次安装会添加 Zirgozar 的默认 DNS Rebind 例外。
+
+```sh
+cat /etc/openwrt_release
+uname -r
+df -h /overlay /tmp
+tail -n 60 /var/run/zirgozar/deps-install.log
+```
+
+缺少匹配的固件变体或官方依赖时不要强制安装。全新安装后，开启主开关之前隧道保持关闭。
 
 ## 🚀 3. 第一次连接
 
@@ -475,7 +437,7 @@ Add 中选 WARP，通过 [warp-plus](https://github.com/bepass-org/warp-plus) �
 
 ### ⬆️ 4.5 App Update：更新
 
-应用更新可复用旧包未变区段，只下载缺少部分，最后以 `SHA256SUMS` 验证完整发布包并由 apk/opkg 安装。首次完整下载；缓存位于 `/usr/libexec/zirgozar/.update-cache`，每组件最多保留一个不超过 64 MB 的包，并预留至少 8 MB 空间。缓存缺失、不兼容、复用少或 Range 失败时改为完整下载。删除缓存不影响安装；打开页面可能刷新版本元数据，但下载包需要明确更新操作。
+新发布布局的应用内更新使用与在线安装相同的验证安装器和准确固件版本的依赖。保留设置及已有核心。从旧布局首次升级请按上文 SSH 命令操作。核心下载为独立操作。
 
 - **App Update：** 检查、下载、验证、安装；保留设置，原来开启的隧道恢复，页面刷新。
 - **Cores：** 版本、发布状态、路径及 Check/Install/Reinstall/Update/Remove。Check 仅本行，Check all 只检查全部核心。Xray 可选预发布，但自动升级仅提示较新稳定版；Reinstall 可重装相同 Xray 版本。其他核心未必支持精确版本重装，OpenVPN/HAProxy 使用包管理器索引。

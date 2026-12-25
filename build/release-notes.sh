@@ -26,10 +26,10 @@ printf '## فارسی\n\n'
 cat "$notes/$base.fa.md"
 cat <<'EOF'
 
-بستهٔ مناسب معماری روتر را نصب کنید. OpenWrt 25.12 و جدیدتر از `.apk` و
-OpenWrt 24.10 و 23.05 از `.ipk` استفاده می‌کنند. معماری روتر در
-`DISTRIB_ARCH` در فایل `/etc/openwrt_release` آمده است. برای فریمور اصلی
-Flint 3 (GL-BE9300)، معماری بسته را با `opkg print-architecture` بررسی کنید.
+بستهٔ اصلی را بر اساس مدیر بسته انتخاب کنید: `.apk` برای OpenWrt 25.12
+و `.ipk` برای OpenWrt 24.10 و 23.05. برای بستهٔ وابستگی‌های آفلاین،
+معماری روتر (`DISTRIB_ARCH` در `/etc/openwrt_release`) و سازگاری فریمور
+و کرنل را بررسی کنید.
 
 [راهنمای فارسی](https://github.com/dreamboxone/zirgozar/blob/master/README.md)
 
@@ -39,10 +39,10 @@ EOF
 cat "$notes/$base.en.md"
 cat <<'EOF'
 
-Install the package matching your router architecture. OpenWrt 25.12 and
-later use `.apk`; OpenWrt 24.10 and 23.05 use `.ipk`. Check
-`DISTRIB_ARCH` in `/etc/openwrt_release`. On Flint 3 (GL-BE9300) running
-stock firmware, confirm the package architecture with `opkg print-architecture`.
+Select the application package by package manager: `.apk` for OpenWrt
+25.12 and `.ipk` for OpenWrt 24.10 and 23.05. For the offline dependency
+archive, check the router architecture (`DISTRIB_ARCH` in
+`/etc/openwrt_release`) and the supported firmware and kernel.
 
 [English guide](https://github.com/dreamboxone/zirgozar/blob/master/README.en.md)
 EOF

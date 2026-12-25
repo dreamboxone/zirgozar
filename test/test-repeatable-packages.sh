@@ -27,17 +27,23 @@ sha256sum "$input" | cut -d ' ' -f1
 for copy in first second; do
     mkdir -p "$work/$copy/tools" "$work/$copy/cache"
     cp -R "$root/build" "$root/package" "$work/$copy/"
-    cp "$root/LICENSE" "$work/$copy/LICENSE"
+    cp "$root/LICENSE" "$root/install.sh" "$work/$copy/"
     cp -R "$root/tools/amnezia" "$work/$copy/tools/"
     GOCACHE="$work/$copy/cache" ZGZ_WORK="$work/$copy/ipk-stage" \
         sh "$work/$copy/build/build-ipk.sh" "$arch"
     GOCACHE="$work/$copy/cache" ZGZ_WORK="$work/$copy/apk-stage" \
         ZGZ_APK_SIGN_KEY="$work/test-sign.pem" \
         sh "$work/$copy/build/build-apk.sh" "$arch" "$apk"
-    python3 "$work/$copy/build/package-chunks.py" "$work/$copy/dist"
+    if [ "${ZGZ_SPLIT_PACKAGES:-0}" != 1 ]; then
+        python3 "$work/$copy/build/package-chunks.py" "$work/$copy/dist"
+    else
+        test "$(find "$work/$copy/dist/dependencies/$arch" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+        test "$(find "$work/$copy/dist/dependencies/$arch" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
+    fi
     test "$(find "$work/$copy/dist" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
     test "$(find "$work/$copy/dist" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
-    for package in "$work/$copy/dist/"*.apk; do
+    for package in "$work/$copy/dist/"*.apk "$work/$copy/dist/dependencies/$arch/"*.apk; do
+        [ -f "$package" ] || continue
         "$apk" --keys-dir "$work/keys" verify "$package"
     done
 done
@@ -45,6 +51,12 @@ cmp "$work/first/prebuilt/$arch/zgz-amnezia" "$work/second/prebuilt/$arch/zgz-am
 for package in "$work/first/dist/"*.apk "$work/first/dist/"*.ipk; do
     name="$(basename "$package")"
     cmp "$package" "$work/second/dist/$name"
-    printf 'Repeatable normalized package (%s/%s): ' "$arch" "$name"
+    printf 'Repeatable package (%s/%s): ' "$arch" "$name"
     sha256sum "$package" | cut -d ' ' -f1
 done
+
+if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+    for package in "$work/first/dist/dependencies/$arch/"*.apk "$work/first/dist/dependencies/$arch/"*.ipk; do
+        cmp "$package" "$work/second/dist/dependencies/$arch/$(basename "$package")"
+    done
+fi

@@ -1713,7 +1713,7 @@ download_checked() {
 # be able to mean it, even when the machine it runs on has somebody else's
 # copy. `${VAR-default}` rather than `${VAR:-default}`, so that an empty value
 # is honoured as an answer instead of read as no answer.
-ZGZ_GEO_SEARCH="${ZGZ_GEO_SEARCH-/usr/share/xray /usr/local/share/xray /usr/share/v2ray}"
+ZGZ_GEO_SEARCH="${ZGZ_GEO_SEARCH-/usr/share/xray /usr/local/share/xray /usr/share/v2ray /usr/share/zirgozar/offline-xray}"
 
 geo_dir() {
 	_d="$(cfg geo_dir "$ZGZ_ETC/geo")"

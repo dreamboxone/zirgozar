@@ -237,6 +237,8 @@ var T = [
 	[ 'update: The package manager refused the new version. The Log page has the details.', 'به‌روزرسانی: هنگام نصب نسخه جدید خطایی رخ داد. جزییات در گزارش اجراست.' ],
 	[ 'update: Could not refresh package repositories. The Log page has the details.', 'به‌روزرسانی: تازه‌سازی مخازن بسته ممکن نشد. جزییات در گزارش اجراست.' ],
 	[ 'update: The required packages could not be resolved. The Log page has the details.', 'به‌روزرسانی: وابستگی‌های موردنیاز قابل تامین نیستند. جزییات در گزارش اجراست.' ],
+	[ 'update: Could not prepare update.', 'به‌روزرسانی: آماده‌سازی به‌روزرسانی ممکن نشد.' ],
+	[ 'update: Could not install the requested release.', 'به‌روزرسانی: نصب نسخه درخواستی ممکن نشد.' ],
 	[ 'update: The installed version does not match the requested release.', 'به‌روزرسانی: نسخه نصب‌شده با نسخه درخواستی مطابقت ندارد.' ],
 	[ 'update: using the OpenWrt infrastructure mirror for dependencies', 'به‌روزرسانی: استفاده از میرور رسمی OpenWrt برای وابستگی‌ها' ],
 	[ 'update: refreshing package repositories', 'به‌روزرسانی: در حال تازه‌سازی مخازن بسته‌ها' ],

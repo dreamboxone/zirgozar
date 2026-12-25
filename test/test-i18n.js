@@ -64,6 +64,21 @@ for (const [language, warning] of [
 	assert.equal(i18n.tr(ikev2Warning), warning);
 }
 
+const updateFailures = [
+	'Could not prepare update.',
+	'Could not install the requested release.',
+	'The installed version does not match the requested release.'
+];
+for (const [language, catalog] of Object.entries({ fa: dictionaries, zh: zh.strings, ru: ru.strings })) {
+	i18n.setLang(language);
+	for (const message of updateFailures) {
+		assert.ok(catalog[message] && catalog[message] !== message, language + ' missing update failure: ' + message);
+		assert.equal(i18n.tr(message), catalog[message]);
+	}
+}
+i18n.setLang('en');
+for (const message of updateFailures) assert.equal(i18n.tr(message), message);
+
 const installReasons = [
 	'the downloaded archive does not match the release SHA-256 checksum',
 	'the version check was killed (SIGKILL). Check the kernel log for an out-of-memory event',

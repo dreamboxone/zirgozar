@@ -189,7 +189,10 @@ core_install_error() {
 }
 
 softfloat_release_url() {
-	printf 'https://github.com/%s/releases/download/v%s/%s\n' "$SELF_REPO" "$(zgz_version)" "$1"
+	# These four unchanged, independently managed cores retain the verified
+	# archives from the last release that built them. The application release
+	# verifies their provenance and unchanged build inputs before publication.
+	printf 'https://github.com/%s/releases/download/v5.10.4-r1/%s\n' "$SELF_REPO" "$1"
 }
 
 core_archive_checksum() {
@@ -658,8 +661,7 @@ install_warpplus() {
 	_url="https://github.com/$_wrepo/releases/latest/download/${_wk}_linux-$_asset.zip"
 	[ -z "${ZGZ_CORE_RELEASE:-}" ] || _url="https://github.com/$_wrepo/releases/download/$ZGZ_CORE_RELEASE/${_wk}_linux-$_asset.zip"
 	if [ "$_asset" = arm-softfloat ]; then
-		_local_tag="v$(zgz_version)"
-		_url="https://github.com/$SELF_REPO/releases/download/$_local_tag/${_wk}_linux-arm-softfloat.zip"
+		_url="$(softfloat_release_url "${_wk}_linux-arm-softfloat.zip")"
 	fi
 	_zip="$(dirname "$_target")/$_wk.zip"
 	_size="$(remote_size "$_url" core-release)"
@@ -1552,6 +1554,33 @@ self_install_complete() {
 	)
 }
 
+# The installer shipped in the authenticated application is used for later
+# universal releases. Do not execute a downloaded copy of the master branch.
+self_install_universal() {
+    local version="$1" rc=0 now
+    rm -rf "$SELF_DIR"
+    mkdir -p "$SELF_DIR" || { self_fail "Could not prepare update."; return 1; }
+    cp "$ZGZ_LIB/zgz-install-online" "$SELF_DIR/install.sh" || { self_fail "Could not prepare update."; return 1; }
+    echo preparing > "$ZGZ_RUN/self-update-phase"
+    sh "$SELF_DIR/install.sh" --version "$version" > "$SELF_DIR/log" 2>&1 || rc=$?
+    if [ "$rc" != 0 ]; then
+        self_log_failure "native package installation" "$rc"
+        self_fail "Could not install the requested release."
+        return 1
+    fi
+    now="$(cat "$ZGZ_VERSION_FILE" 2>/dev/null)"
+    [ "$now" = "$version" ] || { self_fail "The installed version does not match the requested release."; return 1; }
+    echo restarting > "$ZGZ_RUN/self-update-phase"
+    /etc/init.d/zirgozar enable >/dev/null 2>&1 || true
+    /etc/init.d/zirgozar restart >/dev/null 2>&1 || true
+    rm -f /usr/libexec/zirgozar/.update-cache/main.package /usr/libexec/zirgozar/.update-cache/main.json \
+        /usr/libexec/zirgozar/.update-cache/luci.package /usr/libexec/zirgozar/.update-cache/luci.json
+    rm -rf "$SELF_DIR"
+    printf 'ok %s\n' "$now" > "$SELF_RESULT"
+    rm -f "$ZGZ_RUN/self-update-phase"
+    log "update: now version $now"
+}
+
 install_self() {
 	rm -f "$SELF_RESULT" "$ZGZ_RUN/no-room"
 	echo downloading > "$ZGZ_RUN/self-update-phase"
@@ -1623,6 +1652,15 @@ $_b/$_n"
 		_luci="$(printf '%s\n' "$_urls" | grep '/luci-app-zirgozar_[^/]*_all\.ipk$' | head -1)"
 	fi
 	_sums="$(printf '%s\n' "$_urls" | grep '/SHA256SUMS$' | head -1)"
+    if [ -z "$_main" ] && [ -x "$ZGZ_LIB/zgz-install-online" ] &&
+        printf '%s\n' "$_new" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; then
+        case "$_pm" in apk) _ext=apk ;; *) _ext=ipk ;; esac
+        _universal="https://github.com/$SELF_REPO/releases/download/v$_new/luci-app-zirgozar-$_new.$_ext"
+        if printf '%s\n' "$_urls" | grep -Fxq "$_universal"; then
+            self_install_universal "$_new"
+            return $?
+        fi
+    fi
 	[ -n "$_main" ] || { log "update: no package for $_arch in the latest release"; self_fail "The latest release has no package for this router."; return 1; }
 	[ -n "$_sums" ] || { self_fail "The latest release is incomplete."; return 1; }
 

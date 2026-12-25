@@ -25,7 +25,7 @@ permissions:
 
 concurrency:
   # Serialize runs for each tag and cancel superseded branch CI.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ startsWith(github.ref, 'refs/tags/') && 'zirgozar-package-feed-publication' || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 
@@ -67,6 +67,15 @@ jobs:
           set -eu
           git fetch --no-tags origin master:refs/remotes/origin/master
           python3 .release-policy/.github/scripts/verify-release-tag.py "$RELEASE_TAG" "$GITHUB_SHA" .release-policy/docs/security/release-signers
+      - name: Require complete universal release inventory
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          python3 - <<'PYTHON'
+          import runpy
+          planner = runpy.run_path('build/offline-zip-plan.py')
+          assembler = runpy.run_path('build/assemble-offline-zips.py')
+          assembler['inventory'](planner['plan']())
+          PYTHON
       - name: Verify pinned SSTP compatibility
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
@@ -232,7 +241,9 @@ jobs:
 
       - name: Test automatic Xray version selection
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
-        run: python3 test/test-build-xray-version.py
+        run: |
+          python3 test/test-build-xray-version.py
+          python3 test/test-build-offline-xray.py
 
       - name: Install parser, firewall and DNS test tools
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
@@ -260,6 +271,18 @@ jobs:
           python3 test/test-complete-bootstrap.py
           python3 test/test-complete-release-targets.py
           python3 test/test-complete-release-matrix.py
+          python3 test/test-offline-zip-plan.py
+          python3 test/test-universal-release.py
+          python3 test/test-probe-ipk-stock.py
+          python3 test/test-prepare-ipk-stock-state.py
+          python3 test/test-probe-ipk-inventory.py
+          python3 test/test-assemble-offline-zips.py
+          python3 test/test-build-project-repository.py
+          python3 test/test-collect-offline-apk.py
+          python3 test/test-collect-offline-ipk.py
+          python3 test/test-install-offline-apk.py
+          python3 test/test-install-offline-ipk.py
+          python3 test/test-universal-online.py
           python3 test/test-complete-ci.py
 
       - name: Check empty config choices
@@ -951,34 +974,67 @@ jobs:
           fi
           mkdir -p dist
           # Package files must be owned by root:root.
-          sudo -E ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
+          sudo -E ZGZ_SPLIT_PACKAGES=1 ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
           cp "$keys/zirgozar.pem" dist/zirgozar-build.pem
           echo "ZGZ_APK_KEYS_DIR=$keys" >> "$GITHUB_ENV"
 
       - name: Build IPK packages for ${{ matrix.openwrt_arch }}
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
-        run: sudo -E sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
+        run: sudo -E ZGZ_SPLIT_PACKAGES=1 sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
 
       - name: Verify the packages
         run: |
           set -euo pipefail
-          for f in dist/*.apk; do
-            echo "== $f"
+          . build/packages.inc.sh
+          arch='${{ matrix.openwrt_arch }}'
+          main_apk="dist/luci-app-zirgozar-$PKGVER.apk"
+          main_ipk="dist/luci-app-zirgozar-$PKGVER.ipk"
+          native_apk="dist/dependencies/$arch/zirgozar-native-$PKGVER.apk"
+          native_ipk="dist/dependencies/$arch/zirgozar-native_${PKGVER}_${arch}.ipk"
+          rm -rf verify && mkdir -p verify/apk verify/ipk verify/native-apk verify/native-ipk
+          for f in "$main_apk" "$native_apk"; do
             "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$f"
-            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump "$f" | grep -E '^[[:space:]]*(name|version|arch):' || true
+            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump "$f" > "verify/$(basename "$f").metadata"
           done
-
-          rm -rf verify && mkdir -p verify/apk verify/ipk
-          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" adbdump dist/zirgozar-*.apk > verify/apk-metadata
-          grep -Fx '  arch: ${{ matrix.openwrt_arch }}' verify/apk-metadata
-          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verify/apk --no-chown dist/zirgozar-*.apk
-
-          tar -xzf dist/zirgozar_*_${{ matrix.openwrt_arch }}.ipk -C verify/ipk
-          mkdir -p verify/ipk/data verify/ipk/control
-          tar -xzf verify/ipk/data.tar.gz -C verify/ipk/data
-          tar -xzf verify/ipk/control.tar.gz -C verify/ipk/control
-          grep -qx "Architecture: ${{ matrix.openwrt_arch }}" verify/ipk/control/control
+          grep -Fx '  name: zirgozar' "verify/$(basename "$main_apk").metadata"
+          grep -Fx '  arch: noarch' "verify/$(basename "$main_apk").metadata"
+          grep -Fx "  arch: $arch" "verify/$(basename "$native_apk").metadata"
+          grep -Fx '  name: zirgozar-native' "verify/$(basename "$native_apk").metadata"
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verify/apk --no-chown "$main_apk"
+          "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" extract --destination verify/native-apk --no-chown "$native_apk"
+          for kind in main native; do
+            if [ "$kind" = main ]; then f="$main_ipk"; target=verify/ipk; else f="$native_ipk"; target=verify/native-ipk; fi
+            tar -xzf "$f" -C "$target"
+            mkdir -p "$target/data" "$target/control"
+            tar -xzf "$target/data.tar.gz" -C "$target/data"
+            tar -xzf "$target/control.tar.gz" -C "$target/control"
+          done
+          grep -Fx 'Package: zirgozar' verify/ipk/control/control
+          grep -Fx 'Architecture: all' verify/ipk/control/control
+          grep -Fx 'Package: zirgozar-native' verify/native-ipk/control/control
+          grep -Fx "Architecture: $arch" verify/native-ipk/control/control
+          grep -F "zirgozar-native (= $PKGVER)" verify/ipk/control/control
+          grep -Fx "  version: $PKGVER" "verify/$(basename "$main_apk").metadata"
+          grep -Fx "  version: $PKGVER" "verify/$(basename "$native_apk").metadata"
+          for helper in zgz-amnezia hev-socks5-tproxy; do
+            for base in verify/apk verify/ipk/data; do
+              test "$(readlink "$base/usr/libexec/zirgozar/$helper")" = "native/$helper"
+              test ! -e "$base/usr/libexec/zirgozar/native/$helper"
+            done
+            for base in verify/native-apk verify/native-ipk/data; do
+              test -x "$base/usr/libexec/zirgozar/native/$helper"
+              cmp "prebuilt/$arch/$helper" "$base/usr/libexec/zirgozar/native/$helper"
+            done
+          done
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          for root in (Path('verify/apk'), Path('verify/ipk/data')):
+              for file in root.rglob('*'):
+                  if file.is_file() and not file.is_symlink():
+                      with file.open('rb') as stream:
+                          assert stream.read(4) != b'\x7fELF', str(file)
+          PYTHON
 
           # Everything that has to be runnable, in both formats. A helper
           # shipped without its executable bit is a package that installs
@@ -1012,7 +1068,10 @@ jobs:
           # Only the main package is published; it owns the complete UI.
           test "$(find dist -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
           test "$(find dist -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
-          test -z "$(find dist -maxdepth 1 -name 'luci-app-zirgozar*' -print -quit)"
+          test -f "$main_apk" && test -f "$main_ipk"
+          test -f "$native_apk" && test -f "$native_ipk"
+          cmp install.sh verify/apk/usr/libexec/zgz-install-online
+          cmp install.sh verify/ipk/data/usr/libexec/zgz-install-online
           for base in verify/apk verify/ipk/data; do
             test -s "$base/usr/share/luci/menu.d/luci-app-zirgozar.json"
             test -s "$base/usr/share/rpcd/acl.d/luci-app-zirgozar.json"
@@ -1041,35 +1100,12 @@ jobs:
           diff apk.list ipk.list
           echo "== both formats ship $(wc -l < ipk.list) identical paths"
 
-      - name: Verify unified package migration
-        run: |
-          sudo python3 test/test-unified-packages.py \
-            --apk "$APK_BIN" --arch "${{ matrix.openwrt_arch }}" --dist dist \
-            --apk-public-key "$ZGZ_APK_KEYS_DIR/zirgozar.pem"
-
-      - name: Normalize and verify final signed packages
-        run: |
-          set -euo pipefail
-          sudo python3 build/package-chunks.py dist
-          for package in dist/*.apk; do
-            "$APK_BIN" --keys-dir "$ZGZ_APK_KEYS_DIR" verify "$package"
-          done
-
-      - name: Validate SBOM against actual built packages
+      - name: Verify universal package migration and repository layout
         if: matrix.name == 'x86_64'
-        run: |
-          set -euo pipefail
-          /usr/bin/python3 -c 'import jsonschema' || sudo -E sh build/ci-install-apt.sh python3-jsonschema
-          smoke="$RUNNER_TEMP/zirgozar-sbom-smoke"
-          mkdir -p "$smoke"
-          version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
-          cp "dist/zirgozar-$version.apk" "$smoke/zirgozar-$version.x86_64.apk"
-          cp dist/*.ipk "$smoke/"
-          sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
-          /usr/bin/python3 build/generate-sbom.py "$smoke" --smoke-arch x86_64 --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
+        run: sudo -E python3 test/test-split-package-layout.py --apk "$APK_BIN"
 
       - name: Compare independent signed APK and IPK builds
-        run: sudo -E sh test/test-repeatable-packages.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
+        run: sudo -E ZGZ_SPLIT_PACKAGES=1 sh test/test-repeatable-packages.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1080,215 +1116,125 @@ jobs:
             dist/*.apk
             dist/*.ipk
             dist/zirgozar-build.pem
+            dist/dependencies/${{ matrix.openwrt_arch }}/*.apk
+            dist/dependencies/${{ matrix.openwrt_arch }}/*.ipk
 
   softfloat:
     needs: [scope, test, security]
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
-      needs.scope.result == 'success' &&
-      needs.scope.outputs.mode == 'full' &&
-      needs.test.result == 'success' &&
-      needs.security.result == 'success' }}
+      needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
+      needs.test.result == 'success' && needs.security.result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go for the ARM soft-float build
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # The pinned Psiphon TLS fork checks the Go TLS struct layout at startup.
-          go-version: '1.22.10'
-          cache: false
-
-      - name: Build and test ARM cores without hardware floating point
-        run: |
-          set -euo pipefail
-          sudo -E sh build/ci-install-apt.sh qemu-user libclang-dev
-          sh build/build-amnezia.sh arm_cortex-a9
-          RIG_AMNEZIA_ARCH=arm_cortex-a9 RIG_AMNEZIA_CPU=cortex-a9,vfp=off,vfp-d32=off,neon=off sh test/test-amnezia.sh
-          sh build/build-warp-softfloat.sh warp-plus release
-          sh build/build-warp-softfloat.sh vwarp release
-          sh build/build-arm-softfloat.sh sing-box-lx release
-          sh build/build-arm-softfloat.sh aether release
-
-      - name: Inventory supplemental assets
-        run: |
-          set -euo pipefail
-          cd release
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 12
-          sha256sum -- * > "$RUNNER_TEMP/softfloat-transfer.sha256"
-          cp "$RUNNER_TEMP/softfloat-transfer.sha256" .
-
-      - name: Upload supplemental assets
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: zirgozar-softfloat
-          path: release/*
-          if-no-files-found: error
-
-  complete-apk:
-    needs: [scope, build]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.scope.result == 'success' && needs.build.result == 'success' }}
+    timeout-minutes: 10
     permissions:
       contents: read
       attestations: read
-    uses: ./.github/workflows/complete-apk.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authenticate unchanged independent soft-float cores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v5.10.4-r1
+          sha=$(git rev-parse "$tag^{commit}")
+          git merge-base --is-ancestor "$sha" HEAD
+          python3 .github/scripts/verify-release-tag.py "$tag" "$sha" docs/security/release-signers
+          git diff --exit-code "$sha" HEAD -- build/build-arm-softfloat.sh build/build-warp-softfloat.sh build/archive-softfloat.sh build/go-softfloat-build.sh
+          path=package/zirgozar/files/zgz-cores
+          diff <(git show "$sha:$path" | grep -E '^(LX|WARPPLUS|VWARP|AETHER)_SOFTFLOAT_TAG=') <(grep -E '^(LX|WARPPLUS|VWARP|AETHER)_SOFTFLOAT_TAG=' "$path")
+          grep -F 'releases/download/v5.10.4-r1/%s' "$path"
+          mkdir previous
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir previous --pattern SHA256SUMS --pattern release-provenance.intoto.jsonl
+          gh attestation verify previous/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "refs/tags/$tag" --source-digest "$sha" --bundle previous/release-provenance.intoto.jsonl
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft > previous/release.json
+          python3 - <<'PYTHON'
+          import json, runpy
+          from pathlib import Path
+          records=runpy.run_path('build/stage-package-feed.py')['read_manifest'](Path('previous/SHA256SUMS'))
+          release=json.loads(Path('previous/release.json').read_text())
+          assert not release['isDraft']
+          names={r['name'] for r in release['assets']}
+          lx=next(line.split('=',1)[1].removeprefix('v') for line in Path('package/zirgozar/files/zgz-cores').read_text().splitlines() if line.startswith('LX_SOFTFLOAT_TAG='))
+          expected={f'{name}_linux-arm-softfloat.zip{suffix}' for name in ('warp-plus','vwarp') for suffix in ('','.dgst')}
+          expected|={f'{name}_arm-softfloat-source.tar.gz' for name in ('warp-plus','vwarp','sing-box-lx','aether')}
+          expected|={f'{name}{suffix}' for name in (f'sing-box-{lx}-linux-arm-softfloat.tar.gz','aether-linux-arm-softfloat.tar.gz') for suffix in ('','.sha256')}
+          assert len(expected)==12 and expected <= names and expected <= records.keys()
+          print('Authenticated unchanged source and binary assets:',len(expected))
+          PYTHON
+
+  universal-bundles:
+    needs: [scope, build, test]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.scope.result == 'success' && needs.build.result == 'success' && needs.test.result == 'success' }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/universal-bundles.yml
+    with:
+      xray_version: ${{ needs.test.outputs.xray_version }}
     secrets:
       ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+      ZGZ_FEED_USIGN_KEY: ${{ secrets.ZGZ_FEED_USIGN_KEY }}
 
-  release:
-    needs: [scope, build, package-feed, softfloat, complete-apk]
+  draft-release:
+    needs: [scope, build, package-feed, softfloat, universal-bundles]
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
+      needs.build.result == 'success' && needs.package-feed.result == 'success' &&
+      needs.softfloat.result == 'success' && needs.universal-bundles.result == 'success' }}
     permissions:
       contents: write
       id-token: write
       attestations: write
     runs-on: ubuntu-24.04
-    # Tag builds intentionally skip PR-only analysis jobs upstream.
-    # Check the jobs needed for publication explicitly.
-    if: >-
-      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
-      needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
-      needs.build.result == 'success' && needs.package-feed.result == 'success' &&
-      needs.softfloat.result == 'success' &&
-      needs.complete-apk.result == 'success' }}
+    timeout-minutes: 90
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Require full release scope
-        env:
-          SCOPE_MODE: ${{ needs.scope.outputs.mode }}
-        run: test "$SCOPE_MODE" = full
-
-      - name: Collect every architecture
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          path: artifacts
-          pattern: zirgozar-packages-*
-
-      - name: Require every architecture artifact
-        run: |
-          set -euo pipefail
-          arch_list=$(python3 build/ci-scope.py --architectures)
-          while IFS= read -r arch; do
-            test -d "artifacts/zirgozar-packages-$arch"
-          done <<< "$arch_list"
-
-      - name: Collect supplemental assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: zirgozar-softfloat
+          name: universal-main
           path: release
-
-      - name: Verify supplemental asset transfer
-        run: |
-          set -euo pipefail
-          cd release
-          sha256sum --strict -c softfloat-transfer.sha256
-          rm softfloat-transfer.sha256
-          test "$(find . -maxdepth 1 -type f | wc -l)" -eq 12
-
-      - name: Lay the files out for the release
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          for dir in artifacts/zirgozar-packages-*; do
-            test -d "$dir" || { echo "::error::No package artifacts found"; exit 1; }
-            arch="${dir#artifacts/zirgozar-packages-}"
-            compgen -G "$dir/*.apk" >/dev/null && compgen -G "$dir/*.ipk" >/dev/null || {
-              echo "::error::Missing APK or IPK packages for $arch"
-              exit 1
-            }
-            version="$(sed -n 's/^VERSION=//p' build/packages.inc.sh)-r$(sed -n 's/^RELEASE=//p' build/packages.inc.sh)"
-            test "$(find "$dir" -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
-            test "$(find "$dir" -maxdepth 1 -name '*.ipk' | wc -l)" -eq 1
-            cp "$dir/zirgozar-$version.apk" "release/zirgozar-$version.$arch.apk"
-            cp "$dir/zirgozar_${version}_${arch}.ipk" release/
-          done
-          ls -l release/
-          cp build/keys/zirgozar.pem release/zirgozar.pem
-          cp build/sstp-release.json release/sstp-release.json
-          printf 'unified-v1\n' > release/PACKAGE_LAYOUT
-
-      - name: Collect verified complete firmware carriers
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: zirgozar-complete-carrier-*
+          pattern: universal-zip-*
+          path: release
           merge-multiple: true
-          path: release
-
-      - name: Collect shared complete-package verification tool
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: zirgozar-complete-inputs
-          path: complete-inputs
-
-      - name: Build complete IPK for OpenWrt 24.10.6 x86/64
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          /usr/bin/python3 -c 'import sys; assert sys.version_info >= (3, 11)'
-          . build/packages.inc.sh
-          sudo --preserve-env=GH_TOKEN bash build/build-complete-ipk.sh \
-            "release/zirgozar_${PKGVER}_x86_64.ipk" \
-            "release/zirgozar-complete-$PKGVER-openwrt-24.10.6-x86_64.tar.gz"
-
-      - name: Require exact complete release layout
+      - name: Require exact universal public release layout
         run: |
           set -euo pipefail
           . build/packages.inc.sh
-          mkdir -p complete-inputs/apk-runtime
-          tar -xzf complete-inputs/apk-runtime.tar.gz -C complete-inputs/apk-runtime
-          complete-inputs/apk-runtime/bin/apk --version
-          python3 build/complete-release-matrix.py \
-            --inventory build/complete-targets-25.12.6.json \
-            --inventory build/complete-targets-25.12.7.json --version "$PKGVER" verify \
-            --apk complete-inputs/apk-runtime/bin/apk --project-key build/keys/zirgozar.pem --carrier-dir release
-          jq -s '{inventories: .}' build/complete-targets-25.12.6.json \
-            build/complete-targets-25.12.7.json > release/complete-targets.json
-          printf 'complete-apk-v1\n' > release/COMPLETE_LAYOUT
-          python3 build/complete-release-assets.py release "$PKGVER"
-          python3 build/package-chunks.py release --index-only
-
-      - name: Generate and validate release SBOM
-        run: |
-          set -euo pipefail
-          /usr/bin/python3 -c 'import jsonschema' || sudo -E sh build/ci-install-apt.sh python3-jsonschema
-          sh build/fetch-sbom-schema.sh "$RUNNER_TEMP/zirgozar-sbom-schemas"
-          /usr/bin/python3 build/generate-sbom.py release --schema-dir "$RUNNER_TEMP/zirgozar-sbom-schemas"
-
-      - name: Calculate final release checksums
-        run: (cd release && sha256sum * > SHA256SUMS)
-
+          test "$GITHUB_REF_NAME" = "v$PKGVER"
+          python3 build/universal-release.py verify --directory release --version "$PKGVER"
+          mkdir evidence
+          (cd release && sha256sum -- * > ../evidence/SHA256SUMS)
       - name: Attest final release assets
         id: provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-path: release/*
-
-      - name: Verify and attach signed release provenance
+      - name: Verify and retain signed release provenance
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
         run: |
           set -euo pipefail
           test -s "$BUNDLE_PATH"
-          # Publish the Sigstore bundles as JSON Lines for Scorecard discovery.
+          mkdir -p evidence
           provenance="$RUNNER_TEMP/release-provenance.intoto.jsonl"
           jq -ce . "$BUNDLE_PATH" > "$provenance"
           trusted_root="$RUNNER_TEMP/sigstore-trusted-root.jsonl"
           for attempt in 1 2 3; do
-            if gh attestation trusted-root > "$trusted_root.tmp" &&
-               test -s "$trusted_root.tmp"; then
+            if gh attestation trusted-root > "$trusted_root.tmp" && test -s "$trusted_root.tmp"; then
               mv "$trusted_root.tmp" "$trusted_root"
               break
             fi
@@ -1299,25 +1245,119 @@ jobs:
           test -s "$trusted_root"
           printf '%s\0' release/* |
             xargs -0 -n 1 -P 4 bash -c '
-              gh attestation verify "$3" \
-                --repo "$GITHUB_REPOSITORY" \
+              gh attestation verify "$3" --repo "$GITHUB_REPOSITORY" \
                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-                --source-ref "$GITHUB_REF" --bundle "$1" \
-                --custom-trusted-root "$2"
+                --source-ref "$GITHUB_REF" --bundle "$1" --custom-trusted-root "$2"
             ' _ "$provenance" "$trusted_root"
-          cp "$provenance" release/
-          cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
-
-      - name: Prepare release notes
-        run: |
-          printf '\n/artifacts/\n/release/\n/complete-inputs/\n' >> .git/info/exclude
-          sh build/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/zirgozar-release-notes.md"
-
-      - name: Publish the release
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+          cp "$provenance" evidence/
+          cp "$BUNDLE_PATH" evidence/release-provenance.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          version: v2.20.6
-          args: release --clean --config .github/goreleaser.yml --release-notes "${{ runner.temp }}/zirgozar-release-notes.md"
+          name: universal-release-evidence
+          path: evidence/
+          if-no-files-found: error
+      - name: Prepare bilingual release notes
+        run: sh build/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/zirgozar-release-notes.md"
+      - name: Upload verified assets as a draft only
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/zirgozar-release-notes.md" release/*
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > evidence/draft.json
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          d=json.loads(Path('evidence/draft.json').read_text())
+          assert d['isDraft'] and {a['name'] for a in d['assets']}=={p.name for p in Path('release').iterdir()}
+          PYTHON
+
+  prepare-feed:
+    needs: [draft-release, universal-bundles]
+    if: ${{ !cancelled() && needs.draft-release.result == 'success' && needs.universal-bundles.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-signed-feed
+          path: site
+      - name: Verify feed version before deployment
+        run: test "$(cat site/release-tag.txt)" = "$GITHUB_REF_NAME"
+      - name: Record exact signed-feed file inventory
+        run: |
+          set -euo pipefail
+          mkdir feed-evidence
+          (cd site && find . -type f -print0 | sort -z | xargs -0 sha256sum --) > feed-evidence/SHA256SUMS
+          test -s feed-evidence/SHA256SUMS
+      - name: Attest the feed inventory for authenticated redeployment
+        id: feed-provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: feed-evidence/SHA256SUMS
+      - name: Retain signed feed evidence
+        env:
+          BUNDLE_PATH: ${{ steps.feed-provenance.outputs.bundle-path }}
+        run: |
+          test -s "$BUNDLE_PATH"
+          jq -ce . "$BUNDLE_PATH" > feed-evidence/release-provenance.intoto.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-feed-evidence
+          path: feed-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: site/
+
+  deploy-feed:
+    needs: [draft-release, prepare-feed]
+    if: ${{ !cancelled() && needs.draft-release.result == 'success' && needs.prepare-feed.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy exact signed online feed
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
+  release:
+    needs: [scope, build, package-feed, softfloat, universal-bundles, draft-release, deploy-feed]
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
+      needs.build.result == 'success' && needs.package-feed.result == 'success' &&
+      needs.softfloat.result == 'success' && needs.universal-bundles.result == 'success' &&
+      needs.draft-release.result == 'success' && needs.deploy-feed.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Require matching public online feed before publication
+        run: |
+          set -euo pipefail
+          url="https://dreamboxone.github.io/zirgozar/release-tag.txt?tag=$GITHUB_REF_NAME"
+          for attempt in $(seq 1 12); do
+            actual=$(curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 "$url" || true)
+            if [ "$actual" = "$GITHUB_REF_NAME" ]; then exit 0; fi
+            sleep 10
+          done
+          echo 'The expected signed feed is not public; release remains a draft.' >&2
+          exit 1
+      - name: Publish only the already verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

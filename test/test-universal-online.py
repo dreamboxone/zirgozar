@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+"""Exercise the complete universal online control flow with isolated fixtures."""
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = '5.10.4-r2'
+ARCH = 'x86_64'
+MOCK = r'''
+set -eu
+record() { printf '%s\n' "$1" >> "$FIXTURE/trace"; }
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+case "${0##*/}" in
+id) echo 0 ;;
+jsonfilter)
+    case "$4" in
+        '@.tag_name') if [ "$SCENARIO" = wrong-version ]; then echo v5.10.4-r1; else echo "v$VERSION"; fi ;;
+        "@.assets[@.name=\"$APP\"].url") echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/1' ;;
+    esac ;;
+wget)
+    while [ "$1" != -O ]; do shift; done
+    out=$2; url=$3
+    case "$url" in
+        */releases/latest|*/releases/tags/*) record "release:${url##*/}"; source="$FIXTURE/release.json" ;;
+        */assets/1) record fetch:application; source="$FIXTURE/assets/$APP" ;;
+        https://dreamboxone.github.io/zirgozar/openwrt-*) record "fetch:${url##*/}"; source="$FIXTURE/assets/${url##*/}" ;;
+        *) fail 'Unexpected download URL' ;;
+    esac
+    [ -f "$source" ] || fail 'missing fixture asset'
+    cp "$source" "$out"
+    case "$SCENARIO:$source" in bad-bytes:*zirgozar-native*) echo tampered > "$out" ;; esac ;;
+usign) record verify:index; [ "$SCENARIO" != bad-signature ] || fail 'bad signature' ;;
+sstpc) echo 'Zirgozar TLS policy: 1' ;;
+apk|opkg)
+    [ "${0##*/}" = "$MANAGER" ] || exit 2
+    for arg do case "$arg" in --allow-untrusted|--force-depends|*xray*) fail 'Unexpected argument' ;; esac; done
+    case "$1" in
+        --keys-dir)
+            case "$3" in
+                verify) record verify:packages; case "$SCENARIO" in bad-signature|bad-bytes) fail 'bad signature' ;; esac ;;
+                adbdump) IFS='|' read -r p v a < "$4" || [ -n "$a" ]; if [ "$SCENARIO:$p" = wrong-arch:zirgozar-native ]; then a=wrong; fi
+                    printf 'info:\n  name: %s\n  version: %s\n  arch: %s\npaths: # 1 items\n' "$p" "$v" "$a" ;;
+                *) exit 2 ;;
+            esac ;;
+        --no-network|status)
+            for package do :; done
+            if [ "$SCENARIO:$package" = downgrade:zirgozar ]; then v=99.0.0-r1
+            elif [ "$package" = dnsmasq ] && [ -f "$FIXTURE/stock-dns" ]; then case "$SCENARIO" in stock-newer*) v=2.90-r4 ;; stock-older*) v=2.99-r1 ;; *) v=2.93-r1 ;; esac
+            elif [ "$package" = dnsmasq-full ] && [ -f "$FIXTURE/full-dns" ]; then v=2.93-r1
+            elif [ -e "$FIXTURE/installed" ] || [ "$SCENARIO" = upgrade ]; then
+                case "$package" in zirgozar|zirgozar-native) if [ "$SCENARIO" = upgrade ] && [ ! -e "$FIXTURE/installed" ]; then v=5.10.4-r1; else v=$VERSION; fi ;; sstp-client) v=1.0.22-r3 ;; *) exit 0 ;; esac
+            else exit 0; fi
+            if [ "$MANAGER" = apk ]; then printf '%s-%s %s {fixture} [installed]\n' "$package" "$v" "$ARCH"
+            else printf 'Package: %s\nVersion: %s\nStatus: install ok installed\n' "$package" "$v"; fi ;;
+        version) if [ "$3" = 99.0.0-r1 ]; then echo '>'; else echo '='; fi ;;
+        compare-versions) [ "$3" = "<=" ] && [ "$2" != 99.0.0-r1 ] && [ "$2" != 2.99-r1 ] ;;
+        update) record refresh; [ "$SCENARIO" != refresh-error ] || fail 'repository unavailable' ;;
+        --cache)
+            if [ "$4" = --download-only ]; then
+                record dns-download
+                [ "$SCENARIO" != stock-download-error ] || fail 'download unavailable'
+                if [ "$SCENARIO" = stock-newer-mismatch ]; then v=2.94-r1; else v=2.93-r1; fi
+                printf replacement > "$2/dnsmasq-full_${v}_$ARCH.ipk"
+            else
+                record dns-replace
+                [ "$SCENARIO" != stock-replacement-error ] || fail 'replacement failed'
+                : > "$FIXTURE/full-dns"
+            fi ;;
+        download)
+            [ "$2" = dnsmasq ] || exit 2
+            record dns-rollback-download
+            printf rollback > "dnsmasq_2.93-r1_$ARCH.ipk" ;;
+        remove)
+            case "$2" in dnsmasq) rm "$FIXTURE/stock-dns"; record dns-remove ;; dnsmasq-full) rm "$FIXTURE/full-dns"; record dns-remove-full ;; *) exit 2 ;; esac
+            printf changed > "$FIXTURE/etc/config/dhcp"
+            printf changed > "$FIXTURE/etc/dnsmasq.conf" ;;
+        add|install|--noaction)
+            if [ "$1" = --noaction ] && [ "$2" = remove ]; then record dns-remove-plan; exit 0; fi
+            if [ "$1" = install ] && [ "$#" = 2 ]; then
+                case "$2" in */dnsmasq_2.93-r1_*.ipk) record dns-restore; : > "$FIXTURE/stock-dns"; exit 0 ;; esac
+            fi
+            count=0; plan=0
+            for arg do case "$arg" in *.apk|*.ipk) count=$((count+1)) ;; --simulate|--noaction) plan=1 ;; esac; done
+            [ "$count" = 3 ] || fail 'Wrong package count'
+            if [ "$plan" = 1 ]; then
+                record plan; case "$SCENARIO" in plan-error|stock-plan-error) fail 'unsatisfied dependency' ;; esac
+            else
+                record install; [ "$SCENARIO" != install-error ] || fail 'cannot install'
+                : > "$FIXTURE/installed"
+                if [ "$SCENARIO" != stale ]; then printf '%s\n' "$VERSION" > "$FIXTURE/etc/zirgozar/version"; fi
+            fi ;;
+        *) fail "Unexpected manager arguments: $*" ;;
+    esac ;;
+*) exit 2 ;;
+esac
+'''
+
+
+class Online(unittest.TestCase):
+    def run_case(self, manager, scenario, ok=False):
+        with tempfile.TemporaryDirectory(prefix='zgz-online-test-') as name:
+            root = Path(name)
+            binpath = root/'bin'
+            binpath.mkdir()
+            for command in ('sh','cat','sed','grep','cp','sha256sum','mktemp','rm',
+                            'mkdir','mv','chmod','awk','wc','rmdir','gzip'):
+                (binpath/command).symlink_to(shutil.which(command))
+            for command in ('id','jsonfilter','wget','sstpc','usign',manager):
+                f = binpath/command
+                f.write_text('#!/bin/sh\n'+MOCK)
+                f.chmod(0o755)
+            release = '25.12.7' if manager == 'apk' else '24.10.6'
+            ext = 'apk' if manager == 'apk' else 'ipk'
+            app = f'luci-app-zirgozar-{VERSION}.{ext}'
+            config = root/'etc/zirgozar'
+            config.mkdir(parents=True)
+            (config/'version').write_text('5.10.4-r1\n')
+            (config/'settings').write_text('preserve\n')
+            (root/'etc/config').mkdir()
+            (root/'etc/config/dhcp').write_text('original DHCP\n')
+            (root/'etc/dnsmasq.conf').write_text('original DNS\n')
+            (root/'etc/init.d').mkdir()
+            service = root/'etc/init.d/dnsmasq'
+            service.write_text('#!/bin/sh\nprintf "dns-restart\\n" >> "$FIXTURE/trace"\n')
+            service.chmod(0o755)
+            if scenario.startswith('stock-'):
+                (root/'stock-dns').touch()
+            (root/'etc/openwrt_release').write_text(f"DISTRIB_RELEASE='{release}'\nDISTRIB_ARCH='{ARCH}'\n")
+            if manager == 'apk':
+                key = root/'etc/apk/keys/zirgozar.pem'
+                keyfile = ROOT/'build/keys/zirgozar.pem'
+            else:
+                key = root/'etc/opkg/keys/993e47c0a35d38ee'
+                keyfile = ROOT/'build/keys/zirgozar-usign.pub'
+                (root/'etc/opkg.conf').write_text('option check_signature\n')
+            key.parent.mkdir(parents=True)
+            if scenario != 'missing-key':
+                shutil.copyfile(keyfile,key)
+            if scenario == 'bad-key': key.write_text('untrusted')
+            helpers = root/'usr/libexec/zirgozar'
+            helpers.mkdir(parents=True)
+            for helper in ('hev-socks5-tproxy','zgz-amnezia'):
+                (helpers/helper).write_text('fixture')
+                (helpers/helper).chmod(0o755)
+            assets = root/'assets'
+            assets.mkdir()
+            rows = []
+            for package, version, arch in (('zirgozar',VERSION,'noarch' if manager=='apk' else 'all'),
+                                           ('zirgozar-native',VERSION,ARCH),('sstp-client','1.0.22-r3',ARCH)):
+                filename = f'{package}-{version}.apk' if manager=='apk' else f'{package}_{version}_{arch}.ipk'
+                payload = f'{package}|{version}|{arch}\n'.encode()
+                path = assets/(app if package=='zirgozar' else filename)
+                path.write_bytes(payload)
+                if scenario == 'wrong-arch' and package == 'zirgozar-native': arch='wrong'
+                rows.append(f'Package: {package}\nVersion: {version}\nArchitecture: {arch}\n'
+                            f'Filename: {filename}\nSHA256sum: {hashlib.sha256(payload).hexdigest()}\n')
+            if manager=='opkg':
+                (assets/'Packages.gz').write_bytes(gzip.compress('\n'.join(rows).encode()))
+                (assets/'Packages.sig').write_text('fixture signature')
+            response = {'tag_name': 'v'+('5.10.4-r1' if scenario=='wrong-version' else VERSION),
+                        'assets': [{'name':app,'url':'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/1'}]}
+            (root/'release.json').write_text(json.dumps(response))
+            source = (ROOT/'install.sh').read_text()
+            # Never operate on host keys, configuration, executable paths, or services.
+            source = source.replace('/etc/',str(root)+'/etc/').replace('/usr/libexec/',str(root)+'/usr/libexec/').replace('/tmp/zirgozar-dnsmasq-backup',str(root)+'/dnsmasq-backup')
+            script = root/'install.sh'
+            script.write_text(source)
+            trace = root/'trace'
+            trace.touch()
+            env = dict(os.environ,PATH=str(binpath),FIXTURE=name,SCENARIO=scenario,MANAGER=manager,ARCH=ARCH,VERSION=VERSION,APP=app)
+            result = subprocess.run(['/bin/sh',str(script),'--version',VERSION],env=env,text=True,capture_output=True,timeout=30)
+            calls=trace.read_text().splitlines()
+            self.assertEqual(result.returncode == 0,ok,(manager,scenario,result.stdout,result.stderr,calls))
+            self.assertEqual((config/'settings').read_text(),'preserve\n')
+            self.assertEqual((root/'etc/config/dhcp').read_text(),'original DHCP\n')
+            self.assertEqual((root/'etc/dnsmasq.conf').read_text(),'original DNS\n')
+            if scenario.startswith('stock-'):
+                self.assertEqual((root/'stock-dns').exists(),not ok)
+                self.assertEqual((root/'full-dns').exists(),ok)
+                if 'dns-remove' in calls:
+                    self.assertLess(calls.index('dns-rollback-download'),calls.index('dns-remove'))
+                if scenario in ('stock-replacement-error','stock-plan-error'):
+                    self.assertIn('dns-restore',calls)
+            self.assertFalse(any('xray' in c for c in calls),calls)
+            if ok:
+                self.assertLess(calls.index('refresh'),calls.index('plan'))
+                self.assertEqual(calls[-2:],['plan','install'])
+                self.assertEqual((config/'version').read_text(),VERSION+'\n')
+            elif scenario not in ('stale','install-error'):
+                self.assertNotIn('install',calls)
+            if scenario in ('missing-key','bad-key','bad-signature','bad-bytes','wrong-version','wrong-arch','downgrade'):
+                self.assertNotIn('refresh',calls)
+            if scenario in ('missing-key','bad-key'):
+                self.assertFalse(any(c.startswith('fetch:') for c in calls))
+            if scenario == 'plan-error': self.assertIn('plan',calls)
+            return calls
+
+    def test_success(self):
+        for manager in ('apk','opkg'):
+            for scenario in ('success', 'upgrade'):
+                with self.subTest(manager=manager, scenario=scenario): self.run_case(manager,scenario,True)
+
+    def test_reject_before_refresh(self):
+        for manager in ('apk','opkg'):
+            for scenario in ('missing-key','bad-key','bad-signature','bad-bytes','wrong-version','wrong-arch','downgrade'):
+                with self.subTest(manager=manager,scenario=scenario): self.run_case(manager,scenario)
+
+    def test_stock_dns_replacement_and_rollback(self):
+        for scenario in ('stock-success','stock-plan-error','stock-replacement-error','stock-download-error','stock-newer-success','stock-newer-mismatch','stock-older-rejected'):
+            with self.subTest(scenario=scenario): self.run_case('opkg',scenario,scenario in ('stock-success','stock-newer-success'))
+
+    def test_native_failures(self):
+        for manager in ('apk','opkg'):
+            for scenario in ('refresh-error','plan-error','install-error','stale'):
+                with self.subTest(manager=manager,scenario=scenario): self.run_case(manager,scenario)
+
+
+if __name__ == '__main__':
+    unittest.main()

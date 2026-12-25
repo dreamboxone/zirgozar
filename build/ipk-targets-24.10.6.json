@@ -1,0 +1,1470 @@
+{
+  "discovery": "prior-listing",
+  "release": "24.10.6",
+  "targets": [
+    {
+      "arch": "powerpc_464fp",
+      "profiles_sha256": "0ea088a9c9e666b3d5f9fa8ad668bffa97bc2fe266d9d0c3584fd9d94f21544c",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "apm821xx/nand"
+    },
+    {
+      "arch": "powerpc_464fp",
+      "profiles_sha256": "bcc4cde18744383834efd1222a73fdec8f8f038a966d53d5a5593dd997996925",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "apm821xx/sata"
+    },
+    {
+      "arch": "arm_cortex-a15_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-armsr-armv7.Linux-x86_64.tar.zst",
+        "sha256": "26a4bc4e7a9705589bcd98895e087b50146ca3b1fdb5e9e6b65e580772a14e70"
+      },
+      "kernel": "6.6.127~19018ecf4f544fcb75fc3005a72d1194-r1",
+      "profiles_sha256": "0ed24b608c362f7ea4236d50e6f90ef3986da351e652b4dec0441cdcf6666f77",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-armsr-armv7-rootfs.tar.gz",
+        "sha256": "2ad817cbd2ee09911916d275465a3c69231e0624e6e961be95d714f0ee2ca974"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-armsr-armv7.manifest",
+        "sha256": "6864d50f898ad489c4654b5b6eea13435e903130fe048a9442d6e86309702a6c"
+      },
+      "target": "armsr/armv7"
+    },
+    {
+      "arch": "aarch64_generic",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-armsr-armv8.Linux-x86_64.tar.zst",
+        "sha256": "d5ed8347a7aa093a4a0609fee11389e270e53a81f8138c6d5340b0accd6929fd"
+      },
+      "kernel": "6.6.127~2a67cc4ae7b7c1f0c3b665bec0c6f387-r1",
+      "profiles_sha256": "3a1346d68c473ebde8b6e869aa3481411abbf8a0017866ed4d65e43e446308ee",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-armsr-armv8-rootfs.tar.gz",
+        "sha256": "a0f7bdda2fe581e044b06d2f48788b76cbdb37cfa1e974d72ea981e391e04392"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-armsr-armv8.manifest",
+        "sha256": "4a0a0d3bf0d5acc06be6fcd140d50341e43bbcbbb164b7f04ca5afd141585042"
+      },
+      "target": "armsr/armv8"
+    },
+    {
+      "arch": "arm_arm926ej-s",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-at91-sam9x.Linux-x86_64.tar.zst",
+        "sha256": "fee4016ea075c5b71d08eb055bc9dac15a802ff4db42464aff8a0ec7be5eba22"
+      },
+      "kernel": "6.6.127~cc967ff2d30246c0857ea7d24991eb79-r1",
+      "profiles_sha256": "200afe47af7ec5008157156bcfd296670e6b91a6f96aecfff48d3a228890fbb6",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-at91-sam9x-rootfs.tar.gz",
+        "sha256": "04f5fb7786ec4a5dd996e1e0e3878741e39de86253bc9eb2e0ec13eb3fa3c04a"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-at91-sam9x.manifest",
+        "sha256": "cb6d008ab5fb0c98daa2665ffa1d5061bc669a9cd247295809411cee0e56adc4"
+      },
+      "target": "at91/sam9x"
+    },
+    {
+      "arch": "arm_cortex-a5_vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-at91-sama5.Linux-x86_64.tar.zst",
+        "sha256": "dd3fcdca2182ca4d0137f71bed4ef7e02a10d4f0065bd3562b57c8c89bfd27aa"
+      },
+      "kernel": "6.6.127~1b674d3c6458d121500888bf87c9a695-r1",
+      "profiles_sha256": "9c827d4854b4a9080a81cc1bf1a8e06798a61d466a05ade42e6d801959d7d4a1",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-at91-sama5-rootfs.tar.gz",
+        "sha256": "1386f96dc52a84c37256df4897a303a32e8a759ed5630e159c1a2bd8aab0527d"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-at91-sama5.manifest",
+        "sha256": "0ac36993230676e9cf44e187fcdfac59f9786a6b14494862aa763a44ba9bc70b"
+      },
+      "target": "at91/sama5"
+    },
+    {
+      "arch": "arm_cortex-a7_vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-at91-sama7.Linux-x86_64.tar.zst",
+        "sha256": "021397b4f2e2edcfa83a47cd004b8640291800333beb398d73167615b46d6a04"
+      },
+      "kernel": "6.6.127~475947cb492fa7304eb108593e2b4310-r1",
+      "profiles_sha256": "84b6158e8498cb2614c1de1debd02d0bfc6f970d1656470d24d5d7a1e7a45752",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-at91-sama7-rootfs.tar.gz",
+        "sha256": "4bc03ae60c372e27285bd811efd2e0df2df10441c556cf9dc3fdfa54f77b5420"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-at91-sama7.manifest",
+        "sha256": "331f9b08de6d95001a77644952cfd629a0074bd2060444fc7d53950cb804be77"
+      },
+      "target": "at91/sama7"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ath79-generic.Linux-x86_64.tar.zst",
+        "sha256": "7f39ee61ef7fbce3b22194196afb1a959dc8d67e9d49cae0d761596df1605f2e"
+      },
+      "kernel": "6.6.127~70248021204b78344d5fb62a0e7f5bea-r1",
+      "profiles_sha256": "740f3189d613ee3b83be3b77e1364611e65c2ac859cfc978676ebc71d29cdac9",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ath79-generic.manifest",
+        "sha256": "2af1cc09dbaf86a1e1309b4c8c6dda7f895115ca2936d2fd78e419a094d6f962"
+      },
+      "target": "ath79/generic"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ath79-mikrotik.Linux-x86_64.tar.zst",
+        "sha256": "153cb48e6c8da9a29c3d5873f73e912959153972b2e4d9c73c25123e16dd143c"
+      },
+      "kernel": "6.6.127~3ad3a3120f7e5a6a4dc82922ea6f5aa6-r1",
+      "profiles_sha256": "6a76a5337bb338e9031d7837b69d73b42f9f39ebda000df26831a99cf7733aed",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ath79-mikrotik.manifest",
+        "sha256": "a0e8ab9dbfe2424610b0ad9b36ee5c53097d515553ba47340d9b6104951488b2"
+      },
+      "target": "ath79/mikrotik"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ath79-nand.Linux-x86_64.tar.zst",
+        "sha256": "ff4d4d19ac88b3879e252ca2306c65c9a720dce4c027db685ef08b6c490bdbb5"
+      },
+      "kernel": "6.6.127~cbfde265d6ac332177357f323e1bd7b6-r1",
+      "profiles_sha256": "913bb59e62fea733bf8570fbeb35615a6aedef299bc0a7acf59a1f74469ca466",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ath79-nand.manifest",
+        "sha256": "79f4d13ceb25a95ee9e688af322e5a5333d562fd7060460664ac2bbdad899d1a"
+      },
+      "target": "ath79/nand"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ath79-tiny.Linux-x86_64.tar.zst",
+        "sha256": "6934d1680a1a5b337f0343eae54620fd88a1fa6028a6946e9596d8ef035153ca"
+      },
+      "kernel": "6.6.127~e1bca5bb3ff5f413379ac5b6fee65104-r1",
+      "profiles_sha256": "f69302efd5ffabc7a3812c59c41894114e672fd8b6d4db79f99da97ffeb39c98",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ath79-tiny.manifest",
+        "sha256": "97e0948357ef856dda6605a0a87cbe51921b0da9187039a881a865a91e872808"
+      },
+      "target": "ath79/tiny"
+    },
+    {
+      "arch": "arm_arm1176jzf-s_vfp",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm27xx-bcm2708.Linux-x86_64.tar.zst",
+        "sha256": "67a503da6dc016b1001e13feaa661ba24053d30219a084afcbd16570f2013ca0"
+      },
+      "kernel": "6.6.127~656fa230c77ace4f2199c5d4d70ce46f-r1",
+      "profiles_sha256": "a96abec3f7bb8c5def5798b2bc28d304fc30f6cbf433f074380cb266c3c47377",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm27xx-bcm2708.manifest",
+        "sha256": "097056ccf302f3310178188558ba4c037989ef0e1451d3d7069029c973d1222f"
+      },
+      "target": "bcm27xx/bcm2708"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm27xx-bcm2709.Linux-x86_64.tar.zst",
+        "sha256": "4da7bea0f47f5b01a441013fb3106ebdf333e354cdd2b9ea08da15d45e6e08fb"
+      },
+      "kernel": "6.6.127~910ca1d362cc3ff4f2a1d9a4e9759bc8-r1",
+      "profiles_sha256": "468bbdbe8f39eeb52ee4295167942ed421c3ffb27eb8df10cd36618fa75902d8",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm27xx-bcm2709.manifest",
+        "sha256": "8a5ca6ee87690f435aee89343d81e9efb8ceab60811e8d958c29b859d7a7c139"
+      },
+      "target": "bcm27xx/bcm2709"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm27xx-bcm2710.Linux-x86_64.tar.zst",
+        "sha256": "ccf3703a5d425b1437c68b691246dc9ecb5abaf45af1549d45be1772085f6538"
+      },
+      "kernel": "6.6.127~6d92f02c711cfa5140db71cafd39cbc8-r1",
+      "profiles_sha256": "84f9b748c4abd669a5c41fcfc5a5904791eb432e6e84327ee089310a8b651acf",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm27xx-bcm2710.manifest",
+        "sha256": "11a22f618b7fbcaff837d05ca7a5a7c1896bed3ef6fa0ff41873a148628e689a"
+      },
+      "target": "bcm27xx/bcm2710"
+    },
+    {
+      "arch": "aarch64_cortex-a72",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm27xx-bcm2711.Linux-x86_64.tar.zst",
+        "sha256": "7faf051064f0a4155b550e527ca2be936234d7e1b6cab078993fb93f965e3525"
+      },
+      "kernel": "6.6.127~f99b5a30a0b92b52358d2c9b6a760213-r1",
+      "profiles_sha256": "e1e6ef504591272288ad7c0fa8008386b3a166dad361f8ba7d5e5a55938b7cc8",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm27xx-bcm2711.manifest",
+        "sha256": "a3fba805a9b8fcf160d727564e007dce3fa0df81e3fb8acfcad017be874a0b0e"
+      },
+      "target": "bcm27xx/bcm2711"
+    },
+    {
+      "arch": "aarch64_cortex-a76",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm27xx-bcm2712.Linux-x86_64.tar.zst",
+        "sha256": "c14052379c7d812f4a43403fbda73f9102adf6bce36ffd222d2fad956ca3c830"
+      },
+      "kernel": "6.6.127~d845cde89568481b13975038b53d2b26-r1",
+      "profiles_sha256": "334dc431fa28b87cf2785baac9b1ca2f72bb782f25aeb14dd378d6f6d982305b",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm27xx-bcm2712.manifest",
+        "sha256": "90350254840f1d2cd3b1564b593aee9b465170cbd2193a6697b5beb2dcc11e11"
+      },
+      "target": "bcm27xx/bcm2712"
+    },
+    {
+      "arch": "mipsel_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm47xx-generic.Linux-x86_64.tar.zst",
+        "sha256": "26c2d1362cdcdc4e4e184ac829eb7db5627270c4bf15151d3167e0e2347fcab7"
+      },
+      "kernel": "6.6.127~b977bedb26468a351bd7b1f87251095f-r1",
+      "profiles_sha256": "2651d993b3651c6c5b564a40886bbb446e8d4651723741dc666485204ed24ceb",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm47xx-generic.manifest",
+        "sha256": "fdfbd7bf80447b89cc8add66300cdbc5e27c874d50980d25881483bf7e79a99a"
+      },
+      "target": "bcm47xx/generic"
+    },
+    {
+      "arch": "mipsel_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm47xx-legacy.Linux-x86_64.tar.zst",
+        "sha256": "bee7bc10fb35089032439ae846a212978164af1a5198aaf85ade273a2788766e"
+      },
+      "kernel": "6.6.127~cbd309512fc61c62bbaa14598e9eed00-r1",
+      "profiles_sha256": "b98b70bc540dc35cbc666db3eb8be25810587ee3dd5d0cd7495bdffb97b6e439",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm47xx-legacy.manifest",
+        "sha256": "be84ebc398f7cc086ba9424e5455ae9cdac62478fa57aa3afd8863ee14838216"
+      },
+      "target": "bcm47xx/legacy"
+    },
+    {
+      "arch": "mipsel_74kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm47xx-mips74k.Linux-x86_64.tar.zst",
+        "sha256": "1df7a1758eae0188b47a954ea9b5872dfd6e070a6f7be9d2ed2d676ec56fee8b"
+      },
+      "kernel": "6.6.127~74ada037c9731fef3c9c46c53a5b552f-r1",
+      "profiles_sha256": "2bdbbb7fe55acddd3878ed5e4d29e0b85dc8518fe57b99289360be826bfc02f9",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm47xx-mips74k.manifest",
+        "sha256": "267aa47f542a283274384fe6b5b44628bc33a7734020007a617ec9a0e6e6c29b"
+      },
+      "target": "bcm47xx/mips74k"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm4908-generic.Linux-x86_64.tar.zst",
+        "sha256": "a504df5deefa4734e4dd654934c2f7c52cde9514449998527d2df580505e9683"
+      },
+      "kernel": "6.6.127~c2b3f8375732dfcf18d96cca9a974e7a-r1",
+      "profiles_sha256": "75254679bb60f17d801c41777a145f0f8fcc2c8980189a57df0feaad92aa09a7",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm4908-generic.manifest",
+        "sha256": "6377fbf784b7eab2fd50d615846a9498153eb12dbe903029638ea467519ae053"
+      },
+      "target": "bcm4908/generic"
+    },
+    {
+      "arch": "arm_cortex-a9",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bcm53xx-generic.Linux-x86_64.tar.zst",
+        "sha256": "e004739013fbb767cf25fd314edc2442ecbbb869ba2cd790618ddc4d2faf6b09"
+      },
+      "kernel": "6.6.127~3837be1a2b7ec27ee288f3b57e474c97-r1",
+      "profiles_sha256": "3c882e9aa36f4f2ab6f172753e41b87811dfb9df82a49e400a903e367daa1fdf",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bcm53xx-generic.manifest",
+        "sha256": "abae81096943337e30c3f8a8ac4c3ef803cf8e139d0e12260588e499296ba2ab"
+      },
+      "target": "bcm53xx/generic"
+    },
+    {
+      "arch": "mips_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bmips-bcm6318.Linux-x86_64.tar.zst",
+        "sha256": "90894049a6bc238a603bd8e3a8127ac13d5ebeda367e842f138d94a506af6386"
+      },
+      "kernel": "6.6.127~80e5636218e9ec006a7eea6d2ce107df-r1",
+      "profiles_sha256": "c00740e2571061dc2794a51c8ea904241d57578b390e7f45862bdf16ac826767",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bmips-bcm6318.manifest",
+        "sha256": "e03d39ddbdcdec9a13270099ac7cc1e116626ef680e87eddbfa91f6178c80787"
+      },
+      "target": "bmips/bcm6318"
+    },
+    {
+      "arch": "mips_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bmips-bcm63268.Linux-x86_64.tar.zst",
+        "sha256": "f26aac474b8514dab5efed42fbe9f2c9c6c64eb1c7d6ee5c8c11da6fd8ad9551"
+      },
+      "kernel": "6.6.127~71fd8dffac7aa0ada55b231bbc22d114-r1",
+      "profiles_sha256": "0ea4ab453db92515121fc255658b047409c3d4a45d5d1466e82ca34a0ac5affb",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bmips-bcm63268.manifest",
+        "sha256": "c5688f4dc9f11cca12b033733ee884fd675a37b229d8918cf78b56677f4e4bb2"
+      },
+      "target": "bmips/bcm63268"
+    },
+    {
+      "arch": "mips_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bmips-bcm6328.Linux-x86_64.tar.zst",
+        "sha256": "a74a076b54febefb58d8e560d2cb78c4a8fe91cc3e954cd366b8c54108f2879c"
+      },
+      "kernel": "6.6.127~e701d0b8c732bb3034378caef9e5233a-r1",
+      "profiles_sha256": "424583ba5ea858593545eae783bfd8324fff438c7433ac529aa4804549743a89",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bmips-bcm6328.manifest",
+        "sha256": "69a9b3a29cc033064f552917205ba91b5359df2738d89378680aaad54770727f"
+      },
+      "target": "bmips/bcm6328"
+    },
+    {
+      "arch": "mips_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bmips-bcm6358.Linux-x86_64.tar.zst",
+        "sha256": "ed44e56a60416bc473cc9191b2157e3a2115e5184e07daaaf3223daad1815396"
+      },
+      "kernel": "6.6.127~2378d471039f9854b7097652633f7c89-r1",
+      "profiles_sha256": "730dda96548d12baf46c29b3a192a95fee072c6911daf80ab77dfd8403816f80",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bmips-bcm6358.manifest",
+        "sha256": "26a42d338d093af3749b407f9421392b491b2eb606940aae5315ac76ea10bc82"
+      },
+      "target": "bmips/bcm6358"
+    },
+    {
+      "arch": "mips_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bmips-bcm6362.Linux-x86_64.tar.zst",
+        "sha256": "af76504e20e200010daf1e67f37f1e36ee8bdc114e0e2b4e208b4ebe5c3af983"
+      },
+      "kernel": "6.6.127~082870fd222614c3d7e9ae0896bc8d39-r1",
+      "profiles_sha256": "061d7bc55efc3dc963501b7ee811b16f2735a65b2afeb53666ffd3b0e2558243",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bmips-bcm6362.manifest",
+        "sha256": "bfe9c0070a75c8345f07602f96bcad5670fbcf80b7911e520ceda0a305cbc28f"
+      },
+      "target": "bmips/bcm6362"
+    },
+    {
+      "arch": "mips_mips32",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-bmips-bcm6368.Linux-x86_64.tar.zst",
+        "sha256": "83c3d347c665ea95035c680bdbbed48b277e49a4d9ebc4727316c21a88c79782"
+      },
+      "kernel": "6.6.127~166ecb6e2df6b35e5153242f4ffa102e-r1",
+      "profiles_sha256": "1a0bdb5c8e7207f2ba0aa9bf981579ba41cd774577a47487a670b7db9198f91c",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-bmips-bcm6368.manifest",
+        "sha256": "7230ff8f360bce418396c3ca493541f123ec15140dba25d91935d9a0607d5fef"
+      },
+      "target": "bmips/bcm6368"
+    },
+    {
+      "arch": "riscv64_riscv64",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-d1-generic.Linux-x86_64.tar.zst",
+        "sha256": "226cacd2776527cab2abfa52d5b322c0f8e6644ed66967d7cfc087e72c78d82d"
+      },
+      "kernel": "6.6.127~395bdc850e196f76fb111a801f9d187b-r1",
+      "profiles_sha256": "0c660c1ca6f3c668cfeb6e87e2343f739d48eb21ef636f9650d562d183313e03",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-d1-generic.manifest",
+        "sha256": "50d6a13976f352e92fb44f5cd6c2cfc5dc139242550c87fa87c72aada155a812"
+      },
+      "target": "d1/generic"
+    },
+    {
+      "arch": "arm_fa526",
+      "profiles_sha256": "397674fd564792a1fd3d76ab31f37b62825bad7a14bed5d0342e1faa27211dbf",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "gemini/generic"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-imx-cortexa53.Linux-x86_64.tar.zst",
+        "sha256": "315923beb2cd61717885df48992e435215189fa9b72f8e8a73f9740f0a8bb920"
+      },
+      "kernel": "6.6.127~cff66b2fd1797391c30dfd2be919e20c-r1",
+      "profiles_sha256": "6c92f8cc6ec5aaf48aff85ae24840d7995a3d106a9d908febad109503d0e62cd",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-imx-cortexa53-rootfs.tar.gz",
+        "sha256": "87a7ef7d26d63682850054fe8b6bd6403ec4211e0afd8db7fa1858dec6b45f2b"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-imx-cortexa53.manifest",
+        "sha256": "57258701adab2ea829e3104bafbab96a44b9670b521c311d8e55fccfb075c42a"
+      },
+      "target": "imx/cortexa53"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-imx-cortexa7.Linux-x86_64.tar.zst",
+        "sha256": "95417680648c6e8ff358c1fe729d6b04c3261a4debe7909ede2fa32bf4b1e3b0"
+      },
+      "kernel": "6.6.127~283c56b9469f21bcbddfc030af16cfdc-r1",
+      "profiles_sha256": "817dd44237e975bda570961757815fc6aac74a321e552ed0554f746a40e6950a",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-imx-cortexa7-rootfs.tar.gz",
+        "sha256": "e4e9b4b85deb3f1f909173aaea6793b9a97f099f3d3c77561ead606bfcd6f8eb"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-imx-cortexa7.manifest",
+        "sha256": "921f3499c50fbf92f067ab06fc5575e1324dae9387c9902769b737dd47394402"
+      },
+      "target": "imx/cortexa7"
+    },
+    {
+      "arch": "arm_cortex-a9_neon",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-imx-cortexa9.Linux-x86_64.tar.zst",
+        "sha256": "828f784b2d55e10e57180aa7ef40664ee692deb78218f1c049c34c46a7f23bf3"
+      },
+      "kernel": "6.6.127~3c7bf664913de8dd96d562816788c24e-r1",
+      "profiles_sha256": "1b63638f0540026da45abe39ee8b0df2945c02ead63ee3a4456ba8e4e5d64680",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-imx-cortexa9-rootfs.tar.gz",
+        "sha256": "43f3c7b6c0006faf4560fafbe48073180bab22deed6f790151ae4c41798bce19"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-imx-cortexa9.manifest",
+        "sha256": "1245bcb35b59df285221a2c1fc72eefcc03a530a87bce169006ca84ef93d3091"
+      },
+      "target": "imx/cortexa9"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ipq40xx-chromium.Linux-x86_64.tar.zst",
+        "sha256": "f8f801596dd6b752ddac706ca32b010ff07d285ba45a095ef9b4e85269561e54"
+      },
+      "kernel": "6.6.127~36a8eb15409b188cb624633067a6e118-r1",
+      "profiles_sha256": "7bf2e2f6fdf0ef3aae55239f9c98b0d9c0a5a328190532d1368ebce81383d83b",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ipq40xx-chromium.manifest",
+        "sha256": "c6ef8274a8a612490882d1be25f26031d4ca73e57d40a8315d556275791e1749"
+      },
+      "target": "ipq40xx/chromium"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ipq40xx-generic.Linux-x86_64.tar.zst",
+        "sha256": "8c117605f1e8480ba7f12a016f965b5b373ee100f6028b6184f9d912483f73e6"
+      },
+      "kernel": "6.6.127~e0a929f035d0ba2affbea5da7d433e58-r1",
+      "profiles_sha256": "801f8558aaccaef5dc105f9f8450a900e7e9c5c45c09df68a7a8ae30096ef410",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ipq40xx-generic.manifest",
+        "sha256": "9ea2639e99373c83858f924140ce82e4c9fcd2e885972f535d7a9208b96915e9"
+      },
+      "target": "ipq40xx/generic"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ipq40xx-mikrotik.Linux-x86_64.tar.zst",
+        "sha256": "f2b56b2d1235883ea8b713f3b1ac915e18f2253d023598b61ecd5c471765fd56"
+      },
+      "kernel": "6.6.127~32963dcb0fd5056d296ed2c170502d50-r1",
+      "profiles_sha256": "0d027f1a5ac4b8ae9bdef36f2c2a0a168d2d214a9b107ecb14261bccc1d6bc7d",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ipq40xx-mikrotik.manifest",
+        "sha256": "9b956992f1e95a850173070039c5801fa98a7a7c091360bf508ad655259844ab"
+      },
+      "target": "ipq40xx/mikrotik"
+    },
+    {
+      "arch": "arm_cortex-a15_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ipq806x-chromium.Linux-x86_64.tar.zst",
+        "sha256": "250d6c28e4093dee81aa71e0bc65930ad10a31479ae1ec3e0cda59ecd0cc585d"
+      },
+      "kernel": "6.6.127~ca6cae3b82df9cb3554f07cb0307a647-r1",
+      "profiles_sha256": "494e5d09f2970471f499b8c9585ec4b0b494d2a7cb6907f6a0e3116f264ac420",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ipq806x-chromium.manifest",
+        "sha256": "8976c05d1fba0123debecc53ebe6e0a0ab73df2861998cd9903954c682dbe7fd"
+      },
+      "target": "ipq806x/chromium"
+    },
+    {
+      "arch": "arm_cortex-a15_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ipq806x-generic.Linux-x86_64.tar.zst",
+        "sha256": "bf9bf3723f44bcfb7c286abcf024a5988cc5c43eff4e25fd3b5a667ec88b0214"
+      },
+      "kernel": "6.6.127~8afb4ce0d41d73af16c84fc453419e14-r1",
+      "profiles_sha256": "0f9465911d0713ba8fe79c1b0684dc5990580a82d1be7aff38c69c1ed03bb472",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ipq806x-generic.manifest",
+        "sha256": "1b63129d7e5fede1bcb720c083b028bb47b8d66f566dda7f66938fedfbcf68a3"
+      },
+      "target": "ipq806x/generic"
+    },
+    {
+      "arch": "armeb_xscale",
+      "profiles_sha256": "a927a69bc7e9266e47a19833d035ba21ccc15d0775a172dea86e91b231b4acde",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "ixp4xx/generic"
+    },
+    {
+      "arch": "arm_xscale",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-kirkwood-generic.Linux-x86_64.tar.zst",
+        "sha256": "d118c43722aa41a865e849f8703463614ce0f204307a46815b369040467f60be"
+      },
+      "kernel": "6.6.127~70f2758e1ab70c243818ee92d6bd2437-r1",
+      "profiles_sha256": "d526a14fe4917e323a28abc9f09c6fdff048d5482fe15757698ff10db36d28cf",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-kirkwood-generic.manifest",
+        "sha256": "5288b6055dfcb58b302542b4b10d22f6e544668744faff74229c3735d9885aa6"
+      },
+      "target": "kirkwood/generic"
+    },
+    {
+      "arch": "mips_mips32",
+      "core_index_sha256": "c7334341fa9e8497c5d341c2777d82d2466de80383e3ece18e032baf028b1b5b",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-lantiq-ase.Linux-x86_64.tar.zst",
+        "sha256": "937855f7a960a0d0794a9d2664a46e23cee1282f10c41ece8499414edff60422"
+      },
+      "kernel": "6.6.127~3b5ea7b41f81a9b966d4c76585298e12-r1",
+      "kmods_index_sha256": "b0f5d0d22dc1935aea5018ffc1b2bf0e8f5913d9d682205836aa56c253abe96a",
+      "package_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-ase.manifest",
+        "sha256": "b5b00158ebe61d12e16957a845353fb7210b7bbf4d9559a0661ba96f7783436a"
+      },
+      "release": "24.10.6",
+      "sdk_filename": "openwrt-sdk-24.10.6-lantiq-ase_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "959cb66284b3a9861ea22069f84a097d6c89260f53d687dbdd43236d40f27c3b",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-ase.manifest",
+        "sha256": "b5b00158ebe61d12e16957a845353fb7210b7bbf4d9559a0661ba96f7783436a"
+      },
+      "target": "lantiq/ase"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-lantiq-xrx200.Linux-x86_64.tar.zst",
+        "sha256": "73d59dc697a297044d43303324cb6897b43d8bff19c32af642c6c195af9475c2"
+      },
+      "kernel": "6.6.127~6fb023746feec1fbb62d7a1a3449c5c9-r1",
+      "profiles_sha256": "7d14fb42ab837db14adb700829ebc9cc9ad348a97499fa6ff82cf2be800b6faf",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-xrx200.manifest",
+        "sha256": "5ee3ef4ce9c7abcd8413422ff3602b545b597d1541dfb5d5c8dce3de19d9f17b"
+      },
+      "target": "lantiq/xrx200"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-lantiq-xrx200_legacy.Linux-x86_64.tar.zst",
+        "sha256": "85faa6d12e8c2d4fa457c2b9b565cf4fdd3526f0fcc454b5b737538ec4649b8a"
+      },
+      "kernel": "6.6.127~e148d7a12945377e104cdbf9df4a3f52-r1",
+      "profiles_sha256": "d79e8333f6c32a420666618a4a88b8e94263289ddc385b49f733cfd8f07a2967",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-xrx200_legacy.manifest",
+        "sha256": "068ee6cdf8659040bcd9f8551580beb981499a6a86461954d099a3723f7af3f2"
+      },
+      "target": "lantiq/xrx200_legacy"
+    },
+    {
+      "arch": "mips_24kc",
+      "core_index_sha256": "694faa24bb0d720586e8d878d251a34c46566fd7f04537b96d841bb256fd275f",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-lantiq-xway.Linux-x86_64.tar.zst",
+        "sha256": "b191c877aba4b2cf2deb3f9cb62898845c6621000eacaa090948cff34818fdc4"
+      },
+      "kernel": "6.6.127~7f78c00f5e7d4915af83afc3ed47b22e-r1",
+      "kmods_index_sha256": "5b71679eaa0849f131f4339b2338d8e821e5338f09a2dbb6d86a95b1c305c771",
+      "package_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-xway.manifest",
+        "sha256": "aef79d3aadde79d7c528db615dfbcbcdfb1a4c3a9d7f366eedec13dc28fcc632"
+      },
+      "profiles_sha256": "17771b3d5e15f65d17e826d3c92000b1ec2583b4d25918684a77c6e554cbc7a1",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-xway.manifest",
+        "sha256": "aef79d3aadde79d7c528db615dfbcbcdfb1a4c3a9d7f366eedec13dc28fcc632"
+      },
+      "target": "lantiq/xway"
+    },
+    {
+      "arch": "mips_24kc",
+      "core_index_sha256": "b08d2fe5dedb720950426b2b033011c99a0a7a8a1f7d7b035e2906e7b4f92df3",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-lantiq-xway_legacy.Linux-x86_64.tar.zst",
+        "sha256": "c1dc4f51fd14a249f4bb0ee0c93fb37b91c5372fcd7b922fb6337fa4e43a84ed"
+      },
+      "kernel": "6.6.127~e618d5534dfe520bd21de00cb837d82e-r1",
+      "kmods_index_sha256": "d22cb7e5dcb895e6834db5a37100debc3ef01ca500a3201affb285e673d57013",
+      "package_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-xway_legacy.manifest",
+        "sha256": "902c487ca79fdebef92ed89bd419f30a14761991cc4cefad791339911f609fd9"
+      },
+      "release": "24.10.6",
+      "sdk_filename": "openwrt-sdk-24.10.6-lantiq-xway_legacy_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "fcb7737665d18b7150c5417750f4544388f8e98a9190e967bac6e0b4bbc5828a",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-lantiq-xway_legacy.manifest",
+        "sha256": "902c487ca79fdebef92ed89bd419f30a14761991cc4cefad791339911f609fd9"
+      },
+      "target": "lantiq/xway_legacy"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-layerscape-armv7.Linux-x86_64.tar.zst",
+        "sha256": "55e992df4d031ef3b2fe0daa711f22decdc25ae718b2fe5d6d8a8a4e882cf073"
+      },
+      "kernel": "6.6.127~130d6f17d1ed8dc338c12dbc3ea28823-r1",
+      "profiles_sha256": "574e0f3dcd9584ef8e662f517d902066d13d2122e7068f1e8d9172293427499b",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-layerscape-armv7.manifest",
+        "sha256": "8358f3638aaef8f9e1318456c1a139968a3a4786b78f8f9d7a149e18c9e8b2ca"
+      },
+      "target": "layerscape/armv7"
+    },
+    {
+      "arch": "aarch64_generic",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-layerscape-armv8_64b.Linux-x86_64.tar.zst",
+        "sha256": "29c3a9849c6a0f3da63c14e3a650c21940b611dd88643a777747403f26472abb"
+      },
+      "kernel": "6.6.127~37da2f7bb4917b4783a5b3892d1b644c-r1",
+      "profiles_sha256": "e3b24ba1fa57f96567574a1cfda1e149da0dbfc743ba7b43d0afacb87ac47715",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-layerscape-armv8_64b.manifest",
+        "sha256": "5758783b6a6bce19d59be2ecf95419d0abfd365a2c538fd8627746be5a6a1a55"
+      },
+      "target": "layerscape/armv8_64b"
+    },
+    {
+      "arch": "loongarch64_generic",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-loongarch64-generic.Linux-x86_64.tar.zst",
+        "sha256": "fcf32948f48498982094be69d2bd8e8d287bbab0f07c3015fabc5fe701150b87"
+      },
+      "kernel": "6.6.127~861ebefaae420435b865d004d4de14af-r1",
+      "profiles_sha256": "2ddc860ecb3df1e9bebba5a23e2f49e814a2c0cafb5cdbb5cd57f6b97f2d50d0",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-loongarch64-generic-rootfs.tar.gz",
+        "sha256": "3247248e5f76a6eaa86e23ca5e8c8bb5cf05484b309955538bfc79cd3de93802"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-loongarch64-generic.manifest",
+        "sha256": "ca9bc12f98ff843150d89d8212a6b091b5b95dfea7a3e5e365fe08b81fab6f63"
+      },
+      "target": "loongarch64/generic"
+    },
+    {
+      "arch": "mips_24kc",
+      "core_index_sha256": "fdd2c045bc6ad384167e79214ea47b8492fe5d13ad1a7c878feddc4d27e9ad30",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-malta-be.Linux-x86_64.tar.zst",
+        "sha256": "8d7c8fbf3425254bd7532ed1dd3415742f358ce60fef830b4cf2ceedca6d00fc"
+      },
+      "kernel": "6.6.127~b5b2ee77c50911ce9221b9fa6507eee3-r1",
+      "kmods_index_sha256": "87e13cc0e8cb7a98a8b2be72c38db44a82e823d6e88a426a7a1d6136f00e88ea",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-malta-be-default-rootfs.tar.gz",
+        "sha256": "76cea995abac310b986bdb182f0d07b285247680fb6d8d0c1aff268d84f81c2b"
+      },
+      "sdk_filename": "openwrt-sdk-24.10.6-malta-be_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "74c376292a398141f7877826eb34dccfb0bef08006dc3a978620d8d97d3d0b0d",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-malta-be-default.manifest",
+        "sha256": "d0564767d26643292f091bc1787a2ef5dcd3df056889a308b2f6a2e265ccc196"
+      },
+      "stock_source": "manifest",
+      "target": "malta/be"
+    },
+    {
+      "arch": "mips64_mips64r2",
+      "core_index_sha256": "7552680a055e5af9bfedb5ca17bbf5e2536f04b801682b279e361ed6ba90ce58",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-malta-be64.Linux-x86_64.tar.zst",
+        "sha256": "d3b43dd044650afc6576a9ece3b0abf8e4d82ac0fff0fd34b89a3500cdba2418"
+      },
+      "kernel": "6.6.127~e843e252f91e7c5fd0242794e2d161e9-r1",
+      "kmods_index_sha256": "03cf0bd9891f852df0cf4be9d558a2cc1876ec50f8dfde94af02253f8585cfdd",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-malta-be64-default-rootfs.tar.gz",
+        "sha256": "6d4f6c973914f60936d4e452fd31d5f3f9ff85bf5dbb7cac7e23786d90fbf394"
+      },
+      "sdk_filename": "openwrt-sdk-24.10.6-malta-be64_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "25c5af662f60a09ad5515adbdbcdd84cbe48e9b5bb43ac12de03b6fc25f70b15",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-malta-be64-default.manifest",
+        "sha256": "bdce90cff8bfa1c00b19a1df0841909daeefc636d65e7a77c867b11beddb1e61"
+      },
+      "stock_source": "manifest",
+      "target": "malta/be64"
+    },
+    {
+      "arch": "mipsel_24kc",
+      "core_index_sha256": "1485db0117e1689de423d1d30f96efe768270a03459e140111ea2d9aaaaf2bca",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-malta-le.Linux-x86_64.tar.zst",
+        "sha256": "5d10e4f87d7744771649d91a649ef7fd7c6a4b02a66e087b2a7a9834677a5e61"
+      },
+      "kernel": "6.6.127~63d17db46430c39165ed966eeae7c9ee-r1",
+      "kmods_index_sha256": "45bb51d5b881eabf95fa60d889b52dfb5a808929507a415f492587147a4670e2",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-malta-le-default-rootfs.tar.gz",
+        "sha256": "1cf9090ce618d184de7883107fb5f9fd9ec4af557f5da929dd7e511a23e91c67"
+      },
+      "sdk_filename": "openwrt-sdk-24.10.6-malta-le_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "d8c398a8450fd587e868fcbc58cbbb6c96b056243cc4ba312cd0ceced3c78dbb",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-malta-le-default.manifest",
+        "sha256": "7c97a606feeea7b83680b2859b568b3f86c20bee29b733bbb6b2a934b386301b"
+      },
+      "stock_source": "manifest",
+      "target": "malta/le"
+    },
+    {
+      "arch": "mips64el_mips64r2",
+      "core_index_sha256": "4a9e53b87d3c44049de6019ffc599a1c1ec8e4d8f13b7e73476ae85eca125887",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-malta-le64.Linux-x86_64.tar.zst",
+        "sha256": "0640e853f119d427c38cc43cf960ca13404b6d980af852c6578e9fd87ee4bab2"
+      },
+      "kernel": "6.6.127~22811cd3681ab9b85c33deca4df5d38a-r1",
+      "kmods_index_sha256": "a4095dfc0cacb0b13a6818e929dad480596c564fa943b67ebf8931c43c56cab0",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-malta-le64-default-rootfs.tar.gz",
+        "sha256": "26e8354542d8714bbdb4266da578b08db26c82d74c1c1ea080b47ee934a08562"
+      },
+      "sdk_filename": "openwrt-sdk-24.10.6-malta-le64_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "683d181130a9c42e6578cd59ec61f221c8e35f54a65049c9fc1f52874351f02d",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-malta-le64-default.manifest",
+        "sha256": "3913e81e24ee0d00ca7311df2b1cf54ae89e9475d99d6f2e2fe6b699725f47e3"
+      },
+      "stock_source": "manifest",
+      "target": "malta/le64"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mediatek-filogic.Linux-x86_64.tar.zst",
+        "sha256": "39ac7158b5f5de6c1a2b4964ef5f7becd66028778b50c9d652e885c868ac8abd"
+      },
+      "kernel": "6.6.127~43cbcde0affaaf16309bb4ab09799e9a-r1",
+      "profiles_sha256": "0ad68baf4f9936c28375658883be34393f912a7c3513e1f7f6adf622aa3dc94c",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mediatek-filogic.manifest",
+        "sha256": "9dc66e5304e0c1c30522207f95d1e9f9aec09b6ab6d424d34534f22a07162629"
+      },
+      "target": "mediatek/filogic"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mediatek-mt7622.Linux-x86_64.tar.zst",
+        "sha256": "c6dda6395309525f9d8abda31ee3acd23cd0014561553dbe3f3b92571251e6d4"
+      },
+      "kernel": "6.6.127~2fd6ebba7d164236be638018bd983b8a-r1",
+      "profiles_sha256": "c967b9ffed606bf36c4891a4efd87812291373745291e0411fdf26c095cfc6ac",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mediatek-mt7622.manifest",
+        "sha256": "ced47466e670b7109b8c41261e946e9fb5e32f5989fd8a4015b2082ae7c3feba"
+      },
+      "target": "mediatek/mt7622"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mediatek-mt7623.Linux-x86_64.tar.zst",
+        "sha256": "91b72a9c3dd2bb87c3b44dae67122bfb71d34e5c9722f168ad6c6aed4d63e80e"
+      },
+      "kernel": "6.6.127~3c7df82f390a22de1d3b30cbd9b5f658-r1",
+      "profiles_sha256": "e6faa83f22f2a6c0a265931a98488e2a7212f96e7cb339d882ecd386ed7ddcd4",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mediatek-mt7623.manifest",
+        "sha256": "3cbf4abccfa41fa539d9128b0b7987009f0fb505204a4d123c5ae95cc1da5b37"
+      },
+      "target": "mediatek/mt7623"
+    },
+    {
+      "arch": "arm_cortex-a7",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mediatek-mt7629.Linux-x86_64.tar.zst",
+        "sha256": "0989c3964391ed48d707be11aa82086bab8eb9b59ad4da72d4a2190dcf22353f"
+      },
+      "kernel": "6.6.127~faaad60b727e8f092a32ea796bc9507e-r1",
+      "profiles_sha256": "a027d27c54eef4a39e41ddb204de1a2c3f250fcf4eeb61fde8863e82e3a22858",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mediatek-mt7629.manifest",
+        "sha256": "35c18ad42a788dfac4f0850480e456676cef0bbe20b075bffa1226a0c0ee39e7"
+      },
+      "target": "mediatek/mt7629"
+    },
+    {
+      "arch": "powerpc_8548",
+      "profiles_sha256": "d0447e997d63c6c16aa74c020dec5d8df79231c4a543f141020d05ca2d005cef",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "mpc85xx/p1010"
+    },
+    {
+      "arch": "powerpc_8548",
+      "profiles_sha256": "8966da7e8e7a7fb0dfc9266c7cce1901fb94931bb49f73c495cf0ba37aed11cc",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "mpc85xx/p1020"
+    },
+    {
+      "arch": "powerpc_8548",
+      "profiles_sha256": "41ee836e9039531651209309d5af17f781559b82c243881bae75a5f5cd65503b",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "mpc85xx/p2020"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mvebu-cortexa53.Linux-x86_64.tar.zst",
+        "sha256": "6c09a17d0451600763d20fefebfec7efe06892167c26fe2f4bb6efefe1628ace"
+      },
+      "kernel": "6.6.127~81a79dc6c572a3444eb7ae2f8ca0b2b3-r1",
+      "profiles_sha256": "5b11e0127692d8d1035a800c6142790947c1e706cc3106f8caece4133d41c711",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-mvebu-cortexa53-rootfs.tar.gz",
+        "sha256": "7b9124e675f489f96d4fb9b121fdd75a32645afa53e40504d894b6dd6ba32bee"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mvebu-cortexa53.manifest",
+        "sha256": "4cf6517dfcfb6b98086a617ba52528982b095f18f8cfd052ab67f9362507b10f"
+      },
+      "target": "mvebu/cortexa53"
+    },
+    {
+      "arch": "aarch64_cortex-a72",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mvebu-cortexa72.Linux-x86_64.tar.zst",
+        "sha256": "fd225f6bac8d23af881efab9d4bf510d765aa0877bfbd88e19c95ed31672ce8f"
+      },
+      "kernel": "6.6.127~2fb794a1a60ced28d2ed56db2728ab64-r1",
+      "profiles_sha256": "508ebe7b095911c40801d2565bdb062a2e7f0c039b65763a5f96c1b44b9f72e6",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-mvebu-cortexa72-rootfs.tar.gz",
+        "sha256": "fe4eaef6f30ec62b9e874757b81fc3f63bbaf0b30ea02704ca60364cfc1acc05"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mvebu-cortexa72.manifest",
+        "sha256": "f31d12c63f0d1e1aedbefc207a5621920ebe554969e67b28b37269d6fad08644"
+      },
+      "target": "mvebu/cortexa72"
+    },
+    {
+      "arch": "arm_cortex-a9_vfpv3-d16",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mvebu-cortexa9.Linux-x86_64.tar.zst",
+        "sha256": "65799a7973d9d4ff38f0077d8cab8357d5b57eca68c0997603c3e861da17248a"
+      },
+      "kernel": "6.6.127~c59819919d0cd22e24d29292cb5a630d-r1",
+      "profiles_sha256": "4645e4d9e992188726a00b91677f66415d458fe12c8b5cf3952f6046dfb16675",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-mvebu-cortexa9-rootfs.tar.gz",
+        "sha256": "6dd4e06021d93e94b604c41d1f27b0399ce56539263fc99bd0c16610b0bf2708"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mvebu-cortexa9.manifest",
+        "sha256": "d5c526dbed39ab45ab2f0c88772e73337b1fd5c5a785d3a98410a0bb574cabb8"
+      },
+      "target": "mvebu/cortexa9"
+    },
+    {
+      "arch": "arm_arm926ej-s",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-mxs-generic.Linux-x86_64.tar.zst",
+        "sha256": "44d6fa0d7efb25617948a6c4c1b7937d691516cdd86f779dcacd00fbb4b95b7e"
+      },
+      "kernel": "6.6.127~8b0e658169620f9c627666eee48e647f-r1",
+      "profiles_sha256": "5f003a48fb53f665f45c1c7ce958285e756410dbc731b368cd2ae7aa00d19377",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-mxs-generic.manifest",
+        "sha256": "a0b2e003858b885fe8d0ced66e91e8e69f4881a2779fea8e6bc1cbdc86b29011"
+      },
+      "target": "mxs/generic"
+    },
+    {
+      "arch": "mips64_octeonplus",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-octeon-generic.Linux-x86_64.tar.zst",
+        "sha256": "e21e7b5c5c88e4beee156cd65dbfd6e3b8a375b1954029cf45553ae8015205fa"
+      },
+      "kernel": "6.6.127~9a08f21ec75d5cd80737b59bfb7c1fde-r1",
+      "profiles_sha256": "44f911538f42c562bfb5b77adce5d87e50206aa16b2d467aa9a2f27daad52b3f",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-octeon-generic.manifest",
+        "sha256": "380b41fcf8df28cb773f9e5cb2b72002551083e9971e2419082fdb51f3361644"
+      },
+      "target": "octeon/generic"
+    },
+    {
+      "arch": "arm_cortex-a8_vfpv3",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-omap-generic.Linux-x86_64.tar.zst",
+        "sha256": "55a891e409130499453e23fb757da70232c8f849a4e83d8be08ac6d9ea1e7e66"
+      },
+      "kernel": "6.6.127~536725f8b4a4ab24fd43e600e41b7311-r1",
+      "profiles_sha256": "a128255799bef88db571495b3833aa46467f2de757e3f94b08cad78a554058c9",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-omap-generic-rootfs.tar.gz",
+        "sha256": "c02cb2f27053dbf06afd093dd8f4f96a6d522ac37719a3c1c61d9bc4b5f8ed07"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-omap-generic.manifest",
+        "sha256": "f2007523408f41ebaf5be42588522c8587db6ceb6c1cd3b781fbe3d1c1d9bd62"
+      },
+      "target": "omap/generic"
+    },
+    {
+      "arch": "mipsel_24kc_24kf",
+      "profiles_sha256": "4ba6d071fea17fa1e98a27f6c34f4a21bf30e22bddc3fbcf7b302a0c12161889",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "pistachio/generic"
+    },
+    {
+      "arch": "powerpc64_e5500",
+      "profiles_sha256": "671579718a845cf4b80ff3776c867da7a47e4f91c6c5557ed6b78160ccf0b74e",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "qoriq/generic"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-qualcommax-ipq807x.Linux-x86_64.tar.zst",
+        "sha256": "349944308a229b81dcb044ba7067641b26ced596ac21c571b361bf204a25584e"
+      },
+      "kernel": "6.6.127~45c74d1430711f6eea4da756da9e29e4-r1",
+      "profiles_sha256": "b79f337cbcc99a3a1ae9f6593f3f87fea1270cbec99c9c508b7d85c75bfca121",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-qualcommax-ipq807x.manifest",
+        "sha256": "2d06a415b003472ac5b668bfb3a8ad18f620cbca86552c09c3474802cc01015b"
+      },
+      "target": "qualcommax/ipq807x"
+    },
+    {
+      "arch": "mipsel_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ramips-mt7620.Linux-x86_64.tar.zst",
+        "sha256": "7bb88709f560c34c599c3ac795bf0131dfa1c63b048ea3cb96cfd68f9e7007e3"
+      },
+      "kernel": "6.6.127~e156c4be740188c893fc3b1d858df413-r1",
+      "profiles_sha256": "b33dc851fa033c65f1c8f56d087e5e7b4fdcf53333a59e27ce5b642d282bf7e8",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ramips-mt7620.manifest",
+        "sha256": "0693fb398092311cc9c3457803c7603d2f71a920dc412a4ae54661675a486220"
+      },
+      "target": "ramips/mt7620"
+    },
+    {
+      "arch": "mipsel_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ramips-mt7621.Linux-x86_64.tar.zst",
+        "sha256": "8fee5728be3b30f8bc29dda87608284ff98217bac92f045a9a4626972fda225d"
+      },
+      "kernel": "6.6.127~f31f6f85a36836e510d64a18a9a5f1bf-r1",
+      "profiles_sha256": "7b376cc88781ceebc68907e4adcb96858a3678e554f92e544e0ace71f21492d3",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ramips-mt7621.manifest",
+        "sha256": "1499139ad7af68eaad71671582844189aeaeb090e71e2a2520ff0b0bf96f5b92"
+      },
+      "target": "ramips/mt7621"
+    },
+    {
+      "arch": "mipsel_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ramips-mt76x8.Linux-x86_64.tar.zst",
+        "sha256": "d4ddd93b843b6a15c06ebe0870309cc37b8d9282d484dccc1df476f1f546ab5a"
+      },
+      "kernel": "6.6.127~4ca73159125334b180ac4bba6dc45839-r1",
+      "profiles_sha256": "ec6afc89ab313fbf9e68e1d2419dd08c85fa92ad6e97edabb3f1746dbe6df37f",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ramips-mt76x8.manifest",
+        "sha256": "ed66d63dcbebfee7ed5a77f49a9f227ad68066411f18393a2397af837ca3276c"
+      },
+      "target": "ramips/mt76x8"
+    },
+    {
+      "arch": "mipsel_24kc",
+      "core_index_sha256": "fa9bc096acbc036e6c83e225b8c5be0e25ceeba930679e5d0fdda2d5588822a5",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ramips-rt288x.Linux-x86_64.tar.zst",
+        "sha256": "c8a7e01293508561abf87d50d5fcd9fc7092598f013be0341429e43a913f0c83"
+      },
+      "kernel": "6.6.127~de56950b9c797340f682d2cdd613abfd-r1",
+      "kmods_index_sha256": "f9bd0d3e0027e645d549f9e661ba4e740b6e3aa7de220a0f06c304688597218a",
+      "package_manifest": {
+        "filename": "openwrt-24.10.6-ramips-rt288x.manifest",
+        "sha256": "5b0db6f17bcfaf6f9e751ee9ea7a5d4154bcc09a904ea90e25c66ae0b383665b"
+      },
+      "release": "24.10.6",
+      "sdk_filename": "openwrt-sdk-24.10.6-ramips-rt288x_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "2234d57cdc1d52a72eff469ca041aa41d39e43a0564e032dca8bba27de484a57",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ramips-rt288x.manifest",
+        "sha256": "5b0db6f17bcfaf6f9e751ee9ea7a5d4154bcc09a904ea90e25c66ae0b383665b"
+      },
+      "target": "ramips/rt288x"
+    },
+    {
+      "arch": "mipsel_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ramips-rt305x.Linux-x86_64.tar.zst",
+        "sha256": "29e4f4bc22d4252d2f068687ecdaef87e6ebf8809568bbb216f6ba7db8dd5680"
+      },
+      "kernel": "6.6.127~3a7853be0b3833c4a48017368554a49c-r1",
+      "profiles_sha256": "0c3d1507b5ec6f4fd635c222625b5acb736d939f396bdd0cc9eebb58516a168a",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ramips-rt305x.manifest",
+        "sha256": "50d9da85c756444a34db055aa7d271f2af1f208494d6e4d28904271b5f0584ca"
+      },
+      "target": "ramips/rt305x"
+    },
+    {
+      "arch": "mipsel_74kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-ramips-rt3883.Linux-x86_64.tar.zst",
+        "sha256": "4e86ec14cc5094d1121eb1a239ff845d54589357d939a31eb624cb1385c540ff"
+      },
+      "kernel": "6.6.127~737ceaf10efa9e36f6388763ef377955-r1",
+      "profiles_sha256": "ea7212d0042e5dd07461748a2a778f9d93836edbe65dfb3eb1882bb5b55caa8c",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-ramips-rt3883.manifest",
+        "sha256": "8b909830a5c747677f049a0b0a0c9bef0d4030cc9ac3296d6d45858448405cc7"
+      },
+      "target": "ramips/rt3883"
+    },
+    {
+      "arch": "mips_4kec",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-realtek-rtl838x.Linux-x86_64.tar.zst",
+        "sha256": "0c13c0625524c93bccfd30aca09be8afc7686567e80d884983364d5c722e8052"
+      },
+      "kernel": "6.6.127~eedf411e500e71c52bb813c0ba3b01b3-r1",
+      "profiles_sha256": "7a91f3cc11618afdfac544e92edb848e51c045c4f885f58f5e7f9d2718976246",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-realtek-rtl838x.manifest",
+        "sha256": "ca14d7df34b7787f7a0bf6117f3608711fac0af7af8ac26b5d1f61b54c6aea82"
+      },
+      "target": "realtek/rtl838x"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-realtek-rtl839x.Linux-x86_64.tar.zst",
+        "sha256": "5fb5f2a47f96b28c0764c34f8aec40e5f9850808b0ff5dca364d89664211a224"
+      },
+      "kernel": "6.6.127~d2af26b1978c2a89b9fb4cb22c4c1725-r1",
+      "profiles_sha256": "2546ccd24b6d4039abe699c94f9b3299de351da3bd2e364df482baf70fc3f14b",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-realtek-rtl839x.manifest",
+        "sha256": "80d448a468a4b3ca5186b17dc9927b7682e3bc98b2c4b44a2431832a7ce5ec4e"
+      },
+      "target": "realtek/rtl839x"
+    },
+    {
+      "arch": "mips_24kc",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-realtek-rtl930x.Linux-x86_64.tar.zst",
+        "sha256": "c8f8f08833c1a215f1e155763488c893f278882f4e8a8175d5aad9efa09c7aab"
+      },
+      "kernel": "6.6.127~0c99f511579c8f8e9c6ecb5cc24ad418-r1",
+      "profiles_sha256": "9cb71bc84b024388688a75cb5a32c197ac597465a60872c7dae9c732568a0cd9",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-realtek-rtl930x.manifest",
+        "sha256": "cdf925eef8f94fa7af6f3801b4016b07c31147c53b1908247cb91a6cf6bbcda4"
+      },
+      "target": "realtek/rtl930x"
+    },
+    {
+      "arch": "mips_24kc",
+      "core_index_sha256": "b0389bb5bc7fd069b9fe784161bd6601af20552ea38531ff4b537ed1a8cad317",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-realtek-rtl931x.Linux-x86_64.tar.zst",
+        "sha256": "085edf7d03a7aa4ce21e6d04e3ff75052471ff1589c57c19978e91b5432307f5"
+      },
+      "kernel": "6.6.127~f22f2341c617424c8c56f96f9390e272-r1",
+      "kmods_index_sha256": "b5f9ad95a11feb59e5e6446aad96a43f90e322143d4c78935749715acdf125c5",
+      "release": "24.10.6",
+      "sdk_filename": "openwrt-sdk-24.10.6-realtek-rtl931x_gcc-13.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "9743da13ff443f90d277f0af911e023546360e0e56ebce320f867122cf293cad",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-realtek-rtl931x-default.manifest",
+        "sha256": "ec67a715e3f3acff853920601a713689983ecfd7fb5e40100a8ceffb7f46f441"
+      },
+      "stock_source": "manifest",
+      "target": "realtek/rtl931x"
+    },
+    {
+      "arch": "aarch64_generic",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-rockchip-armv8.Linux-x86_64.tar.zst",
+        "sha256": "f40012381669965dd9814b7a50ad1b1fb0f07b8313211ba8c2e97d67e2e4a3b7"
+      },
+      "kernel": "6.6.127~77d4782035a23e6f19f9c4751451b4e3-r1",
+      "profiles_sha256": "b49b201247cbcd8e73ee70ea787aac779134bca9cd9de9a011ed38a2cf4d1647",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-rockchip-armv8.manifest",
+        "sha256": "a3766b83465a811c33ce4d028a3f8b3c000bf937a794e78aac0d9c6ffe427061"
+      },
+      "target": "rockchip/armv8"
+    },
+    {
+      "arch": "riscv64_riscv64",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-sifiveu-generic.Linux-x86_64.tar.zst",
+        "sha256": "ae264f131cd0cd9d0e3de1820621c0beb8d14a002e63b5c4204c3afa20d988ce"
+      },
+      "kernel": "6.6.127~1b007bb8954d247e54cb4ba064d58a8e-r1",
+      "profiles_sha256": "843c7ea063ec95b662eacbe0a4dab94a984af700d502972aa8716bd6c899cd24",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-sifiveu-generic.manifest",
+        "sha256": "6b086dfeca9f05518e71bb93772802b49d62749cd4f713ab8d671ea23aeabcb3"
+      },
+      "target": "sifiveu/generic"
+    },
+    {
+      "arch": "riscv64_riscv64",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-starfive-generic.Linux-x86_64.tar.zst",
+        "sha256": "b31373502902882032d43f299544e5d6428927759d47a1c084599c1cebbf017c"
+      },
+      "kernel": "6.6.127~a6aed762ed3366c1391123030849464d-r1",
+      "profiles_sha256": "ffe449a48d6a02d6385d59a0ecb6590b8b9b3a3d524216006fe40e7a85478195",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-starfive-generic.manifest",
+        "sha256": "3a65b0e1dae10dfeb48790c302d382d51a3fedc70cc3700779e2a1fcbdee80bf"
+      },
+      "target": "starfive/generic"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-stm32-stm32mp1.Linux-x86_64.tar.zst",
+        "sha256": "e47ccf3a1f26bbe07c70e6fd840a4f4792f83d9c6e7a133134a1d99803dc3480"
+      },
+      "kernel": "6.6.127~fcd2ee594bc575126ffaa36855c94dc7-r1",
+      "profiles_sha256": "866ab68b4dc5f0af2874eed11d6482c31d69cd6a13f992cbeffa9a309241ab8c",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-stm32-stm32mp1.manifest",
+        "sha256": "9b9b4414172f200ca3a423c2f534232bd0e5a3d4f957768737d2a9ae25f8b60c"
+      },
+      "target": "stm32/stm32mp1"
+    },
+    {
+      "arch": "aarch64_cortex-a53",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-sunxi-cortexa53.Linux-x86_64.tar.zst",
+        "sha256": "002acb3ae1e9210f390197d273238a0ec959d58d3da755b9f2dd2042cc44414b"
+      },
+      "kernel": "6.6.127~9f024ec13e17ddc8e779d11356d0d8a0-r1",
+      "profiles_sha256": "ad9a74607fc5cd72a28fcbfa4764c796a9abd6643841c28c01a510be3b441d5f",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-sunxi-cortexa53.manifest",
+        "sha256": "a4d3af179a6e9ab36ca2ddb9be26375e4357cf5704c384b0bf1ac37b3fb76999"
+      },
+      "target": "sunxi/cortexa53"
+    },
+    {
+      "arch": "arm_cortex-a7_neon-vfpv4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-sunxi-cortexa7.Linux-x86_64.tar.zst",
+        "sha256": "069c98443520ab36265a83aad6718cf2e422350551cd2cbcf034bcf66e96d40e"
+      },
+      "kernel": "6.6.127~446ddea39b092eebd6ed8c31486afe89-r1",
+      "profiles_sha256": "0ffebc046ba80185d09ea32ded2c8f427d715753f39c7db11a3c2df5416ec2d1",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-sunxi-cortexa7.manifest",
+        "sha256": "d1452c73bd2c7b6af23bd5b9afbe258bbc716bd5ec40cccfac2bd9808974cfb0"
+      },
+      "target": "sunxi/cortexa7"
+    },
+    {
+      "arch": "arm_cortex-a8_vfpv3",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-sunxi-cortexa8.Linux-x86_64.tar.zst",
+        "sha256": "8d76fdf0694f48b012657ee2d4db99fc82060bfe758f9dc4f57e5b6e454a3c31"
+      },
+      "kernel": "6.6.127~1be73ee50765ee9e0f9790d0118fe751-r1",
+      "profiles_sha256": "af3ea78e08deb1031f6581020df01875bd54bada5295057bafe819bcad4e3b52",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-sunxi-cortexa8.manifest",
+        "sha256": "bb086bea838947475076c808275dfa410910e66663489cda14e06a0d861fdefc"
+      },
+      "target": "sunxi/cortexa8"
+    },
+    {
+      "arch": "arm_cortex-a9_vfpv3-d16",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-tegra-generic.Linux-x86_64.tar.zst",
+        "sha256": "97d5f27e3efb5cec62d754d4bf4edf893e3acc41f0ce47cc62e1b0dc1a8127b4"
+      },
+      "kernel": "6.6.127~7add5ceadf010811191af5767c946023-r1",
+      "profiles_sha256": "8daa5e6c1e61557975c0067065a831f82fd3ee2b12135a29f8090e0ddf9dfd26",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-tegra-generic.manifest",
+        "sha256": "74c474b3ec96762a05cb6e69f32bc931fc8c20a32a24b6fb97e6e8b39e926a71"
+      },
+      "target": "tegra/generic"
+    },
+    {
+      "arch": "x86_64",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-x86-64.Linux-x86_64.tar.zst",
+        "sha256": "b3148575a62fbb07a522f55e0dbff9a0cece1e693f292a84f245afc7c11e3540"
+      },
+      "kernel": "6.6.127~50daf8372d971124fb3519e8d87e02ae-r1",
+      "profiles_sha256": "66cd45c1e5835d47d35a17af1d82c057319d6ce9378fb4b120e89baf0cac3d91",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-x86-64-rootfs.tar.gz",
+        "sha256": "01b2b505f32316b3061a457cd872dbad5516bed06b4e731bf5b726f9a9e9c43b"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-x86-64.manifest",
+        "sha256": "ea10b7995da2d680ac5591ba1459eb18b6a9a237b66b574e99a470a5fe0e0149"
+      },
+      "target": "x86/64"
+    },
+    {
+      "arch": "i386_pentium4",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-x86-generic.Linux-x86_64.tar.zst",
+        "sha256": "f0b82600cded247e218d93f12ffb1d8c2be93617b1afe65a2aa76f696c25dd89"
+      },
+      "kernel": "6.6.127~249eecb841ff02079734e322c3012418-r1",
+      "profiles_sha256": "edda9ac4626a4db045720568139a1cb20601870e126847f880f4176569e89d52",
+      "release": "24.10.6",
+      "rootfs": {
+        "filename": "openwrt-24.10.6-x86-generic-rootfs.tar.gz",
+        "sha256": "e61bf0be6ff8e675786afa9eca717d45497070f4ed9ac0057afcb48f02acb5c3"
+      },
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-x86-generic.manifest",
+        "sha256": "b32ec4803a1096a7fc0c150a458c6bb8fa259fbe3cb3fe5c7145eb8259d44a0b"
+      },
+      "target": "x86/generic"
+    },
+    {
+      "arch": "i386_pentium-mmx",
+      "profiles_sha256": "679d0b8d2e0ba732b4751c60d68f84745c2ff866fb9e2a5f0e430d608052e936",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "x86/geode"
+    },
+    {
+      "arch": "i386_pentium-mmx",
+      "profiles_sha256": "ec296d57bc5d3289036364dcd80b3155a2e81090f668845bd38143b343c90192",
+      "release": "24.10.6",
+      "status": "architecture-not-in-build-matrix",
+      "target": "x86/legacy"
+    },
+    {
+      "arch": "arm_cortex-a9_neon",
+      "imagebuilder": {
+        "filename": "openwrt-imagebuilder-24.10.6-zynq-generic.Linux-x86_64.tar.zst",
+        "sha256": "c21c7512469bd68462174c8d0a1e4061cfc5e2180605193740c378f6f7dad86f"
+      },
+      "kernel": "6.6.127~aba54a99210ac4949e7f8d8e5415eca6-r1",
+      "profiles_sha256": "5770c3daa922ab13128009bb43f4df9a187b1b669dca00128d66a3efa8cdcee4",
+      "release": "24.10.6",
+      "status": "authenticated-metadata",
+      "stock_manifest": {
+        "filename": "openwrt-24.10.6-zynq-generic.manifest",
+        "sha256": "97b6166b0fc005f4fac4b8fecea372c9957f319aac18fd1702418ab029e79e72"
+      },
+      "target": "zynq/generic"
+    }
+  ]
+}
