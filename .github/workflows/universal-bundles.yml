@@ -51,16 +51,25 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/universal-tools"
-          mkdir -p "$work/downloads" "$work/apk-sdk" "$work/ipk-sdk" shared/sstp shared/ipk/bin
+          mkdir -p "$work/downloads" "$work/apk-sdk" "$work/ipk-sdk" shared/sstp shared/ipk "$work/ipk-runtime"
           archive=$(python3 build/fetch-sstp-sdk.py 25.12.7 x86_64 --output-dir "$work/downloads")
           tar -xf "$archive" -C "$work/apk-sdk" --strip-components=1
           python3 build/bundle-apk-runtime.py "$work/apk-sdk/staging_dir/host" shared/apk-runtime.tar.gz
           archive=$(python3 build/fetch-sstp-sdk.py 24.10.6 x86_64 --output-dir "$work/downloads")
           tar -xf "$archive" -C "$work/ipk-sdk" --strip-components=1
-          cp -L "$work/ipk-sdk/staging_dir/host/bin/usign" "$work/ipk-sdk/staging_dir/host/bin/mkhash" shared/ipk/bin/
+          python3 build/bundle-apk-runtime.py "$work/ipk-sdk/staging_dir/host" shared/ipk-runtime.tar.gz --tools ipk
           cp "$work/ipk-sdk/scripts/ipkg-make-index.sh" shared/ipk/
-          test "$(shared/ipk/bin/usign -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
-          test "$(shared/ipk/bin/mkhash sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
+          # Test the archive in a separate location, not the original SDK.
+          tar -xzf shared/ipk-runtime.tar.gz -C "$work/ipk-runtime"
+          test "$("$work/ipk-runtime/bin/usign" -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
+          test "$("$work/ipk-runtime/bin/mkhash" sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
+          # A real signing/verification round trip uses only a disposable key.
+          umask 077
+          "$work/ipk-runtime/bin/usign" -G -s "$work/runtime-test.key" -p "$work/runtime-test.pub"
+          "$work/ipk-runtime/bin/usign" -S -s "$work/runtime-test.key" -m build/keys/zirgozar-usign.pub -x "$work/runtime-test.sig"
+          "$work/ipk-runtime/bin/usign" -V -p "$work/runtime-test.pub" -m build/keys/zirgozar-usign.pub -x "$work/runtime-test.sig"
+          rm -f "$work/runtime-test.key" "$work/runtime-test.pub" "$work/runtime-test.sig"
+          umask 022
           base=https://downloads.openwrt.org/releases/24.10.6/targets/x86/64
           curl -q -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 --proto '=https' --proto-redir '=https' "$base/openwrt-24.10.6-x86-64-rootfs.tar.gz" -o shared/opkg-rootfs.tar.gz
           printf '%s  %s\n' 01b2b505f32316b3061a457cd872dbad5516bed06b4e731bf5b726f9a9e9c43b shared/opkg-rootfs.tar.gz | sha256sum -c -
@@ -197,7 +206,10 @@ jobs:
           . build/packages.inc.sh
           mkdir -p apk-runtime solver variants
           tar -xzf shared/apk-runtime.tar.gz -C apk-runtime
-          chmod +x shared/ipk/bin/* apk-runtime/bin/apk apk-runtime/bin/.apk.bin
+          tar -xzf shared/ipk-runtime.tar.gz -C shared/ipk
+          chmod +x apk-runtime/bin/apk apk-runtime/bin/.apk.bin
+          test "$(shared/ipk/bin/usign -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
+          test "$(shared/ipk/bin/mkhash sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
           sudo tar -xzf shared/opkg-rootfs.tar.gz -C solver
           umask 077
           keys=$(mktemp -d "$RUNNER_TEMP/universal-key.XXXXXX")

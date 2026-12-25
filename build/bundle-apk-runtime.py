@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Zirgozar contributors
-"""Package the SDK APK tool with its required host runtime."""
+"""Package SDK host tools with their required relocatable runtime."""
 
 import argparse
 import re
@@ -23,7 +23,7 @@ def needed(path):
     )
 
 
-def bundle(host, output):
+def bundle(host, output, tools=("apk",)):
     host = host.resolve(strict=True)
     lib = (host / "lib").resolve(strict=True)
     output = output.resolve()
@@ -34,16 +34,23 @@ def bundle(host, output):
         (root / "bin").mkdir()
         (root / "lib").mkdir()
 
-        for name in ("apk", ".apk.bin"):
-            source = host / "bin" / name
-            assert source.is_file(), source
-            shutil.copy2(source, root / "bin" / name)
-
-        pending = [
-            "ld-linux-x86-64.so.2",
-            "runas.so",
-            *needed(host / "bin" / ".apk.bin"),
-        ]
+        pending = ["ld-linux-x86-64.so.2", "runas.so"]
+        for tool in tools:
+            # SDK launchers use a relative loader and hidden ELF executable.
+            # Preserve both files, and resolve dependencies from the ELF.
+            launcher = host / "bin" / tool
+            assert launcher.is_file(), launcher
+            shutil.copy2(launcher, root / "bin" / tool)
+            binary = host / "bin" / f".{tool}.bin"
+            if not binary.is_file() and tool != "apk":
+                # Some SDKs ship a tool as an ELF instead of a launcher.
+                with launcher.open("rb") as stream:
+                    if stream.read(4) == b"\x7fELF":
+                        binary = launcher
+            assert binary.is_file(), binary
+            if binary != launcher:
+                shutil.copy2(binary, root / "bin" / binary.name)
+            pending.extend(needed(binary))
 
         copied = set()
 
@@ -91,5 +98,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdk_host", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--tools", choices=("apk", "ipk"), default="apk")
     args = parser.parse_args()
-    bundle(args.sdk_host, args.output)
+    bundle(args.sdk_host, args.output,
+           ("apk",) if args.tools == "apk" else ("usign", "mkhash"))
