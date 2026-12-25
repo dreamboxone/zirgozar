@@ -42,7 +42,7 @@ jobs:
           version=$(python3 -c 'import runpy; print(runpy.run_path("build/build-sstp-targets.py")["VERSION"])')
           case "$GITHUB_REF_NAME" in
             "v-sstp-$version") ;;
-            v-sstp-1.0.22-r3-matrix2)
+            v-sstp-1.0.22-r3-matrix3)
               test "$version" = 1.0.22-r3
               python3 build/extend-sstp-matrix.py check
               ;;
@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           matrix=$(python3 build/ci-scope.py --architectures | jq -Rsc 'split("\n") | map(select(length > 0))')
-          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix2 ]; then
+          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix3 ]; then
             matrix='["mips64_mips64r2","mips64el_mips64r2"]'
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -124,7 +124,7 @@ jobs:
             build-essential clang flex bison g++ gawk gcc-multilib \
             gettext git libncurses-dev libssl-dev python3-setuptools \
             rsync unzip zlib1g-dev file wget perl bzip2
-          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix2 ]; then
+          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix3 ]; then
             python3 build/extend-sstp-matrix.py build "$SSTP_ARCH" \
               --output "$PWD/dist/sstp" \
               --downloads "$RUNNER_TEMP/sstp-downloads"
@@ -169,17 +169,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir release
-          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix2 ]; then
+          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix3 ]; then
             mkdir previous-sstp
-            gh release download v-sstp-1.0.22-r3 --repo "$GITHUB_REPOSITORY" \
+            gh release download v-sstp-1.0.22-r3-matrix2 --repo "$GITHUB_REPOSITORY" \
               --dir previous-sstp --pattern 'sstp-client-*.apk' \
               --pattern 'sstp-client_*.ipk' --pattern SHA256SUMS \
               --pattern release-provenance.intoto.jsonl
-            printf '%s  %s\n' c11cf32e8079b71785d056e2d97fc1c22e66d47de96381b7fbac45e25012983d previous-sstp/SHA256SUMS | sha256sum -c -
+            printf '%s  %s\n' 67b710f6b777a694d6b9f937bedbaa2e2f4ca59487569c68bbaea7163b9089c8 previous-sstp/SHA256SUMS | sha256sum -c -
             gh attestation verify previous-sstp/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-sstp.yml" \
-              --source-ref refs/tags/v-sstp-1.0.22-r3 \
-              --source-digest 078b879324ebfef201dd6e3a6ef0f61282e67110 \
+              --source-ref refs/tags/v-sstp-1.0.22-r3-matrix2 \
+              --source-digest a0de08fa96e0dfe4145a07d62692f819491ebe19 \
               --bundle previous-sstp/release-provenance.intoto.jsonl
             python3 build/extend-sstp-matrix.py reuse previous-sstp artifacts release
           fi
@@ -215,14 +215,9 @@ jobs:
             -out "$RUNNER_TEMP/sstp-keys/zirgozar.pem"
           cmp "$RUNNER_TEMP/sstp-keys/zirgozar.pem" build/keys/zirgozar.pem
           for package in release/*.apk; do
-            if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix2 ]; then
-              case "${package##*/}" in
-                sstp-client-1.0.22-r3.25.12.6.mips64_mips64r2.apk|sstp-client-1.0.22-r3.25.12.6.mips64el_mips64r2.apk)
-                  "$apk" adbsign --allow-untrusted --sign-key "$key" "$package" ;;
-                *)
-                  hash=$(jq -er --arg name "${package##*/}" '.reused_packages[$name] | select(test("^[0-9a-f]{64}$"))' release/sstp-reused.json)
-                  printf '%s  %s\n' "$hash" "$package" | sha256sum -c - ;;
-              esac
+            if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix3 ]; then
+              hash=$(jq -er --arg name "${package##*/}" '.reused_packages[$name] | select(test("^[0-9a-f]{64}$"))' release/sstp-reused.json)
+              printf '%s  %s\n' "$hash" "$package" | sha256sum -c -
             else
               "$apk" adbsign --allow-untrusted --sign-key "$key" "$package"
             fi
@@ -287,8 +282,8 @@ jobs:
         run: |
           set -euo pipefail
           notes="Independent security-patched SSTP packages, corresponding source, checksums, SBOM and signed build provenance."
-          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix2 ]; then
-            notes="$notes This matrix extension builds two OpenWrt 25.12.6 MIPS64 packages and reuses 79 unchanged packages from v-sstp-1.0.22-r3. Original checksums and provenance are included."
+          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix3 ]; then
+            notes="$notes This matrix extension builds two OpenWrt 24.10.6 MIPS64 IPK packages and reuses 81 unchanged packages from v-sstp-1.0.22-r3-matrix2. Original checksums and provenance are included."
           fi
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \

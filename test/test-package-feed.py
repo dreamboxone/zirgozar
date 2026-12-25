@@ -140,7 +140,7 @@ class FeedStagingTest(unittest.TestCase):
             ])
             supplemental.extend(sorted(names))
 
-        self.assertEqual(len(supplemental), 81)
+        self.assertEqual(len(supplemental), 83)
         self.names.extend(supplemental)
 
         for name in self.names:
@@ -158,7 +158,7 @@ class FeedStagingTest(unittest.TestCase):
 
         self.assertEqual(len(apk), 27)
         self.assertEqual(len(list(self.output.glob("openwrt-25.12.7/*/*.apk"))), 27)
-        self.assertEqual(len(ipk), 27)
+        self.assertEqual(len(ipk), 29)
 
         self.assertFalse(list(
             self.output.glob("openwrt-25.12/*/sstp-client*")
@@ -232,7 +232,7 @@ class FeedStagingTest(unittest.TestCase):
             self.output.glob("openwrt-25.12.7/*/*.apk"))), 27)
 
         self.assertEqual(len(list(
-            self.output.glob("openwrt-24.10.6/*/*.ipk"))), 27)
+            self.output.glob("openwrt-24.10.6/*/*.ipk"))), 29)
 
     def test_independent_sstp_tampering(self):
         directory, names = self.prepare_independent_sstp()

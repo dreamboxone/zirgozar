@@ -186,7 +186,7 @@ class InventoryTests(unittest.TestCase):
 
         bom = sbom.build_sstp_bom(directory, REVISION)
 
-        self.assertEqual(len(bom["components"]), 82)
+        self.assertEqual(len(bom["components"]), 84)
         self.assertEqual(
             bom["metadata"]["component"]["name"], "sstp-client"
         )
@@ -215,7 +215,7 @@ class InventoryTests(unittest.TestCase):
             "required": ["bomFormat", "components"],
             "properties": {
                 "bomFormat": {"const": "CycloneDX"},
-                "components": {"minItems": 82, "maxItems": 82},
+                "components": {"minItems": 84, "maxItems": 84},
             },
         }))
 
@@ -235,7 +235,7 @@ class InventoryTests(unittest.TestCase):
         output = directory / "sstp-client.cdx.json"
         bom = json.loads(output.read_text())
 
-        self.assertEqual(len(bom["components"]), 82)
+        self.assertEqual(len(bom["components"]), 84)
         self.assertEqual(
             bom["metadata"]["component"]["name"], "sstp-client"
         )
@@ -255,8 +255,8 @@ class InventoryTests(unittest.TestCase):
 
     def test_sstp_release_inventory(self):
         names = sbom.sstp_assets(ROOT)
-        self.assertEqual(len(names), 81)
-        self.assertEqual(len(set(names)), 81)
+        self.assertEqual(len(names), 83)
+        self.assertEqual(len(set(names)), 83)
         self.assertEqual(sum(".25.12.7." in n for n in names), 27)
 
         for name in names:

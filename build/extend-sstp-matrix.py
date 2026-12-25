@@ -11,18 +11,18 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-PREVIOUS = '078b879324ebfef201dd6e3a6ef0f61282e67110'
-PREVIOUS_TAG = 'v-sstp-1.0.22-r3'
-PREVIOUS_HASH = 'c11cf32e8079b71785d056e2d97fc1c22e66d47de96381b7fbac45e25012983d'
-TAG = PREVIOUS_TAG + '-matrix2'
-RELEASE = '25.12.6'
+PREVIOUS = 'a0de08fa96e0dfe4145a07d62692f819491ebe19'
+PREVIOUS_TAG = 'v-sstp-1.0.22-r3-matrix2'
+PREVIOUS_HASH = '67b710f6b777a694d6b9f937bedbaa2e2f4ca59487569c68bbaea7163b9089c8'
+TAG = 'v-sstp-1.0.22-r3-matrix3'
+RELEASE = '24.10.6'
 ARCHES = {'mips64_mips64r2': 'malta/be64', 'mips64el_mips64r2': 'malta/le64'}
 COLLECT = runpy.run_path(str(ROOT / 'collect-sstp.py'))
 STAGE = runpy.run_path(str(ROOT / 'stage-package-feed.py'))
 
 
 def added_names():
-    return {f'sstp-client-1.0.22-r3.{RELEASE}.{arch}.apk' for arch in ARCHES}
+    return {f'sstp-client_1.0.22-r3_{RELEASE}_{arch}.ipk' for arch in ARCHES}
 
 
 def check_extension(old_targets, old_lock, targets, lock):
@@ -67,11 +67,11 @@ def build(arch, output, downloads):
         sdk = Path(tmp)
         subprocess.run(['tar', '-xf', archive, '-C', tmp, '--strip-components=1'], check=True)
         subprocess.run(['sh', str(ROOT / 'build-sstp.sh'), tmp, arch, 'build', RELEASE], check=True)
-        name = f'sstp-client-1.0.22-r3.{RELEASE}.{arch}.apk'
+        name = f'sstp-client_1.0.22-r3_{RELEASE}_{arch}.ipk'
         destination = output / name
         if destination.exists():
             raise ValueError('Duplicate extension package')
-        shutil.copyfile(sdk / 'bin/packages' / arch / 'packages/sstp-client-1.0.22-r3.apk', destination)
+        shutil.copyfile(sdk / 'bin/packages' / arch / f'packages/sstp-client_1.0.22-r3_{arch}.ipk', destination)
 
 
 def reuse(previous, artifacts, output):
@@ -81,7 +81,7 @@ def reuse(previous, artifacts, output):
     records = STAGE['read_manifest'](manifest)
     expected = COLLECT['expected_assets']()
     old = set().union(*expected.values()) - added_names()
-    if len(old) != 79 or set(records) & added_names():
+    if len(old) != 81 or set(records) & added_names():
         raise ValueError('Unexpected previous matrix')
     actual = {p.name for p in previous.iterdir() if p.suffix in ('.apk', '.ipk')}
     if actual != old or {n for n in records if n.endswith(('.apk', '.ipk'))} != old:
