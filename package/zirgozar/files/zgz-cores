@@ -1557,7 +1557,8 @@ self_install_complete() {
 # The installer shipped in the authenticated application is used for later
 # universal releases. Do not execute a downloaded copy of the master branch.
 self_install_universal() {
-    local version="$1" rc=0 now
+    (
+    version="$1" rc=0
     rm -rf "$SELF_DIR"
     mkdir -p "$SELF_DIR" || { self_fail "Could not prepare update."; return 1; }
     cp "$ZGZ_LIB/zgz-install-online" "$SELF_DIR/install.sh" || { self_fail "Could not prepare update."; return 1; }
@@ -1579,6 +1580,7 @@ self_install_universal() {
     printf 'ok %s\n' "$now" > "$SELF_RESULT"
     rm -f "$ZGZ_RUN/self-update-phase"
     log "update: now version $now"
+    )
 }
 
 install_self() {

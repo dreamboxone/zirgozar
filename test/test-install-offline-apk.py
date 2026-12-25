@@ -72,7 +72,7 @@ class Offline(unittest.TestCase):
         self.put(self.project / 'sstp-client-1.0.22-r3.apk', f'sstp-client 1.0.22-r3 {ARCH}')
         self.put(self.project / 'xray-core-26.11.9-r1.apk', f'xray-core 26.11.9-r1 {ARCH}')
         self.put(self.project / 'packages.adb', 'fixture')
-        for feed in [f'targets/x86/64/packages', f'targets/x86/64/kmods/{KERNEL}',
+        for feed in ['targets/x86/64/packages', f'targets/x86/64/kmods/{KERNEL}',
                      *[f'packages/{ARCH}/{x}' for x in ('base', 'luci', 'packages', 'routing', 'telephony', 'video')]]:
             self.put(self.variant / 'openwrt' / feed / 'packages.adb', 'fixture')
         # Only the disposable copy refers to fixture paths. No router files or

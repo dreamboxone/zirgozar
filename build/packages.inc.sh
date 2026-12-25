@@ -41,6 +41,7 @@ export ZGZ_DEPS
 # The universal application is independent of CPU architecture. Its native
 # helpers and the authenticated SSTP build are mandatory dependencies.
 ZGZ_SPLIT_DEPS="$ZGZ_DEPS zirgozar-native=$PKGVER sstp-client=1.0.22-r3 iptables-mod-tproxy iptables-mod-conntrack-extra"
+export ZGZ_SPLIT_DEPS
 
 # Use native version syntax rather than assuming that APK and OPKG share it.
 zgz_ipk_deps() {
