@@ -996,6 +996,8 @@ each thing was confirmed — and what is still not covered by a test — see
 
 GNU AGPL, version 3 or any later version (AGPL-3.0-or-later) — the full text is in [LICENSE](LICENSE). Xray-core is licensed by its own authors under MPL-2.0.
 
+See the [name and logo policy](docs/TRADEMARK.md) and [attribution and provenance notice](docs/NOTICE.md). Forking and redistribution under the applicable licenses remain permitted.
+
 If you run a modified version on a router whose web page other people use over the network, the AGPL asks you to offer them the source of that version.
 
 ---
