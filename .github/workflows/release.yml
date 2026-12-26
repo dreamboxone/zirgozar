@@ -1241,7 +1241,7 @@ jobs:
 
   windows-extraction:
     needs: universal-bundles
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.universal-bundles.result == 'success' }}
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.universal-bundles.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
