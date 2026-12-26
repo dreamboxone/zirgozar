@@ -93,8 +93,26 @@ jobs:
           PYTHON
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: universal-shared-inputs
-          path: shared/
+          name: universal-apk-runtime
+          path: shared/apk-runtime.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-ipk-runtime
+          path: |
+            shared/ipk-runtime.tar.gz
+            shared/opkg-rootfs.tar.gz
+            shared/ipk/ipkg-make-index.sh
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-sstp-inputs
+          path: |
+            shared/sstp/SHA256SUMS
+            shared/sstp/*.apk
+            shared/sstp/*.ipk
           if-no-files-found: error
           compression-level: 0
 
@@ -139,7 +157,7 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: universal-shared-inputs
+          name: universal-apk-runtime
           path: shared
       - name: Build only the official offline Xray packages
         env:
@@ -181,9 +199,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: ${{ matrix.manager == 'apk' }}
         with:
-          name: universal-shared-inputs
+          name: universal-apk-runtime
           path: shared
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: ${{ matrix.manager == 'ipk' }}
+        with:
+          name: universal-ipk-runtime
+          path: shared
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-sstp-inputs
+          path: shared/sstp
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: zirgozar-packages-${{ matrix.arch }}
@@ -205,14 +233,19 @@ jobs:
           set -euo pipefail
           . build/packages.inc.sh
           mkdir -p apk-runtime solver variants
-          tar -xzf shared/apk-runtime.tar.gz -C apk-runtime
-          tar -xzf shared/ipk-runtime.tar.gz -C shared/ipk
-          chmod +x apk-runtime/bin/apk apk-runtime/bin/.apk.bin
-          test "$(shared/ipk/bin/usign -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
-          test "$(shared/ipk/bin/mkhash sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
-          if [[ "$MANAGER" == ipk ]]; then
-            sudo tar -xzf shared/opkg-rootfs.tar.gz -C solver
-          fi
+          case "$MANAGER" in
+            apk)
+              tar -xzf shared/apk-runtime.tar.gz -C apk-runtime
+              chmod +x apk-runtime/bin/apk apk-runtime/bin/.apk.bin
+              ;;
+            ipk)
+              tar -xzf shared/ipk-runtime.tar.gz -C shared/ipk
+              test "$(shared/ipk/bin/usign -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
+              test "$(shared/ipk/bin/mkhash sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
+              sudo tar -xzf shared/opkg-rootfs.tar.gz -C solver
+              ;;
+            *) exit 1 ;;
+          esac
           umask 077
           keys=$(mktemp -d "$RUNNER_TEMP/universal-key.XXXXXX")
           trap 'rm -rf -- "$keys"' EXIT
