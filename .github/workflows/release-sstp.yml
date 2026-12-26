@@ -50,7 +50,9 @@ jobs:
           esac
 
       - name: Test SSTP release helpers
-        run: python3 test/test-sstp-release.py
+        run: |
+          python3 test/test-sstp-release.py
+          python3 test/test-sstp-dependency-store.py
 
       - name: Select architecture matrix
         id: select
@@ -276,19 +278,9 @@ jobs:
           cp "$provenance" release/
           cp "$BUNDLE_PATH" release/release-provenance.sigstore.json
 
-      - name: Publish independent SSTP release
+      - name: Store authenticated SSTP dependency snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          notes="Independent security-patched SSTP packages, corresponding source, checksums, SBOM and signed build provenance."
-          if [ "$GITHUB_REF_NAME" = v-sstp-1.0.22-r3-matrix3 ]; then
-            notes="$notes This matrix extension builds two OpenWrt 24.10.6 MIPS64 IPK packages and reuses 81 unchanged packages from v-sstp-1.0.22-r3-matrix2. Original checksums and provenance are included."
-          fi
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --latest=false \
-            --title "Secure SSTP client ${GITHUB_REF_NAME#v-sstp-}" \
-            --notes "$notes" \
-            release/*
+          python3 build/sstp-dependency-store.py publish release

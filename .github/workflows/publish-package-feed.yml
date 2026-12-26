@@ -109,17 +109,7 @@ jobs:
             cmp build/sstp-release.json "$RUNNER_TEMP/feed-release/sstp-release.json"
           fi
 
-          tag=$(jq -er .tag build/sstp-release.json)
-          directory="$RUNNER_TEMP/feed-sstp"
-          mkdir "$directory"
-
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-            --dir "$directory" \
-            --pattern 'sstp-client-*.apk' \
-            --pattern 'sstp-client_*.ipk' \
-            --pattern 'sstp-client-*-source.tar.gz' \
-            --pattern SHA256SUMS \
-            --pattern release-provenance.intoto.jsonl
+          python3 build/sstp-dependency-store.py fetch "$RUNNER_TEMP/feed-sstp"
 
       - name: Fetch checksum-pinned OpenWrt SDK tools
         run: |

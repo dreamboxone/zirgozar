@@ -3,6 +3,7 @@
 # Copyright (C) 2026 dreamboxone <https://t.me/routekernel1>
 """Run the production updater against unified and legacy release fixtures."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'package/zirgozar/files/zgz-cores').read_text()
 common = (ROOT / 'package/zirgozar/files/zgz-common.sh').read_text()
 network = common[common.index('pkg_network() {'):].split('\npkg_refresh() {', 1)[0] + '\npkg_refresh() {' + common.split('\npkg_refresh() {', 1)[1].split('\n}', 1)[0] + '\n}\n'
-functions = 'self_fail() {' + source.split('self_fail() {', 1)[1].split('\ncmd_remove() {', 1)[0]
+def extract(name, opener='{', closer='}'):
+    marker = f'{name}() {opener}'
+    return marker + source.split(marker, 1)[1].split('\n' + closer, 1)[0] + '\n' + closer + '\n'
+
+
+functions = (extract('stable_app_tag', '(', ')') + extract('app_release_tag', '(', ')')
+             + extract('ver_key') + extract('ver_newer')
+             + 'self_fail() {' + source.split('self_fail() {', 1)[1].split('\ncmd_remove() {', 1)[0])
 
 with tempfile.TemporaryDirectory(prefix='zgz-unified-update-') as directory:
     base = Path(directory)
@@ -358,7 +366,7 @@ apk() {
 with tempfile.TemporaryDirectory(prefix='zgz-universal-update-') as directory:
     base = Path(directory)
     for manager in ('apk', 'opkg'):
-        for scenario in ('success', 'failure', 'stale', 'missing-helper', 'wrong-asset'):
+        for scenario in ('success', 'component-latest', 'failure', 'stale', 'missing-helper', 'wrong-asset', 'wrong-tag', 'downgrade'):
             work = base / f'{manager}-{scenario}'
             work.mkdir()
             run = work / 'run'
@@ -367,12 +375,22 @@ with tempfile.TemporaryDirectory(prefix='zgz-universal-update-') as directory:
             etc.mkdir()
             lib = work / 'lib'
             lib.mkdir()
-            (etc / 'version').write_text('5.10.4-r2\n')
+            (etc / 'version').write_text('5.10.6-r1\n' if scenario == 'downgrade' else '5.10.4-r2\n')
             (etc / 'settings').write_text('preserve\n')
             ext = 'apk' if manager == 'apk' else 'ipk'
             asset = f'luci-app-zirgozar-5.10.5-r1.{ext}'
             if scenario == 'wrong-asset':
                 asset = 'unrelated-' + asset
+            releases = [
+                {'tag_name': 'v-sstp-1.0.22-r3-matrix3', 'draft': False, 'prerelease': False},
+                {'tag_name': 'v5.10.6-r1', 'draft': False, 'prerelease': True},
+                {'tag_name': 'v5.10.5-r1', 'draft': False, 'prerelease': False},
+            ]
+            (work / 'releases.json').write_text(json.dumps(releases))
+            (work / 'release.json').write_text(json.dumps({
+                'tag_name': 'v-sstp-1.0.22-r3-matrix3' if scenario == 'wrong-tag' else 'v5.10.5-r1',
+                'assets': [{'browser_download_url': 'https://github.com/test/repo/releases/download/v5.10.5-r1/' + asset}],
+            }))
             if scenario != 'missing-helper':
                 helper = lib / 'zgz-install-online'
                 helper.write_text('''#!/bin/sh
@@ -388,14 +406,46 @@ log() { :; }
 warn() { :; }
 log_line() { :; }
 openwrt_arch() { echo x86_64; }
-latest_tag() { echo v5.10.5-r1; }
+latest_tag() {
+    if [ "$SCENARIO" = component-latest ]; then echo v-sstp-1.0.22-r3-matrix3; else echo v5.10.5-r1; fi
+}
 public_release_curl() {
-    for last do :; done
-    case "$last" in
+    destination=''
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = -o ]; then shift; destination="$1"; else url="$1"; fi
+        shift
+    done
+    printf '%s\\n' "$url" >> "$WORK/release-requests"
+    case "$url" in
         */SHA256SUMS) return 1 ;;
-        */releases/latest) printf '{"assets":[{"browser_download_url":"https://github.com/test/repo/releases/download/v5.10.5-r1/%s"}]}\\n' "$ASSET" ;;
+        */releases?per_page=10) cp "$WORK/releases.json" "$destination" ;;
+        */releases/tags/v5.10.5-r1) cp "$WORK/release.json" "$destination" ;;
         *) return 1 ;;
     esac
+}
+jsonfilter() {
+    python3 - "$@" <<'JSONFILTER'
+import json
+import re
+import sys
+try:
+    _, path, _, expression = sys.argv[1:]
+    with open(path) as stream:
+        data = json.load(stream)
+    match = re.fullmatch(r'@\\[(\\d+)\\]\\.(tag_name|draft|prerelease)', expression)
+    if match:
+        value = data[int(match[1])][match[2]]
+        print(json.dumps(value) if isinstance(value, bool) else value)
+    elif expression == '@.tag_name':
+        print(data['tag_name'])
+    elif expression == '@.assets[*].browser_download_url':
+        for asset in data['assets']:
+            print(asset['browser_download_url'])
+    else:
+        sys.exit(1)
+except (OSError, ValueError, IndexError, KeyError, TypeError):
+    sys.exit(1)
+JSONFILTER
 }
 '''
             # command -v sees the correct mock manager without invoking a
@@ -410,11 +460,18 @@ public_release_curl() {
                        ZGZ_ETC=str(etc), ZGZ_VERSION_FILE=str(etc / 'version'),
                        ZGZ_LIB=str(lib), ASSET=asset, SCENARIO=scenario)
             result = subprocess.run(['sh', str(script)], env=env, capture_output=True, text=True, timeout=30)
-            assert (result.returncode == 0) == (scenario == 'success'), (manager, scenario, result.stdout, result.stderr)
+            assert (result.returncode == 0) == (scenario in ('success', 'component-latest')), (manager, scenario, result.stdout, result.stderr)
             assert not (work / 'legacy-called').exists(), (manager, scenario)
-            assert (work / 'helper-call').exists() == (scenario not in ('missing-helper', 'wrong-asset')), (manager, scenario)
+            assert (work / 'helper-call').exists() == (scenario in ('success', 'component-latest', 'failure', 'stale')), (manager, scenario)
             assert not (run / 'self-update-phase').exists(), (manager, scenario)
             assert (etc / 'settings').read_text() == 'preserve\n'
-            if scenario == 'success':
+            if scenario in ('success', 'component-latest'):
                 assert (run / 'result').read_text() == 'ok 5.10.5-r1\n'
+            if scenario == 'component-latest':
+                requests = (work / 'release-requests').read_text().splitlines()
+                assert requests[0].endswith('/releases?per_page=10'), requests
+                assert all('/v-sstp-' not in url and '/releases/latest' not in url for url in requests), requests
+            if scenario == 'downgrade':
+                assert 'Refusing to downgrade' in (run / 'result').read_text()
+                assert (etc / 'version').read_text() == '5.10.6-r1\n'
             print(f'PASS: universal updater {manager} {scenario}')

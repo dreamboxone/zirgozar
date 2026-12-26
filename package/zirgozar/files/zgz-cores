@@ -170,6 +170,40 @@ latest_tag() {
 	return 0
 }
 
+# Select only stable application tags, never component releases or drafts.
+stable_app_tag() (
+    i=0
+    while [ "$i" -lt 10 ]; do
+        candidate=$(jsonfilter -i "$1" -e "@[$i].tag_name" 2>/dev/null) || return 1
+        [ -n "$candidate" ] || return 1
+        draft=$(jsonfilter -i "$1" -e "@[$i].draft" 2>/dev/null) || return 1
+        prerelease=$(jsonfilter -i "$1" -e "@[$i].prerelease" 2>/dev/null) || return 1
+        if [ "$draft" = false ] && [ "$prerelease" = false ] &&
+            printf '%s\n' "$candidate" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
+)
+
+# Keep generic core discovery unchanged. Only the application's own tag has
+# this release namespace; other projects use different version schemes.
+app_release_tag() (
+    tag=$(latest_tag "$1")
+    if printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; then
+        printf '%s\n' "$tag"
+        return 0
+    fi
+    metadata=$(mktemp "${ZGZ_RUN:-/tmp}/app-releases.XXXXXX") || return 1
+    trap 'rm -f -- "$metadata"' EXIT
+    public_release_curl -q -fsSL --retry 1 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+        --connect-timeout "${ZGZ_CORE_CONNECT_TIMEOUT:-15}" --max-time "${ZGZ_CORE_CHECK_TIMEOUT:-45}" \
+        -o "$metadata" "https://api.github.com/repos/$1/releases?per_page=10" 2>/dev/null || return 1
+    stable_app_tag "$metadata"
+)
+
 # Every archive needs room for itself and for what comes out of it, and the
 # check has to happen against the filesystem it will actually land on.
 need_room() {
@@ -1254,7 +1288,7 @@ app_latest() {
 	case "$_due" in ''|*[!0-9]*) _due=0 ;; esac
 	[ "$_now" -lt "$_due" ] && return 0
 	echo $((_now + APP_MAX_AGE)) > "$APP_CHECKED" 2>/dev/null || true
-	_tag="$(latest_tag "$(repo_of zirgozar)")"
+	_tag="$(app_release_tag "$(repo_of zirgozar)" || true)"
 	if [ -z "$_tag" ]; then
 		echo $((_now + 300)) > "$APP_CHECKED" 2>/dev/null || true
 		return 0
@@ -1604,7 +1638,8 @@ install_self() {
 	# latest_tag), and an update that said "GitHub could not be reached" while
 	# GitHub was there was the result.
 	_urls=""
-	_tag="$(latest_tag "$SELF_REPO")"
+	_tag="$(app_release_tag "$SELF_REPO" || true)"
+	[ -n "$_tag" ] || { self_fail "No stable Zirgozar release found."; return 1; }
 	if [ -n "$_tag" ]; then
 		_v="${_tag#v}"
 		case "$_v" in *-r[0-9]*) : ;; *) _v="$_v-r1" ;; esac
@@ -1624,12 +1659,17 @@ $_b/$_n"
 		fi
 	fi
 	if [ -z "$_urls" ]; then
-		_urls="$(public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
-			"https://api.github.com/repos/$SELF_REPO/releases/latest" 2>/dev/null |
-			tr ',' '\n' |
-			sed -n 's/.*"browser_download_url"[ \t]*:[ \t]*"\([^"]*\)".*/\1/p')"
+		_urls="$(
+			_metadata=$(mktemp "$ZGZ_RUN/app-assets.XXXXXX") || exit 1
+			trap 'rm -f -- "$_metadata"' EXIT
+			public_release_curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 45 \
+				-o "$_metadata" "https://api.github.com/repos/$SELF_REPO/releases/tags/$_tag" 2>/dev/null || exit 1
+			[ "$(jsonfilter -i "$_metadata" -e '@.tag_name' 2>/dev/null)" = "$_tag" ] || exit 1
+			jsonfilter -i "$_metadata" -e '@.assets[*].browser_download_url' 2>/dev/null
+		)" || _urls=""
 	fi
-	[ -n "$_urls" ] || { self_fail "GitHub could not be reached."; return 1; }
+	_urls="$(printf '%s\n' "$_urls" | awk -v prefix="https://github.com/$SELF_REPO/releases/download/$_tag/" 'index($0,prefix)==1')"
+	[ -n "$_urls" ] || { self_fail "The selected Zirgozar release has no assets."; return 1; }
 
 	# The release is the one already here: nothing is downloaded and nothing
 	# installed. A page left open from before the last update still offered
@@ -1637,8 +1677,11 @@ $_b/$_n"
 	# was there - over a connection that could break half way and leave a
 	# failure where there was nothing to fail.
 	_have="$(cat "$ZGZ_VERSION_FILE" 2>/dev/null)"
-	_new="$(printf '%s\n' "$_urls" | sed -n 's#.*/releases/download/v\{0,1\}\([^/]*\)/.*#\1#p' | head -1)"
-	case "$_new" in ''|*-r[0-9]*) : ;; *) _new="$_new-r1" ;; esac
+	_new="${_tag#v}"
+	if [ -n "$_have" ] && ver_newer "$_have" "$_new"; then
+		self_fail "Refusing to downgrade the installed Zirgozar release."
+		return 1
+	fi
 	if [ -n "$_have" ] && [ "$_have" = "$_new" ]; then
 		printf 'same\n' > "$SELF_RESULT"
 		rm -f "$ZGZ_RUN/self-update-phase"
