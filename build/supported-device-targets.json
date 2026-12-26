@@ -1,0 +1,33 @@
+{
+  "apk": {
+    "release": "25.12.7",
+    "targets": {
+      "mediatek/filogic": "aarch64_cortex-a53",
+      "mediatek/mt7622": "aarch64_cortex-a53",
+      "qualcommax/ipq807x": "aarch64_cortex-a53",
+      "qualcommax/ipq50xx": "aarch64_cortex-a53",
+      "ipq40xx/chromium": "arm_cortex-a7_neon-vfpv4",
+      "ipq40xx/generic": "arm_cortex-a7_neon-vfpv4",
+      "mvebu/cortexa9": "arm_cortex-a9_vfpv3-d16",
+      "bcm53xx/generic": "arm_cortex-a9",
+      "ramips/mt7621": "mipsel_24kc",
+      "ath79/generic": "mips_24kc",
+      "x86/64": "x86_64"
+    }
+  },
+  "ipk": {
+    "release": "24.10.8",
+    "targets": {
+      "mediatek/filogic": "aarch64_cortex-a53",
+      "mediatek/mt7622": "aarch64_cortex-a53",
+      "qualcommax/ipq807x": "aarch64_cortex-a53",
+      "ipq40xx/chromium": "arm_cortex-a7_neon-vfpv4",
+      "ipq40xx/generic": "arm_cortex-a7_neon-vfpv4",
+      "mvebu/cortexa9": "arm_cortex-a9_vfpv3-d16",
+      "bcm53xx/generic": "arm_cortex-a9",
+      "ramips/mt7621": "mipsel_24kc",
+      "ath79/generic": "mips_24kc",
+      "x86/64": "x86_64"
+    }
+  }
+}

@@ -236,8 +236,8 @@ variant=$2
         self.assertTrue(plan['ipk_full_inventory_verified'])
         self.assertFalse(plan['missing_sstp_inputs'])
         groups = B['inventory'](plan)
-        self.assertEqual(len(groups), 33)
-        self.assertEqual(sum(len(variants) for _, _, variants in groups), 235)
+        self.assertEqual(len(groups), 16)
+        self.assertEqual(sum(len(variants) for _, _, variants in groups), 21)
         incomplete = copy.deepcopy(plan)
         incomplete['ipk_full_inventory_verified'] = False
         with self.assertRaisesRegex(ValueError, 'IPK firmware inventory is incomplete'):

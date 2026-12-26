@@ -303,6 +303,7 @@ jobs:
           FIRMWARE: ${{ matrix.release }}
           ARCH: ${{ matrix.arch }}
           IDENTITIES: ${{ toJSON(matrix.identities) }}
+          ONLINE_OWNER: ${{ matrix.online_owner }}
           XRAY_VERSION: ${{ inputs.xray_version }}
         run: |
           set -euo pipefail
@@ -352,9 +353,12 @@ jobs:
               --identity "$identity" --xray "$PWD/xray" --xray-version "$XRAY_VERSION" \
               --solver-root "$PWD/solver" --output "$PWD/variants/$identity"
           done
-          sudo env "PATH=$PWD/shared/ipk/bin:$PATH" python3 build/universal-release.py online "${common[@]}" \
-            --release "$FIRMWARE" --arch "$ARCH" --output "$PWD/online"
-          sudo chown -R "$(id -u):$(id -g)" variants online
+          if [ "$ONLINE_OWNER" = true ]; then
+            sudo env "PATH=$PWD/shared/ipk/bin:$PATH" python3 build/universal-release.py online "${common[@]}" \
+              --release "$FIRMWARE" --arch "$ARCH" --output "$PWD/online"
+            sudo chown -R "$(id -u):$(id -g)" online
+          fi
+          sudo chown -R "$(id -u):$(id -g)" variants
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: universal-variants-${{ matrix.manager }}-${{ matrix.group }}-${{ matrix.release }}-${{ matrix.arch }}
@@ -362,6 +366,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.online_owner
         with:
           name: universal-online-${{ matrix.release }}-${{ matrix.arch }}
           path: online/
