@@ -46,8 +46,11 @@ def matrices(plan):
     collections = []
     for manager,release,arch in online:
         matching = [r for r in rows if (r['manager'],r['release'],r['arch']) == (manager,release,arch)]
-        group, = {r['group'] for r in matching}
-        collections.append(dict(manager=manager,release=release,arch=arch,group=group,identities=[r['identity'] for r in matching]))
+        for group in sorted({r['group'] for r in matching}):
+            members = [r for r in matching if r['group'] == group]
+            collections.append(dict(manager=manager,release=release,arch=arch,group=group,
+                                    identities=[r['identity'] for r in members],
+                                    online_owner=any(r['online_owner'] for r in members)))
     return {'collections': {'include': collections}, 'variants': {'include': rows},
             'groups': {'include': [{'manager': m, 'group': n.removeprefix('packages_'+m+'_').removesuffix('.zip'), 'name': n} for m,n,_ in groups]},
             'online': {'include': [dict(manager=m, release=r, arch=a) for m,r,a in online]}}

@@ -157,7 +157,17 @@ The main file is architecture-independent. Native helpers and system dependencie
 
 ### 1. Online installation or upgrade (SSH)
 
-Run the first command as root to register the official signing key, then the second to install or upgrade. The installer uses the default OpenWrt shell, the [signed project feed](https://dreamboxone.github.io/zirgozar/) and the firmware's native repositories. It installs the application and its package dependencies, not independent cores. Do not disable signature verification or use `--allow-untrusted`.
+**OpenWrt 25 (APK) — one-command installation or upgrade**
+
+Run the following command as `root` over SSH. If the official Zirgozar public key is missing, the installer downloads, verifies and registers it before installation. An existing valid key is reused.
+
+```sh
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
+```
+
+**OpenWrt 24 (IPK) — installation or upgrade**
+
+On a fresh installation, register the official key first if it is not already trusted, then run the installer.
 
 ```sh
 wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
@@ -166,6 +176,8 @@ wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamb
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
+
+The installer uses the [signed project feed](https://dreamboxone.github.io/zirgozar/) and the firmware's native repositories. It installs the application and its package dependencies, not independent cores. Do not disable signature verification or use `--allow-untrusted`.
 
 Keep the existing installation and configuration when upgrading. Users migrating from older release layouts should use this method once before using the in-app updater. See [upgrade guidance](docs/upgrade-openwrt.md).
 

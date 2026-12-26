@@ -32,6 +32,7 @@ wget)
     case "$url" in
         */releases/latest|*/releases/tags/*) record "release:${url##*/}"; source="$FIXTURE/release.json" ;;
         */assets/1) record fetch:application; source="$FIXTURE/assets/$APP" ;;
+        https://dreamboxone.github.io/zirgozar/zirgozar.pem) record fetch:key; [ "$SCENARIO" != key-download-error ] || fail 'key unavailable'; source="$FIXTURE/assets/zirgozar.pem" ;;
         https://dreamboxone.github.io/zirgozar/openwrt-*) record "fetch:${url##*/}"; source="$FIXTURE/assets/${url##*/}" ;;
         *) fail 'Unexpected download URL' ;;
     esac
@@ -112,7 +113,7 @@ class Online(unittest.TestCase):
             binpath = root/'bin'
             binpath.mkdir()
             for command in ('sh','cat','sed','grep','cp','sha256sum','mktemp','rm',
-                            'mkdir','mv','chmod','awk','wc','rmdir','gzip'):
+                            'mkdir','mv','ln','chmod','awk','wc','rmdir','gzip'):
                 (binpath/command).symlink_to(shutil.which(command))
             for command in ('id','jsonfilter','wget','sstpc','usign',manager):
                 f = binpath/command
@@ -143,9 +144,11 @@ class Online(unittest.TestCase):
                 keyfile = ROOT/'build/keys/zirgozar-usign.pub'
                 (root/'etc/opkg.conf').write_text('option check_signature\n')
             key.parent.mkdir(parents=True)
-            if scenario != 'missing-key':
+            if scenario not in ('missing-key', 'bad-downloaded-key', 'key-download-error', 'symlink-key'):
                 shutil.copyfile(keyfile,key)
             if scenario == 'bad-key': key.write_text('untrusted')
+            if scenario == 'symlink-key':
+                key.symlink_to(root/'unexpected-key')
             helpers = root/'usr/libexec/zirgozar'
             helpers.mkdir(parents=True)
             for helper in ('hev-socks5-tproxy','zgz-amnezia'):
@@ -153,6 +156,10 @@ class Online(unittest.TestCase):
                 (helpers/helper).chmod(0o755)
             assets = root/'assets'
             assets.mkdir()
+            if manager == 'apk':
+                shutil.copyfile(keyfile, assets/'zirgozar.pem')
+                if scenario == 'bad-downloaded-key':
+                    (assets/'zirgozar.pem').write_text('untrusted')
             rows = []
             for package, version, arch in (('zirgozar',VERSION,'noarch' if manager=='apk' else 'all'),
                                            ('zirgozar-native',VERSION,ARCH),('sstp-client','1.0.22-r3',ARCH)):
@@ -197,10 +204,24 @@ class Online(unittest.TestCase):
                 self.assertEqual((config/'version').read_text(),VERSION+'\n')
             elif scenario not in ('stale','install-error'):
                 self.assertNotIn('install',calls)
-            if scenario in ('missing-key','bad-key','bad-signature','bad-bytes','wrong-version','wrong-arch','downgrade'):
+            if not ok and scenario in ('missing-key','bad-key','bad-signature','bad-bytes','wrong-version','wrong-arch','downgrade','bad-downloaded-key','key-download-error','symlink-key'):
                 self.assertNotIn('refresh',calls)
-            if scenario in ('missing-key','bad-key'):
+            if scenario in ('bad-key','symlink-key') or (manager == 'opkg' and scenario == 'missing-key'):
                 self.assertFalse(any(c.startswith('fetch:') for c in calls))
+            if manager == 'apk':
+                if scenario == 'missing-key':
+                    self.assertLess(calls.index('fetch:key'),calls.index('fetch:application'))
+                    self.assertEqual(key.read_bytes(),keyfile.read_bytes())
+                    self.assertEqual(key.stat().st_mode & 0o777, 0o644)
+                elif scenario in ('bad-downloaded-key','key-download-error'):
+                    self.assertFalse(key.exists())
+                    self.assertNotIn('fetch:application',calls)
+                elif scenario == 'bad-key':
+                    self.assertEqual(key.read_text(),'untrusted')
+                elif scenario == 'symlink-key':
+                    self.assertTrue(key.is_symlink())
+                else:
+                    self.assertNotIn('fetch:key',calls)
             if scenario == 'plan-error': self.assertIn('plan',calls)
             return calls
 
@@ -212,7 +233,11 @@ class Online(unittest.TestCase):
     def test_reject_before_refresh(self):
         for manager in ('apk','opkg'):
             for scenario in ('missing-key','bad-key','bad-signature','bad-bytes','wrong-version','wrong-arch','downgrade'):
-                with self.subTest(manager=manager,scenario=scenario): self.run_case(manager,scenario)
+                with self.subTest(manager=manager,scenario=scenario): self.run_case(manager,scenario, manager == 'apk' and scenario == 'missing-key')
+
+    def test_apk_key_bootstrap_failures(self):
+        for scenario in ('bad-downloaded-key','key-download-error','symlink-key'):
+            with self.subTest(scenario=scenario): self.run_case('apk',scenario)
 
     def test_stock_dns_replacement_and_rollback(self):
         for scenario in ('stock-success','stock-plan-error','stock-replacement-error','stock-download-error','stock-newer-success','stock-newer-mismatch','stock-older-rejected'):

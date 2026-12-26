@@ -8,6 +8,7 @@ checks the inventory and archive layout; the collector and router installer
 must separately verify the native signatures and solve the dependencies.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -141,7 +142,49 @@ def variant_files(source, manager, variant, arch, version):
     return [(f'variants/{variant}/{name}', path) for name, path in files]
 
 
+def package_digest(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def compact_packages(files, temporary):
+    """Keep identical native package bytes once; preserve all signed indexes."""
+    packages = {}
+    for name, path in files:
+        if name.startswith('variants/') and name.endswith(('.apk', '.ipk')):
+            digest = package_digest(path)
+            packages.setdefault(digest, []).append((name, path))
+    repeated = {digest: rows for digest, rows in packages.items() if len(rows) > 1}
+    removed = {name for rows in repeated.values() for name, _ in rows}
+    result = [(name, path) for name, path in files if name not in removed]
+    maps = {}
+    for digest, rows in sorted(repeated.items()):
+        result.append((f'package-pool/{digest}', rows[0][1]))
+        for name, _ in rows:
+            _, variant, relative = name.split('/', 2)
+            maps.setdefault(variant, []).append((relative, digest))
+    for variant, entries in sorted(maps.items()):
+        path = temporary / (variant + '.map')
+        path.write_text(''.join(f'{digest} {relative}\n' for relative, digest in sorted(entries)),
+                        encoding='ascii')
+        result.append((f'variants/{variant}/package-map.txt', path))
+    return result
+
+
 def write_zip(output, files, limit=MAX_ASSET_BYTES):
+    # Reject duplicate input paths before compacting them.
+    names = [name for name, _ in files]
+    if len(set(names)) != len(names):
+        raise ValueError('Duplicate ZIP member')
+    with tempfile.TemporaryDirectory(prefix='zgz-package-pool-') as tmp:
+        compact = compact_packages(files, Path(tmp))
+        write_zip_members(output, compact, limit)
+
+
+def write_zip_members(output, files, limit):
     # Native packages and their indexes are already compressed. Store them
     # unchanged, without ZIP64 or a second compression pass.
     names = [name for name, _ in files]

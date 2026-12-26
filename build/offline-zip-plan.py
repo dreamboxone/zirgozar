@@ -84,9 +84,30 @@ def ipk_inventory(document, arches):
     return variants, unavailable, complete
 
 
+def select_device_targets(variants, targets, release):
+    """Select only exact reviewed targets; never silently lose one."""
+    selected = []
+    for target, arch in sorted(targets.items()):
+        matches = [row for row in variants if row['release'] == release
+                   and row['target'] == target and row['arch'] == arch]
+        if len(matches) != 1:
+            raise ValueError(f'Missing or ambiguous selected target: {release} {target} {arch}')
+        selected.append(matches[0])
+    return selected
+
+
+def device_group(row):
+    # Keep Google Wifi separate from the other ipq40xx routers: a user
+    # should never download both target-specific kernel package closures.
+    if row['target'] == 'ipq40xx/chromium':
+        return row['arch'] + '_google_wifi'
+    return row['arch']
+
+
 def plan():
     arches = json.loads((HERE / 'ci-architectures.json').read_text())
-    grouped = groups(arches)
+    # Validate the existing build manifest independently of the ZIP policy.
+    groups(arches)
     # Reuse the reviewed exact APK firmware inventory rather than infer an
     # ABI from a CPU name. Keep the existing unavailable rows visible.
     matrix = runpy.run_path(str(HERE / 'complete-release-matrix.py'))
@@ -102,24 +123,26 @@ def plan():
                    if r['arch'] in arches and r.get('identity') not in covered]
     ipk_variants, unavailable_ipk, ipk_complete = ipk_inventory(
         json.loads((HERE / 'ipk-targets-24.10.6.json').read_text()), set(arches))
-    # A buildable CPU alias need not have an official firmware target in
-    # both supported release families. Record that distinction explicitly.
-    expected_arches = {
-        'apk': {r['arch'] for doc in release_docs for r in doc['targets'] if r['status'] == 'authenticated'},
-        'ipk': {r['arch'] for r in json.loads((HERE / 'ipk-targets-24.10.6.json').read_text())['targets'] if r['status'] == 'authenticated-metadata'},
+    policy = json.loads((HERE / 'supported-device-targets.json').read_text())
+    # Until the new IPK inventory is authenticated, the draft uses the last
+    # recorded exact inventory. Publication of 24.10.8 requires its own data.
+    selected = {
+        'apk': select_device_targets(variants, policy['apk']['targets'], policy['apk']['release']),
+        'ipk': select_device_targets(ipk_variants, policy['ipk']['targets'], '24.10.6'),
     }
+    expected_arches = {m: {row['arch'] for row in members} for m, members in selected.items()}
     packages = []
-    for manager in ('apk', 'ipk'):
-        for group, members in grouped.items():
-            members = sorted(set(members) & expected_arches[manager])
-            if not members:
-                continue
-            source = variants if manager == 'apk' else ipk_variants
-            selected = [r for r in source if r['arch'] in members]
+    for manager, rows in selected.items():
+        by_group = {}
+        for row in rows:
+            by_group.setdefault(device_group(row), []).append(row)
+        for group, members in sorted(by_group.items()):
             packages.append(dict(name=f'packages_{manager}_{group}.zip',
-                                 manager=manager, group=group, architectures=members,
-                                 existing_collector_variants=selected,
-                                 unresolved_architectures=sorted(set(members) - {r['arch'] for r in selected})))
+                                 manager=manager, group=group,
+                                 architectures=sorted({row['arch'] for row in members}),
+                                 existing_collector_variants=members,
+                                 unresolved_architectures=[]))
+    variants, ipk_variants = selected['apk'], selected['ipk']
     sstp_targets = json.loads((HERE / 'sstp-sdk-targets.json').read_text())
     # The independent signed SSTP release is pinned. An authenticated target
     # alone does not establish that its SSTP binary exists in that release.

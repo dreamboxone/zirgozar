@@ -7,6 +7,9 @@ import json
 from pathlib import Path
 import runpy
 import sys
+import hashlib
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -71,6 +74,55 @@ class Assemble(unittest.TestCase):
         B['assemble'](self.source, other, self.plan, VERSION)
         for path in self.output.iterdir():
             self.assertEqual(path.read_bytes(), (other / path.name).read_bytes())
+
+    def test_shared_packages_round_trip(self):
+        for row in self.plan['packages']:
+            manager = row['manager']
+            original = row['existing_collector_variants'][0]
+            other = dict(original, target='x86/other')
+            row['existing_collector_variants'].append(other)
+            source = self.source / 'variants' / manager
+            shutil.copytree(source / B['identity'](original), source / B['identity'](other))
+        self.assemble()
+        for row in self.plan['packages']:
+            manager = row['manager']
+            base = self.root / ('extract-' + manager)
+            with zipfile.ZipFile(self.output / row['name']) as archive:
+                archive.extractall(base)
+                pool = [n for n in archive.namelist() if n.startswith('package-pool/')]
+                self.assertEqual(len(pool), 4)
+                self.assertEqual(len([n for n in archive.namelist() if n.endswith('/package-map.txt')]), 2)
+                for name in pool:
+                    self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), Path(name).name)
+            installer = (ROOT / 'build' / f'install-offline-{manager}.sh').read_text()
+            start = installer.index('restore_shared_packages() {')
+            end = installer.index('\nrestore_shared_packages\n', start)
+            restore = installer[start:end] + '\nrestore_shared_packages\n'
+            prelude = """set -eu
+fail() { echo "$*" >&2; exit 1; }
+valid() { printf '%s\\n' "$1" | grep -Eq "$2"; }
+base=$1
+variant=$2
+"""
+            for original in row['existing_collector_variants']:
+                identity = B['identity'](original)
+                variant = base / 'variants' / identity
+                args = ['sh', '-c', prelude + restore, 'restore', str(base), str(variant)]
+                subprocess.run(args, check=True, capture_output=True)
+                subprocess.run(args, check=True, capture_output=True)
+                reference = self.source / 'variants' / manager / identity
+                for path in reference.rglob('*'):
+                    if path.is_file():
+                        self.assertEqual(path.read_bytes(), (variant / path.relative_to(reference)).read_bytes())
+            variant = base / 'variants' / B['identity'](row['existing_collector_variants'][0])
+            mapping = variant / 'package-map.txt'
+            first = mapping.read_text().splitlines()[0].split()[0]
+            mapping.write_text(first + ' ../escape.' + manager + '\n')
+            self.assertNotEqual(subprocess.run(args[:5] + [str(variant)], capture_output=True).returncode, 0)
+            self.assertFalse((base / 'variants' / ('escape.' + manager)).exists())
+            mapping.write_text(first + ' project/tamper.' + manager + '\n')
+            (base / 'package-pool' / first).write_bytes(b'tampered')
+            self.assertNotEqual(subprocess.run(args[:5] + [str(variant)], capture_output=True).returncode, 0)
 
     def test_invalid_plan(self):
         for mode in ('ipk', 'name', 'duplicate', 'unresolved', 'missing', 'duplicate-variant', 'manager'):
@@ -184,8 +236,8 @@ class Assemble(unittest.TestCase):
         self.assertTrue(plan['ipk_full_inventory_verified'])
         self.assertFalse(plan['missing_sstp_inputs'])
         groups = B['inventory'](plan)
-        self.assertEqual(len(groups), 33)
-        self.assertEqual(sum(len(variants) for _, _, variants in groups), 235)
+        self.assertEqual(len(groups), 16)
+        self.assertEqual(sum(len(variants) for _, _, variants in groups), 21)
         incomplete = copy.deepcopy(plan)
         incomplete['ipk_full_inventory_verified'] = False
         with self.assertRaisesRegex(ValueError, 'IPK firmware inventory is incomplete'):

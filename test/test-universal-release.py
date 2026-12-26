@@ -60,6 +60,20 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError):U.selected_variant(self.plan,'ipk','missing')
         self.assertEqual(U.selected_variant(self.plan,'apk',self.plan['packages'][0]['existing_collector_variants'][0]['identity'])['arch'],A)
 
+    def test_split_target_groups_share_one_online_repository(self):
+        p = copy.deepcopy(self.plan)
+        original = p['packages'][0]
+        variant = original['existing_collector_variants'].pop()
+        separate = dict(original, group=A+'_separate', name='packages_apk_'+A+'_separate.zip',
+                        existing_collector_variants=[variant])
+        p['packages'].append(separate)
+        matrix = U.matrices(p)
+        collections = [r for r in matrix['collections']['include'] if r['manager'] == 'apk']
+        self.assertEqual(len(collections), 2)
+        self.assertEqual(sum(r['online_owner'] for r in collections), 1)
+        self.assertEqual(len(matrix['online']['include']), 2)
+        self.assertEqual(sum(len(r['identities']) for r in collections), 2)
+
     def test_incomplete_plan_is_rejected(self):
         for k,v in [('ipk_full_inventory_verified',False),('missing_sstp_inputs',[{'arch':A}])]:
             with self.assertRaises(ValueError):U.matrices(dict(self.plan,**{k:v}))
