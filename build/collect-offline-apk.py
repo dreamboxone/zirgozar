@@ -8,6 +8,7 @@ transaction with networking disabled verifies the downloaded package bytes
 against the captured indexes and the expected installed kernel ABI.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -98,7 +99,7 @@ def collect(args):
         run(*opts, '--no-network', 'add', '--no-scripts', '--initdb')
         base = f'https://downloads.openwrt.org/releases/{args.release}'
         urls = {}
-        indexes = []
+        indexes = {}
         for feed in paths:
             index = variant / 'openwrt' / feed / 'packages.adb'
             index.parent.mkdir(parents=True)
@@ -111,7 +112,7 @@ def collect(args):
                 fetch(url + '/packages.adb', index)
             run(args.apk, '--keys-dir', keys, 'verify', index)
             urls[feed] = url
-            indexes.append(index)
+            indexes[feed] = index
             opts.extend(['--repository', url + '/packages.adb'])
         if args.mirror:
             opts.append('--no-network')
@@ -126,18 +127,34 @@ def collect(args):
         packages = selected_packages(run(*opts, 'fetch', '--recursive', '--simulate',
                                          '--url', '--output', download_dir, *deps,
                                          capture=True), urls)
-        for (feed, name), url in sorted(packages.items()):
+        previous = getattr(args, 'previous', None)
+        reusable = set()
+        if previous:
+            for feed, index in indexes.items():
+                cached = previous / 'openwrt' / feed / 'packages.adb'
+                if cached.is_file() and not cached.is_symlink() and cached.read_bytes() == index.read_bytes():
+                    reusable.add(feed)
+        def stage_package(item):
+            (feed, name), url = item
             dest = variant / 'openwrt' / feed / name
             if args.mirror:
                 shutil.copyfile(args.mirror.resolve() / feed / name, dest)
             else:
-                fetch(url, dest)
+                cached = previous / 'openwrt' / feed / name if feed in reusable else None
+                if cached and cached.is_file() and not cached.is_symlink():
+                    shutil.copyfile(cached, dest)
+                else:
+                    fetch(url, dest)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for _ in pool.map(stage_package, sorted(packages.items())):
+                pass
         audit = work / 'audit'
         shutil.copytree(keys, audit / 'etc/apk/keys')
         shutil.copyfile(args.public_key, audit / 'etc/apk/keys/zirgozar.pem')
         offline = [args.apk, '--root', audit, '--arch', args.arch,
                    '--repositories-file', '/dev/null', '--no-network']
-        for index in [*indexes, variant / 'project/packages.adb']:
+        for index in [*indexes.values(), variant / 'project/packages.adb']:
             offline.extend(['--repository', index.as_uri()])
         run(*offline, 'add', '--no-scripts', '--initdb', args.main,
             'zirgozar-native=' + args.version, 'sstp-client=1.0.22-r3',
@@ -161,6 +178,7 @@ def main():
     for name in ('version', 'release', 'target', 'arch', 'kernel'):
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--mirror', type=Path, help='Existing local mirror of the exact signed official feeds')
+    parser.add_argument('--previous', type=Path, help='Prior variant whose archives are checked by the offline transaction')
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('Run in an isolated root build environment')

@@ -239,6 +239,18 @@ def select(arches, base, head, force_full, event, ref, repo,
     return scope, selected, None
 
 
+def reusable_tag_tests(head, repo, arches):
+    """Keep tag-specific checks and reuse deterministic tests for identical trees."""
+    if not SHA.fullmatch(head):
+        return None
+    try:
+        base = git("rev-parse", f"{head}^1").decode("ascii").strip()
+        return reusable_run(base, head, repo, arches)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        print("Prior tag test evidence could not be established; running all tests.", file=sys.stderr)
+        return None
+
+
 def main():
     arches = architectures(ROOT / "build/ci-architectures.json")
     if sys.argv[1:] == ["--architectures"]:
@@ -258,8 +270,13 @@ def main():
     if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and mode in ("full", "ui", "integration"):
         marker = pr_validation_marker(os.environ.get("PR_NUMBER", ""), os.environ.get("BASE_SHA", ""),
                                       os.environ.get("PR_HEAD_SHA", ""))
+    tag_run = ""
+    if os.environ.get("GITHUB_REF", "").startswith("refs/tags/v"):
+        tag_run = reusable_tag_tests(os.environ.get("GITHUB_SHA", ""),
+                                     os.environ.get("GITHUB_REPOSITORY", ""), arches) or ""
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         reuse_id = run_id if mode == "reuse" else ""
+        out.write(f"tag_test_run={tag_run}\n")
         out.write(f"mode={mode}\nmatrix={matrix}\nreuse_run={reuse_id or ''}\nvalidation_marker={marker}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         out.write(f"## CI scope: {mode}\n\n")

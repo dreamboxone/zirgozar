@@ -64,6 +64,30 @@ jobs:
           fetch_archive 'https://downloads.openwrt.org/releases/24.10.6/targets/x86/64/openwrt-24.10.6-x86-64-rootfs.tar.gz' \
             '01b2b505f32316b3061a457cd872dbad5516bed06b4e731bf5b726f9a9e9c43b' opkg-rootfs.tar.gz
           cp "$RUNNER_TEMP/feed-downloads/opkg-rootfs.tar.gz" opkg-rootfs.tar.gz
+      - name: Restore shared universal solver archives on master
+        if: github.ref == 'refs/heads/master'
+        id: universal-solvers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/universal-tools/downloads
+          key: universal-solvers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}
+      - name: Seed authenticated universal solver archives
+        if: github.ref == 'refs/heads/master' && steps.universal-solvers.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          downloads="$RUNNER_TEMP/universal-tools/downloads"
+          mkdir -p "$downloads"
+          ipk=$(jq -er '.["24.10.6"].x86_64.filename' build/sstp-sdk-lock.json)
+          cp "$RUNNER_TEMP/feed-downloads/ipk-sdk.tar.zst" "$downloads/$ipk"
+          cp "$RUNNER_TEMP/feed-downloads/opkg-rootfs.tar.gz" "$downloads/"
+          python3 build/fetch-sstp-sdk.py 24.10.6 x86_64 --output-dir "$downloads"
+          python3 build/fetch-sstp-sdk.py 25.12.7 x86_64 --output-dir "$downloads"
+      - name: Save universal solver archives on master
+        if: github.ref == 'refs/heads/master' && steps.universal-solvers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/universal-tools/downloads
+          key: ${{ steps.universal-solvers.outputs.cache-primary-key }}
       - name: Exercise native package tools with disposable keys
         run: |
           set -euo pipefail
