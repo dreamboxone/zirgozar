@@ -75,7 +75,8 @@ class OfflinePlan(unittest.TestCase):
         self.assertEqual(len(rows), 16)
         self.assertTrue(any(v['target'] == 'ipq40xx/chromium' for v in ipk))
         self.assertTrue(any(v['target'] == 'x86/64' for v in ipk))
-        self.assertTrue(all(v['release'] == '24.10.6' for v in ipk))
+        self.assertEqual({v['release'] for v in ipk}, {policy['ipk']['release']})
+        self.assertEqual(policy['ipk']['release'], '24.10.6')
 
     def test_ipk_inventory_fails_closed(self):
         document = json.loads((ROOT / 'build/ipk-targets-24.10.6.json').read_text())

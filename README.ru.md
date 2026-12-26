@@ -138,6 +138,8 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 Основной файл не зависит от архитектуры. Для автономной установки выберите `packages_apk_<architecture>.zip` или `packages_ipk_<architecture>.zip`, содержащий точную версию прошивки, target, архитектуру и ABI ядра. Проверьте доступные варианты релиза; одного совпадения архитектуры недостаточно.
 
+Пакеты этой сборки предназначены для выбранных роутеров с OpenWrt **25.12.7 (APK)** и **24.10.6 (IPK)**. Для Google Wifi AC-1304 (`ipq40xx/chromium`) используйте отдельный архив `packages_apk_arm_cortex-a7_neon-vfpv4_google_wifi.zip` или `packages_ipk_arm_cortex-a7_neon-vfpv4_google_wifi.zip`.
+
 ### 1. Установка и обновление через SSH
 
 **OpenWrt 25 (APK) — установка и обновление одной командой**

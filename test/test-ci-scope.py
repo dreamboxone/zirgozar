@@ -645,7 +645,7 @@ else:
             (root / "build/ci-architectures.json").write_text(json.dumps(ARCHES))
             (root / "build/supported-device-targets.json").write_text(json.dumps({
                 "apk": {"release": "25.12.7", "targets": {"fixture/" + a: a for a in ARCHES}},
-                "ipk": {"release": "24.10.8", "targets": {"fixture/" + a: a for a in ARCHES}},
+                "ipk": {"release": "24.10.6", "targets": {"fixture/" + a: a for a in ARCHES}},
             }))
             output, summary = root / "output", root / "summary"
             env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),

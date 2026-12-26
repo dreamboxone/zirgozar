@@ -124,11 +124,9 @@ def plan():
     ipk_variants, unavailable_ipk, ipk_complete = ipk_inventory(
         json.loads((HERE / 'ipk-targets-24.10.6.json').read_text()), set(arches))
     policy = json.loads((HERE / 'supported-device-targets.json').read_text())
-    # Until the new IPK inventory is authenticated, the draft uses the last
-    # recorded exact inventory. Publication of 24.10.8 requires its own data.
     selected = {
         'apk': select_device_targets(variants, policy['apk']['targets'], policy['apk']['release']),
-        'ipk': select_device_targets(ipk_variants, policy['ipk']['targets'], '24.10.6'),
+        'ipk': select_device_targets(ipk_variants, policy['ipk']['targets'], policy['ipk']['release']),
     }
     expected_arches = {m: {row['arch'] for row in members} for m, members in selected.items()}
     packages = []
