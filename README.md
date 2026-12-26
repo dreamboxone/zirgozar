@@ -172,9 +172,11 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ### ۱. نصب یا ارتقای آنلاین با SSH
 
-با کاربر root ابتدا کلید رسمی امضا را ثبت کنید و سپس دستور نصب را اجرا کنید. نصب‌کننده از شِل پیش‌فرض OpenWrt، [مخزن امضاشدهٔ زیرگذر](https://dreamboxone.github.io/zirgozar/) و مخازن بومی فریمور استفاده می‌کند. برنامه و وابستگی‌های بسته نصب می‌شوند؛ هسته‌های مستقل به‌صورت خودکار نصب نمی‌شوند. اعتبارسنجی امضا را غیرفعال نکنید و از `--allow-untrusted` استفاده نکنید.
+با کاربر root دستور نصب را اجرا کنید. در OpenWrt 25 با APK، نصب‌کننده کلید عمومی رسمی را در صورت نبودن دریافت، اعتبارسنجی و ثبت می‌کند. در OpenWrt 24 با IPK، ابتدا دستور ثبت کلید را اجرا کنید. نصب‌کننده از شِل پیش‌فرض OpenWrt، [مخزن امضاشدهٔ زیرگذر](https://dreamboxone.github.io/zirgozar/) و مخازن بومی فریمور استفاده می‌کند. برنامه و وابستگی‌های بسته نصب می‌شوند؛ هسته‌های مستقل به‌صورت خودکار نصب نمی‌شوند. اعتبارسنجی امضا را غیرفعال نکنید و از `--allow-untrusted` استفاده نکنید.
 
 <div dir="ltr">
+
+**فقط برای IPK:**
 
 ```sh
 wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh

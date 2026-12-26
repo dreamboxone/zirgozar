@@ -113,6 +113,32 @@ online_key() {
         die 'Register the trusted Zirgozar signing key first (install-key.sh).'
 }
 
+# Bootstrap only the pinned public APK key. Never replace an unexpected
+# existing key or import a key before verifying its exact digest.
+online_apk_key() (
+    key=/etc/apk/keys/zirgozar.pem
+    hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow -- public key digest
+    if [ -e "$key" ] || [ -L "$key" ]; then
+        online_key "$key" "$hash"
+        exit 0
+    fi
+    case "$DISTRIB_RELEASE" in 25.*) ;; *) die 'Register the trusted Zirgozar signing key first (install-key.sh).' ;; esac
+    umask 077
+    mkdir -p /etc/apk/keys
+    pending=$(mktemp /etc/apk/keys/.zirgozar-key.XXXXXX) || die 'Cannot prepare project key.'
+    trap 'rm -f "$pending"' EXIT
+    trap 'exit 1' HUP INT TERM
+    fetch "$pending" 'https://dreamboxone.github.io/zirgozar/zirgozar.pem' || die 'Project public key download failed.'
+    online_key "$pending" "$hash"
+    chmod 0644 "$pending"
+    # Same-directory hard link publishes atomically without overwriting a key.
+    if ! ln "$pending" "$key"; then
+        online_key "$key" "$hash"
+    fi
+    online_key "$key" "$hash"
+    printf 'Zirgozar signing key trusted: %s\n' "$key"
+)
+
 online_apk_metadata() {
     online_meta=$(apk --keys-dir "$work/project-keys" adbdump "$1") || die 'Cannot read APK metadata.'
     online_meta=$(printf '%s\n' "$online_meta" | sed -n '/^info:/,/^paths:/p')
@@ -207,7 +233,7 @@ install_universal() {
     online_feed="https://dreamboxone.github.io/zirgozar/openwrt-$DISTRIB_RELEASE/$DISTRIB_ARCH"
     main="$work/$package"
     if [ "$manager" = apk ]; then
-        online_key /etc/apk/keys/zirgozar.pem 5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5
+        online_apk_key || die 'Project signing key setup failed.'
         mkdir "$work/project-keys"
         cp /etc/apk/keys/zirgozar.pem "$work/project-keys/zirgozar.pem"
         native="$work/zirgozar-native-$version.apk"
@@ -400,14 +426,7 @@ if [ "$manager" = opkg ]; then
 fi
 
 if [ "$manager" = apk ]; then
-    key_hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow -- SHA-256 of the public APK signing key
-    if ! printf '%s  %s\n' "$key_hash" /etc/apk/keys/zirgozar.pem | sha256sum -c - >/dev/null 2>&1; then
-        fetch_asset "$work/zirgozar.pem" zirgozar.pem
-        printf '%s  %s\n' "$key_hash" "$work/zirgozar.pem" | sha256sum -c - || die 'APK signing key checksum mismatch.'
-        chmod 0644 "$work/zirgozar.pem"
-        mkdir -p /etc/apk/keys
-        mv "$work/zirgozar.pem" /etc/apk/keys/zirgozar.pem
-    fi
+    online_apk_key || die 'Project signing key setup failed.'
     complete_url=$(jsonfilter -i "$work/release.json" -e '@.assets[@.name="COMPLETE_LAYOUT"].url' || true)
     if [ -n "$complete_url" ]; then
         install_complete_apk

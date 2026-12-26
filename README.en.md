@@ -157,7 +157,9 @@ The main file is architecture-independent. Native helpers and system dependencie
 
 ### 1. Online installation or upgrade (SSH)
 
-Run the first command as root to register the official signing key, then the second to install or upgrade. The installer uses the default OpenWrt shell, the [signed project feed](https://dreamboxone.github.io/zirgozar/) and the firmware's native repositories. It installs the application and its package dependencies, not independent cores. Do not disable signature verification or use `--allow-untrusted`.
+Run the installer as root. On OpenWrt 25 with APK it automatically downloads, verifies and registers the official public key if missing. On OpenWrt 24 with IPK, run the key registration command first. The installer uses the default OpenWrt shell, the [signed project feed](https://dreamboxone.github.io/zirgozar/) and the firmware's native repositories. It installs the application and its package dependencies, not independent cores. Do not disable signature verification or use `--allow-untrusted`.
+
+**IPK only:**
 
 ```sh
 wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
