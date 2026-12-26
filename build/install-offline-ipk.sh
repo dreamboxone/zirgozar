@@ -35,6 +35,36 @@ valid "$kernel" '^[0-9]+\.[0-9]+\.[0-9]+~[0-9a-f]{32,64}-r[0-9]+$' || fail 'Cann
 [ "$(uname -r)" = "${kernel%%~*}" ] || fail 'Running kernel differs from installed kernel'
 variant="$base/variants/$release-$(printf '%s' "$target" | tr / -)-$arch-$kernel"
 [ -d "$variant" ] && [ ! -L "$variant" ] || fail 'No matching firmware and kernel in this ZIP'
+# Restore only the selected variant's shared package bytes. Never mix ABIs.
+# Native signatures and dependency checks below still authenticate the result.
+restore_shared_packages() {
+    map="$variant/package-map.txt"
+    [ ! -e "$map" ] && [ ! -L "$map" ] && return 0
+    [ -f "$map" ] && [ ! -L "$map" ] || fail 'Invalid shared package map'
+    pool="$base/package-pool"
+    [ -d "$pool" ] && [ ! -L "$pool" ] || fail 'Missing shared package pool'
+    [ ! -L "$base/variants" ] || fail 'Invalid variant root'
+    links=$(find "$variant" -type l -print) || fail 'Cannot inspect variant'
+    [ -z "$links" ] || fail 'Symbolic link in selected variant'
+    while IFS=' ' read -r hash rel extra; do
+        valid "$hash" '^[0-9a-f]{64}$' || fail 'Invalid shared package digest'
+        [ -z "$extra" ] && valid "$rel" '^[A-Za-z0-9_.+~/-]+$' || fail 'Invalid shared package path'
+        case "/$rel/" in */./*|*/../*|*//*) fail 'Invalid shared package path' ;; esac
+        case "$rel" in project/*.ipk|openwrt/*.ipk) ;; *) fail 'Unexpected shared package path' ;; esac
+        source="$pool/$hash"
+        destination="$variant/$rel"
+        [ -f "$source" ] && [ ! -L "$source" ] || fail 'Missing shared package'
+        printf '%s  %s\n' "$hash" "$source" | sha256sum -c - >/dev/null || fail 'Shared package digest mismatch'
+        [ -d "${destination%/*}" ] || fail 'Missing package repository directory'
+        if [ -e "$destination" ] || [ -L "$destination" ]; then
+            [ -f "$destination" ] && [ ! -L "$destination" ] || fail 'Invalid existing package'
+            printf '%s  %s\n' "$hash" "$destination" | sha256sum -c - >/dev/null || fail 'Existing shared package differs'
+        else
+            ln "$source" "$destination" || fail 'Cannot restore shared package'
+        fi
+    done < "$map"
+}
+restore_shared_packages
 set -- "$base"/luci-app-zirgozar-*.ipk
 [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one application IPK'
 main=$1
