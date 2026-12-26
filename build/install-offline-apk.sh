@@ -28,14 +28,34 @@ listing=$(apk --no-network list --installed kernel) || fail 'Cannot identify ins
 kernel=$(printf '%s\n' "$listing" | sed -n 's/^kernel-\([0-9.]*\)~\([0-9a-f]*\)-r\([0-9]*\) .*/\1-\3-\2/p')
 valid "$kernel" '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[0-9a-f]{32,64}$' || fail 'Cannot identify exact kernel ABI'
 [ "$(uname -r)" = "${kernel%%-*}" ] || fail 'Running kernel differs from installed kernel'
-variant="$base/variants/$release-$(printf '%s' "$target" | tr / -)-$arch-$kernel"
-[ -d "$variant" ] && [ ! -L "$variant" ] || fail 'No matching firmware and kernel in this ZIP'
+identity="$release-$(printf '%s' "$target" | tr / -)-$arch-$kernel"
+short=$(printf '%s' "$identity" | sha256sum | cut -c1-16)
+valid "$short" '^[0-9a-f]{16}$' || fail 'Cannot derive variant identity'
+variant="$base/variants/v$short"
+compact=1
+# Accept the previous layout for existing extracted bundles.
+if [ ! -e "$variant" ] && [ ! -L "$variant" ]; then
+    variant="$base/variants/$identity"
+    compact=0
+fi
+[ -d "$variant" ] && [ ! -L "$variant" ] && [ ! -L "$base/variants" ] || fail "No matching firmware and kernel in this ZIP: $identity"
 # Restore only the selected variant's shared package bytes. Never mix ABIs.
 # Native signatures and dependency checks below still authenticate the result.
 restore_shared_packages() {
     map="$variant/package-map.txt"
-    [ ! -e "$map" ] && [ ! -L "$map" ] && return 0
-    [ -f "$map" ] && [ ! -L "$map" ] || fail 'Invalid shared package map'
+    if [ "$${compact:-0}" = 1 ]; then
+        marker="$variant/identity.txt"
+        [ -s "$marker" ] && [ ! -L "$marker" ] || fail 'Missing variant identity file; extract the entire ZIP'
+        [ "$(wc -l < "$marker")" -eq 2 ] || fail 'Invalid variant identity file'
+        [ "$(sed -n '1p' "$marker")" = "$identity" ] || fail 'Variant identity mismatch'
+        map_hash=$(sed -n '2p' "$marker")
+        valid "$map_hash" '^[0-9a-f]{64}$' || fail 'Invalid package inventory digest'
+        [ -s "$map" ] && [ ! -L "$map" ] || fail 'Missing package inventory; extract the entire ZIP'
+        printf '%s  %s\n' "$map_hash" "$map" | sha256sum -c - >/dev/null || fail 'Package inventory incomplete or damaged'
+    else
+        [ ! -e "$map" ] && [ ! -L "$map" ] && return 0
+    fi
+    [ -s "$map" ] && [ ! -L "$map" ] || fail 'Invalid shared package map'
     pool="$base/package-pool"
     [ -d "$pool" ] && [ ! -L "$pool" ] || fail 'Missing shared package pool'
     [ ! -L "$base/variants" ] || fail 'Invalid variant root'
@@ -48,7 +68,7 @@ restore_shared_packages() {
         case "$rel" in project/*.apk|openwrt/*.apk) ;; *) fail 'Unexpected shared package path' ;; esac
         source="$pool/$hash"
         destination="$variant/$rel"
-        [ -f "$source" ] && [ ! -L "$source" ] || fail 'Missing shared package'
+        [ -s "$source" ] && [ ! -L "$source" ] || fail "Missing archive payload: $rel; extract and transfer the entire ZIP"
         printf '%s  %s\n' "$hash" "$source" | sha256sum -c - >/dev/null || fail 'Shared package digest mismatch'
         [ -d "${destination%/*}" ] || fail 'Missing package repository directory'
         if [ -e "$destination" ] || [ -L "$destination" ]; then

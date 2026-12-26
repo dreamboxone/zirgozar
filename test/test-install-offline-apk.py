@@ -137,6 +137,36 @@ class Offline(unittest.TestCase):
         _, adds = self.execute(ok=False)
         self.assertFalse(adds)
 
+    def test_compact_bundle_missing_package_stops_before_transaction(self):
+        import runpy
+        import zipfile
+        B = runpy.run_path(str(ROOT / 'build/assemble-offline-zips.py'))
+        dependency = self.variant / 'openwrt/targets/x86/64/kmods' / KERNEL / 'kmod-nf-conntrack-netlink-6.12.112-r1.apk'
+        self.put(dependency, 'official package fixture')
+        digest = B['package_digest'](dependency)
+        archive = self.root / 'bundle.zip'
+        B['write_zip'](archive, [(p.relative_to(self.bundle).as_posix(), p)
+                                for p in self.bundle.rglob('*') if p.is_file()])
+        shutil.rmtree(self.bundle)
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(self.bundle)
+        payload = self.bundle / 'package-pool' / digest
+        content = payload.read_bytes()
+        payload.unlink()
+        result, adds = self.execute(ok=False)
+        self.assertIn('Missing archive payload:', result.stderr)
+        self.assertFalse(adds)
+        self.assertFalse(Path(str(self.calls) + '.key').exists())
+        payload.write_bytes(content)
+        _, adds = self.execute('--plan')
+        self.assertEqual(len(adds), 1)
+        self.assertIn('--simulate', adds[0])
+        variant = self.bundle / 'variants' / B['variant_key'](self.variant.name)
+        self.assertEqual((variant / dependency.relative_to(self.variant)).read_bytes(), content)
+        (variant / 'package-map.txt').unlink()
+        _, adds = self.execute(ok=False)
+        self.assertFalse(adds)
+
     def test_wrong_abi_and_key(self):
         self.put(self.root / 'etc/openwrt_release', "DISTRIB_RELEASE='25.12.7'\nDISTRIB_TARGET='x86/64'\nDISTRIB_ARCH='x86_64'\n")
         _, adds = self.execute(ok=False)
