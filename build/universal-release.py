@@ -294,7 +294,8 @@ def cli():
     a.add_argument('--directory',type=Path,required=True);a.add_argument('--version',required=True)
     args=p.parse_args()
     if args.command=='stage-main':
-        stage_main(args.artifacts,args.output,args.version,json.loads((HERE/'ci-architectures.json').read_text()));return
+        arches = runpy.run_path(str(HERE/'ci-scope.py'))['release_architectures'](ROOT)
+        stage_main(args.artifacts,args.output,args.version,arches);return
     if args.command=='previous-run':
         print(previous_run(args.repository, args.current))
         return

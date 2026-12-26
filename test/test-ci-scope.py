@@ -462,6 +462,7 @@ else:
         self.assertEqual(ci.classify(entry(b"test/test-unified-packages.py")), "full")
         self.assertEqual(ci.classify(entry(b"build/ci-scope.py")), "full")
         self.assertEqual(ci.classify(entry(b"build/ci-architectures.json")), "full")
+        self.assertEqual(ci.classify(entry(b"build/supported-device-targets.json")), "full")
         self.assertEqual(ci.classify(entry(UI, new=b"100755")), "full")
         self.assertEqual(ci.classify(entry(b"test/test-ui.js", new=b"120000")), "full")
         with patch.object(ci, "git", side_effect=[b"", checks]):
@@ -627,11 +628,25 @@ else:
         self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
 
 
+    def test_release_matrix_matches_device_policy(self):
+        root = source.parents[1]
+        selected = ci.release_architectures(root)
+        self.assertEqual(set(selected), {
+            "aarch64_cortex-a53", "arm_cortex-a7_neon-vfpv4", "arm_cortex-a9",
+            "arm_cortex-a9_vfpv3-d16", "mipsel_24kc", "mips_24kc", "x86_64",
+        })
+        self.assertEqual(len(selected), 7)
+        self.assertEqual(len(ci.architectures(root / "build/ci-architectures.json")), 30)
+
     def test_scope_output_contract(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             (root / "build").mkdir()
             (root / "build/ci-architectures.json").write_text(json.dumps(ARCHES))
+            (root / "build/supported-device-targets.json").write_text(json.dumps({
+                "apk": {"release": "25.12.7", "targets": {"fixture/" + a: a for a in ARCHES}},
+                "ipk": {"release": "24.10.8", "targets": {"fixture/" + a: a for a in ARCHES}},
+            }))
             output, summary = root / "output", root / "summary"
             env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
                    "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "1",
