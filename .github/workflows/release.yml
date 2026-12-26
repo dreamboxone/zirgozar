@@ -101,6 +101,8 @@ jobs:
             build/keys/openwrt-build-signing.asc
       - name: Test CI scope selection
         run: python3 test/test-ci-scope.py
+      - name: Test offline artifact layouts
+        run: bash test/test-variant-artifacts.sh
       - name: Select CI scope
         id: select
         env:
