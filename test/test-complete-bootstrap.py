@@ -32,7 +32,6 @@ jsonfilter)
             if [ "$CASE" != missing-carrier ]; then echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/2'; fi ;;
         '@.assets[@.name="COMPLETE_LAYOUT"].url')
             if [ "$CASE" != missing-layout ]; then echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/3'; fi ;;
-        '@.assets[@.name="zirgozar.pem"].url') echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/4' ;;
         *) exit 2 ;;
     esac ;;
 wget)
@@ -44,7 +43,7 @@ wget)
         */assets/1) name=$MAIN ;;
         */assets/2) name=$CARRIER ;;
         */assets/3) name=COMPLETE_LAYOUT ;;
-        */assets/4) name=zirgozar.pem ;;
+        https://dreamboxone.github.io/zirgozar/zirgozar.pem) name=zirgozar.pem ;;
         *) exit 2 ;;
     esac
     record "fetch:$name"
@@ -98,7 +97,7 @@ class Bootstrap(unittest.TestCase):
             root = Path(tmp)
             binpath = root / 'bin'
             binpath.mkdir()
-            for name in ('sh', 'cat', 'sed', 'grep', 'cp', 'sha256sum', 'mktemp', 'rm', 'mkdir', 'mv', 'chmod', 'awk', 'wc'):
+            for name in ('sh', 'cat', 'sed', 'grep', 'cp', 'sha256sum', 'mktemp', 'rm', 'mkdir', 'mv', 'ln', 'chmod', 'awk', 'wc'):
                 (binpath / name).symlink_to(shutil.which(name))
             for name in ('id', 'jsonfilter', 'wget', 'apk'):
                 f = binpath / name
@@ -126,6 +125,12 @@ class Bootstrap(unittest.TestCase):
             result = subprocess.run(['/bin/sh', str(script)], env=env, text=True, capture_output=True, timeout=30)
             trace = (root / 'trace').read_text().splitlines()
             self.assertFalse(any(line.startswith('unexpected-apk:') for line in trace), trace)
+            installed_key = keys / 'zirgozar.pem'
+            if mode == 'bad-key':
+                self.assertFalse(installed_key.exists())
+            else:
+                self.assertEqual(installed_key.read_bytes(), public.read_bytes())
+            self.assertFalse(list(keys.glob('.zirgozar-key.*')))
             return result, trace
 
     def test_existing_or_missing_release_key(self):
