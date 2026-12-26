@@ -581,6 +581,8 @@ rm -rf /etc/config/zirgozar /etc/config/zirgozar_server /etc/zirgozar
 
 GNU AGPL v3 или новее (AGPL-3.0-or-later), полный текст в [LICENSE](LICENSE). Xray-core лицензируется его авторами под MPL-2.0. При сетевом использовании изменённой версии другими людьми AGPL требует предложить исходный код этой версии.
 
+См. [политику использования названия и логотипа](docs/TRADEMARK.md) и [уведомление об авторстве](docs/NOTICE.md). Форки и распространение согласно применимым лицензиям разрешены.
+
 ## 🙏 10. Благодарности
 
 Благодарим **Tuhin Garai (nightcodex7)** за разработку и публикацию [luci-app-client-manager](https://github.com/nightcodex7/luci-app-client-manager). Раздел управления пользователями Zirgozar основан на этом проекте с лицензией Apache-2.0.

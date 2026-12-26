@@ -1037,6 +1037,8 @@ rm -rf /etc/config/zirgozar /etc/config/zirgozar_server /etc/zirgozar
 
 GNU AGPL، نسخه ۳ یا هر نسخه بعدی (AGPL-3.0-or-later) — متن کامل در [LICENSE](LICENSE). مجوز Xray-core را نویسندگان خودش تحت MPL-2.0 داده‌اند.
 
+سیاست نام و لوگوی زیرگذر: [TRADEMARK](docs/TRADEMARK.md)؛ حقوق مؤلف و انتساب: [NOTICE](docs/NOTICE.md). فورک و بازتوزیع مطابق مجوز همچنان مجاز است.
+
 اگر نسخه تغییریافته‌ای را روی روتری اجرا می‌کنید که دیگران از راه شبکه از صفحه وب آن استفاده می‌کنند، AGPL از شما می‌خواهد کد منبع همان نسخه را در اختیارشان بگذارید.
 
 ---
