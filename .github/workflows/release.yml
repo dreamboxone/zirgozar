@@ -1239,13 +1239,34 @@ jobs:
       ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
       ZGZ_FEED_USIGN_KEY: ${{ secrets.ZGZ_FEED_USIGN_KEY }}
 
+  windows-extraction:
+    needs: universal-bundles
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.universal-bundles.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: universal-zip-*
+          path: release
+          merge-multiple: true
+      - name: Extract APK and IPK ZIPs with Windows PowerShell
+        shell: powershell
+        run: ./test/test-windows-package-zips.ps1 -ArchiveDirectory release
+
   draft-release:
-    needs: [scope, build, package-feed, softfloat, universal-bundles]
+    needs: [scope, build, package-feed, softfloat, universal-bundles, windows-extraction]
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
       needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
       needs.build.result == 'success' && needs.package-feed.result == 'success' &&
-      needs.softfloat.result == 'success' && needs.universal-bundles.result == 'success' }}
+      needs.softfloat.result == 'success' && needs.universal-bundles.result == 'success' &&
+      needs.windows-extraction.result == 'success' }}
     permissions:
       contents: write
       id-token: write
