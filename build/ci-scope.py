@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SMOKE_ARCHES = frozenset(("x86_64", "arm_cortex-a7_neon-vfpv4", "aarch64_generic",
+SMOKE_ARCHES = frozenset(("x86_64", "arm_cortex-a7_neon-vfpv4", "aarch64_cortex-a53",
                           "mipsel_24kc", "mips_24kc"))
 # Only tests which run independently of the packaging matrix may select
 # checks-only CI. Packaging, signed SDK, reproducibility and installer
@@ -43,6 +43,32 @@ def architectures(path):
             or len(values) != len(set(values)) or not SMOKE_ARCHES <= set(values)):
         raise ValueError("Invalid OpenWrt architecture manifest")
     return values
+
+
+def release_architectures(root):
+    """Derive application build coverage from the reviewed target policy.
+
+    Keep the independent SSTP and authenticated firmware reference inventory
+    intact; it is not the application release build matrix.
+    """
+    historical = architectures(root / "build/ci-architectures.json")
+    policy = json.loads((root / "build/supported-device-targets.json").read_text(encoding="utf-8"))
+    if not isinstance(policy, dict) or set(policy) != {"apk", "ipk"}:
+        raise ValueError("Invalid supported-device policy")
+    selected = set()
+    for manager, row in policy.items():
+        if (not isinstance(row, dict) or set(row) != {"release", "targets"}
+                or not isinstance(row["release"], str)
+                or not re.fullmatch(r"\d+\.\d+\.\d+", row["release"])
+                or not isinstance(row["targets"], dict) or not row["targets"]):
+            raise ValueError("Invalid supported-device targets: " + manager)
+        for target, arch in row["targets"].items():
+            if not re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", target) or arch not in historical:
+                raise ValueError("Unknown target architecture: " + target)
+            selected.add(arch)
+    if not SMOKE_ARCHES <= selected:
+        raise ValueError("Supported-device policy lacks required smoke architectures")
+    return [arch for arch in historical if arch in selected]
 
 
 def classify(raw):
@@ -252,7 +278,7 @@ def reusable_tag_tests(head, repo, arches):
 
 
 def main():
-    arches = architectures(ROOT / "build/ci-architectures.json")
+    arches = release_architectures(ROOT)
     if sys.argv[1:] == ["--architectures"]:
         print("\n".join(arches))
         return
