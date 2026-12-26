@@ -140,7 +140,17 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ### 1. 通过 SSH 在线安装或升级
 
-以 root 身份先注册官方签名密钥，再运行安装器。安装器使用[项目签名软件源](https://dreamboxone.github.io/zirgozar/)和固件原生软件源，不自动安装独立核心。不要关闭签名验证，也不要使用 `--allow-untrusted`。
+**OpenWrt 25 (APK) — 一条命令安装或升级**
+
+通过 SSH 以 `root` 身份运行以下命令。如果尚未注册 Zirgozar 官方公钥，安装器会先下载、验证并注册公钥，然后安装软件。已有的有效公钥将直接复用。
+
+```sh
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
+```
+
+**OpenWrt 24 (IPK) — 安装或升级**
+
+首次安装时，如果尚未注册官方公钥，请先执行密钥注册命令，再运行安装器。
 
 ```sh
 wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
@@ -149,6 +159,8 @@ wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamb
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
+
+安装器使用[项目签名软件源](https://dreamboxone.github.io/zirgozar/)和固件原生软件源，安装应用及其软件包依赖，不自动安装独立核心。不要关闭签名验证，也不要使用 `--allow-untrusted`。
 
 升级时不要删除原有程序和配置。从旧发布布局迁移时先执行一次上述命令，之后使用应用内更新。
 

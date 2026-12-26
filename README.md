@@ -172,11 +172,23 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ### ۱. نصب یا ارتقای آنلاین با SSH
 
-با کاربر root دستور نصب را اجرا کنید. در OpenWrt 25 با APK، نصب‌کننده کلید عمومی رسمی را در صورت نبودن دریافت، اعتبارسنجی و ثبت می‌کند. در OpenWrt 24 با IPK، ابتدا دستور ثبت کلید را اجرا کنید. نصب‌کننده از شِل پیش‌فرض OpenWrt، [مخزن امضاشدهٔ زیرگذر](https://dreamboxone.github.io/zirgozar/) و مخازن بومی فریمور استفاده می‌کند. برنامه و وابستگی‌های بسته نصب می‌شوند؛ هسته‌های مستقل به‌صورت خودکار نصب نمی‌شوند. اعتبارسنجی امضا را غیرفعال نکنید و از `--allow-untrusted` استفاده نکنید.
+**OpenWrt 25 (APK) — نصب و ارتقا با یک دستور**
+
+در SSH با کاربر `root` دستور زیر را اجرا کنید. نصب‌کننده در صورت نبودن کلید عمومی زیرگذر، آن را دریافت، اعتبارسنجی و ثبت می‌کند و سپس نصب را انجام می‌دهد. اگر کلید معتبر از قبل موجود باشد، نیازی به دریافت مجدد نیست.
 
 <div dir="ltr">
 
-**فقط برای IPK:**
+```sh
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
+```
+
+</div>
+
+**OpenWrt 24 (IPK) — نصب و ارتقا**
+
+در نصب اولیه، اگر کلید رسمی زیرگذر ثبت نشده است، ابتدا دستور ثبت کلید را اجرا کنید. سپس دستور نصب را اجرا کنید.
+
+<div dir="ltr">
 
 ```sh
 wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
@@ -187,6 +199,8 @@ wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxon
 ```
 
 </div>
+
+نصب‌کننده از [مخزن امضاشدهٔ زیرگذر](https://dreamboxone.github.io/zirgozar/) و مخازن بومی فریمور استفاده می‌کند و برنامه و وابستگی‌های بسته را نصب می‌کند؛ هسته‌های مستقل به‌صورت خودکار نصب نمی‌شوند. اعتبارسنجی امضا را غیرفعال نکنید و از `--allow-untrusted` استفاده نکنید.
 
 برای ارتقا، برنامه و تنظیمات قبلی را حذف نکنید. کاربران نسخه‌های دارای ساختار انتشار قدیمی باید یک‌بار از این روش استفاده کنند و پس از آن از به‌روزرسان داخلی بهره ببرند. [راهنمای ارتقا](docs/upgrade-openwrt.md) را ببینید.
 

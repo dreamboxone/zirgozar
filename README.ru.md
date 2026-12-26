@@ -140,7 +140,17 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ### 1. Установка и обновление через SSH
 
-От имени root сначала зарегистрируйте официальный ключ, затем запустите установщик. Используются [подписанный репозиторий проекта](https://dreamboxone.github.io/zirgozar/) и штатные репозитории прошивки. Независимые ядра автоматически не устанавливаются. Не отключайте проверку подписей и не используйте `--allow-untrusted`.
+**OpenWrt 25 (APK) — установка и обновление одной командой**
+
+Выполните следующую команду по SSH от имени `root`. Если официальный открытый ключ Zirgozar отсутствует, установщик скачает, проверит и зарегистрирует его перед установкой. Уже установленный действительный ключ используется повторно.
+
+```sh
+wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
+```
+
+**OpenWrt 24 (IPK) — установка и обновление**
+
+При первой установке сначала зарегистрируйте официальный ключ, если он ещё не зарегистрирован, затем запустите установщик.
 
 ```sh
 wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
@@ -149,6 +159,8 @@ wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamb
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
+
+Используются [подписанный репозиторий проекта](https://dreamboxone.github.io/zirgozar/) и штатные репозитории прошивки. Устанавливаются приложение и его пакетные зависимости. Независимые ядра автоматически не устанавливаются. Не отключайте проверку подписей и не используйте `--allow-untrusted`.
 
 Не удаляйте прежнюю установку и настройки. Для перехода со старого формата релизов выполните эти команды один раз, затем используйте встроенное обновление.
 
