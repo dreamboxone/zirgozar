@@ -143,13 +143,13 @@ compact=1
             mapping.write_bytes(original_map)
             mapping.write_bytes(original_map.splitlines(keepends=True)[0])
             self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
-            def change_map(text):
+            def change_map(text, mapping, marker, identity):
                 mapping.write_text(text)
                 marker.write_text(identity + '\n' + hashlib.sha256(mapping.read_bytes()).hexdigest() + '\n')
-            change_map(first + ' ../escape.' + manager + '\n')
+            change_map(first + ' ../escape.' + manager + '\n', mapping, marker, identity)
             self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
             self.assertFalse((base / 'variants' / ('escape.' + manager)).exists())
-            change_map(first + ' project/tamper.' + manager + '\n')
+            change_map(first + ' project/tamper.' + manager + '\n', mapping, marker, identity)
             payload.write_bytes(b'tampered')
             self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
 

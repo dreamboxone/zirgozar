@@ -48,7 +48,7 @@ fi
 # Native signatures and dependency checks below still authenticate the result.
 restore_shared_packages() {
     map="$variant/package-map.txt"
-    if [ "$${compact:-0}" = 1 ]; then
+    if [ "$compact" = 1 ]; then
         marker="$variant/identity.txt"
         [ -s "$marker" ] && [ ! -L "$marker" ] || fail 'Missing variant identity file; extract the entire ZIP'
         [ "$(wc -l < "$marker")" -eq 2 ] || fail 'Invalid variant identity file'
