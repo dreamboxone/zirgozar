@@ -69,6 +69,24 @@ fetch_asset() {
 # Neither an offline ZIP nor a proxy engine is downloaded by this path.
 valid_version() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; }
 
+# Select only stable application tags, never component releases or drafts.
+stable_app_tag() (
+    i=0
+    while [ "$i" -lt 10 ]; do
+        candidate=$(jsonfilter -i "$1" -e "@[$i].tag_name" 2>/dev/null) || return 1
+        [ -n "$candidate" ] || return 1
+        draft=$(jsonfilter -i "$1" -e "@[$i].draft" 2>/dev/null) || return 1
+        prerelease=$(jsonfilter -i "$1" -e "@[$i].prerelease" 2>/dev/null) || return 1
+        if [ "$draft" = false ] && [ "$prerelease" = false ] &&
+            printf '%s\n' "$candidate" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
+)
+
 online_installed() {
     if [ "$manager" = apk ]; then
         online_list=$(apk --no-network list --installed "$1") || return 1
@@ -342,7 +360,14 @@ release_api=https://api.github.com/repos/dreamboxone/zirgozar/releases
 if [ -n "$requested" ]; then
     fetch "$work/release.json" "$release_api/tags/v$requested"
 else
-    fetch "$work/release.json" "$release_api/latest"
+    fetch "$work/release.json" "$release_api/latest" || die 'Cannot reach GitHub releases.'
+    tag=$(jsonfilter -i "$work/release.json" -e '@.tag_name' 2>/dev/null || true)
+    if ! valid_version "${tag#v}" || [ "${tag#v}" = "$tag" ]; then
+        fetch "$work/releases.json" "$release_api?per_page=10" || die 'Cannot read application releases.'
+        selected=$(stable_app_tag "$work/releases.json") || die 'No stable Zirgozar release found.'
+        fetch "$work/release.json" "$release_api/tags/$selected" || die 'Cannot read selected application release.'
+        [ "$(jsonfilter -i "$work/release.json" -e '@.tag_name')" = "$selected" ] || die 'Release tag mismatch.'
+    fi
 fi
 tag=$(jsonfilter -i "$work/release.json" -e '@.tag_name')
 case "$tag" in v[0-9]*) ;; *) die 'Cannot determine the latest release.' ;; esac

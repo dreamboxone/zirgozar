@@ -24,6 +24,39 @@ for pair in 'v1.14.3-lx.23 1.14.3-lx.24-rc.1 1' 'v1.14.3-lx.24 1.14.3-lx.24-rc.1
  check "$?" "$3" "LX ordering: $1 versus $2"
 done
 
+echo '== stable application release selection'
+eval "$(sed -n '/^stable_app_tag() (/,/^)/p; /^app_release_tag() (/,/^)/p' "$RIG/lib/zgz-cores")"
+latest_tag() { printf '%s\n' "$FIXTURE_TAG"; }
+public_release_curl() {
+    case "$*" in *'releases?per_page=10'*) ;; *) return 1;; esac
+    while [ "$#" -gt 1 ]; do
+        if [ "$1" = -o ]; then printf '%s\n' 'fixture' > "$2"; return 0; fi
+        shift
+    done
+    return 1
+}
+jsonfilter() {
+    [ "$1" = -i ] && [ -s "$2" ] && [ "$3" = -e ] || return 1
+    case "$4" in
+        '@[0].tag_name') echo v-sstp-1.0.22-r3-matrix3;;
+        '@[1].tag_name') echo v5.10.4-r1;;
+        '@[2].tag_name') echo v5.10.2-r4;;
+        '@[0].draft'|'@[1].draft'|'@[2].draft'|'@[0].prerelease'|'@[2].prerelease') echo false;;
+        '@[1].prerelease') echo true;;
+        *) return 1;;
+    esac
+}
+FIXTURE_TAG=v5.10.5-r1
+check "$(app_release_tag dreamboxone/zirgozar)" v5.10.5-r1 'numeric application latest tag is accepted'
+FIXTURE_TAG=v-sstp-1.0.22-r3-matrix3
+check "$(app_release_tag dreamboxone/zirgozar)" v5.10.2-r4 'component release and application prerelease are skipped'
+public_release_curl() { return 1; }
+check "$(app_release_tag dreamboxone/zirgozar || true)" '' 'component tag is not accepted when fallback fails'
+unset -f jsonfilter public_release_curl latest_tag
+sed -n '/^stable_app_tag() (/,/^)/p' "$RIG/lib/zgz-cores" > "$RIG/run/app-selector"
+sed -n '/^stable_app_tag() (/,/^)/p' "$RIG_SRC/install.sh" > "$RIG/run/install-selector"
+cmp -s "$RIG/run/app-selector" "$RIG/run/install-selector" && ok 'installer and updater share stable release selection' || bad 'application release selectors differ'
+
 echo '== repository-managed core version checks'
 . "$RIG/lib/zgz-common.sh"
 sed -n '/^apk_progress_percent() {/,/^}/p' "$RIG_SRC/package/zirgozar/files/luci.zirgozar" > "$RIG/run/package-progress-functions.sh"

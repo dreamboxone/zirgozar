@@ -355,30 +355,32 @@ package-feed-signing و کلید محرمانه ZGZ_FEED_USIGN_KEY را ایجا
 را حفظ کنید، اعتبارسنجی امضا را غیرفعال نکنید و برای نصب عمومی از
 روش نصب فعلی استفاده کنید.
 
-## Independent SSTP release lifecycle
+## Independent SSTP dependency lifecycle
 
-Application releases no longer rebuild or redistribute the patched SSTP
-package matrix. The reviewed dependency is recorded in
-`build/sstp-release.json` and included in application release checksums
-and signed provenance.
+The patched SSTP package matrix is an internal build input, not a separate
+application release. Its reviewed tag, source commit, manifest digest and
+signer workflow remain pinned in `build/sstp-release.json`. The app includes
+the native packages in its dependency ZIPs and signed online feed.
 
-The initial dependency is the immutable v5.10.1-r4 release, which
-contains the original authenticated SSTP packages and corresponding
-source. The reviewed build-input baseline includes a compilation
-parallelism adjustment that does not change the SSTP security patches.
+The authenticated package matrix, corresponding source, checksums, SBOM and
+provenance are stored in the dedicated `deps/sstp/<signed-tag>` Git branch.
+Branches are created without force-pushing; consumers independently verify
+the pinned manifest digest, original build attestation, all recorded file
+hashes and the complete architecture matrix. The branch is not an update
+channel for routers.
 
-The package-feed builder independently authenticates the pinned manifest,
-verifies the complete SSTP matrix and corresponding source, and preserves
-the existing native package signatures and repository paths.
+The migration workflow copies the current pinned historical SSTP release
+without rebuilding or changing its assets. Verify successful migration and
+a signed application release before retiring any historical SSTP releases.
+Older release workflows and historical application consumers may still
+require their original assets; do not remove them blindly.
 
-Future SSTP releases use signed `v-sstp-<version>-r<revision>` tags and
-the dedicated `release-sstp.yml` workflow. They do not replace the latest
-stable application release.
-
-After publishing a new SSTP revision, review its signed provenance,
-manifest digest, build inputs and runtime compatibility before updating
-the application dependency pin. Changed SSTP build inputs must not be
-silently adopted by an application release.
+Future SSTP builds retain signed `v-sstp-<version>-r<revision>` tags and the
+dedicated `release-sstp.yml` workflow, but publish to the dependency branch
+rather than the GitHub Releases list. Review signed provenance, manifest
+digest and build-input compatibility before updating the application pin.
+Changed SSTP build inputs must not be silently adopted by an application
+release.
 
 A candidate signed package-feed snapshot must pass verification before
 deployment. Historical application releases remain unchanged.

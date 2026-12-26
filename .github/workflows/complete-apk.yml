@@ -65,10 +65,7 @@ jobs:
           pin=$(jq -er .commit build/sstp-release.json)
           workflow=$(jq -er .signer_workflow build/sstp-release.json)
           hash=$(jq -er .manifest_sha256 build/sstp-release.json)
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir complete-inputs/sstp \
-            --pattern SHA256SUMS --pattern release-provenance.intoto.jsonl \
-            --pattern 'sstp-client-1.0.22-r3.25.12.6.*.apk' \
-            --pattern 'sstp-client-1.0.22-r3.25.12.7.*.apk'
+          python3 build/sstp-dependency-store.py fetch complete-inputs/sstp
           printf '%s  %s\n' "$hash" complete-inputs/sstp/SHA256SUMS | sha256sum -c -
           gh attestation verify complete-inputs/sstp/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$workflow" --source-ref "refs/tags/$tag" --source-digest "$pin" \

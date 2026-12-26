@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Zirgozar contributors
+name: Migrate authenticated SSTP dependencies
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/migrate-sstp-dependencies.yml'
+      - 'build/sstp-dependency-store.py'
+      - 'build/sstp-release.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  attestations: read
+concurrency:
+  group: zirgozar-sstp-dependency-migration
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: github.repository == 'dreamboxone/zirgozar' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test dependency snapshot verification
+        run: python3 test/test-sstp-dependency-store.py
+      - name: Copy pinned historical assets and verify remote snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build/sstp-dependency-store.py migrate

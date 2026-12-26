@@ -57,7 +57,7 @@ export COVERAGE_FILE="$out/python.data"
 for test in test/test-sbom.py test/test-ci-scope.py test/test-warning-policy.py \
     test/test-language-warnings.py test/test-package-feed.py test/test-package-feed-index.py \
     test/test-verify-sdk.py test/test-release-inputs.py test/test-upstream-advisories.py \
-    test/test-sstp-release.py test/test-complete-apk.py test/test-collect-complete-apk.py     test/test-complete-ci.py test/test-complete-transactions.py test/test-complete-release-matrix.py test/test-complete-release-targets.py test/test-offline-zip-plan.py test/test-universal-release.py test/test-probe-ipk-inventory.py test/test-probe-ipk-stock.py test/test-prepare-ipk-stock-state.py test/test-assemble-offline-zips.py test/test-build-project-repository.py test/test-collect-offline-apk.py test/test-collect-offline-ipk.py; do
+    test/test-sstp-release.py test/test-sstp-dependency-store.py test/test-complete-apk.py test/test-collect-complete-apk.py     test/test-complete-ci.py test/test-complete-transactions.py test/test-complete-release-matrix.py test/test-complete-release-targets.py test/test-offline-zip-plan.py test/test-universal-release.py test/test-probe-ipk-inventory.py test/test-probe-ipk-stock.py test/test-prepare-ipk-stock-state.py test/test-assemble-offline-zips.py test/test-build-project-repository.py test/test-collect-offline-apk.py test/test-collect-offline-ipk.py; do
     /usr/bin/python3 -m coverage run --append --source=build --branch "$test"
 done
 /usr/bin/python3 -m coverage report -m | tee "$out/python.txt"

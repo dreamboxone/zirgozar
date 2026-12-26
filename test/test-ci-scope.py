@@ -94,13 +94,24 @@ class ScopeTests(unittest.TestCase):
 
         self.assertIn("tags: [ 'v[0-9]*' ]", app)
         self.assertIn("tags: [ 'v-sstp-*' ]", sstp)
-        self.assertIn("--latest=false", sstp)
-        self.assertIn("--verify-tag", sstp)
+        self.assertNotIn("gh release create", sstp)
+        self.assertIn("build/sstp-dependency-store.py publish release", sstp)
         self.assertIn("--custom-trusted-root", sstp)
         self.assertIn("--source-digest", sstp)
         self.assertIn("build/collect-sstp.py", sstp)
         self.assertIn("build/archive-sstp-source.sh", sstp)
         self.assertIn("Verify signed SSTP release tag", sstp)
+
+    def test_sstp_dependency_storage_is_separate_from_app_releases(self):
+        root = source.parents[1]
+        migration = (root / ".github/workflows/migrate-sstp-dependencies.yml").read_text()
+        self.assertIn("branches: [master]", migration)
+        self.assertIn("build/sstp-dependency-store.py migrate", migration)
+        for name in ("universal-bundles.yml", "complete-apk.yml", "publish-package-feed.yml"):
+            workflow = (root / ".github/workflows" / name).read_text()
+            self.assertIn("build/sstp-dependency-store.py fetch", workflow)
+        app = (root / ".github/workflows/release.yml").read_text()
+        self.assertIn("python3 test/test-sstp-dependency-store.py", app)
 
     def test_sstp_independent_build_and_sdk_cache(self):
         workflow = (source.parents[1] / ".github/workflows/release-sstp.yml").read_text()
