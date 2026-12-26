@@ -16,7 +16,7 @@
     }
   },
   "ipk": {
-    "release": "24.10.8",
+    "release": "24.10.6",
     "targets": {
       "mediatek/filogic": "aarch64_cortex-a53",
       "mediatek/mt7622": "aarch64_cortex-a53",

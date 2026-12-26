@@ -170,6 +170,8 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 فایل اصلی مستقل از معماری است، اما ابزارهای بومی و وابستگی‌های سیستمی باید با روتر سازگار باشند. برای نصب آفلاین، ZIP با نام `packages_apk_<architecture>.zip` یا `packages_ipk_<architecture>.zip` را انتخاب کنید که فریمور، Target، معماری و ABI دقیق کرنل روتر شما را پوشش دهد. فهرست موارد موجود در همان انتشار را بررسی کنید؛ یکسان بودن نام معماری به‌تنهایی کافی نیست. ماژول کرنل فریمور دیگر را نصب نکنید.
 
+بسته‌های این ساخت برای Targetهای منتخب در OpenWrt **25.12.7 (APK)** و **24.10.6 (IPK)** تهیه می‌شوند. برای Google WiFi AC-1304 (`ipq40xx/chromium`) از ZIP اختصاصی `packages_apk_arm_cortex-a7_neon-vfpv4_google_wifi.zip` یا `packages_ipk_arm_cortex-a7_neon-vfpv4_google_wifi.zip` استفاده کنید.
+
 ### ۱. نصب یا ارتقای آنلاین با SSH
 
 **OpenWrt 25 (APK) — نصب و ارتقا با یک دستور**

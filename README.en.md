@@ -155,6 +155,8 @@ Choose the package format used by your firmware. The main package contains both 
 
 The main file is architecture-independent. Native helpers and system dependencies must match the router. For offline installation, choose the `packages_apk_<architecture>.zip` or `packages_ipk_<architecture>.zip` group that contains your exact firmware, target, architecture and kernel ABI. Check the release's available variants; an architecture name alone does not establish compatibility. Never install kernel packages for another firmware.
 
+Packages in this build target selected routers on OpenWrt **25.12.7 (APK)** and **24.10.6 (IPK)**. For Google Wifi AC-1304 (`ipq40xx/chromium`), use its dedicated `packages_apk_arm_cortex-a7_neon-vfpv4_google_wifi.zip` or `packages_ipk_arm_cortex-a7_neon-vfpv4_google_wifi.zip`.
+
 ### 1. Online installation or upgrade (SSH)
 
 **OpenWrt 25 (APK) — one-command installation or upgrade**

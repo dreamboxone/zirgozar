@@ -138,6 +138,8 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 主包与架构无关。离线安装请选择包含准确固件版本、target、架构及内核 ABI 的 `packages_apk_<architecture>.zip` 或 `packages_ipk_<architecture>.zip`。检查该发布提供的变体；仅架构相同并不代表兼容。
 
+此版本面向运行 OpenWrt **25.12.7 (APK)** 和 **24.10.6 (IPK)** 的选定路由器。Google Wifi AC-1304 (`ipq40xx/chromium`) 请使用专用压缩包 `packages_apk_arm_cortex-a7_neon-vfpv4_google_wifi.zip` 或 `packages_ipk_arm_cortex-a7_neon-vfpv4_google_wifi.zip`。
+
 ### 1. 通过 SSH 在线安装或升级
 
 **OpenWrt 25 (APK) — 一条命令安装或升级**
