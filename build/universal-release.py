@@ -9,6 +9,9 @@ import re
 import runpy
 import shutil
 import subprocess
+from urllib.request import Request, urlopen
+import os
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -48,6 +51,25 @@ def matrices(plan):
     return {'collections': {'include': collections}, 'variants': {'include': rows},
             'groups': {'include': [{'manager': m, 'group': n.removeprefix('packages_'+m+'_').removesuffix('.zip'), 'name': n} for m,n,_ in groups]},
             'online': {'include': [dict(manager=m, release=r, arch=a) for m,r,a in online]}}
+
+
+def previous_run(repository, current):
+    """Select a recent successful tagged build from the same release workflow."""
+    url = f'https://api.github.com/repos/{repository}/actions/workflows/release.yml/runs'
+    request = Request(url + '?event=push&status=success&per_page=50', headers={
+        'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+        'Accept': 'application/vnd.github+json',
+    })
+    try:
+        with urlopen(request, timeout=15) as response:
+            runs = json.load(response)['workflow_runs']
+    except (OSError, ValueError, KeyError) as error:
+        print(f'Could not look up prior dependency artifacts: {error}', file=sys.stderr)
+        return ''
+    return next((str(run['id']) for run in runs
+                 if str(run['id']) != current
+                 and (run.get('head_repository') or {}).get('full_name') == repository
+                 and re.fullmatch(r'v\d+\.\d+\.\d+-r\d+', run['head_branch'] or '')), '')
 
 
 def digest(path):
@@ -123,6 +145,12 @@ def collect(args, plan):
            '--version',args.version,'--release',r,'--target',t,'--arch',a,'--kernel',k,'--output',args.output]
     if m == 'apk':
         cmd += ['--apk',args.apk,'--official-key',HERE/'keys/openwrt-25.12.pem','--public-key',HERE/'keys/zirgozar.pem','--key',args.apk_key]
+        if getattr(args, 'previous', None):
+            try:
+                run(*cmd, '--previous', args.previous)
+                return
+            except subprocess.CalledProcessError:
+                print('Retrying APK collection with fresh archives', flush=True)
         run(*cmd)
     else:
         with tempfile.TemporaryDirectory(prefix='zgz-target-state-') as tmp:
@@ -131,6 +159,8 @@ def collect(args, plan):
                 '--keys',args.solver_root/'etc/opkg/keys','--output',state)
             cmd += ['--firmware-root',state,'--solver-root',args.solver_root,'--usign',args.usign,'--ipkg-index',args.ipkg_index,
                     '--sstp-manifest',args.sstp/'SHA256SUMS','--key',args.ipk_key,'--public-key',HERE/'keys/zirgozar-usign.pub']
+            if getattr(args, 'cache', None):
+                cmd += ['--cache', args.cache]
             run(*cmd)
 
 
@@ -231,6 +261,9 @@ def cli():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest='command',required=True)
     sub.add_parser('plan')
+    a=sub.add_parser('previous-run')
+    a.add_argument('--repository', required=True)
+    a.add_argument('--current', required=True)
     a=sub.add_parser('stage-main')
     for n in ('artifacts','output'): a.add_argument('--'+n,type=Path,required=True)
     a.add_argument('--version',required=True)
@@ -242,6 +275,8 @@ def cli():
             a.add_argument('--'+n,type=lambda s:Path(s).absolute(),required=True)
         if command=='collect':
             a.add_argument('--identity',required=True)
+            a.add_argument('--cache', type=Path)
+            a.add_argument('--previous', type=Path)
             a.add_argument('--xray-version',required=True)
             for n in ('xray','solver-root'): a.add_argument('--'+n,type=lambda s:Path(s).absolute(),required=True)
         else:
@@ -257,8 +292,12 @@ def cli():
     args=p.parse_args()
     if args.command=='stage-main':
         stage_main(args.artifacts,args.output,args.version,json.loads((HERE/'ci-architectures.json').read_text()));return
+    if args.command=='previous-run':
+        print(previous_run(args.repository, args.current))
+        return
     plan=PLAN['plan']()
-    if args.command=='plan': print(json.dumps(matrices(plan),separators=(',',':')))
+    if args.command=='plan':
+        print(json.dumps(matrices(plan), separators=(',', ':')))
     elif args.command=='collect': collect(args,plan)
     elif args.command=='online': online(args,plan)
     elif args.command=='zip': group_zip(plan,args.manager,args.group,args.variants,args.main,args.output,args.version)

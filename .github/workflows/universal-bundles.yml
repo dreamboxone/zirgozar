@@ -15,6 +15,7 @@ on:
 permissions:
   contents: read
   attestations: read
+  actions: read
 jobs:
   plan:
     runs-on: ubuntu-24.04
@@ -23,6 +24,8 @@ jobs:
       collections: ${{ steps.matrix.outputs.collections }}
       groups: ${{ steps.matrix.outputs.groups }}
       arches: ${{ steps.matrix.outputs.arches }}
+      xray_assets: ${{ steps.matrix.outputs.xray_assets }}
+      prior_run: ${{ steps.prior.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -44,7 +47,26 @@ jobs:
           python3 build/universal-release.py plan > plan.json
           echo "collections=$(jq -c .collections plan.json)" >> "$GITHUB_OUTPUT"
           echo "groups=$(jq -c .groups plan.json)" >> "$GITHUB_OUTPUT"
-          echo "arches=$(jq -c '{include: ([.collections.include[].arch] | unique | map({arch:.}))}' plan.json)" >> "$GITHUB_OUTPUT"
+          jq -r '[.collections.include[].arch] | unique[]' plan.json > arches.txt
+          while IFS= read -r arch; do
+            asset=$(sh build/build-offline-xray.sh --asset "$arch")
+            jq -cn --arg arch "$arch" --arg asset "$asset" '{arch:$arch, asset:$asset}'
+          done < arches.txt > xray-plan.jsonl
+          echo "arches=$(jq -cs '{include:.}' xray-plan.jsonl)" >> "$GITHUB_OUTPUT"
+          echo "xray_assets=$(jq -cs '{include:(map({asset}) | unique)}' xray-plan.jsonl)" >> "$GITHUB_OUTPUT"
+      - name: Locate previous successful release inputs
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prior=$(python3 build/universal-release.py previous-run --repository "$GITHUB_REPOSITORY" --current "$GITHUB_RUN_ID")
+          echo "run=$prior" >> "$GITHUB_OUTPUT"
+      - name: Restore solver SDK archives
+        id: solver-sdks
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/universal-tools/downloads
+          key: universal-solvers-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/sstp-sdk-lock.json', 'build/sstp-sdk-targets.json') }}
       - name: Authenticate native solver tools and independent SSTP release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,8 +93,17 @@ jobs:
           rm -f "$work/runtime-test.key" "$work/runtime-test.pub" "$work/runtime-test.sig"
           umask 022
           base=https://downloads.openwrt.org/releases/24.10.6/targets/x86/64
-          curl -q -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 --proto '=https' --proto-redir '=https' "$base/openwrt-24.10.6-x86-64-rootfs.tar.gz" -o shared/opkg-rootfs.tar.gz
-          printf '%s  %s\n' 01b2b505f32316b3061a457cd872dbad5516bed06b4e731bf5b726f9a9e9c43b shared/opkg-rootfs.tar.gz | sha256sum -c -
+          rootfs="$work/downloads/opkg-rootfs.tar.gz"
+          verify_rootfs() {
+            test -f "$rootfs" && test ! -L "$rootfs" &&
+              printf '%s  %s\n' 01b2b505f32316b3061a457cd872dbad5516bed06b4e731bf5b726f9a9e9c43b "$rootfs" | sha256sum -c -
+          }
+          if ! verify_rootfs; then
+            rm -f -- "$rootfs"
+            curl -q -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 --proto '=https' --proto-redir '=https' "$base/openwrt-24.10.6-x86-64-rootfs.tar.gz" -o "$rootfs"
+            verify_rootfs
+          fi
+          cp "$rootfs" shared/opkg-rootfs.tar.gz
           tag=$(jq -er .tag build/sstp-release.json)
           pin=$(jq -er .commit build/sstp-release.json)
           workflow=$(jq -er .signer_workflow build/sstp-release.json)
@@ -89,6 +120,12 @@ jobs:
           assets,_=stage['independent_sstp_assets'](Path('shared/sstp'),json.loads(Path('build/ci-architectures.json').read_text()))
           print('Authenticated independent SSTP packages:',len(assets))
           PYTHON
+      - name: Save authenticated solver SDK archives
+        if: steps.solver-sdks.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/universal-tools/downloads
+          key: ${{ steps.solver-sdks.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: universal-apk-runtime
@@ -138,8 +175,31 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  xray:
+  xray-download:
     needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.xray_assets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and authenticate each distinct upstream archive
+        env:
+          XRAY_VERSION: ${{ inputs.xray_version }}
+          ASSET: ${{ matrix.asset }}
+        run: sh build/build-offline-xray.sh --fetch "$ASSET" "$XRAY_VERSION" upstream
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-xray-upstream-${{ matrix.asset }}
+          path: upstream/
+          if-no-files-found: error
+          compression-level: 0
+
+  xray:
+    needs: [plan, xray-download]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -157,6 +217,10 @@ jobs:
         with:
           name: universal-apk-runtime
           path: shared
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-xray-upstream-${{ matrix.asset }}
+          path: upstream
       - name: Build only the official offline Xray packages
         env:
           ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
@@ -176,7 +240,7 @@ jobs:
           openssl pkey -in "$key" -pubout -out "$key.pub"
           cmp "$key.pub" build/keys/zirgozar.pem
           umask 022
-          sudo env "PATH=$PATH" sh build/build-offline-xray.sh "$ARCH" "$XRAY_VERSION" "$PWD/apk-runtime/bin/apk" "$key" "$PWD/xray"
+          sudo env "PATH=$PATH" ZGZ_XRAY_ARCHIVE_DIR="$PWD/upstream" sh build/build-offline-xray.sh "$ARCH" "$XRAY_VERSION" "$PWD/apk-runtime/bin/apk" "$key" "$PWD/xray"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: universal-xray-${{ matrix.arch }}
@@ -218,6 +282,19 @@ jobs:
         with:
           name: universal-xray-${{ matrix.arch }}
           path: xray
+      - name: Restore prior official package archives when available
+        if: needs.plan.outputs.prior_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_RUN: ${{ needs.plan.outputs.prior_run }}
+          ARTIFACT: universal-variants-${{ matrix.manager }}-${{ matrix.group }}-${{ matrix.release }}-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          if timeout 180 gh run download "$PRIOR_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir prior; then
+            echo "ZGZ_PRIOR_AVAILABLE=1" >> "$GITHUB_ENV"
+          else
+            echo "Prior dependency artifact unavailable; collecting fresh archives."
+          fi
       - name: Resolve each exact native closure and sign the online repository
         env:
           ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
@@ -230,7 +307,7 @@ jobs:
         run: |
           set -euo pipefail
           . build/packages.inc.sh
-          mkdir -p apk-runtime solver variants
+          mkdir -p apk-runtime solver variants dependency-cache
           case "$MANAGER" in
             apk)
               tar -xzf shared/apk-runtime.tar.gz -C apk-runtime
@@ -260,7 +337,18 @@ jobs:
           mapfile -t identities < <(jq -er '.[]' <<< "$IDENTITIES")
           test "${#identities[@]}" -gt 0
           for identity in "${identities[@]}"; do
-            sudo env "PATH=$PWD/shared/ipk/bin:$PATH" python3 -u build/universal-release.py collect "${common[@]}" \
+            previous="$PWD/prior/$identity"
+            reuse=()
+            if [ "$MANAGER" = ipk ]; then
+              # The collector matches each cached archive to the current signed index.
+              if [ "${ZGZ_PRIOR_AVAILABLE:-0}" = 1 ] && [ -d "$previous/openwrt" ]; then
+                find "$previous/openwrt" -type f -name '*.ipk' -exec cp --update=none -t dependency-cache -- {} +
+              fi
+              reuse=(--cache "$PWD/dependency-cache")
+            elif [ "${ZGZ_PRIOR_AVAILABLE:-0}" = 1 ] && [ -d "$previous/openwrt" ]; then
+              reuse=(--previous "$previous")
+            fi
+            sudo env "PATH=$PWD/shared/ipk/bin:$PATH" python3 -u build/universal-release.py collect "${common[@]}" "${reuse[@]}" \
               --identity "$identity" --xray "$PWD/xray" --xray-version "$XRAY_VERSION" \
               --solver-root "$PWD/solver" --output "$PWD/variants/$identity"
           done

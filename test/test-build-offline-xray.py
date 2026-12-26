@@ -112,6 +112,20 @@ esac
             'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip.dgst',
             'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip'])
 
+    def test_one_upstream_archive_can_build_multiple_architectures(self):
+        upstream = self.work / 'upstream'
+        tag = 'v26.11.9'
+        subprocess.run(['sh', str(SCRIPT), '--fetch', 'arm64-v8a', tag, str(upstream)],
+                       env=self.env, check=True, timeout=30)
+        for arch in ('aarch64_generic', 'aarch64_cortex-a53'):
+            self.output = self.work / arch
+            self.execute(arch, TEST_GOARCH='arm64', ZGZ_XRAY_ARCHIVE_DIR=str(upstream))
+            self.inspect_ipk(arch)
+        self.assertEqual(len(self.calls.read_text().splitlines()), 2)
+        (upstream / 'Xray-linux-arm64-v8a.zip').write_bytes(b'changed')
+        self.output = self.work / 'invalid'
+        self.execute('aarch64_generic', TEST_GOARCH='arm64', ZGZ_XRAY_ARCHIVE_DIR=str(upstream), ok=False)
+
     def test_all_architectures_have_explicit_mapping(self):
         # Exercise only URL and build-setting selection, without 30 copies of
         # the same fixture package. A deliberately bad digest stops before build.

@@ -74,9 +74,10 @@ class CollectOfflineAPK(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MOD['selected_packages'](url, urls)
 
-    def execute(self, *, mismatch=False, mirror=False, bad_key=False, repeated=False):
+    def execute(self, *, mismatch=False, mirror=False, bad_key=False, repeated=False, reuse=False, stale=False):
         args = self.args
         calls = []
+        downloads = []
         package = 'kernel-6.12.112-r1.apk'
         selected = self.urls[self.paths[0]] + '/' + package
         if mirror:
@@ -120,6 +121,7 @@ class CollectOfflineAPK(unittest.TestCase):
 
         def fetch(url, destination):
             self.assertTrue(url.startswith(self.base + '/'))
+            downloads.append(url)
             destination.write_bytes(b'downloaded')
 
         def project(p):
@@ -139,6 +141,17 @@ class CollectOfflineAPK(unittest.TestCase):
             collect(args)
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 collect(args)
+            if reuse:
+                first = args.output
+                args.previous = first
+                args.output = self.work / 'second-variant'
+                if stale:
+                    (first / 'openwrt' / self.paths[0] / 'packages.adb').write_bytes(b'stale')
+                downloads.clear()
+                collect(args)
+                self.assertEqual(selected in downloads, stale)
+                self.assertEqual(sum('--initdb' in cmd and '--no-network' in cmd
+                                     and 'xray-core=26.12.22-r1' in cmd for cmd in calls), 2)
             if repeated:
                 first = args.output
                 args.output = self.work / 'second-variant'
@@ -162,6 +175,12 @@ class CollectOfflineAPK(unittest.TestCase):
 
     def test_collect_remote(self):
         self.execute()
+
+    def test_reuses_prior_native_archive_with_matching_signed_index(self):
+        self.execute(reuse=True)
+
+    def test_refetches_prior_native_archive_with_changed_index(self):
+        self.execute(reuse=True, stale=True)
 
     def test_collect_local(self):
         self.execute(mirror=True)

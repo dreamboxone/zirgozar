@@ -228,7 +228,8 @@ if os.environ["MODE"] == "failed" and name == "package-5.apk":
         import tarfile
 
         producer = self.release_step("Authenticate shared SDK archive")
-        consumer = self.release_step("Verify and extract shared OpenWrt SDK")
+        bundler = self.release_step("Bundle only the authenticated APK runtime")
+        consumer = self.release_step("Verify and extract shared APK runtime")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -328,7 +329,7 @@ else:
 
             for mode in ("missing", "valid", "corrupted",
                          "bad-signature", "bad-download",
-                         "bad-transfer", "wrong-target"):
+                         "bad-transfer"):
 
                 with self.subTest(mode=mode):
                     work = root / mode
@@ -338,6 +339,12 @@ else:
                     keys.mkdir(parents=True)
                     (keys / "openwrt-build-signing.asc").write_bytes(key)
                     (work / "build/verify-sdk.py").write_text(verifier)
+                    (work / "build/bundle-apk-runtime.py").write_text(
+                        "import sys, tarfile\n"
+                        "from pathlib import Path\n"
+                        "with tarfile.open(sys.argv[2], 'w:gz') as archive:\n"
+                        "    archive.add(Path(sys.argv[1]) / 'bin', arcname='bin')\n"
+                    )
 
                     cache = work / "apk-sdk-cache"
                     cache.mkdir()
@@ -359,6 +366,7 @@ else:
                         SDK_MODE=mode,
                         SDK_CALLS=str(calls),
                         GITHUB_ENV=str(work / "github-env"),
+                        GITHUB_OUTPUT=str(work / "github-output"),
                     )
 
                     result = subprocess.run(
@@ -371,7 +379,7 @@ else:
 
                     if mode in ("bad-signature", "bad-download"):
                         self.assertNotEqual(result.returncode, 0)
-                        self.assertFalse((transfer / "sdk.tar").exists())
+                        self.assertFalse((transfer / "name").exists())
                         continue
 
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -388,14 +396,16 @@ else:
                         (name + "\n").encode()
                     )
 
+                    self.assertFalse((transfer / "sdk.tar").exists())
+                    result = subprocess.run(
+                        ["bash", "-c", bundler],
+                        cwd=work, env=env, capture_output=True, text=True, timeout=30
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    env["RUNTIME_SHA256"] = (work / "github-output").read_text().strip().split("=", 1)[1]
                     shutil.copytree(transfer, work / "sdk-transfer")
-
                     if mode == "bad-transfer":
-                        (work / "sdk-transfer/sdk.tar").write_bytes(b"bad")
-                    elif mode == "wrong-target":
-                        (work / "sdk-transfer/name").write_text(
-                            name.replace("ipq40xx-generic", "x86-64")
-                        )
+                        (work / "sdk-transfer/runtime.tar.gz").write_bytes(b"bad")
 
                     result = subprocess.run(
                         ["bash", "-c", consumer],
@@ -403,9 +413,9 @@ else:
                         text=True, timeout=30
                     )
 
-                    if mode in ("bad-transfer", "wrong-target"):
+                    if mode in ("bad-transfer"):
                         self.assertNotEqual(result.returncode, 0)
-                        self.assertFalse((work / "sdk").exists())
+                        self.assertFalse((work / "apk-runtime").exists())
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn("fixture-apk", result.stdout)

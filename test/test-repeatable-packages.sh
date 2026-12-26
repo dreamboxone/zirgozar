@@ -29,11 +29,20 @@ for copy in first second; do
     cp -R "$root/build" "$root/package" "$work/$copy/"
     cp "$root/LICENSE" "$root/install.sh" "$work/$copy/"
     cp -R "$root/tools/amnezia" "$work/$copy/tools/"
-    GOCACHE="$work/$copy/cache" ZGZ_WORK="$work/$copy/ipk-stage" \
-        sh "$work/$copy/build/build-ipk.sh" "$arch"
-    GOCACHE="$work/$copy/cache" ZGZ_WORK="$work/$copy/apk-stage" \
-        ZGZ_APK_SIGN_KEY="$work/test-sign.pem" \
-        sh "$work/$copy/build/build-apk.sh" "$arch" "$apk"
+    if [ "$copy" = second ] && [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
+        set -- main native
+    else
+        set -- both
+    fi
+    for part in "$@"; do
+        package_arch="$arch"
+        if [ "$part" = main ]; then package_arch=x86_64; fi
+        GOCACHE="$work/$copy/cache" ZGZ_WORK="$work/$copy/ipk-stage" ZGZ_SPLIT_PART="$part" \
+            sh "$work/$copy/build/build-ipk.sh" "$package_arch"
+        GOCACHE="$work/$copy/cache" ZGZ_WORK="$work/$copy/apk-stage" ZGZ_SPLIT_PART="$part" \
+            ZGZ_APK_SIGN_KEY="$work/test-sign.pem" \
+            sh "$work/$copy/build/build-apk.sh" "$package_arch" "$apk"
+    done
     if [ "${ZGZ_SPLIT_PACKAGES:-0}" != 1 ]; then
         python3 "$work/$copy/build/package-chunks.py" "$work/$copy/dist"
     else

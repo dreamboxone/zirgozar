@@ -47,6 +47,7 @@ jobs:
       mode: ${{ steps.select.outputs.mode }}
       matrix: ${{ steps.select.outputs.matrix }}
       reuse_run: ${{ steps.select.outputs.reuse_run }}
+      tag_test_run: ${{ steps.select.outputs.tag_test_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -195,6 +196,15 @@ jobs:
           case "$PRIOR_RUN" in ''|*[!0-9]*) exit 1 ;; esac
           printf 'Exact merged tree already passed PR run %s.\n' "$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record reusable deterministic PR tests
+        if: needs.scope.outputs.tag_test_run != ''
+        env:
+          PRIOR_RUN: ${{ needs.scope.outputs.tag_test_run }}
+        run: |
+          set -eu
+          case "$PRIOR_RUN" in ''|*[!0-9]*) exit 1 ;; esac
+          printf 'Deterministic tests reused from PR run %s for the identical source tree.\n' "$PRIOR_RUN" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check Persian and English release notes
         if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && startsWith(github.ref, 'refs/tags/v') }}
         run: |
@@ -244,7 +254,7 @@ jobs:
           python3 test/test-verify-sdk.py
 
       - name: Test automatic Xray version selection
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && needs.scope.outputs.tag_test_run == '' }}
         run: |
           python3 test/test-build-xray-version.py
           python3 test/test-build-offline-xray.py
@@ -290,19 +300,19 @@ jobs:
           python3 test/test-complete-ci.py
 
       - name: Check empty config choices
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && needs.scope.outputs.tag_test_run == '' }}
         run: node test/test-ui.js
 
       - name: Check game traffic routing
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && needs.scope.outputs.tag_test_run == '' }}
         run: RIG_ROOT="$RUNNER_TEMP/zirgozar-game-routing" sh test/test-game-routing.sh
 
       - name: Check subscription import
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && needs.scope.outputs.tag_test_run == '' }}
         run: node test/test-subs-ui.js
 
       - name: Check complete subscription remarks
-        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') }}
+        if: ${{ (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration' || needs.scope.outputs.mode == 'checks') && needs.scope.outputs.tag_test_run == '' }}
         run: |
           node test/test-node-labels.js
           node test/test-nodes-ui.js
@@ -738,6 +748,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      runtime_sha256: ${{ steps.runtime.outputs.sha256 }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -799,7 +811,6 @@ jobs:
           fi
 
           printf '%s\n' "$name" > "$transfer/name"
-          cp "$archive" "$transfer/sdk.tar"
 
       - name: Save authenticated SDK on master
         if: ${{ github.ref == 'refs/heads/master' && steps.apk-cache.outputs.cache-hit != 'true' }}
@@ -808,12 +819,56 @@ jobs:
           path: ${{ runner.temp }}/apk-sdk-cache/sdk.tar
           key: ${{ steps.apk-cache.outputs.cache-primary-key }}
 
-      - name: Upload authenticated shared SDK
+      - name: Bundle only the authenticated APK runtime
+        if: ${{ needs.scope.outputs.mode != 'reuse' }}
+        id: runtime
+        run: |
+          set -euo pipefail
+          transfer="$RUNNER_TEMP/apk-sdk-transfer"
+          archive="$RUNNER_TEMP/apk-sdk-cache/sdk.tar"
+          sdk="$RUNNER_TEMP/apk-sdk-extracted"
+          mkdir "$sdk"
+          case "$(cat "$transfer/name")" in
+            *.zst) tar --zstd -xf "$archive" -C "$sdk" --strip-components=1 ;;
+            *.xz) tar -xJf "$archive" -C "$sdk" --strip-components=1 ;;
+            *) exit 1 ;;
+          esac
+          python3 build/bundle-apk-runtime.py "$sdk/staging_dir/host" "$transfer/runtime.tar.gz"
+          sha256sum "$transfer/runtime.tar.gz" | awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
+
+      - name: Build the architecture-independent release packages
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
+        run: |
+          set -euo pipefail
+          python3 build/fetch-psiphon-entries.py package/zirgozar/files/psiphon-server-entries
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/zirgozar-main-key.XXXXXX")
+          trap 'rm -f -- "$key" "$key.pub"' EXIT
+          test -n "$ZGZ_RELEASE_APK_KEY"
+          printf '%s\n' "$ZGZ_RELEASE_APK_KEY" > "$key"
+          unset ZGZ_RELEASE_APK_KEY
+          openssl pkey -in "$key" -pubout -out "$key.pub"
+          cmp "$key.pub" build/keys/zirgozar.pem
+          umask 022
+          runtime="$RUNNER_TEMP/main-apk-runtime"
+          mkdir "$runtime"
+          tar -xzf "$RUNNER_TEMP/apk-sdk-transfer/runtime.tar.gz" -C "$runtime"
+          sudo ZGZ_SPLIT_PACKAGES=1 ZGZ_SPLIT_PART=main ZGZ_APK_SIGN_KEY="$key" sh build/build-apk.sh x86_64 "$runtime/bin/apk"
+          sudo ZGZ_SPLIT_PACKAGES=1 ZGZ_SPLIT_PART=main sh build/build-ipk.sh x86_64
+          mkdir "$RUNNER_TEMP/apk-sdk-transfer/main"
+          . build/packages.inc.sh
+          cp dist/luci-app-zirgozar-"$PKGVER".{apk,ipk} "$RUNNER_TEMP/apk-sdk-transfer/main/"
+
+      - name: Upload authenticated APK runtime and shared release packages
         if: ${{ needs.scope.outputs.mode != 'reuse' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zirgozar-apk-sdk
-          path: ${{ runner.temp }}/apk-sdk-transfer/*
+          path: |
+            ${{ runner.temp }}/apk-sdk-transfer/runtime.tar.gz
+            ${{ runner.temp }}/apk-sdk-transfer/main/
           compression-level: 0
           if-no-files-found: error
 
@@ -919,35 +974,22 @@ jobs:
           echo "== the stats interface answers"
           sudo kill $xpid 2>/dev/null || true
 
-      - name: Download shared OpenWrt SDK
+      - name: Download shared APK runtime
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: zirgozar-apk-sdk
           path: sdk-transfer
 
-      - name: Verify and extract shared OpenWrt SDK
+      - name: Verify and extract shared APK runtime
+        env:
+          RUNTIME_SHA256: ${{ needs.apk-sdk.outputs.runtime_sha256 }}
         run: |
           set -euo pipefail
-          name=$(cat sdk-transfer/name)
-          target="${SDK_TARGET//\//-}"
-          case "$name" in
-            "openwrt-sdk-${OPENWRT_RELEASE}-${target}_gcc-"*.Linux-x86_64.tar.xz|\
-            "openwrt-sdk-${OPENWRT_RELEASE}-${target}_gcc-"*.Linux-x86_64.tar.zst) ;;
-            *) echo "Unexpected SDK target" >&2; exit 1 ;;
-          esac
-          python3 build/verify-sdk.py sdk-transfer/sha256sums "$name" sdk-transfer/sdk.tar --signature sdk-transfer/sha256sums.asc
-          mkdir -p sdk
-          case "$name" in
-            *.zst) if ! command -v unzstd >/dev/null 2>&1; then
-                     sudo -E sh build/ci-install-apt.sh zstd
-                   fi
-                   tar --use-compress-program=unzstd -xf sdk-transfer/sdk.tar -C sdk --strip-components=1 ;;
-            *.xz) tar -xJf sdk-transfer/sdk.tar -C sdk --strip-components=1 ;;
-            *) exit 1 ;;
-          esac
-
-          echo "APK_BIN=$PWD/sdk/staging_dir/host/bin/apk" >> "$GITHUB_ENV"
-          "$PWD/sdk/staging_dir/host/bin/apk" --version
+          printf '%s  %s\n' "$RUNTIME_SHA256" sdk-transfer/runtime.tar.gz | sha256sum --check --strict
+          mkdir apk-runtime
+          tar -xzf sdk-transfer/runtime.tar.gz -C apk-runtime
+          echo "APK_BIN=$PWD/apk-runtime/bin/apk" >> "$GITHUB_ENV"
+          "$PWD/apk-runtime/bin/apk" --version
 
       - name: Verify Psiphon server entries
         run: python3 build/fetch-psiphon-entries.py package/zirgozar/files/psiphon-server-entries
@@ -978,14 +1020,24 @@ jobs:
           fi
           mkdir -p dist
           # Package files must be owned by root:root.
-          sudo -E ZGZ_SPLIT_PACKAGES=1 ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
+          part=both
+          if [ "$RELEASE_BUILD" = true ]; then
+            part=native
+            . build/packages.inc.sh
+            cp sdk-transfer/main/luci-app-zirgozar-"$PKGVER".{apk,ipk} dist/
+          fi
+          sudo -E ZGZ_SPLIT_PACKAGES=1 ZGZ_SPLIT_PART="$part" ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
           cp "$keys/zirgozar.pem" dist/zirgozar-build.pem
           echo "ZGZ_APK_KEYS_DIR=$keys" >> "$GITHUB_ENV"
 
       - name: Build IPK packages for ${{ matrix.openwrt_arch }}
         env:
           XRAY_VERSION: ${{ needs.test.outputs.xray_version }}
-        run: sudo -E ZGZ_SPLIT_PACKAGES=1 sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
+        run: |
+          set -eu
+          part=both
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then part=native; fi
+          sudo -E ZGZ_SPLIT_PACKAGES=1 ZGZ_SPLIT_PART="$part" sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
 
       - name: Verify the packages
         run: |
@@ -1179,6 +1231,7 @@ jobs:
     permissions:
       contents: read
       attestations: read
+      actions: read
     uses: ./.github/workflows/universal-bundles.yml
     with:
       xray_version: ${{ needs.test.outputs.xray_version }}

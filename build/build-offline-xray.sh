@@ -4,12 +4,46 @@
 # Package the official, digest-checked Xray release for offline installation.
 # Usage: build-offline-xray.sh ARCH TAG APK SIGN_KEY OUTPUT_DIRECTORY
 set -eu
-[ "$#" = 5 ] || { echo 'Usage: build-offline-xray.sh ARCH TAG APK SIGN_KEY OUTPUT_DIRECTORY' >&2; exit 2; }
-arch=$1 tag=$2 apk=$3 key=$4 output=$5
 fail() { echo "Offline Xray: $*" >&2; exit 1; }
-printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail 'Expected an exact upstream release tag'
-[ -x "$apk" ] && [ -r "$key" ] || fail 'APK tool and signing key are required'
-[ ! -e "$output" ] && [ ! -L "$output" ] || fail 'Output already exists'
+valid_tag() {
+    printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail 'Expected an exact upstream release tag'
+}
+fetch() {
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+        --retry 4 --connect-timeout 20 --max-time 300 -o "$2" "$1"
+}
+verify_archive() {
+    want=$(sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\)[[:space:]]*$/\1/p' "$2" | tr 'A-F' 'a-f')
+    [ "${#want}" = 64 ] || fail 'Missing or ambiguous official SHA-256 digest'
+    got=$(sha256sum "$1")
+    [ "${got%% *}" = "$want" ] || fail 'Official archive digest mismatch'
+}
+if [ "${1:-}" = --fetch ]; then
+    [ "$#" = 4 ] || fail 'Usage: --fetch ASSET TAG OUTPUT_DIRECTORY'
+    asset=$2 tag=$3 output=$4
+    case "$asset" in
+        arm64-v8a|arm32-v5|arm32-v6|arm32-v7a|mips32le|mips32|mips64le|mips64|64|32|riscv64|loong64) ;;
+        *) fail 'Unsupported upstream asset' ;;
+    esac
+    valid_tag "$tag"
+    mkdir "$output"
+    name="Xray-linux-$asset.zip"
+    url="https://github.com/XTLS/Xray-core/releases/download/$tag/$name"
+    fetch "$url.dgst" "$output/$name.dgst"
+    fetch "$url" "$output/$name"
+    verify_archive "$output/$name" "$output/$name.dgst"
+    exit
+fi
+if [ "${1:-}" = --asset ]; then
+    [ "$#" = 2 ] || fail 'Usage: --asset ARCH'
+    arch=$2
+else
+    [ "$#" = 5 ] || fail 'Usage: build-offline-xray.sh ARCH TAG APK SIGN_KEY OUTPUT_DIRECTORY'
+    arch=$1 tag=$2 apk=$3 key=$4 output=$5
+    valid_tag "$tag"
+    [ -x "$apk" ] && [ -r "$key" ] || fail 'APK tool and signing key are required'
+    [ ! -e "$output" ] && [ ! -L "$output" ] || fail 'Output already exists'
+fi
 # Use the conservative ARM build on targets that do not advertise VFP.
 # The OpenWrt package architecture must still be exact, even when two
 # architectures share the same official upstream executable.
@@ -30,26 +64,31 @@ case "$arch" in
     *) fail "Unsupported architecture: $arch" ;;
 esac
 printf '%s\n' "$arch" | grep -Eq '^[a-z0-9][a-z0-9_-]*$' || fail 'Invalid architecture'
+if [ "$1" = --asset ]; then
+    printf '%s\n' "$asset"
+    exit
+fi
 version=${tag#v}-r1
 parent=$(dirname "$output")
 mkdir -p "$parent"
 work=$(mktemp -d "$parent/.offline-xray.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
-url="https://github.com/XTLS/Xray-core/releases/download/$tag/Xray-linux-$asset.zip"
-fetch() {
-    curl -q -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-        --retry 4 --connect-timeout 20 --max-time 300 -o "$2" "$1"
-}
-fetch "$url.dgst" "$work/archive.dgst"
-fetch "$url" "$work/archive.zip"
-want=$(sed -n 's/^SHA2-256=[[:space:]]*\([0-9a-fA-F]\{64\}\)[[:space:]]*$/\1/p' "$work/archive.dgst" | tr 'A-F' 'a-f')
-[ "${#want}" = 64 ] || fail 'Missing or ambiguous official SHA-256 digest'
-got=$(sha256sum "$work/archive.zip")
-[ "${got%% *}" = "$want" ] || fail 'Official archive digest mismatch'
+name="Xray-linux-$asset.zip"
+url="https://github.com/XTLS/Xray-core/releases/download/$tag/$name"
+if [ -n "${ZGZ_XRAY_ARCHIVE_DIR:-}" ]; then
+    archive_zip="$ZGZ_XRAY_ARCHIVE_DIR/$name"
+    archive_digest="$archive_zip.dgst"
+else
+    archive_zip="$work/archive.zip"
+    archive_digest="$work/archive.dgst"
+    fetch "$url.dgst" "$archive_digest"
+    fetch "$url" "$archive_zip"
+fi
+verify_archive "$archive_zip" "$archive_digest"
 # Extract only the expected regular entries. Never unpack arbitrary paths.
 payload="$work/payload"
-python3 - "$work/archive.zip" "$payload" "$bin" <<'PY'
+python3 - "$archive_zip" "$payload" "$bin" <<'PY'
 import shutil
 import stat
 import sys

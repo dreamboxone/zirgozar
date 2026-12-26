@@ -30,11 +30,18 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${ZGZ_WORK:-${TMPDIR:-/tmp}/zirgozar-ipk-build}"
 DIST="$ROOT/dist"
 
-sh "$ROOT/build/build-amnezia.sh" "$ARCH"
-sh "$ROOT/build/fetch-hev.sh" "$ARCH" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
-for helper in zgz-amnezia hev-socks5-tproxy; do
-	[ -s "$ROOT/prebuilt/$ARCH/$helper" ] && [ -x "$ROOT/prebuilt/$ARCH/$helper" ] || exit 1
-done
+SPLIT_PART="${ZGZ_SPLIT_PART:-both}"
+case "${ZGZ_SPLIT_PACKAGES:-0}:$SPLIT_PART" in
+    0:both|1:both|1:main|1:native) ;;
+    *) echo "Invalid split package selection: $SPLIT_PART" >&2; exit 1 ;;
+esac
+if [ "$SPLIT_PART" != main ]; then
+	sh "$ROOT/build/build-amnezia.sh" "$ARCH"
+	sh "$ROOT/build/fetch-hev.sh" "$ARCH" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+	for helper in zgz-amnezia hev-socks5-tproxy; do
+		[ -s "$ROOT/prebuilt/$ARCH/$helper" ] && [ -x "$ROOT/prebuilt/$ARCH/$helper" ] || exit 1
+	done
+fi
 
 echo ">>> arch    : $ARCH"
 echo ">>> version : $PKGVER"
@@ -144,17 +151,23 @@ finalize() {
 	echo ">>> built $(basename "$out") ($(du -h "$out" | cut -f1))"
 }
 
-stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
-stage_luci_assets "$WORK" "$ROOT"
+if [ "$SPLIT_PART" != native ]; then
+	stage_zgz "$WORK" "$ROOT" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+	stage_luci_assets "$WORK" "$ROOT"
+fi
 if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
-	stage_native_helpers "$WORK" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
-	finalize zirgozar-native "$ARCH" "" "Native helpers for Zirgozar"
-	finalize zirgozar all "$ZGZ_SPLIT_DEPS" "$ZGZ_DESC"
+    if [ "$SPLIT_PART" != main ]; then
+        stage_native_helpers "$WORK" "$ROOT/prebuilt/$ARCH/zgz-amnezia" "$ROOT/prebuilt/$ARCH/hev-socks5-tproxy"
+        finalize zirgozar-native "$ARCH" "" "Native helpers for Zirgozar"
+    fi
+    if [ "$SPLIT_PART" != native ]; then
+        finalize zirgozar all "$ZGZ_SPLIT_DEPS" "$ZGZ_DESC"
+    fi
 else
-	finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
+    finalize zirgozar "$ARCH" "$ZGZ_DEPS" "$ZGZ_DESC"
 fi
 
-
-echo
 echo ">>> packages in $DIST"
-ls -l "$DIST"/*.ipk
+if [ "$SPLIT_PART" != native ]; then
+	ls -l "$DIST"/*.ipk
+fi
