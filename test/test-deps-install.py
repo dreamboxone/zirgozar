@@ -275,15 +275,69 @@ pkg_network "$PM" update && pkg_network "$PM" install example
     print('All release architectures have pinned HEV assets')
 
 
-# Regression for PR #94: the package and missing public signing key both
-# use the API asset endpoint, not the browser-download URL. Exercise only
-# the actual download function with a temporary fixture and no networking.
+# Release packages still use the API asset endpoint. The public APK key
+# now comes from its stable project-feed URL, independently of release assets.
 installer_source = (project_root / 'install.sh').read_text()
 asset_function = re.search(r'^fetch_asset\(\) \{[\s\S]*?^\}', installer_source, re.M).group()
 die_function = re.search(r'^die\(\) \{[^\n]*\}', installer_source, re.M).group()
 assert 'fetch_asset "$work/$package" "$package"' in installer_source
-assert 'fetch_asset "$work/zirgozar.pem" zirgozar.pem' in installer_source
-assert 'sha256sum -c - || die \'APK signing key checksum mismatch.\'' in installer_source
+assert 'fetch_asset "$main" "$package"' in installer_source
+key_function = re.search(r'^online_apk_key\(\) \([\s\S]*?^\)', installer_source, re.M).group()
+verify_key = re.search(r'^online_key\(\) \{[\s\S]*?^\}', installer_source, re.M).group()
+assert 'https://dreamboxone.github.io/zirgozar/zirgozar.pem' in key_function
+assert key_function.index('online_key "$pending" "$hash"') < key_function.index('ln "$pending" "$key"')
+assert 'sha256sum -c -' in verify_key
+assert '[ ! -L "$1" ]' in verify_key
+assert installer_source.count("online_apk_key || die 'Project signing key setup failed.'") == 2
+
+# Exercise the real key bootstrap with an isolated keyring and local fixture.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    public = project_root / 'build/keys/zirgozar.pem'
+    local_key = root / 'keys/zirgozar.pem'
+    script = ('set -eu\n' + die_function + '\n' + verify_key + '\n' +
+              key_function.replace('/etc/apk/keys', str(root / 'keys')) + '\n' + r'''
+DISTRIB_RELEASE="$FIRMWARE"
+fetch() {
+    [ "$2" = https://dreamboxone.github.io/zirgozar/zirgozar.pem ]
+    printf 'fetch\n' >> "$TEST_ROOT/calls"
+    case "$SCENARIO" in
+        unavailable) return 7 ;;
+        invalid-download) printf tampered > "$1" ;;
+        *) cp "$PUBLIC_KEY" "$1" ;;
+    esac
+}
+online_apk_key
+''')
+    for scenario in ('fresh', 'existing', 'invalid-download', 'unavailable',
+                     'invalid-existing', 'symlink', 'wrong-firmware'):
+        local_key.unlink(missing_ok=True)
+        (root / 'calls').unlink(missing_ok=True)
+        local_key.parent.mkdir(exist_ok=True)
+        if scenario == 'existing':
+            local_key.write_bytes(public.read_bytes())
+        elif scenario == 'invalid-existing':
+            local_key.write_text('unexpected')
+        elif scenario == 'symlink':
+            local_key.symlink_to(public)
+        result = subprocess.run(['sh', '-ec', script], capture_output=True, text=True,
+                                env=dict(os.environ, TEST_ROOT=tmp, PUBLIC_KEY=str(public),
+                                         FIRMWARE='24.10.8' if scenario == 'wrong-firmware' else '25.12.7',
+                                         SCENARIO=scenario))
+        assert (result.returncode == 0) == (scenario in ('fresh', 'existing')), (scenario, result.stderr)
+        assert (root / 'calls').exists() == (scenario in ('fresh', 'invalid-download', 'unavailable'))
+        assert not list(local_key.parent.glob('.zirgozar-key.*'))
+        if scenario in ('fresh', 'existing'):
+            assert local_key.read_bytes() == public.read_bytes()
+        elif scenario == 'invalid-existing':
+            assert local_key.read_text() == 'unexpected'
+        elif scenario == 'symlink':
+            assert local_key.is_symlink()
+        else:
+            assert not local_key.exists()
+        if scenario == 'fresh':
+            assert local_key.stat().st_mode & 0o777 == 0o644
+print('APK key bootstrap: fresh, existing, invalid, unavailable and wrong firmware passed')
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -306,7 +360,7 @@ wget() {
 fetch_asset "$work/download" "$ASSET"
 '''
     endpoint = 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/12345'
-    for asset in ('zirgozar.pem', 'zirgozar-1.0.0-r1.x86_64.apk'):
+    for asset in ('luci-app-zirgozar-5.10.5-r2.apk', 'zirgozar-1.0.0-r1.x86_64.apk'):
         for url, fail, expected in ((endpoint, '0', 0), (endpoint, '1', 7),
                                     ('', '0', 1), ('https://example.invalid/asset', '0', 1)):
             for name in ('arguments', 'download'):
