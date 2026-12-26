@@ -17,6 +17,8 @@ import tempfile
 import zipfile
 
 MAX_ASSET_BYTES = 2 * 1024**3
+# Leave room for the Windows extraction directory and ZIP basename.
+MAX_MEMBER_PATH = 160
 
 
 def identity(row):
@@ -150,27 +152,45 @@ def package_digest(path):
     return digest.hexdigest()
 
 
+def variant_key(identity):
+    return 'v' + hashlib.sha256(identity.encode('ascii')).hexdigest()[:16]
+
+
 def compact_packages(files, temporary):
-    """Keep identical native package bytes once; preserve all signed indexes."""
+    """Use short variant paths and pool every native archive, not just duplicates."""
     packages = {}
-    for name, path in files:
-        if name.startswith('variants/') and name.endswith(('.apk', '.ipk')):
-            digest = package_digest(path)
-            packages.setdefault(digest, []).append((name, path))
-    repeated = {digest: rows for digest, rows in packages.items() if len(rows) > 1}
-    removed = {name for rows in repeated.values() for name, _ in rows}
-    result = [(name, path) for name, path in files if name not in removed]
+    identities = {}
     maps = {}
-    for digest, rows in sorted(repeated.items()):
-        result.append((f'package-pool/{digest}', rows[0][1]))
-        for name, _ in rows:
-            _, variant, relative = name.split('/', 2)
-            maps.setdefault(variant, []).append((relative, digest))
-    for variant, entries in sorted(maps.items()):
-        path = temporary / (variant + '.map')
+    result = []
+    for name, path in files:
+        if not name.startswith('variants/'):
+            result.append((name, path))
+            continue
+        _, identity, relative = name.split('/', 2)
+        key = variant_key(identity)
+        if identities.setdefault(key, identity) != identity:
+            raise ValueError('Short variant identity collision')
+        if relative in ('identity.txt', 'package-map.txt'):
+            raise ValueError('Reserved variant metadata path')
+        if relative.endswith(('.apk', '.ipk')):
+            digest = package_digest(path)
+            packages.setdefault(digest, path)
+            maps.setdefault(key, []).append((relative, digest))
+        else:
+            result.append((f'variants/{key}/{relative}', path))
+    for digest, path in sorted(packages.items()):
+        result.append((f'package-pool/{digest}', path))
+    for key, identity in sorted(identities.items()):
+        entries = maps.get(key)
+        if not entries:
+            raise ValueError('Missing variant package inventory')
+        path = temporary / (key + '.map')
         path.write_text(''.join(f'{digest} {relative}\n' for relative, digest in sorted(entries)),
                         encoding='ascii')
-        result.append((f'variants/{variant}/package-map.txt', path))
+        marker = temporary / (key + '.identity')
+        marker.write_text(f'{identity}\n{package_digest(path)}\n', encoding='ascii')
+        result.extend(((f'variants/{key}/package-map.txt', path),
+                       (f'variants/{key}/identity.txt', marker)))
     return result
 
 
@@ -190,6 +210,8 @@ def write_zip_members(output, files, limit):
     names = [name for name, _ in files]
     if len(set(names)) != len(names):
         raise ValueError('Duplicate ZIP member')
+    if any(len(name) > MAX_MEMBER_PATH for name in names):
+        raise ValueError('ZIP member exceeds Windows-friendly path limit')
     if sum(path.stat().st_size for _, path in files) >= limit:
         raise ValueError('ZIP exceeds the release asset size limit')
     with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_STORED, allowZip64=False) as archive:

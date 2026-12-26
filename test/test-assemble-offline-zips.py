@@ -67,8 +67,18 @@ class Assemble(unittest.TestCase):
             with zipfile.ZipFile(path) as archive:
                 self.assertIsNone(archive.testzip())
                 self.assertIn(f"luci-app-zirgozar-{VERSION}.{row['manager']}", archive.namelist())
-                for name in archive.namelist():
-                    self.assertEqual(archive.read(name), Path(name).name.encode())
+                self.assertLessEqual(max(map(len, archive.namelist())), B['MAX_MEMBER_PATH'])
+                identity = B['identity'](row['existing_collector_variants'][0])
+                prefix = 'variants/' + B['variant_key'](identity)
+                mapping = archive.read(prefix + '/package-map.txt')
+                self.assertEqual(archive.read(prefix + '/identity.txt').decode().splitlines(),
+                                 [identity, hashlib.sha256(mapping).hexdigest()])
+                self.assertEqual(len(mapping.splitlines()), 4)
+                for line in mapping.decode().splitlines():
+                    digest, relative = line.split(' ')
+                    self.assertEqual(archive.read('package-pool/' + digest), Path(relative).name.encode())
+                self.assertFalse(any(n.startswith('variants/') and n.endswith(('.apk', '.ipk'))
+                                     for n in archive.namelist()))
                 self.assertEqual(archive.getinfo('install.sh').external_attr >> 16, 0o100755)
         other = self.root / 'second'
         B['assemble'](self.source, other, self.plan, VERSION)
@@ -103,26 +113,64 @@ fail() { echo "$*" >&2; exit 1; }
 valid() { printf '%s\\n' "$1" | grep -Eq "$2"; }
 base=$1
 variant=$2
+identity=$3
+compact=1
 """
             for original in row['existing_collector_variants']:
                 identity = B['identity'](original)
-                variant = base / 'variants' / identity
-                args = ['sh', '-c', prelude + restore, 'restore', str(base), str(variant)]
+                variant = base / 'variants' / B['variant_key'](identity)
+                args = ['sh', '-c', prelude + restore, 'restore', str(base), str(variant), identity]
                 subprocess.run(args, check=True, capture_output=True)
                 subprocess.run(args, check=True, capture_output=True)
                 reference = self.source / 'variants' / manager / identity
                 for path in reference.rglob('*'):
                     if path.is_file():
                         self.assertEqual(path.read_bytes(), (variant / path.relative_to(reference)).read_bytes())
-            variant = base / 'variants' / B['identity'](row['existing_collector_variants'][0])
+            identity = B['identity'](row['existing_collector_variants'][0])
+            variant = base / 'variants' / B['variant_key'](identity)
+            args = ['sh', '-c', prelude + restore, 'restore', str(base), str(variant), identity]
             mapping = variant / 'package-map.txt'
+            marker = variant / 'identity.txt'
+            original_map = mapping.read_bytes()
             first = mapping.read_text().splitlines()[0].split()[0]
-            mapping.write_text(first + ' ../escape.' + manager + '\n')
-            self.assertNotEqual(subprocess.run(args[:5] + [str(variant)], capture_output=True).returncode, 0)
+            payload = base / 'package-pool' / first
+            original_payload = payload.read_bytes()
+            payload.unlink()
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            payload.write_bytes(original_payload)
+            mapping.unlink()
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            mapping.write_bytes(original_map)
+            mapping.write_bytes(original_map.splitlines(keepends=True)[0])
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            def change_map(text, mapping, marker, identity):
+                mapping.write_text(text)
+                marker.write_text(identity + '\n' + hashlib.sha256(mapping.read_bytes()).hexdigest() + '\n')
+            change_map(first + ' ../escape.' + manager + '\n', mapping, marker, identity)
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
             self.assertFalse((base / 'variants' / ('escape.' + manager)).exists())
-            mapping.write_text(first + ' project/tamper.' + manager + '\n')
-            (base / 'package-pool' / first).write_bytes(b'tampered')
-            self.assertNotEqual(subprocess.run(args[:5] + [str(variant)], capture_output=True).returncode, 0)
+            change_map(first + ' project/tamper.' + manager + '\n', mapping, marker, identity)
+            payload.write_bytes(b'tampered')
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+
+    def test_long_kernel_paths_are_pooled(self):
+        for row in self.plan['packages']:
+            identity = B['identity'](row['existing_collector_variants'][0])
+            manager = row['manager']
+            feed = self.source / 'variants' / manager / identity / 'openwrt/targets/x86/64/kmods' / row['existing_collector_variants'][0]['kernel']
+            for name in (['packages.adb'] if manager == 'apk' else ['Packages.gz', 'Packages.sig']):
+                self.put(feed / name)
+            self.put(feed / ('kmod-crypto-lib-chacha20poly1305-6.12.122-r1.' + manager))
+        self.assemble()
+        for row in self.plan['packages']:
+            with zipfile.ZipFile(self.output / row['name']) as archive:
+                self.assertLessEqual(max(map(len, archive.namelist())), 160)
+                self.assertFalse(any('kmod-crypto-lib-chacha20poly1305' in n for n in archive.namelist()))
+        path = self.root / 'data'
+        self.put(path)
+        with self.assertRaisesRegex(ValueError, 'Windows-friendly path limit'):
+            B['write_zip'](self.root / 'too-long.zip', [('a' * 161, path)])
+
 
     def test_invalid_plan(self):
         for mode in ('ipk', 'name', 'duplicate', 'unresolved', 'missing', 'duplicate-variant', 'manager'):

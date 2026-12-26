@@ -199,7 +199,7 @@ def group_zip(plan, manager, group, variants, main, output, version):
         shutil.copyfile(HERE/'keys'/key,common/key)
         filename=f'luci-app-zirgozar-{version_check(version)}.{manager}'
         shutil.copyfile(ZIP['checked_file'](main/filename),common/filename)
-        (common/'README.txt').write_text('Zirgozar '+version+'\nExtract the entire ZIP. Copy the extracted directory to the router. Run sh install.sh from that directory for a full offline installation, or sh install.sh --dependencies-only before installing the main package. See the project README for details.\n')
+        (common/'README.txt').write_text('Zirgozar '+version+'\nExtract the entire ZIP into a short path (for example C:\\zgz). Never skip files. Copy the complete extracted directory, including package-pool and variants, to /tmp/zgz on the router (check free RAM first). Run sh install.sh from that directory for a full offline installation, or sh install.sh --dependencies-only before installing the main package. See the project README for details.\n')
         folder=stage/'variants'/manager
         folder.parent.mkdir()
         folder.symlink_to(variants.resolve(),target_is_directory=True)
