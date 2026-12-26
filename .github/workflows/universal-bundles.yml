@@ -210,7 +210,9 @@ jobs:
           chmod +x apk-runtime/bin/apk apk-runtime/bin/.apk.bin
           test "$(shared/ipk/bin/usign -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee
           test "$(shared/ipk/bin/mkhash sha256 build/keys/zirgozar-usign.pub)" = "$(sha256sum build/keys/zirgozar-usign.pub | cut -d' ' -f1)"
-          sudo tar -xzf shared/opkg-rootfs.tar.gz -C solver
+          if [[ "$MANAGER" == ipk ]]; then
+            sudo tar -xzf shared/opkg-rootfs.tar.gz -C solver
+          fi
           umask 077
           keys=$(mktemp -d "$RUNNER_TEMP/universal-key.XXXXXX")
           trap 'rm -rf -- "$keys"' EXIT
@@ -273,15 +275,7 @@ jobs:
         run: |
           set -euo pipefail
           . build/packages.inc.sh
-          mkdir variants
-          for collection in collections/*; do
-            test -d "$collection"
-            for variant in "$collection"/*; do
-              test -d "$variant"
-              test ! -e "variants/${variant##*/}"
-              mv "$variant" variants/
-            done
-          done
+          bash build/normalize-variant-artifacts.sh collections variants
           python3 build/universal-release.py zip --manager "$MANAGER" --group "$GROUP" --variants variants --main main --output release --version "$PKGVER"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
