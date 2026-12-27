@@ -50,33 +50,38 @@ class OfflinePlan(unittest.TestCase):
                 self.assertIn(variant['arch'], row['architectures'])
         apk = [v for r in rows if r['manager'] == 'apk' for v in r['existing_collector_variants']]
         self.assertEqual(len(apk), len({v['identity'] for v in apk}))
-        self.assertEqual({v['release'] for v in apk}, {'25.12.7'})
+        self.assertEqual({v['release'] for v in apk}, {'25.12.6', '25.12.7'})
         self.assertTrue(any(v['target'] == 'ipq40xx/chromium' for v in apk))
         self.assertTrue(any(v['target'] == 'zynq/generic' for v in plan['unavailable_apk_targets']))
         ipk = [v for r in rows if r['manager'] == 'ipk' for v in r['existing_collector_variants']]
         document = json.loads((ROOT / 'build/ipk-targets-24.10.6.json').read_text())
         expected, unavailable, complete = module.ipk_inventory(document, set(json.loads((ROOT / 'build/ci-architectures.json').read_text())))
         policy = json.loads((ROOT / 'build/supported-device-targets.json').read_text())
-        self.assertEqual({v['target']: v['arch'] for v in apk}, policy['apk']['targets'])
-        self.assertEqual({v['target']: v['arch'] for v in ipk}, policy['ipk']['targets'])
+        for release, targets in policy['apk'].items():
+            self.assertEqual({v['target']: v['arch'] for v in apk if v['release'] == release}, targets)
+        self.assertIn(
+            '25.12.6-mediatek-filogic-aarch64_cortex-a53-6.12.112-1-f0a7348f9cb959e1bf4d0447669b031e',
+            {v['identity'] for v in apk},
+        )
+        self.assertEqual(plan['missing_sstp_inputs'], [])
+        self.assertEqual({v['target']: v['arch'] for v in ipk}, policy['ipk']['24.10.6'])
         self.assertEqual({v['identity'] for v in ipk},
-                         {v['identity'] for v in expected if v['target'] in policy['ipk']['targets']})
+                         {v['identity'] for v in expected if v['target'] in policy['ipk']['24.10.6']})
         for manager in ('apk', 'ipk'):
             google = next(r for r in rows if r['manager'] == manager and r['group'].endswith('_google_wifi'))
             self.assertEqual([v['target'] for v in google['existing_collector_variants']], ['ipq40xx/chromium'])
             generic = next(r for r in rows if r['manager'] == manager and r['group'] == 'arm_cortex-a7_neon-vfpv4')
             self.assertEqual([v['target'] for v in generic['existing_collector_variants']], ['ipq40xx/generic'])
         with self.assertRaisesRegex(ValueError, 'Missing or ambiguous selected target'):
-            module.select_device_targets([], policy['apk']['targets'], policy['apk']['release'])
+            module.select_device_targets([], policy['apk']['25.12.7'], '25.12.7')
         self.assertEqual(plan['unavailable_ipk_targets'], unavailable)
         self.assertEqual(plan['ipk_full_inventory_verified'], complete)
         self.assertEqual(len(ipk), 10)
-        self.assertEqual(len(apk), 11)
+        self.assertEqual(len(apk), 12)
         self.assertEqual(len(rows), 16)
         self.assertTrue(any(v['target'] == 'ipq40xx/chromium' for v in ipk))
         self.assertTrue(any(v['target'] == 'x86/64' for v in ipk))
-        self.assertEqual({v['release'] for v in ipk}, {policy['ipk']['release']})
-        self.assertEqual(policy['ipk']['release'], '24.10.6')
+        self.assertEqual({v['release'] for v in ipk}, {'24.10.6'})
 
     def test_ipk_inventory_fails_closed(self):
         document = json.loads((ROOT / 'build/ipk-targets-24.10.6.json').read_text())

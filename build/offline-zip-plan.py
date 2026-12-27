@@ -125,8 +125,11 @@ def plan():
         json.loads((HERE / 'ipk-targets-24.10.6.json').read_text()), set(arches))
     policy = json.loads((HERE / 'supported-device-targets.json').read_text())
     selected = {
-        'apk': select_device_targets(variants, policy['apk']['targets'], policy['apk']['release']),
-        'ipk': select_device_targets(ipk_variants, policy['ipk']['targets'], policy['ipk']['release']),
+        manager: [
+            row for release, targets in sorted(policy[manager].items())
+            for row in select_device_targets(available, targets, release)
+        ]
+        for manager, available in (('apk', variants), ('ipk', ipk_variants))
     }
     expected_arches = {m: {row['arch'] for row in members} for m, members in selected.items()}
     packages = []

@@ -56,16 +56,16 @@ def release_architectures(root):
     if not isinstance(policy, dict) or set(policy) != {"apk", "ipk"}:
         raise ValueError("Invalid supported-device policy")
     selected = set()
-    for manager, row in policy.items():
-        if (not isinstance(row, dict) or set(row) != {"release", "targets"}
-                or not isinstance(row["release"], str)
-                or not re.fullmatch(r"\d+\.\d+\.\d+", row["release"])
-                or not isinstance(row["targets"], dict) or not row["targets"]):
-            raise ValueError("Invalid supported-device targets: " + manager)
-        for target, arch in row["targets"].items():
-            if not re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", target) or arch not in historical:
-                raise ValueError("Unknown target architecture: " + target)
-            selected.add(arch)
+    for manager, releases in policy.items():
+        if not isinstance(releases, dict) or not releases:
+            raise ValueError("Invalid supported-device releases: " + manager)
+        for release, targets in releases.items():
+            if not re.fullmatch(r"\d+\.\d+\.\d+", release) or not isinstance(targets, dict) or not targets:
+                raise ValueError("Invalid supported-device targets: " + release)
+            for target, arch in targets.items():
+                if not re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", target) or arch not in historical:
+                    raise ValueError("Unknown target architecture: " + target)
+                selected.add(arch)
     if not SMOKE_ARCHES <= selected:
         raise ValueError("Supported-device policy lacks required smoke architectures")
     return [arch for arch in historical if arch in selected]
