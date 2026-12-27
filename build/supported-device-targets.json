@@ -1,7 +1,9 @@
 {
   "apk": {
-    "release": "25.12.7",
-    "targets": {
+    "25.12.6": {
+      "mediatek/filogic": "aarch64_cortex-a53"
+    },
+    "25.12.7": {
       "mediatek/filogic": "aarch64_cortex-a53",
       "mediatek/mt7622": "aarch64_cortex-a53",
       "qualcommax/ipq807x": "aarch64_cortex-a53",
@@ -16,8 +18,7 @@
     }
   },
   "ipk": {
-    "release": "24.10.6",
-    "targets": {
+    "24.10.6": {
       "mediatek/filogic": "aarch64_cortex-a53",
       "mediatek/mt7622": "aarch64_cortex-a53",
       "qualcommax/ipq807x": "aarch64_cortex-a53",
