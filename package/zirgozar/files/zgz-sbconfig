@@ -1429,6 +1429,9 @@ if (dns_final) {
 }
 if (X.dns?.disableCache)
 	dns.disable_cache = true;
+else if (args.optimisticdns == '1' && length(dns.servers) && sb_dns_version &&
+	(int(sb_dns_version[1]) > 1 || (int(sb_dns_version[1]) == 1 && int(sb_dns_version[2]) >= 14)))
+	dns.optimistic = { enabled: true, timeout: '5m' };
 
 // -------------------------------------------------------------- the config
 

@@ -1523,7 +1523,7 @@ function do_aether(body,   label, query, p, proto, scan, ip, transport, outer, i
 	m = split("api_host api_sni exit_loc_secs stats stats_secs quick_reconnect h2_peer handshake_via nat64 opener quic_v2 data_check validate_secs startup_secs reconnect_secs tls_verify ech_config tls_ciphers tls13_ciphers tls_groups tls_key_shares disable_grease enable_grease_sigalgs tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation keepalive profile_retry tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway route_block route_direct routes perf log_level route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs tcp_connect_secs reprovision", extra, " ")
 	for (i = 1; i <= m; i++) keys[n + i] = extra[i]
 	n += m
-	keys[++n] = "fm"; keys[++n] = "dialMode"; keys[++n] = "tut"
+	keys[++n] = "psiphon_tactics"; keys[++n] = "fm"; keys[++n] = "dialMode"; keys[++n] = "tut"
 	for (i = 1; i <= n; i++) {
 		k = keys[i]; v = qs(query, k, k == "fm")
 		if (v != "") payload = payload ",\"" k "\":\"" jesc(v) "\""
@@ -2832,7 +2832,12 @@ function from_aether_command(doc,   args, opts, count, i, key, val, query, endpo
 		if (key ~ /^--no-(quick-reconnect|quic-v2|data-check|profile-retry)$/) {
 			ek = substr(key, 6); gsub(/-/, "_", ek); extras[ek] = "0"; continue
 		}
-		if (key ~ /^--(api-address|api-host|api-sni|exit-loc|exit-loc-secs|stats-secs|h2-peer|validate-secs|startup-secs|reconnect-secs|tls13-ciphers|tls-groups|tls-key-shares|tls-sigalgs|tls-cert-compression|tls-alps|tls-trust-anchors|tls-server-padding|keepalive|tor-relay-ports|tor-bridge-file|psiphon-config|team|access-id|access-secret|access-token|route-block|route-direct|routes|perf|log-level|fragment-size|fragment-delay|dns|ech-dns|ech-domain|noize)$/) {
+		if (key == "--psiphon-tactics") {
+			if (++i > count || args[i] !~ /^(-1|0|1)$/ || "psiphon_tactics" in extras) return
+			extras["psiphon_tactics"] = args[i] == "1" ? "on" : (args[i] == "0" ? "off" : "auto")
+			continue
+		}
+		if (key ~ /^--(api-address|api-host|api-sni|exit-loc|exit-loc-secs|stats-secs|h2-peer|handshake-via|nat64|opener|validate-secs|startup-secs|reconnect-secs|tls13-ciphers|tls-groups|tls-key-shares|tls-sigalgs|tls-cert-compression|tls-alps|tls-trust-anchors|tls-server-padding|keepalive|tor-relay-ports|tor-bridge-file|psiphon-config|team|access-id|access-secret|access-token|route-block|route-direct|routes|perf|log-level|fragment-size|fragment-delay|dns|ech-dns|ech-domain|noize)$/) {
 			if (++i > count || args[i] == "") return
 			ek = substr(key, 3); gsub(/-/, "_", ek)
 			if (ek in extras) return
@@ -2846,7 +2851,7 @@ function from_aether_command(doc,   args, opts, count, i, key, val, query, endpo
 	}
 	if (opts["--protocol"] == "") opts["--protocol"] = "masque"
 	if (opts["--protocol"] !~ /^(wg|masque|gool|gool-classic|mim)$/) return
-	if (opts["--masque-sni"] != "" && opts["--masque-sni"] !~ /^[A-Za-z0-9.-]+$/) return
+	if (opts["--masque-sni"] != "" && opts["--masque-sni"] !~ /^[A-Za-z0-9.-]+(,[A-Za-z0-9.-]+)*$/) return
 	# Only the generated local SOCKS plumbing may be replaced automatically.
 	if (opts["--bind"] !~ /^127\.0\.0\.1:[0-9]+$/) return
 	split(opts["--bind"], inlets, ":"); port = inlets[2] + 0
@@ -2886,6 +2891,7 @@ function from_aether_command(doc,   args, opts, count, i, key, val, query, endpo
 	}
 	if (opts["--tls-ciphers"] != "") extras["tls_ciphers"] = opts["--tls-ciphers"]
 	if (opts["disable-grease"]) extras["disable_grease"] = "1"
+	if (!("disable_extension_permutation" in extras)) extras["disable_extension_permutation"] = "0"
 	endpoint = opts["--peer"]
 	query = "?protocol=" (opts["--protocol"] != "" ? opts["--protocol"] : "masque") "&scan=" (opts["--scan"] != "" ? opts["--scan"] : "balanced") "&ip=" (opts["--ip"] != "" ? opts["--ip"] : "v4") "&transport=" (opts["transport"] != "" ? opts["transport"] : "h3")
 	if (opts["--masque-sni"] != "") query = query "&sni=" opts["--masque-sni"]

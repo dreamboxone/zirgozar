@@ -22,7 +22,7 @@ class AdvisoryTests(unittest.TestCase):
     def test_inventory(self):
         repos = monitor.repositories(ROOT)
         self.assertEqual(len(repos), 10)
-        self.assertEqual(repos["aether"], "CluvexStudio/Aether")
+        self.assertEqual(repos["aether"], "patterniha/Aether")
         self.assertEqual(repos["xray"], "XTLS/Xray-core")
 
     def test_multiple_pages_and_empty_result(self):

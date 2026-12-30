@@ -880,6 +880,10 @@ return view.extend({
 		o.value('off', _('Leave alone'));
 		o.default = 'dnsmasq';
 
+		o = s.taboption('dns', form.Flag, 'sb_optimistic_dns', _('Optimistic DNS cache for sing-box'),
+			_('With sing-box 1.14 or newer, cached DNS answers can be used for up to five minutes after expiry while they are refreshed.'));
+		o.default = '0';
+
 		o = s.taboption('dns', form.ListValue, 'direct_dns_protocol', _('Direct DNS Protocol'),
 			_('Auto Secure selects an authenticated DoH resolver. Auto Compatible preserves the router or ISP DNS behavior. Secure mode does not fall back to plaintext DNS.') + ' ' + _('Auto Compatible sends plaintext DNS. Existing settings are preserved. To migrate, set Iran domain DNS first if needed, then select Auto Secure.'));
 		o.value('auto_secure', _('Auto Secure (recommended)'));

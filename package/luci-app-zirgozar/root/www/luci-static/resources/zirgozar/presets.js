@@ -57,7 +57,7 @@ function validate(text) {
 }
 var maskTypes = {
 	tcp: ['fragment', 'merge', 'filter', 'header-custom', 'sudoku', 'xmc', 'borrow', 'proxy-protocol'],
-	udp: ['noise', 'salamander', 'sudoku', 'udphop', 'xdns', 'xicmp', 'realm', 'filter', 'header-custom', 'mkcp-legacy']
+	udp: ['noise', 'salamander', 'sudoku', 'udphop', 'xdns', 'xicmp', 'realm', 'filter', 'header-custom', 'mkcp-legacy', 'turn']
 };
 ['tcp4','tcp6','udp4','udp6'].forEach(function(family) {
 	maskTypes[family] = maskTypes[family.slice(0,3)].filter(function(type) { return type != 'udphop' && type != 'xicmp'; });
@@ -73,6 +73,8 @@ var maskFields = {
 	merge: [['times','Merge count','number',0], ['delayMs','Merge delay (ms)','number',0], ['maxBytes','Maximum buffered bytes','number',0]],
 	borrow: [['borrowBytesHex','Borrow bytes (hex)','text']],
 	'proxy-protocol': [['version','PROXY protocol version','number',1,2]],
+	turn: [['timeout','TURN timeout','number',0], ['lifetime','TURN allocation lifetime','number',0],
+		['idle','TURN idle timeout','number',0], ['noChannelBind','Disable TURN channel binding','boolean']],
 	xmc: [['noPadding','Disable XMC padding','boolean'], ['dataChannel','XMC data channel','text'],
 		['paddingChannel','XMC padding channel','text'], ['protocolVersion','Minecraft protocol version','number',0]],
 	salamander: [['password','Password','password']],
@@ -268,6 +270,10 @@ function maskEditor(option, section, box, initial) {
 					settingsRows(row, settings, editSettings, 'domains', [
 						['names','Domain names','list'], ['alphabet','XDNS alphabet','text']
 					], 'Add XDNS domain', {names:[]});
+				if (mask.type == 'turn')
+					settingsRows(row, settings, editSettings, 'servers', [
+						['server','TURN server','text'], ['username','Username','text'], ['password','Password','password']
+					], 'Add TURN server', {});
 				if (mask.type == 'noise' && !settings.script) {
 					field(grid,['reset','Noise reset','text'],settings.reset,function(v){change(function(r){var s=r[family][index].settings=r[family][index].settings || {};if(v===undefined)delete s.reset;else s.reset=v;});});
 					var noises=Array.isArray(settings.noise) ? settings.noise : [];

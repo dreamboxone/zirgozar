@@ -356,8 +356,8 @@ jobs:
           cmake --install "$tools/ucode-build"
           echo "$tools/ucode/bin" >> "$GITHUB_PATH"
           curl -fsSL --retry 3 -o "$tools/sing-box.tar.gz" \
-            https://github.com/SagerNet/sing-box/releases/download/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz
-          tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.8-linux-amd64/sing-box
+            https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-linux-amd64.tar.gz
+          tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.12-linux-amd64/sing-box
           "$tools/sing-box" version
 
       - name: Compile shipped ucode and inventory AWK diagnostics

@@ -187,6 +187,18 @@ endpoint={'type':'masque-client','tag':'new masque','server':'example.com','serv
 _, actual, new_config=convert(endpoint,['newmasque=1','certpin=1'])
 assert actual['type']=='masque-client' and actual['on_demand'] is True
 assert actual['path']=='/connect-ip' and actual in new_config['endpoints']
+assert convert({**endpoint, 'handshake_detour_warmup':'auto'},
+               ['newmasque=1','certpin=1'])[1]['handshake_detour_warmup']=='auto'
+assert convert(masque,['lxcore=1','lxversion=1.14.12-lx.65','certpin=1'])[1]['type']=='masque'
+for version, disable_cache, optimistic in [('1.14.12', False, True), ('1.13.4', False, False),
+                                           ('1.14.12', True, False)]:
+    result = subprocess.run(['ucode', str(files / 'zgz-sbconfig'), 'mode=test',
+                             'optimisticdns=1', f'lxversion={version}'],
+                            input=json.dumps({'outbounds': [], 'dns': {'servers': [{'address': '1.1.1.1',
+                                              'tag': 'test'}], 'disableCache': disable_cache}}),
+                            text=True, capture_output=True, check=True)
+    dns = json.loads(result.stdout)['dns']
+    assert dns.get('optimistic') == ({'enabled': True, 'timeout': '5m'} if optimistic else None)
 for candidate, extra in [(endpoint, []), (masque, ['newmasque=1'])]:
     try: convert(candidate,extra)
     except subprocess.CalledProcessError: pass

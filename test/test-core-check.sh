@@ -4,6 +4,21 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
+(
+	core_version_cached() { printf '%s\n' "${1##*/}"; }
+	for version in 1.14.12-lx.64 1.14.12 1.14.12-lx.65 1.15.0-lx.1-rc.18 1.15.0-beta.7; do
+		touch "$RIG/core/$version"; chmod +x "$RIG/core/$version"
+	done
+	for version in 1.14.12-lx.65 1.15.0-lx.1-rc.18 1.15.0-beta.7; do
+		sb_certpin "$RIG/core/$version" || exit 1
+	done
+	for version in 1.14.12-lx.64 1.14.12; do
+		if sb_certpin "$RIG/core/$version"; then exit 1; fi
+	done
+	sb_new_masque "$RIG/core/1.15.0-lx.1-rc.18" &&
+		! sb_new_masque "$RIG/core/1.14.12-lx.65" &&
+		! sb_new_masque "$RIG/core/1.15.0-beta.7"
+) && ok 'certificate pinning and the LX MASQUE schema are detected independently' || bad 'sing-box capability detection regressed'
 mkdir -p "$RIG/geo"
 export EXPECTED_GEO="$RIG/geo"
 cat > "$RIG/core/rejected" <<'EOF'

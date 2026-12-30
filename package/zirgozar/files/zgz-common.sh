@@ -758,6 +758,7 @@ core_engine() {
 wanted_engine() {
 	if [ "$(bridge_type)" = xray-profile ]; then echo xray; return 0; fi
 	if sb15_required "$ZGZ_BEST"; then echo singbox; return 0; fi
+	if sb_lx_masque_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	if sb_tls_pin_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	_we="$(core_engine)"
 	if bridge_is_aether && [ -z "$(aether_via)" ] &&
@@ -1010,6 +1011,10 @@ sb_tls_pin_required() {
 		grep -Eq '"certificate_(public_key_)?sha256"[[:space:]]*:[[:space:]]*(\[[[:space:]]*)?"[^"]'
 }
 
+sb_lx_masque_required() {
+	grep -Eq '"type"[[:space:]]*:[[:space:]]*"masque-client"' "$1" 2>/dev/null
+}
+
 sb15_available() {
 	[ -x "$1" ] || return 1
 	core_version_cached "$1" | awk -F'[.-]' '
@@ -1020,13 +1025,16 @@ sb15_available() {
 }
 
 sbconfig() {
+	local _sb_path="${ZGZ_SINGBOX_PROGRAM:-$(engine_singbox_path)}"
 	_sb_level="$(cfg loglevel warning)"
 	_sb_pin=""
-	sb_certpin "$(engine_singbox_path)" && _sb_pin=1
+	sb_certpin "$_sb_path" && _sb_pin=1
+	_sb_masque=""
+	sb_new_masque "$_sb_path" && _sb_masque=1
 	_sb_lx=""
-	sb_is_lx "$(engine_singbox_path)" && _sb_lx=1
+	sb_is_lx "$_sb_path" && _sb_lx=1
 	_sb_lxlegacy=""
-	case "$(core_version_cached "$(engine_singbox_path)")" in 1.15.0-lx.1-rc.1) _sb_lxlegacy=1 ;; esac
+	case "$(core_version_cached "$_sb_path")" in 1.15.0-lx.1-rc.1) _sb_lxlegacy=1 ;; esac
 	# Keep saved LX preferences, but never pass them to an official sing-box.
 	# A protocol that requires LX is still checked by the engine selection
 	# and configuration validation paths.
@@ -1035,13 +1043,14 @@ sbconfig() {
 		_sb_options="$(sb_lx_config)" || return 1
 	fi
 	_sb_official15=""
-	sb15_available "$(engine_singbox_path)" && _sb_official15=1
+	sb15_available "$_sb_path" && _sb_official15=1
 	[ "$(cfg_bool log_node 1)" = "1" ] || _sb_level=none
 	ucode "$ZGZ_LIB/zgz-sbconfig" \
 		geoview="$(geoview_path)" geodir="$(geo_dir 2>/dev/null)" \
 		rsdir="$ZGZ_RUN/rs" irrsdir="$ZGZ_ETC/iran-rules" api="$(cfg api_port 10853)" \
 		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" hopping="$(cfg hysteria_hop_interval '')" \
-		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_pin" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$(engine_singbox_path)")" lx="$_sb_options" "$@"
+		optimisticdns="$(cfg_bool sb_optimistic_dns 0)" \
+		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_masque" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$_sb_path")" lx="$_sb_options" "$@"
 }
 
 warm_iran_rules() {
@@ -1051,10 +1060,22 @@ warm_iran_rules() {
 	return 0
 }
 
-# Does this sing-box pin a server's certificate by its hash - 1.15 on?
+# LX backported certificate pinning to its 1.14 line in lx.65.
 sb_certpin() {
 	[ -n "$1" ] && [ -x "$1" ] || return 1
-	core_version_cached "$1" | awk -F. '{ exit !(($1 + 0) > 1 || (($1 + 0) == 1 && ($2 + 0) >= 15)) }'
+	core_version_cached "$1" | awk -F. '
+		{ sub(/^v/, "", $1)
+		  supported = ($1 + 0 > 1 || ($1 == 1 && $2 + 0 >= 15) ||
+		                ($1 == 1 && $2 == 14 && $3 ~ /^[0-9]+-lx$/ && $3 + 0 >= 12 && $4 + 0 >= 65)) }
+		END { exit !supported }'
+}
+
+# The MASQUE endpoint schema changed on LX 1.15 independently of TLS pinning.
+sb_new_masque() {
+	sb_is_lx "$1" || return 1
+	core_version_cached "$1" | awk -F. '
+		{ sub(/^v/, "", $1); supported = ($1 + 0 > 1 || ($1 == 1 && $2 + 0 >= 15)) }
+		END { exit !supported }'
 }
 
 # The core a measurement is taken with: the one the settings run the tunnel
@@ -1070,9 +1091,9 @@ sb_certpin() {
 #                   rewritten in sing-box's words
 test_core() {
 	_tc_cfg="$1"
-	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg" || sb_tls_pin_required "$_tc_cfg"; } &&
-	   _tc_sb="$(engine_singbox_path)" && [ -x "$_tc_sb" ]; then
-		if sbconfig mode=test level=none < "$_tc_cfg" > "$_tc_cfg.sb" 2>/dev/null &&
+	_tc_sb="$(engine_singbox_path "$_tc_cfg")"
+	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg" || sb_tls_pin_required "$_tc_cfg" || sb_lx_masque_required "$_tc_cfg"; } && [ -x "$_tc_sb" ]; then
+		if ZGZ_SINGBOX_PROGRAM="$_tc_sb" sbconfig mode=test level=none < "$_tc_cfg" > "$_tc_cfg.sb" 2>/dev/null &&
 		   "$_tc_sb" check -c "$_tc_cfg.sb" >/dev/null 2>&1; then
 			mv -f "$_tc_cfg.sb" "$_tc_cfg"
 			echo "singbox $_tc_sb"
@@ -1081,6 +1102,7 @@ test_core() {
 		rm -f "$_tc_cfg.sb"
 	fi
 	sb15_required "$_tc_cfg" && return 1
+	sb_lx_masque_required "$_tc_cfg" && return 1
 	_tc_x="$(find_xray "$_tc_cfg")" || return 1
 	echo "xray $_tc_x"
 	return 0
@@ -1102,6 +1124,10 @@ core_config() {
 		fi
 		if sb_tls_pin_required "$ZGZ_BEST"; then
 			echo "The configured certificate pin requires sing-box" >&2
+			return 1
+		fi
+		if sb_lx_masque_required "$ZGZ_BEST"; then
+			echo 'This MASQUE endpoint requires sing-box-lx 1.15 or newer' >&2
 			return 1
 		fi
 		"$ZGZ_LIB/zgz-mkconfig" "$@"
@@ -1139,14 +1165,16 @@ core_accepts() {
 # sing-box-lx for AmneziaWG and naive, which only it has, and otherwise the
 # official one, or sing-box-lx when that is the only one there is.
 engine_singbox_path() {
+	if sb_lx_masque_required "${1:-$ZGZ_BEST}"; then singbox_lx_path; return 0; fi
 	case "$(cfg core_engine xray)" in
 		singbox-lx) singbox_lx_path ;;
 		singbox|sing-box) singbox_path ;;
 		*)
 			if grep -qE '"type"[ 	]*:[ 	]*"(amneziawg|naive)"' "$ZGZ_ETC/bridge.json" 2>/dev/null; then
 				singbox_lx_path
-			elif [ "$(bridge_type)" = hysteria2 ] && grep -q '"pin"[[:space:]]*:' "$ZGZ_ETC/bridge.json" &&
-			     ! sb_certpin "$(singbox_path)" && sb_certpin "$(singbox_lx_path)"; then
+			elif ! sb_certpin "$(singbox_path)" && sb_certpin "$(singbox_lx_path)" &&
+			     { sb_tls_pin_required "${1:-$ZGZ_BEST}" ||
+			       { [ "$(bridge_type)" = hysteria2 ] && grep -q '"pin"[[:space:]]*:' "$ZGZ_ETC/bridge.json"; }; }; then
 				singbox_lx_path
 			elif [ -x "$(singbox_path)" ] || [ ! -x "$(singbox_lx_path)" ]; then
 				singbox_path
@@ -2710,7 +2738,7 @@ public_release_curl() (
 		case "$_release_repo" in
 			XTLS/Xray-core|patterniha/Xray-core|SagerNet/sing-box|\
 			Leadaxe/sing-box-lx|snowie2000/geoview|bepass-org/warp-plus|\
-			voidr3aper-anon/Vwarp|CluvexStudio/Aether|MetaCubeX/mihomo|\
+			voidr3aper-anon/Vwarp|CluvexStudio/Aether|patterniha/Aether|MetaCubeX/mihomo|\
 			shadowsocks/shadowsocks-rust|dreamboxone/zirgozar) ;;
 			*)
 				curl -q "$@"
