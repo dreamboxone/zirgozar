@@ -102,6 +102,29 @@ class Release(unittest.TestCase):
                 self.assertFalse((self.root/'bad').exists())
         with self.assertRaises(ValueError):U.main_names('../bad')
 
+    def test_portable_assets_cover_every_requested_architecture(self):
+        arches = [A, 'aarch64_generic']
+        artifacts = self.root / 'artifacts'
+        expected = set()
+        for arch in arches:
+            artifact = self.artifact(arch)
+            for name in U.portable_names(V, arch):
+                self.put(artifact / 'portable' / name)
+                expected.add(name)
+        out = self.root / 'portable'
+        U.stage_portable(artifacts, out, V, arches)
+        self.assertEqual({path.name for path in out.iterdir()}, expected)
+        for name in U.main_names(V) | {g['name'] for g in self.plan['packages']}:
+            self.put(out / name)
+        for name in ('PORTABLE-SHA256SUMS', 'PORTABLE-SHA256SUMS.sig'):
+            self.put(out / name)
+        U.verify_release(self.plan, out, V, arches)
+        (out / sorted(expected)[0]).unlink()
+        with self.assertRaises(ValueError):
+            U.verify_release(self.plan, out, V, arches)
+        with self.assertRaises(ValueError):
+            U.portable_names(V, '../bad')
+
     def test_verified_sstp_inputs_and_collectors(self):
         artifact=self.artifact(A);sstp=self.root/'sstp';sstp.mkdir()
         for r in U.matrices(self.plan)['online']['include']:
@@ -189,6 +212,7 @@ class Release(unittest.TestCase):
         import sys
         common=['--version',V,'--manager','apk','--artifact','native','--sstp','sstp','--output','out','--apk','apk','--apk-key','apk.key','--ipk-key','ipk.key','--usign','usign','--ipkg-index','index']
         cases=[('plan',[], 'matrices'),('stage-main',['--artifacts','inputs','--output','out','--version',V],'stage_main'),
+            ('stage-portable',['--artifacts','inputs','--output','out','--version',V],'stage_portable'),
             ('collect',common+['--identity','fixture','--xray','xray','--xray-version','v26.12.22','--solver-root','solver'],'collect'),
             ('online',common+['--release','25.12.7','--arch',A],'online'),
             ('zip',['--manager','apk','--group',A,'--version',V,'--variants','variants','--main','main','--output','out'],'group_zip'),

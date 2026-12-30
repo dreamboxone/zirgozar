@@ -93,15 +93,12 @@ wireguard_wanted() {
 
 # Keep this inventory identical to the native and standalone metadata.
 # The secure SSTP client is supplied by its separately authenticated feed.
-REQUIRED_PACKAGES="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-eap-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv ucode-mod-socket wireguard-tools kmod-wireguard kmod-tun xz"
+REQUIRED_PACKAGES="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat ucode-mod-socket kmod-tun xz"
 
-# What is needed, given how this router does firewalling.
-wanted() {
-	# A connection may be tested before it has been saved in UCI. Install
-	# only that protocol's prerequisites when explicitly requested by it.
-	case "${DEPS_PROTOCOL:-}" in
+protocol_wanted() {
+	case "$1" in
 		ikev2|pptp|sstp|l2tp|l2tp+ipsec)
-			printf '%s://required\n' "$DEPS_PROTOCOL" | link_wanted
+			printf '%s://required\n' "$1" | link_wanted
 			return 0 ;;
 		openvpn)
 			command -v openvpn >/dev/null 2>&1 || echo openvpn-openssl
@@ -110,7 +107,24 @@ wanted() {
 		haproxy) command -v haproxy >/dev/null 2>&1 || echo haproxy; return 0 ;;
 		wireguard) wireguard_wanted; return 0 ;;
 	esac
+}
+
+# Report the baseline and the dependencies of the selected connection.
+wanted() {
+	local active
+	if [ -n "${DEPS_PROTOCOL:-}" ]; then
+		protocol_wanted "$DEPS_PROTOCOL"
+		return 0
+	fi
 	printf '%s\n' "$REQUIRED_PACKAGES"
+	active="$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
+	case "$active" in
+		l2tp)
+			if grep -q '"ipsec":true' "$ZGZ_ETC/bridge.json" 2>/dev/null; then active=l2tp+ipsec; fi
+			;;
+		wireguard) [ "$(cfg_bool wireguard_native 0)" = 1 ] || active='' ;;
+	esac
+	protocol_wanted "$active"
 	if [ "$(cfg_bool balancing_enable 0 2>/dev/null || echo 0)" = 1 ] && ! command -v haproxy >/dev/null 2>&1; then echo haproxy; fi
 	case "$(firewall_backend)" in
 		ipt) echo "iptables-mod-tproxy iptables-mod-conntrack-extra" ;;

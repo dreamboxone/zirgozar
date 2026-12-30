@@ -71,18 +71,6 @@ function legacyConsent(kind, ref) {
 		});
 	});
 }
-function legacyApprovalButton(kind, ref) {
-	return E('button', { 'class': 'btn cbi-button cbi-button-neutral', 'type': 'button',
-		'click': function(ev) {
-			var b = ev.currentTarget;
-			b.disabled = true;
-			return legacyConsent(kind, ref).then(function(allowed) {
-				if (allowed) pui.note(b, _('No further legacy approval required.'), 'ok');
-			}).catch(function(err) { pui.note(b, err.message || _('Could not save settings.'), 'error'); })
-				.finally(function() { b.disabled = false; });
-		} }, _('Security approval'));
-}
-
 function pill(text, colour) {
 	return E('span', {
 		'style': 'background:' + colour + ';color:#fff;border-radius:9px;padding:1px 8px;' +
@@ -801,7 +789,6 @@ function renderNodes(d) {
 						}, function(err) { b.disabled = false; pui.note(b, err.message || _('Could not save settings.'), 'error'); });
 					}
 				}, _('Use')),
-				legacyApprovalButton('tag', n.tag),
 				E('button', { 'class': 'mk-btn soft-blue', 'type': 'button', 'click': function() { return editListNode(n); } }, _('Edit')),
 				E('button', { 'class': 'mk-btn soft-blue', 'type': 'button', 'click': function(ev) {
 					var b = ev.currentTarget; b.disabled = true;
@@ -1078,7 +1065,6 @@ return view.extend({
 						}).catch(function(err) { pui.note(b, err.message || _('Could not save settings.'), 'error'); }).finally(function() { b.disabled = false; });
 					}
 				}, _('Use')),
-				legacyApprovalButton('section', section_id),
 				E('button', {
 					'class': 'btn cbi-button cbi-button-neutral',
 					'title': _('Copy'), 'aria-label': _('Copy'),

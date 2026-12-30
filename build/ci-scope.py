@@ -46,29 +46,8 @@ def architectures(path):
 
 
 def release_architectures(root):
-    """Derive application build coverage from the reviewed target policy.
-
-    Keep the independent SSTP and authenticated firmware reference inventory
-    intact; it is not the application release build matrix.
-    """
-    historical = architectures(root / "build/ci-architectures.json")
-    policy = json.loads((root / "build/supported-device-targets.json").read_text(encoding="utf-8"))
-    if not isinstance(policy, dict) or set(policy) != {"apk", "ipk"}:
-        raise ValueError("Invalid supported-device policy")
-    selected = set()
-    for manager, row in policy.items():
-        if (not isinstance(row, dict) or set(row) != {"release", "targets"}
-                or not isinstance(row["release"], str)
-                or not re.fullmatch(r"\d+\.\d+\.\d+", row["release"])
-                or not isinstance(row["targets"], dict) or not row["targets"]):
-            raise ValueError("Invalid supported-device targets: " + manager)
-        for target, arch in row["targets"].items():
-            if not re.fullmatch(r"[a-z0-9_-]+/[a-z0-9_-]+", target) or arch not in historical:
-                raise ValueError("Unknown target architecture: " + target)
-            selected.add(arch)
-    if not SMOKE_ARCHES <= selected:
-        raise ValueError("Supported-device policy lacks required smoke architectures")
-    return [arch for arch in historical if arch in selected]
+    """Use the full application package matrix for tagged releases."""
+    return architectures(root / "build/ci-architectures.json")
 
 
 def classify(raw):

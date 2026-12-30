@@ -88,6 +88,7 @@ valid "$version" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid application
 project="$variant/project"
 native="$project/zirgozar-native-$version.apk"
 sstp="$project/sstp-client-1.0.22-r3.apk"
+[ -e "$sstp" ] || [ -L "$sstp" ] || sstp=''
 set -- "$project"/xray-core-*.apk
 [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one Xray APK'
 xray=$1
@@ -109,7 +110,7 @@ official=/rom/etc/apk/keys/openwrt-25.12.pem
 verify_hash "$official_hash" "$official" || fail 'Official public key rejected'
 cp "$official" "$work/official/openwrt-25.12.pem"
 cp "$work/project/zirgozar.pem" "$work/official/openwrt-25.12.pem" "$work/keys/"
-for path in "$main" "$native" "$sstp" "$xray" "$project/packages.adb"; do
+for path in "$main" "$native" ${sstp:+"$sstp"} "$xray" "$project/packages.adb"; do
     [ -s "$path" ] && [ ! -L "$path" ] || fail "Missing or invalid package: $path"
     apk --keys-dir "$work/project" verify "$path" || fail 'Project signature rejected'
 done
@@ -126,7 +127,7 @@ check_meta() {
 }
 check_meta "$main" zirgozar noarch "$version"
 check_meta "$native" zirgozar-native "$arch" "$version"
-check_meta "$sstp" sstp-client "$arch" 1.0.22-r3
+[ -z "$sstp" ] || check_meta "$sstp" sstp-client "$arch" 1.0.22-r3
 xversion=${xray##*/}; xversion=${xversion#xray-core-}; xversion=${xversion%.apk}
 valid "$xversion" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid Xray version'
 check_meta "$xray" xray-core "$arch" "$xversion"
@@ -146,9 +147,11 @@ not_downgrade() {
 }
 not_downgrade zirgozar "$version"
 not_downgrade zirgozar-native "$version"
-not_downgrade sstp-client 1.0.22-r3
-if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
-    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+if [ -n "$sstp" ]; then
+    not_downgrade sstp-client 1.0.22-r3
+    if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
+        sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+    fi
 fi
 set -- --keys-dir "$work/keys" --repositories-file /dev/null --no-network --no-cache
 for feed in "targets/$target/packages" "targets/$target/kmods/$kernel" \
@@ -169,13 +172,13 @@ if [ "$mode" = deps ]; then
         active { exit }
     ')
     [ -n "$deps" ] || fail 'Missing dependency metadata'
-    set -- "$@" add "$native" "$sstp"
+    set -- "$@" add "$native" ${sstp:+"$sstp"}
     for dep in $deps; do
         valid "$dep" '^[A-Za-z0-9_][A-Za-z0-9_.+~-]*(=[A-Za-z0-9_.+~-]+)?$' || fail 'Invalid dependency expression'
         set -- "$@" "$dep"
     done
 else
-    set -- "$@" add "$main" "$native" "$sstp"
+    set -- "$@" add "$main" "$native" ${sstp:+"$sstp"}
     # Never overwrite a separately managed executable. The native package is
     # needed only if no working standard Xray is already available.
     configured=$(uci -q get zirgozar.config.core_xray 2>/dev/null || true)
@@ -198,8 +201,11 @@ apk "$@" --simulate || fail 'Offline dependency resolution failed'
 # Register trust only after signature checks and a successful solver plan.
 sh "$base/install-key.sh" --file "$base/zirgozar.pem" || fail 'Cannot register project key'
 apk "$@" || fail 'Native offline transaction failed'
-apk --no-network info -e zirgozar-native sstp-client >/dev/null || fail 'Missing native dependencies'
-sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+apk --no-network info -e zirgozar-native >/dev/null || fail 'Missing native helper package'
+if [ -n "$sstp" ]; then
+    apk --no-network info -e sstp-client >/dev/null || fail 'Missing SSTP package'
+    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+fi
 if [ "$mode" = deps ]; then
     printf 'Dependencies installed. Upload %s in LuCI.\n' "${main##*/}"
 else

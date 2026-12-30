@@ -3804,7 +3804,8 @@ function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,sta
 		}
 		if (k == "auth" && v ~ /^(none|md4|md5)$/) return defaults ? "" : "OpenVPN requests an insecure authentication digest."
 		if (k == "tls-version-min" && v !~ /^1\.[23]$/) return defaults ? "" : "OpenVPN permits an obsolete TLS version."
-		if (k ~ /^(tls-cipher|tls-ciphersuites|compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
+		if ((k ~ /^(tls-cipher|tls-ciphersuites)$/ && (nw != 2 || !ovpn_tls_ciphers(k, v))) ||
+		    k ~ /^(compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
 		    (k == "tls-cert-profile" && v !~ /^(preferred|suiteb)$/))
 			return defaults ? "" : "OpenVPN requests custom or legacy cryptographic settings."
 		if ((k == "compress" && v != "" && v != "stub" && v != "stub-v2") ||
@@ -3820,4 +3821,17 @@ function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,sta
 	if (!cert) out = out "tls-cert-profile preferred\n"
 	if (!compression) out = out "allow-compression no\n"
 	return out
+}
+
+# Exact suites are safe to recognize. OpenSSL cipher expressions can instead
+# alter the security level or expand to suites outside the expected set.
+function ovpn_tls_ciphers(option, value,   suites,n,i,pattern) {
+	if (option == "tls-ciphersuites")
+		pattern = "^tls_(aes_128_gcm_sha256|aes_256_gcm_sha384|chacha20_poly1305_sha256)$"
+	else
+		pattern = "^ecdhe-(ecdsa|rsa)-(aes128-gcm-sha256|aes256-gcm-sha384|chacha20-poly1305)$"
+	n = split(value, suites, ":")
+	for (i = 1; i <= n; i++)
+		if (suites[i] !~ pattern) return 0
+	return n > 0
 }

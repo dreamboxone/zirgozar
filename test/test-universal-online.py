@@ -25,6 +25,8 @@ jsonfilter)
     case "$4" in
         '@.tag_name') if [ "$SCENARIO" = wrong-version ]; then echo v5.10.4-r1; else echo "v$VERSION"; fi ;;
         "@.assets[@.name=\"$APP\"].url") echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/1' ;;
+        '@.assets[@.name="PORTABLE-SHA256SUMS"].url') if [ "$PORTABLE" = 1 ]; then echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/2'; fi ;;
+        '@.assets[@.name="PORTABLE-SHA256SUMS.sig"].url') if [ "$PORTABLE" = 1 ]; then echo 'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/3'; fi ;;
     esac ;;
 wget)
     while [ "$1" != -O ]; do shift; done
@@ -32,6 +34,8 @@ wget)
     case "$url" in
         */releases/latest|*/releases/tags/*) record "release:${url##*/}"; source="$FIXTURE/release.json" ;;
         */assets/1) record fetch:application; source="$FIXTURE/assets/$APP" ;;
+        */assets/2) record fetch:checksums; source="$FIXTURE/assets/PORTABLE-SHA256SUMS" ;;
+        */assets/3) record fetch:signature; source="$FIXTURE/assets/PORTABLE-SHA256SUMS.sig" ;;
         https://dreamboxone.github.io/zirgozar/zirgozar.pem) record fetch:key; [ "$SCENARIO" != key-download-error ] || fail 'key unavailable'; source="$FIXTURE/assets/zirgozar.pem" ;;
         https://dreamboxone.github.io/zirgozar/openwrt-*) record "fetch:${url##*/}"; source="$FIXTURE/assets/${url##*/}" ;;
         *) fail 'Unexpected download URL' ;;
@@ -91,7 +95,8 @@ apk|opkg)
             fi
             count=0; plan=0
             for arg do case "$arg" in *.apk|*.ipk) count=$((count+1)) ;; --simulate|--noaction) plan=1 ;; esac; done
-            [ "$count" = 3 ] || fail 'Wrong package count'
+            expected=3; [ "$PORTABLE" = 0 ] || expected=1
+            [ "$count" = "$expected" ] || fail 'Wrong package count'
             if [ "$plan" = 1 ]; then
                 record plan; case "$SCENARIO" in plan-error|stock-plan-error) fail 'unsatisfied dependency' ;; esac
             else
@@ -107,7 +112,7 @@ esac
 
 
 class Online(unittest.TestCase):
-    def run_case(self, manager, scenario, ok=False):
+    def run_case(self, manager, scenario, ok=False, portable=False):
         with tempfile.TemporaryDirectory(prefix='zgz-online-test-') as name:
             root = Path(name)
             binpath = root/'bin'
@@ -122,6 +127,10 @@ class Online(unittest.TestCase):
             release = '25.12.7' if manager == 'apk' else '24.10.6'
             ext = 'apk' if manager == 'apk' else 'ipk'
             app = f'luci-app-zirgozar-{VERSION}.{ext}'
+            if portable:
+                release = 'SNAPSHOT' if manager == 'apk' else '23.05.5'
+                app = (f'zirgozar-portable-{VERSION}.{ARCH}.apk' if manager == 'apk'
+                       else f'zirgozar-portable_{VERSION}_{ARCH}.ipk')
             config = root/'etc/zirgozar'
             config.mkdir(parents=True)
             (config/'version').write_text('5.10.4-r1\n')
@@ -173,6 +182,12 @@ class Online(unittest.TestCase):
             if manager=='opkg':
                 (assets/'Packages.gz').write_bytes(gzip.compress('\n'.join(rows).encode()))
                 (assets/'Packages.sig').write_text('fixture signature')
+            if portable:
+                payload = f'zirgozar|{VERSION}|{ARCH}\n'.encode()
+                (assets/app).write_bytes(payload)
+                checksum = '0' * 64 if scenario == 'bad-bytes' else hashlib.sha256(payload).hexdigest()
+                (assets/'PORTABLE-SHA256SUMS').write_text(f'{checksum}  {app}\n')
+                (assets/'PORTABLE-SHA256SUMS.sig').write_text('fixture signature')
             response = {'tag_name': 'v'+('5.10.4-r1' if scenario=='wrong-version' else VERSION),
                         'assets': [{'name':app,'url':'https://api.github.com/repos/dreamboxone/zirgozar/releases/assets/1'}]}
             (root/'release.json').write_text(json.dumps(response))
@@ -183,9 +198,12 @@ class Online(unittest.TestCase):
             script.write_text(source)
             trace = root/'trace'
             trace.touch()
-            env = dict(os.environ,PATH=str(binpath),FIXTURE=name,SCENARIO=scenario,MANAGER=manager,ARCH=ARCH,VERSION=VERSION,APP=app)
+            env = dict(os.environ,PATH=str(binpath),FIXTURE=name,SCENARIO=scenario,MANAGER=manager,ARCH=ARCH,VERSION=VERSION,APP=app,
+                       PORTABLE='1' if portable else '0')
             result = subprocess.run(['/bin/sh',str(script),'--version',VERSION],env=env,text=True,capture_output=True,timeout=30)
             calls=trace.read_text().splitlines()
+            if portable:
+                self.assertFalse(any(c in ('fetch:Packages.gz', 'fetch:Packages.sig') or 'sstp' in c for c in calls))
             self.assertEqual(result.returncode == 0,ok,(manager,scenario,result.stdout,result.stderr,calls))
             self.assertEqual((config/'settings').read_text(),'preserve\n')
             self.assertEqual((root/'etc/config/dhcp').read_text(),'original DHCP\n')
@@ -218,12 +236,20 @@ class Online(unittest.TestCase):
                     self.assertNotIn('fetch:application',calls)
                 elif scenario == 'bad-key':
                     self.assertEqual(key.read_text(),'untrusted')
+
                 elif scenario == 'symlink-key':
                     self.assertTrue(key.is_symlink())
                 else:
                     self.assertNotIn('fetch:key',calls)
             if scenario == 'plan-error': self.assertIn('plan',calls)
             return calls
+
+    def test_portable_installs_with_native_feeds_on_unlisted_firmware(self):
+        for manager in ('apk', 'opkg'):
+            with self.subTest(manager=manager):
+                self.run_case(manager, 'portable', ok=True, portable=True)
+                self.run_case(manager, 'bad-signature', portable=True)
+                self.run_case(manager, 'bad-bytes', portable=True)
 
     def test_success(self):
         for manager in ('apk','opkg'):

@@ -34,10 +34,15 @@ if printf '%s\n' "$row" | "$ZGZ_LIB/zgz-acl-tunnel" prepare 1 >/dev/null 2>&1; t
 "$ZGZ_LIB/zgz-test" url a1
 check "$(cat "$ZGZ_RUN/tests/a1.url")" -2 'test cannot authenticate without consent'
 for config in 'cipher BF-CBC' 'auth MD5' 'tls-version-min 1.0' 'data-ciphers AES-256-GCM:DES-CBC' \
- 'setenv opt tls-version-min 1.0' '"tls-cert-profile" "legacy"' '--allow-compression asym' 'compress lz4'; do
+ 'setenv opt tls-version-min 1.0' '"tls-cert-profile" "legacy"' '--allow-compression asym' 'compress lz4' \
+ 'tls-cipher ECDHE-RSA-AES128-GCM-SHA256:@SECLEVEL=0' 'tls-ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_128_CCM_8_SHA256'; do
  payload="$(printf 'client\nremote 192.0.2.1 1194\n%s\n' "$config" | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
  if legacy_allowed "$payload"; then bad 'legacy OpenVPN option allowed'; else ok 'legacy OpenVPN option blocked'; fi
 done
+payload="$(printf 'client\nremote 192.0.2.1 1194\ntls-cipher ECDHE-RSA-AES128-GCM-SHA256\ntls-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256\n' |
+ LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
+reason="$(printf '%s\n' "$payload" | LC_ALL=C awk -v LEGACY_CHECK=1 -f "$ZGZ_LIB/zgz-parse")"
+check "$reason" '' 'explicit modern OpenVPN TLS suites permit secure defaults'
 payload="$(printf 'client\nremote 192.0.2.1 1194\ndata-ciphers AES-256-GCM\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"
 if legacy_allowed "$payload"; then bad 'OpenVPN certificate strengths bypass review'; else ok 'delegated OpenVPN certificate policy requires review'; fi
 payload="$(printf 'l2tp+ipsec://u:p@192.0.2.1?psk=fixture\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" | cut -f6-)"

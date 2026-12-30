@@ -20,6 +20,18 @@ resolve_direct() {
  [ ! -f "$ZGZ_RUN/direct.answer" ] || cat "$ZGZ_RUN/direct.answer"
 }
 bounded() { shift; "$@"; }
+(
+	observations=0
+	ip() { printf 'inet 192.0.2.20/32\n'; }
+	established() {
+		observations=$((observations + 1))
+		[ "$observations" = 3 ]
+	}
+	sleep() { :; }
+	wait_session_loss
+	[ "$observations" -eq 6 ]
+) && ok 'a live CHILD_SA resets the consecutive IKEv2 failure counter' ||
+	bad 'a transient IKEv2 status failure restarted the tunnel'
 cat > "$RIG/bin/nslookup" <<'SH'
 #!/bin/sh
 echo "$2" >> "$ZGZ_RUN/dns.calls"

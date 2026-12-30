@@ -28,10 +28,14 @@ OFFICIAL_HASH = '27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f
 def official_dependencies(main, sstp, version, arch):
     deps = LEGACY['package_dependencies']
     main_deps = set(deps(main, 'zirgozar', version, 'noarch'))
-    project = {f'zirgozar-native={version}', 'sstp-client=1.0.22-r3'}
+    project = {f'zirgozar-native={version}'}
+    if sstp:
+        project.add('sstp-client=1.0.22-r3')
     if not project <= main_deps:
         raise ValueError('Missing exact native dependencies')
-    result = (main_deps - project) | set(deps(sstp, 'sstp-client', '1.0.22-r3', arch))
+    result = main_deps - project
+    if sstp:
+        result.update(deps(sstp, 'sstp-client', '1.0.22-r3', arch))
     if not LEGACY['BUILDER']['SUPPORT_ROOTS'] <= result:
         raise ValueError('Missing required transparent proxy dependencies')
     return sorted(result)
@@ -84,10 +88,14 @@ def collect(args):
         project_keys = work / 'project-keys'
         project_keys.mkdir()
         shutil.copyfile(args.public_key, project_keys / 'zirgozar.pem')
-        for path in (args.main, args.native, args.sstp, args.xray):
+        project_paths = [args.main, args.native, args.xray]
+        if args.sstp:
+            project_paths.append(args.sstp)
+        for path in project_paths:
             run(args.apk, '--keys-dir', project_keys, 'verify', path)
-        deps = official_dependencies(*(run(args.apk, '--keys-dir', project_keys, 'adbdump', path, capture=True)
-                                      for path in (args.main, args.sstp)), args.version, args.arch)
+        main_meta = run(args.apk, '--keys-dir', project_keys, 'adbdump', args.main, capture=True)
+        sstp_meta = run(args.apk, '--keys-dir', project_keys, 'adbdump', args.sstp, capture=True) if args.sstp else None
+        deps = official_dependencies(main_meta, sstp_meta, args.version, args.arch)
         project_args = argparse.Namespace(**vars(args))
         project_args.manager, project_args.mode = 'apk', 'offline'
         project_args.output = variant / 'project'
@@ -156,12 +164,23 @@ def collect(args):
                    '--repositories-file', '/dev/null', '--no-network']
         for index in [*indexes.values(), variant / 'project/packages.adb']:
             offline.extend(['--repository', index.as_uri()])
-        run(*offline, 'add', '--no-scripts', '--initdb', args.main,
-            'zirgozar-native=' + args.version, 'sstp-client=1.0.22-r3',
-            'xray-core=' + args.xray.name.removeprefix('xray-core-').removesuffix('.apk'))
-        for name, version in (('kernel', kernel), ('zirgozar', args.version),
-                              ('zirgozar-native', args.version), ('sstp-client', '1.0.22-r3'),
-                              ('xray-core', args.xray.name.removeprefix('xray-core-').removesuffix('.apk'))):
+        # Model the kernel that is already installed on the router. Resolve
+        # it from the signed firmware indexes, then remove its archive before
+        # testing the offline transaction and publishing the variant.
+        kernel_archives = [variant / 'openwrt' / feed / name for feed, name in packages
+                           if re.fullmatch(r'kernel-[0-9].*\.apk', name)]
+        if len(kernel_archives) != 1:
+            raise ValueError('Expected exactly one kernel archive for the audit root')
+        run(*offline, 'add', '--no-scripts', '--initdb', 'kernel=' + kernel)
+        kernel_archives[0].unlink()
+        project_versions = {'zirgozar-native': args.version,
+                            'xray-core': args.xray.name.removeprefix('xray-core-').removesuffix('.apk')}
+        if args.sstp:
+            project_versions['sstp-client'] = '1.0.22-r3'
+        run(*offline, 'add', '--no-scripts', args.main,
+            *(f'{name}={version}' for name, version in project_versions.items()))
+        checked_versions = dict(project_versions, kernel=kernel, zirgozar=args.version)
+        for name, version in checked_versions.items():
             listing = run(*offline, 'list', '--installed', name, capture=True)
             if not any(line.startswith(f'{name}-{version} ') for line in listing.splitlines()):
                 raise ValueError(f'Incorrect installed identity: {name}')
@@ -173,7 +192,8 @@ def collect(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('apk', 'main', 'native', 'sstp', 'xray', 'official-key', 'public-key', 'key', 'output'):
+    parser.add_argument('--sstp', type=Path)
+    for name in ('apk', 'main', 'native', 'xray', 'official-key', 'public-key', 'key', 'output'):
         parser.add_argument('--' + name, type=lambda s: Path(s).absolute(), required=True)
     for name in ('version', 'release', 'target', 'arch', 'kernel'):
         parser.add_argument('--' + name, required=True)

@@ -117,6 +117,10 @@ def records_for(feed, content, arch):
 
 
 def check_sstp(args):
+    if not args.sstp and not args.sstp_manifest:
+        return
+    if not args.sstp or not args.sstp_manifest:
+        raise ValueError('SSTP requires both the package and its manifest')
     pin = json.loads((HERE / 'sstp-release.json').read_text())
     expected = f"sstp-client_{pin['version']}_{args.release}_{args.arch}.ipk"
     if args.sstp.name != expected or digest(args.sstp_manifest) != pin['manifest_sha256']:
@@ -349,7 +353,9 @@ def collect(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('main', 'native', 'sstp', 'sstp-manifest', 'xray', 'key', 'public-key',
+    parser.add_argument('--sstp', type=Path)
+    parser.add_argument('--sstp-manifest', type=Path)
+    for name in ('main', 'native', 'xray', 'key', 'public-key',
                  'usign', 'ipkg-index', 'firmware-root', 'solver-root', 'output'):
         parser.add_argument('--' + name, type=lambda s: Path(s).absolute(), required=True)
     for name in ('version', 'release', 'target', 'arch', 'kernel'):

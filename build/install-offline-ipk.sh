@@ -93,6 +93,7 @@ valid "$version" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid application
 project="$variant/project"
 native="$project/zirgozar-native_${version}_${arch}.ipk"
 sstp="$project/sstp-client_1.0.22-r3_${arch}.ipk"
+[ -e "$sstp" ] || [ -L "$sstp" ] || sstp=''
 set -- "$project"/xray-core_*.ipk
 [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one Xray IPK'
 xray=$1
@@ -195,8 +196,8 @@ verify_package() {
 }
 printf '%s\n' 'Verifying signed project and official package indexes...'
 verify_index "$project" project
-prepare_records "$main" "$native" "$sstp" "$xray"
-for archive in "$main" "$native" "$sstp" "$xray"; do verify_package "$archive" project; done
+prepare_records "$main" "$native" ${sstp:+"$sstp"} "$xray"
+for archive in "$main" "$native" ${sstp:+"$sstp"} "$xray"; do verify_package "$archive" project; done
 # Every IPK must match its own official feed, not an arbitrary index from
 # another firmware. Reject symlinks and select only this firmware variant.
 [ -d "$variant/openwrt" ] || fail 'Missing official repositories'
@@ -226,9 +227,11 @@ not_downgrade() {
 }
 not_downgrade zirgozar "$version"
 not_downgrade zirgozar-native "$version"
-not_downgrade sstp-client 1.0.22-r3
-if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
-    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+if [ -n "$sstp" ]; then
+    not_downgrade sstp-client 1.0.22-r3
+    if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
+        sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+    fi
 fi
 stock=$(installed_version dnsmasq)
 full=$(installed_version dnsmasq-full)
@@ -333,8 +336,10 @@ if [ -n "$backup" ]; then
     if ! /etc/init.d/dnsmasq restart; then restore_dns; fail 'DNS replacement failed'; fi
 fi
 [ "$(installed_version zirgozar-native)" = "$version" ] || fail 'Native helper version mismatch'
-[ "$(installed_version sstp-client)" = 1.0.22-r3 ] || fail 'SSTP version mismatch'
-sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+if [ -n "$sstp" ]; then
+    [ "$(installed_version sstp-client)" = 1.0.22-r3 ] || fail 'SSTP version mismatch'
+    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+fi
 if [ "$mode" = deps ]; then
     printf 'Dependencies installed. Upload %s in LuCI.\n' "${main##*/}"
 else

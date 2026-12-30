@@ -8,7 +8,6 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js'), 'utf8');
 const { capture } = require('./luci-helpers.cjs');
 const consentHelpers = source.slice(source.indexOf('function legacyConsent('), source.indexOf('function pill('));
-assert.ok(consentHelpers.includes('function legacyApprovalButton('));
 const render = source.slice(source.indexOf('var nodeSnapshot'), source.indexOf('\nreturn view.extend('));
 for (const language of ['en', 'fa']) {
 	const count = { textContent: '28' };
@@ -65,7 +64,7 @@ const drawPopulated = new Function('document', 'E', '_', 'listTestCell', 'addres
 	{ recordLink: () => assert.fail('original share link should be preferred') }
 );
 drawPopulated(data);
-assert.equal(buttons.filter(t => t === 'Security approval').length, 3);
+assert.ok(!buttons.includes('Security approval'));
 assert.equal(buttons.filter(t => t === 'Edit').length, 3);
 assert.equal(buttons.filter(t => t === 'Copy').length, 3);
 assert.equal(buttons.filter(t => t === 'Delete').length, 3);
@@ -127,7 +126,7 @@ const manualUse = actionBox.children.find(child => child.children === 'Use');
 assert.ok(manualUse, 'saved node offers Use');
 assert.equal(manualUse.attrs.disabled, undefined, 'saved node remains eligible for retry');
 
-assert.ok(actionBox.children.some(child => child.children === 'Security approval'));
+assert.ok(!actionBox.children.some(child => child.children === 'Security approval'));
 const manualCopy = actionBox.children.find(child => child.attrs?.['aria-label'] === 'Copy');
 assert.deepEqual(manualCopy.children, {icon: 'copy'});
 manualCopy.attrs.click({ currentTarget: manualCopy });

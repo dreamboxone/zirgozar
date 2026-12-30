@@ -145,9 +145,24 @@ alive() {
 
 # Is the connection up, both the IKE and the IPsec part of it?
 established() {
-	_sas="$(swanctl --list-sas --ike "$(conn)" --raw 2>/dev/null)" || return 1
+	_sas="$(bounded 5 swanctl --list-sas --ike "$(conn)" --raw 2>/dev/null)" || return 1
 	case "$_sas" in *state=ESTABLISHED*state=INSTALLED*) return 0 ;; esac
 	return 1
+}
+
+wait_session_loss() {
+	local missing_sa=0
+	# Rekeying or a stalled VICI query can temporarily hide the CHILD_SA.
+	while ip -4 addr show dev "$DEV" 2>/dev/null | grep -q 'inet '; do
+		if established; then
+			missing_sa=0
+		else
+			missing_sa=$((missing_sa + 1))
+			[ "$missing_sa" -lt 3 ] || break
+		fi
+		sleep 10 &
+		wait "$!" || true
+	done
 }
 
 stop_session() {
@@ -341,12 +356,7 @@ case "$MODE" in
 		trap 'exit 1' INT TERM USR1
 		connect
 		printf '%s\n' "$$" > "$STATE/ready"
-		# procd starts the whole connection again when the server drops it,
-		# dead peer detection gives up on it, or the address is gone.
-		while established && ip -4 addr show dev "$DEV" 2>/dev/null | grep -q 'inet '; do
-			sleep 10 &
-			wait "$!" || true
-		done
+		wait_session_loss
 		log "IKEv2: the connection was lost"
 		exit 1 ;;
 	verify) require_consent || exit 1; verify_traffic ;;

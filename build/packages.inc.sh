@@ -10,8 +10,8 @@
 # VERSION follows the Solar Hijri date: 1405/08/26 becomes 5.8.26.
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
-VERSION=5.10.5
-RELEASE=4
+VERSION=5.10.9
+RELEASE=1
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -33,14 +33,12 @@ MAINTAINER="routekernel <https://t.me/routekernel1>"
 # another program pulled it in - needs nothing, and this finds it. Depending on it
 # would drag a second copy onto routers that do not need one, and refusing to
 # install alongside it would be worse still.
-# Native protocol prerequisites are resolved in the same transaction as the
-# application, not when a user first selects a tunnel.
-ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-eap-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv ucode-mod-socket wireguard-tools kmod-wireguard kmod-tun xz"
+# Optional native transports resolve their own prerequisites through zgz-deps.
+ZGZ_DEPS="dnsmasq-full jshn libubox curl ca-bundle nftables kmod-nft-tproxy kmod-nft-socket kmod-nft-fib ip-full unzip ucode ucode-mod-fs luci-base rpcd-mod-iwinfo conntrack coreutils-stat ucode-mod-socket kmod-tun xz"
 export ZGZ_DEPS
 
-# The universal application is independent of CPU architecture. Its native
-# helpers and the authenticated SSTP build are mandatory dependencies.
-ZGZ_SPLIT_DEPS="$ZGZ_DEPS zirgozar-native=$PKGVER sstp-client=1.0.22-r3 iptables-mod-tproxy iptables-mod-conntrack-extra"
+# The universal application uses a matching package for its native helpers.
+ZGZ_SPLIT_DEPS="$ZGZ_DEPS zirgozar-native=$PKGVER iptables-mod-tproxy iptables-mod-conntrack-extra"
 export ZGZ_SPLIT_DEPS
 
 # Use native version syntax rather than assuming that APK and OPKG share it.
@@ -103,11 +101,11 @@ stage_zgz() {
 	if [ "${ZGZ_SPLIT_PACKAGES:-0}" = 1 ]; then
 		ln -s native/hev-socks5-tproxy "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
 		ln -s native/zgz-amnezia "$i/usr/libexec/zirgozar/zgz-amnezia"
-		install -m 0755 "$root/install.sh" "$i/usr/libexec/zgz-install-online"
 	else
 		install -m 0755 "$hev" "$i/usr/libexec/zirgozar/hev-socks5-tproxy"
 		install -m 0755 "$amnezia" "$i/usr/libexec/zirgozar/zgz-amnezia"
 	fi
+	install -m 0755 "$root/install.sh" "$i/usr/libexec/zgz-install-online"
 	install -m 0600 "$f/zirgozar.config"   "$i/etc/config/zirgozar"
 	install -m 0600 "$f/zirgozar_clients.config" "$i/etc/config/zirgozar_clients"
 	install -m 0600 "$f/zirgozar_server.config" "$i/etc/config/zirgozar_server"

@@ -46,6 +46,9 @@ class CollectOfflineAPK(unittest.TestCase):
     def test_dependency_metadata(self):
         deps = MOD['official_dependencies'](self.main, self.sstp, self.args.version, self.args.arch)
         self.assertEqual(deps, ['iptables-mod-conntrack-extra', 'iptables-mod-tproxy', 'libc', 'ppp'])
+        without_sstp = self.main.replace('    - sstp-client=1.0.22-r3\n', '').replace('# 5 items', '# 4 items')
+        self.assertEqual(MOD['official_dependencies'](without_sstp, None, self.args.version, self.args.arch),
+                         ['iptables-mod-conntrack-extra', 'iptables-mod-tproxy', 'libc'])
         for bad in (self.main.replace('zirgozar-native=5.10.4-r2', 'zirgozar-native'),
                     self.main.replace('iptables-mod-tproxy', 'other'),
                     self.main.replace('noarch', 'x86_64')):
@@ -80,6 +83,9 @@ class CollectOfflineAPK(unittest.TestCase):
         downloads = []
         package = 'kernel-6.12.112-r1.apk'
         selected = self.urls[self.paths[0]] + '/' + package
+        shared_package = 'libc-1.apk'
+        shared_feed = self.paths[2]
+        shared_url = self.urls[shared_feed] + '/' + shared_package
         if mirror:
             args.mirror = self.work / 'mirror'
             for feed in self.paths:
@@ -88,10 +94,10 @@ class CollectOfflineAPK(unittest.TestCase):
                 (path / 'packages.adb').write_bytes(b'index')
             (args.mirror / self.paths[0] / package).write_bytes(b'package')
             selected = (args.mirror / self.paths[0] / package).as_uri()
+            (args.mirror / shared_feed / shared_package).write_bytes(b'dependency')
+            shared_url = (args.mirror / shared_feed / shared_package).as_uri()
 
         fetch_dirs = []
-        shared_package = 'libc-1.apk'
-        shared_feed = self.paths[2]
         if repeated:
             # Reproduce native APK's existing-file shortcut in a shared cwd.
             # It runs before --url printing, including with --simulate.
@@ -103,7 +109,7 @@ class CollectOfflineAPK(unittest.TestCase):
                 return self.main if cmd[-1] == args.main else self.sstp
             if 'fetch' in cmd:
                 if not repeated:
-                    return selected + '\n'
+                    return selected + '\n' + shared_url + '\n'
                 directory = Path(cmd[cmd.index('--output') + 1]) if '--output' in cmd else self.work
                 fetch_dirs.append(directory)
                 self.assertIn('--simulate', cmd)
@@ -112,6 +118,10 @@ class CollectOfflineAPK(unittest.TestCase):
                 if not (directory / shared_package).exists():
                     result.append(self.urls[shared_feed] + '/' + shared_package)
                 return '\n'.join(result) + '\n'
+            if 'add' in cmd and '--initdb' in cmd and cmd[-1].startswith('kernel='):
+                self.assertEqual(len(list(args.output.parent.glob('.offline-apk-*/variant/openwrt/**/kernel-*.apk'))), 1)
+            if 'add' in cmd and 'xray-core=26.12.22-r1' in cmd:
+                self.assertEqual(list(args.output.parent.glob('.offline-apk-*/variant/openwrt/**/kernel-*.apk')), [])
             if 'list' in cmd:
                 versions = {'kernel': '6.12.112~' + args.kernel.rsplit('-', 1)[1] + '-r1', 'zirgozar': args.version,
                             'zirgozar-native': args.version, 'sstp-client': '1.0.22-r3',
@@ -146,11 +156,11 @@ class CollectOfflineAPK(unittest.TestCase):
                 args.previous = first
                 args.output = self.work / 'second-variant'
                 if stale:
-                    (first / 'openwrt' / self.paths[0] / 'packages.adb').write_bytes(b'stale')
+                    (first / 'openwrt' / shared_feed / 'packages.adb').write_bytes(b'stale')
                 downloads.clear()
                 collect(args)
-                self.assertEqual(selected in downloads, stale)
-                self.assertEqual(sum('--initdb' in cmd and '--no-network' in cmd
+                self.assertEqual(shared_url in downloads, stale)
+                self.assertEqual(sum('add' in cmd and '--no-network' in cmd
                                      and 'xray-core=26.12.22-r1' in cmd for cmd in calls), 2)
             if repeated:
                 first = args.output
@@ -166,7 +176,7 @@ class CollectOfflineAPK(unittest.TestCase):
                 for variant in (first, args.output):
                     self.assertTrue((variant / 'openwrt' / shared_feed / shared_package).is_file())
                 self.assertEqual((self.work / shared_package).read_bytes(), b'downloaded')
-        self.assertEqual(len(list(args.output.rglob('*.apk'))), 2 if repeated else 1)
+        self.assertEqual([path.name for path in args.output.rglob('*.apk')], [shared_package])
         self.assertEqual(len(list((args.output / 'openwrt').rglob('packages.adb'))), 8)
         audit = next(c for c in calls if 'xray-core=26.12.22-r1' in c)
         self.assertIn('--no-network', audit)

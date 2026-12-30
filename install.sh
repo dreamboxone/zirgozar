@@ -122,7 +122,6 @@ online_apk_key() (
         online_key "$key" "$hash"
         exit 0
     fi
-    case "$DISTRIB_RELEASE" in 25.*) ;; *) die 'Register the trusted Zirgozar signing key first (install-key.sh).' ;; esac
     umask 077
     mkdir -p /etc/apk/keys
     pending=$(mktemp /etc/apk/keys/.zirgozar-key.XXXXXX) || die 'Cannot prepare project key.'
@@ -145,6 +144,12 @@ online_apk_metadata() {
     [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  name: //p')" = "$2" ] &&
         [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  version: //p')" = "$3" ] &&
         [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  arch: //p')" = "$4" ] || die 'APK package identity mismatch.'
+}
+
+online_opkg_check() {
+    online_key /etc/opkg/keys/993e47c0a35d38ee 3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0
+    grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || die 'Enable OPKG signature checking first.'
+    if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then die 'Unsafe OPKG configuration.'; fi
 }
 
 online_ipk_fetch() {
@@ -246,9 +251,7 @@ install_universal() {
         online_apk_metadata "$native" zirgozar-native "$version" "$DISTRIB_ARCH"
         online_apk_metadata "$sstp" sstp-client 1.0.22-r3 "$DISTRIB_ARCH"
     else
-        online_key /etc/opkg/keys/993e47c0a35d38ee 3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0
-        grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || die 'Enable OPKG signature checking first.'
-        if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then die 'Unsafe OPKG configuration.'; fi
+        online_opkg_check
         native="$work/zirgozar-native_${version}_${DISTRIB_ARCH}.ipk"
         sstp="$work/sstp-client_1.0.22-r3_${DISTRIB_ARCH}.ipk"
         fetch "$work/Packages.gz" "$online_feed/Packages.gz" || die 'Signed project feed unavailable for this firmware.'
@@ -282,6 +285,45 @@ install_universal() {
         [ "$(online_installed zirgozar-native)" = "$version" ] && [ "$(online_installed sstp-client)" = 1.0.22-r3 ] || die 'Installed package version mismatch.'
     sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || die 'Installed SSTP policy verification failed.'
     [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] || die 'Native helper missing.'
+}
+
+install_portable() {
+    online_no_downgrade zirgozar "$version"
+    if [ "$manager" = apk ]; then
+        package="zirgozar-portable-$version.$DISTRIB_ARCH.apk"
+        online_apk_key || die 'Project signing key setup failed.'
+        mkdir "$work/project-keys"
+        cp /etc/apk/keys/zirgozar.pem "$work/project-keys/zirgozar.pem"
+        fetch_asset "$work/$package" "$package" || die 'Application download failed.'
+        apk --keys-dir "$work/project-keys" verify "$work/$package" || die 'Project package signature rejected.'
+        online_apk_metadata "$work/$package" zirgozar "$version" "$DISTRIB_ARCH"
+        pkg_network apk update || die 'Could not refresh the native repositories.'
+        pkg_network apk add --simulate --upgrade "$work/$package" || die 'Native dependency resolution failed.'
+        pkg_network apk add --upgrade "$work/$package" || die 'Native installation failed.'
+    else
+        package="zirgozar-portable_${version}_${DISTRIB_ARCH}.ipk"
+        online_opkg_check
+        fetch_asset "$work/PORTABLE-SHA256SUMS" PORTABLE-SHA256SUMS || die 'Application checksums unavailable.'
+        fetch_asset "$work/PORTABLE-SHA256SUMS.sig" PORTABLE-SHA256SUMS.sig || die 'Application signature unavailable.'
+        usign -V -p /etc/opkg/keys/993e47c0a35d38ee -m "$work/PORTABLE-SHA256SUMS" -x "$work/PORTABLE-SHA256SUMS.sig" || die 'Application signature rejected.'
+        digest=$(awk -v file="$package" '$2 == file { print $1; n++ } END { if (n != 1) exit 1 }' "$work/PORTABLE-SHA256SUMS") ||
+            die 'Signed package unavailable for this architecture.'
+        printf '%s\n' "$digest" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid signed package checksum.'
+        fetch_asset "$work/$package" "$package" || die 'Application download failed.'
+        printf '%s  %s\n' "$digest" "$work/$package" | sha256sum -c - || die 'Application checksum mismatch.'
+        pkg_network opkg update || die 'Could not refresh the native repositories.'
+        dns_backup=''
+        online_dns_prepare
+        if ! pkg_network opkg --noaction install "$work/$package"; then
+            [ -z "$dns_backup" ] || online_dns_restore
+            die 'Native dependency resolution failed.'
+        fi
+        pkg_network opkg install "$work/$package" || die 'Native installation failed.'
+    fi
+    [ "$(online_installed zirgozar)" = "$version" ] && [ "$(cat /etc/zirgozar/version)" = "$version" ] ||
+        die 'Installed package version mismatch.'
+    [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] ||
+        die 'Native helper missing.'
 }
 
 # The architecture-only package is a signed bootstrap for fresh installs and
@@ -400,6 +442,12 @@ case "$tag" in v[0-9]*) ;; *) die 'Cannot determine the latest release.' ;; esac
 version=${tag#v}
 valid_version "$version" || die 'Invalid release version.'
 [ -z "$requested" ] || [ "$requested" = "$version" ] || die 'Release version mismatch.'
+portable_url=$(jsonfilter -i "$work/release.json" -e '@.assets[@.name="PORTABLE-SHA256SUMS"].url' || true)
+if [ -n "$portable_url" ]; then
+    install_portable
+    printf 'Zirgozar %s installed. Open Services > Zirgozar in LuCI and refresh with Ctrl+F5.\n' "$version"
+    exit 0
+fi
 if [ "$manager" = apk ]; then extension=apk; else extension=ipk; fi
 package="luci-app-zirgozar-$version.$extension"
 # A historical APK release may have a separate UI asset with the same name.

@@ -628,25 +628,17 @@ else:
         self.assertFalse(ci.complete_jobs(jobs, ARCHES, marker))
 
 
-    def test_release_matrix_matches_device_policy(self):
+    def test_release_matrix_includes_every_application_architecture(self):
         root = source.parents[1]
-        selected = ci.release_architectures(root)
-        self.assertEqual(set(selected), {
-            "aarch64_cortex-a53", "arm_cortex-a7_neon-vfpv4", "arm_cortex-a9",
-            "arm_cortex-a9_vfpv3-d16", "mipsel_24kc", "mips_24kc", "x86_64",
-        })
-        self.assertEqual(len(selected), 7)
-        self.assertEqual(len(ci.architectures(root / "build/ci-architectures.json")), 30)
+        expected = json.loads((root / "build/ci-architectures.json").read_text())
+        self.assertEqual(len(expected), 30)
+        self.assertEqual(ci.release_architectures(root), expected)
 
     def test_scope_output_contract(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             (root / "build").mkdir()
             (root / "build/ci-architectures.json").write_text(json.dumps(ARCHES))
-            (root / "build/supported-device-targets.json").write_text(json.dumps({
-                "apk": {"release": "25.12.7", "targets": {"fixture/" + a: a for a in ARCHES}},
-                "ipk": {"release": "24.10.6", "targets": {"fixture/" + a: a for a in ARCHES}},
-            }))
             output, summary = root / "output", root / "summary"
             env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary),
                    "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "1",

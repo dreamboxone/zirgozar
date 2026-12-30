@@ -43,8 +43,9 @@ def package_spec(args):
     if (args.mode == 'offline') != bool(args.xray):
         raise ValueError('Xray is required only in the offline repository')
     specs = [('zirgozar', version, 'noarch' if args.manager == 'apk' else 'all', args.main),
-             ('zirgozar-native', version, arch, args.native),
-             ('sstp-client', '1.0.22-r3', arch, args.sstp)]
+             ('zirgozar-native', version, arch, args.native)]
+    if args.sstp:
+        specs.append(('sstp-client', '1.0.22-r3', arch, args.sstp))
     if args.xray:
         pattern = r'xray-core-(\d+\.\d+\.\d+-r\d+)\.apk' if args.manager == 'apk' else r'xray-core_(\d+\.\d+\.\d+-r\d+)_' + re.escape(arch) + r'\.ipk'
         match = re.fullmatch(pattern, args.xray.name)
@@ -156,9 +157,9 @@ def main():
     parser.add_argument('--mode', choices=('online', 'offline'), required=True)
     for name in ('version', 'arch'):
         parser.add_argument('--' + name, required=True)
-    for name in ('main', 'native', 'sstp', 'key', 'public-key', 'output'):
+    for name in ('main', 'native', 'key', 'public-key', 'output'):
         parser.add_argument('--' + name, type=lambda s: Path(s).absolute(), required=True)
-    for name in ('xray', 'apk', 'usign', 'ipkg-index'):
+    for name in ('sstp', 'xray', 'apk', 'usign', 'ipkg-index'):
         parser.add_argument('--' + name, type=lambda s: Path(s).absolute())
     args = parser.parse_args()
     if (args.manager == 'apk' and not args.apk) or (args.manager == 'ipk' and not (args.usign and args.ipkg_index)):

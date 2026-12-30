@@ -83,6 +83,22 @@ def main_names(version):
     return {f'luci-app-zirgozar-{version_check(version)}.{m}' for m in ('apk', 'ipk')}
 
 
+def portable_names(version, arch):
+    version_check(version)
+    if not re.fullmatch(r'[a-z0-9_-]+', arch):
+        raise ValueError('Invalid package architecture')
+    return {f'zirgozar-portable-{version}.{arch}.apk',
+            f'zirgozar-portable_{version}_{arch}.ipk'}
+
+
+def stage_portable(artifacts, output, version, arches):
+    output.mkdir()
+    for arch in sorted(arches):
+        directory = artifacts / f'zirgozar-packages-{arch}' / 'portable'
+        for name in sorted(portable_names(version, arch)):
+            shutil.copyfile(ZIP['checked_file'](directory / name), output / name)
+
+
 def stage_main(artifacts, output, version, arches):
     names = main_names(version)
     expected = {'zirgozar-packages-' + a for a in arches}
@@ -106,22 +122,25 @@ def stage_main(artifacts, output, version, arches):
         shutil.copyfile(path, output / name)
 
 
-def inputs_for(manager, release, arch, version, artifact, sstp_dir):
+def application_inputs(manager, arch, version, artifact):
     version_check(version)
     if not re.fullmatch(r'[a-z0-9_-]+', arch) or manager not in ('apk','ipk'):
         raise ValueError('Invalid native package identity')
-    if (manager, release) not in {('apk','25.12.6'),('apk','25.12.7'),('ipk','24.10.6')}:
-        raise ValueError('Unsupported firmware release')
     main = artifact / f'luci-app-zirgozar-{version}.{manager}'
     native = artifact / 'dependencies' / arch / (f'zirgozar-native-{version}.apk' if manager == 'apk' else f'zirgozar-native_{version}_{arch}.ipk')
+    return ZIP['checked_file'](main), ZIP['checked_file'](native)
+
+
+def inputs_for(manager, release, arch, version, artifact, sstp_dir):
+    if (manager, release) not in {('apk','25.12.6'),('apk','25.12.7'),('ipk','24.10.6')}:
+        raise ValueError('Unsupported firmware release')
+    main, native = application_inputs(manager, arch, version, artifact)
     name = f'sstp-client-1.0.22-r3.{release}.{arch}.apk' if manager == 'apk' else f'sstp-client_1.0.22-r3_{release}_{arch}.ipk'
     sstp = sstp_dir / name
     manifest = sstp_dir / 'SHA256SUMS'
     pin = json.loads((HERE / 'sstp-release.json').read_text())
     if digest(manifest) != pin['manifest_sha256'] or STAGE['read_manifest'](manifest).get(name) != digest(sstp):
         raise ValueError('SSTP input does not match the reviewed manifest')
-    for p in (main,native):
-        ZIP['checked_file'](p)
     return main, native, sstp
 
 
@@ -139,12 +158,12 @@ def run(*args):
 def collect(args, plan):
     row = selected_variant(plan, args.manager, args.identity)
     m,r,a,k,t = (row[x] for x in ('manager','release','arch','kernel','target'))
-    main,native,sstp = inputs_for(m,r,a,args.version,args.artifact,args.sstp)
+    main, native = application_inputs(m, a, args.version, args.artifact)
     if not re.fullmatch(r'v\d+\.\d+\.\d+', args.xray_version):
         raise ValueError('Expected exact Xray release')
     xray = args.xray / (f'xray-core-{args.xray_version.removeprefix("v")}-r1.apk' if m == 'apk' else f'xray-core_{args.xray_version.removeprefix("v")}-r1_{a}.ipk')
     ZIP['checked_file'](xray)
-    cmd = ['python3', HERE / f'collect-offline-{m}.py', '--main',main,'--native',native,'--sstp',sstp,'--xray',xray,
+    cmd = ['python3', HERE / f'collect-offline-{m}.py', '--main',main,'--native',native,'--xray',xray,
            '--version',args.version,'--release',r,'--target',t,'--arch',a,'--kernel',k,'--output',args.output]
     if m == 'apk':
         cmd += ['--apk',args.apk,'--official-key',HERE/'keys/openwrt-25.12.pem','--public-key',HERE/'keys/zirgozar.pem','--key',args.apk_key]
@@ -161,7 +180,7 @@ def collect(args, plan):
             run('python3',HERE/'prepare-ipk-stock-state.py','--target',t,'--arch',a,'--kernel',k,'--usign',args.usign,
                 '--keys',args.solver_root/'etc/opkg/keys','--output',state)
             cmd += ['--firmware-root',state,'--solver-root',args.solver_root,'--usign',args.usign,'--ipkg-index',args.ipkg_index,
-                    '--sstp-manifest',args.sstp/'SHA256SUMS','--key',args.ipk_key,'--public-key',HERE/'keys/zirgozar-usign.pub']
+                    '--key',args.ipk_key,'--public-key',HERE/'keys/zirgozar-usign.pub']
             if getattr(args, 'cache', None):
                 cmd += ['--cache', args.cache]
             run(*cmd)
@@ -216,8 +235,12 @@ def group_zip(plan, manager, group, variants, main, output, version):
             candidate.rename(target)
 
 
-def verify_release(plan, directory, version):
+def verify_release(plan, directory, version, arches=()):
     expected=main_names(version)|{n for _,n,_ in ZIP['inventory'](plan)}
+    if arches:
+        expected.update({'PORTABLE-SHA256SUMS', 'PORTABLE-SHA256SUMS.sig'})
+        for arch in arches:
+            expected.update(portable_names(version, arch))
     if {p.name for p in directory.iterdir()} != expected:
         raise ValueError('Public release must contain exactly the main packages and planned ZIPs')
     for name in sorted(expected):
@@ -267,9 +290,11 @@ def cli():
     a=sub.add_parser('previous-run')
     a.add_argument('--repository', required=True)
     a.add_argument('--current', required=True)
-    a=sub.add_parser('stage-main')
-    for n in ('artifacts','output'): a.add_argument('--'+n,type=Path,required=True)
-    a.add_argument('--version',required=True)
+    for command in ('stage-main', 'stage-portable'):
+        a = sub.add_parser(command)
+        for name in ('artifacts', 'output'):
+            a.add_argument('--' + name, type=Path, required=True)
+        a.add_argument('--version', required=True)
     for command in ('collect','online'):
         a=sub.add_parser(command)
         a.add_argument('--manager',choices=('apk','ipk'),required=True)
@@ -293,9 +318,12 @@ def cli():
     a=sub.add_parser('verify')
     a.add_argument('--directory',type=Path,required=True);a.add_argument('--version',required=True)
     args=p.parse_args()
-    if args.command=='stage-main':
+    if args.command in ('stage-main', 'stage-portable', 'verify'):
         arches = runpy.run_path(str(HERE/'ci-scope.py'))['release_architectures'](ROOT)
-        stage_main(args.artifacts,args.output,args.version,arches);return
+        if args.command != 'verify':
+            stage = stage_main if args.command == 'stage-main' else stage_portable
+            stage(args.artifacts, args.output, args.version, arches)
+            return
     if args.command=='previous-run':
         print(previous_run(args.repository, args.current))
         return
@@ -306,7 +334,7 @@ def cli():
     elif args.command=='online': online(args,plan)
     elif args.command=='zip': group_zip(plan,args.manager,args.group,args.variants,args.main,args.output,args.version)
     elif args.command=='stage-feed': stage_feed(plan,args.artifacts,args.output,args.version)
-    elif args.command=='verify': verify_release(plan,args.directory,args.version)
+    elif args.command=='verify': verify_release(plan,args.directory,args.version,arches)
 
 
 if __name__=='__main__':

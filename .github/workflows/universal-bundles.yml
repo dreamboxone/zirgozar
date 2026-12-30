@@ -155,6 +155,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: package-feed-signing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -168,6 +169,35 @@ jobs:
           set -euo pipefail
           . build/packages.inc.sh
           python3 build/universal-release.py stage-main --artifacts artifacts --output main --version "$PKGVER"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: universal-ipk-runtime
+          path: shared
+      - name: Stage and sign the architecture packages
+        env:
+          ZGZ_FEED_USIGN_KEY: ${{ secrets.ZGZ_FEED_USIGN_KEY }}
+        run: |
+          set -euo pipefail
+          . build/packages.inc.sh
+          mkdir runtime
+          tar -xzf shared/ipk-runtime.tar.gz -C runtime
+          python3 build/universal-release.py stage-portable --artifacts artifacts --output portable --version "$PKGVER"
+          (cd portable && sha256sum -- *.apk *.ipk > PORTABLE-SHA256SUMS)
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/zirgozar-usign.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          test -n "$ZGZ_FEED_USIGN_KEY"
+          printf '%s\n' "$ZGZ_FEED_USIGN_KEY" > "$key"
+          unset ZGZ_FEED_USIGN_KEY
+          umask 022
+          runtime/bin/usign -S -m portable/PORTABLE-SHA256SUMS -s "$key" -x portable/PORTABLE-SHA256SUMS.sig
+          runtime/bin/usign -V -m portable/PORTABLE-SHA256SUMS -p build/keys/zirgozar-usign.pub -x portable/PORTABLE-SHA256SUMS.sig
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: universal-portable
+          path: portable/
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: universal-main
