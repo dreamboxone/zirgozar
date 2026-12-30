@@ -338,9 +338,12 @@ async function exerciseLists() {
     await h.polls[0]();
     assert.deepEqual(labels(), ['Slow','Untested']);
     const use = find(list, n => n.tag === 'button' && text(n) === 'Use');
-    h.setResult({ allowed:true });
+    h.setResult({ error:'Rejected by the router' });
+    const requestCount = h.requests.length;
     await use.attrs.click({ currentTarget:use });
-    assert.deepEqual(h.requests.slice(-2), [['action','legacy_status','tag|slow'],['action','pick','slow']]);
+    assert.deepEqual(h.requests.slice(requestCount), [['action','pick','slow']]);
+    assert.equal(h.notices.at(-1).message, 'Rejected by the router');
+    assert.equal(use.disabled, false);
     h.setResult({ error:'Rejected' });
     const copy = find(list, n => n.tag === 'button' && text(n) === 'Copy');
     await copy.attrs.click({ currentTarget:copy });

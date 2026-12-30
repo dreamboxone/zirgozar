@@ -37,40 +37,6 @@ var callAction = rpc.declare({ object: 'luci.zirgozar', method: 'action',
                                params: [ 'name', 'arg' ], expect: { '': {} } });
 
 
-/* Approval is bound to the exact backend payload, never the display name. */
-function legacyConsent(kind, ref) {
-	return callAction('legacy_status', kind + '|' + ref).then(function(r) {
-		if (!r || r.error) throw new Error(_(r && r.error || 'Could not check the configuration.'));
-		if (r.allowed) return true;
-		if (r.policy === 'strict') {
-			ui.showModal(_('Security warning'), [
-				E('p', {}, _(r.reason)),
-				E('p', {}, _('Strict policy does not allow compatibility approvals. Change the cryptography policy in Basic Settings to use this configuration.')),
-				E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); } }, _('Close')) ])
-			]);
-			return false;
-		}
-		return new Promise(function(resolve, reject) {
-			var remember = E('input', { type: 'checkbox' });
-			ui.showModal(_('Security warning'), [
-				E('p', {}, _(r.reason)),
-				E('p', {}, _('Using this configuration may expose your traffic or credentials. Prefer a modern secure configuration.')),
-				E('label', {}, [ remember, ' ', _('Do not show again for this exact configuration') ]),
-				E('p', {}, _('Without remembering, approval lasts until the router reboots. Changes to the configuration require a new approval.')),
-				E('div', { 'class': 'right' }, [
-					E('button', { 'class': 'btn', 'click': function() { ui.hideModal(); resolve(false); } }, _('Cancel')),
-					E('button', { 'class': 'btn cbi-button-negative', 'click': function(ev) {
-						ev.currentTarget.disabled = true;
-						callAction('legacy_approve', kind + '|' + ref + '|' + r.digest + '|' + (remember.checked ? '1' : '0')).then(function(a) {
-							if (!a || a.error || !a.allowed) throw new Error(_(a && a.error || 'Could not save settings.'));
-							ui.hideModal(); resolve(true);
-						}).catch(function(err) { ui.hideModal(); reject(err); });
-					} }, _('Accept risk and continue'))
-				])
-			]);
-		});
-	});
-}
 function pill(text, colour) {
 	return E('span', {
 		'style': 'background:' + colour + ';color:#fff;border-radius:9px;padding:1px 8px;' +
@@ -777,10 +743,7 @@ function renderNodes(d) {
 						var b = ev.currentTarget;
 						if (b.disabled) return;
 						b.disabled = true;
-						return legacyConsent('tag', n.tag).then(function(allowed) {
-							if (!allowed) return null;
-							return callAction('pick', n.tag);
-						}).then(function(r) {
+						return callAction('pick', n.tag).then(function(r) {
 							if (!r) { b.disabled = false; return; }
 							if (r && r.error) {
 								b.disabled = false;
@@ -1057,12 +1020,10 @@ return view.extend({
 					'click': function(ev) {
 						var b = ev.currentTarget;
 						if (b.disabled) return;
-						if (!window.confirm(_('Are you sure set this node?')))
-							return;
 						b.disabled = true;
-						return legacyConsent('section', section_id).then(function(allowed) {
-							if (allowed) return nodeAct(b, 'use_node', section_id, false);
-						}).catch(function(err) { pui.note(b, err.message || _('Could not save settings.'), 'error'); }).finally(function() { b.disabled = false; });
+						return nodeAct(b, 'use_node', section_id, false)
+							.catch(function(err) { pui.note(b, err.message || _('Could not save settings.'), 'error'); })
+							.finally(function() { b.disabled = false; });
 					}
 				}, _('Use')),
 				E('button', {

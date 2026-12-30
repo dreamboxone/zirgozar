@@ -1022,7 +1022,7 @@ method_action() {
 			# set aside at once whenever Basic Settings named a node of its
 			# own - which is when Use is pressed most.
 			_legacy_row="$("$NODES" record "$arg" 2>/dev/null)"
-			[ -n "$_legacy_row" ] && legacy_row_allowed "$_legacy_row" || { fail "Security consent required. Open Configs and approve this exact legacy configuration."; return; }
+			[ -n "$_legacy_row" ] && legacy_row_allowed "$_legacy_row" || { fail "The router rejected this configuration under its cryptography settings."; return; }
 			_ref="$("$NODES" origin "$arg" 2>/dev/null | head -1)"
 			if [ -n "$_ref" ] && node_selection_in_effect "$_ref"; then
 				json_init; json_add_boolean "ok" 1; json_dump; return
@@ -1235,7 +1235,7 @@ printf("%s\n%s\n%s\nn0\t%s\t%s\t%s\t%d\t%J\n",x.source,x.tag,x.original,x.name,x
 					# The Use: the node in Basic Settings, applied.
 					[ "$(uci -q get "zirgozar.$_ids")" = "node" ] || { fail "unknown node"; return; }
 					_legacy_row="$(node_records "$_ids" 1 2>/dev/null | head -1)"
-					[ -n "$_legacy_row" ] && legacy_row_allowed "$_legacy_row" || { fail "Security consent required. Open Configs and approve this exact legacy configuration."; return; }
+					[ -n "$_legacy_row" ] && legacy_row_allowed "$_legacy_row" || { fail "The router rejected this configuration under its cryptography settings."; return; }
 					if node_selection_in_effect "$_ids"; then
 						json_init; json_add_boolean "ok" 1; json_dump; return
 					fi

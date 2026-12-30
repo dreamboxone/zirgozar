@@ -297,9 +297,15 @@ install_portable() {
         fetch_asset "$work/$package" "$package" || die 'Application download failed.'
         apk --keys-dir "$work/project-keys" verify "$work/$package" || die 'Project package signature rejected.'
         online_apk_metadata "$work/$package" zirgozar "$version" "$DISTRIB_ARCH"
+        # Preserve optional transport packages already installed by an older
+        # Zirgozar release, even if they were only implicit APK dependencies.
+        set -- "$work/$package"
+        for dep in iptables-mod-tproxy iptables-mod-conntrack-extra ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-md5 strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv wireguard-tools kmod-wireguard; do
+            if apk --no-network info -e "$dep" >/dev/null 2>&1; then set -- "$@" "$dep"; fi
+        done
         pkg_network apk update || die 'Could not refresh the native repositories.'
-        pkg_network apk add --simulate --upgrade "$work/$package" || die 'Native dependency resolution failed.'
-        pkg_network apk add --upgrade "$work/$package" || die 'Native installation failed.'
+        pkg_network apk add --simulate --upgrade "$@" || die 'Native dependency resolution failed.'
+        pkg_network apk add --upgrade "$@" || die 'Native installation failed.'
     else
         package="zirgozar-portable_${version}_${DISTRIB_ARCH}.ipk"
         online_opkg_check

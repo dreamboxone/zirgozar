@@ -53,7 +53,7 @@ payload="$(printf 'ikev2://u:p@192.0.2.1\n' | LC_ALL=C awk -f "$ZGZ_LIB/zgz-pars
 printf '%s\n' "$payload" > "$ZGZ_ETC/bridge.json"
 if "$ZGZ_LIB/zgz-ikev2" run >"$RIG/ikev2.log" 2>&1; then
  bad 'direct IKEv2 startup bypassed consent'
-elif grep -q '^Security consent required\.' "$RIG/ikev2.log"; then
+elif grep -q '^The router rejected this configuration' "$RIG/ikev2.log"; then
  ok 'direct IKEv2 startup checks consent before dependencies'
 else
  bad 'direct IKEv2 startup did not reject missing consent'

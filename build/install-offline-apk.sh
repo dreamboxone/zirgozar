@@ -195,6 +195,10 @@ else
         set -- "$@" "$xray"
     fi
 fi
+# Keep the optional transport packages that earlier releases installed.
+for dep in iptables-mod-tproxy iptables-mod-conntrack-extra ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-md5 strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv wireguard-tools kmod-wireguard; do
+    if apk --no-network info -e "$dep" >/dev/null 2>&1; then set -- "$@" "$dep"; fi
+done
 printf 'Firmware: %s; target: %s; architecture: %s; kernel: %s\n' "$release" "$target" "$arch" "$kernel"
 apk "$@" --simulate || fail 'Offline dependency resolution failed'
 [ "$mode" != plan ] || exit 0

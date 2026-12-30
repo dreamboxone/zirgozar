@@ -3,7 +3,7 @@
  */
 'use strict';
 const assert=require('node:assert/strict');
-const {read,element,descendants,find,text,settle}=require('./view-fixture.cjs');
+const {read,element,descendants,find,text}=require('./view-fixture.cjs');
 const {capture}=require('./luci-helpers.cjs');
 
 async function main(){
@@ -55,7 +55,7 @@ async function main(){
     const ev=b=>({currentTarget:b,preventDefault(){},stopPropagation(){}});
     const button=(root,label)=>find(root,n=>n.tag==='button'&&text(n)===label);
     const click=(root,label)=>{const b=button(root,label);return b.attrs.click(ev(b));};
-    const nodes=captureView('nodes',['testCell','testControl','renderTests','isPending','toolbar','legacyConsent','renderNodes','clearSubscriptionNodes','nodeRecordForm'],{Date:{now:()=>now}});
+    const nodes=captureView('nodes',['testCell','testControl','renderTests','isPending','toolbar','renderNodes','clearSubscriptionNodes','nodeRecordForm'],{Date:{now:()=>now}});
     const cell=nodes.testCell('fixture','url'),wrapper=nodes.testControl(cell,'fixture','url'),cancel=button(wrapper,'Cancel');
     cells=[cell];assert.equal(cell.textContent,'Test');assert.equal(cancel.style.display,'none');
     cell.attrs.click(ev(cell));assert.deepEqual(calls.at(-1),['action','node_test','url:fixture']);
@@ -89,16 +89,6 @@ async function main(){
     group.value='گروه جدید';await click(modal,'Save');assert.deepEqual(calls.at(-1),['action','group_nodes','گروه جدید;first second']);assert.equal(reloads,2);
     confirm=false;await click(bar,'Clear all nodes');assert.equal(reloads,2);
     confirm=true;await click(bar,'Clear all nodes');assert.deepEqual(calls.at(-1),['action','clear_nodes','']);timers.shift()();assert.equal(reloads,3);
-    const requestConsent=()=>nodes.legacyConsent('tag','fixture');
-    reply={allowed:false,policy:'strict',reason:'Legacy'};assert.equal(await requestConsent(),false);assert.match(text(modal),/Strict policy/);await click(modal,'Close');
-    reply={allowed:false,policy:'compat',digest:'digest',reason:'Legacy'};
-    let waiting=requestConsent();await settle();await click(modal,'Cancel');assert.equal(await waiting,false);
-    waiting=requestConsent();await settle();find(modal,n=>n.tag==='input').checked=true;
-    reply={allowed:true};await click(modal,'Accept risk and continue');assert.equal(await waiting,true);
-    assert.deepEqual(calls.at(-1),['action','legacy_approve','tag|fixture|digest|1']);
-    reply={error:'Unavailable'};await assert.rejects(requestConsent(),/Unavailable/);
-
-
     const originalFormat=String.prototype.format;
     String.prototype.format=function(value){return String(this).replace(/%h/g,()=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]));};
     try {

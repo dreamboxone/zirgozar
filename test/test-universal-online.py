@@ -57,6 +57,10 @@ apk|opkg)
                 *) exit 2 ;;
             esac ;;
         --no-network|status)
+            if [ "$1:${2:-}:${3:-}" = '--no-network:info:-e' ]; then
+                [ "$SCENARIO:$4" = portable:xl2tpd ]
+                exit $?
+            fi
             for package do :; done
             if [ "$SCENARIO:$package" = downgrade:zirgozar ]; then v=99.0.0-r1
             elif [ "$package" = dnsmasq ] && [ -f "$FIXTURE/stock-dns" ]; then case "$SCENARIO" in stock-newer*) v=2.90-r4 ;; stock-older*) v=2.99-r1 ;; *) v=2.93-r1 ;; esac
@@ -97,6 +101,10 @@ apk|opkg)
             for arg do case "$arg" in *.apk|*.ipk) count=$((count+1)) ;; --simulate|--noaction) plan=1 ;; esac; done
             expected=3; [ "$PORTABLE" = 0 ] || expected=1
             [ "$count" = "$expected" ] || fail 'Wrong package count'
+            if [ "$MANAGER:$SCENARIO" = apk:portable ]; then
+                case " $* " in *' xl2tpd '*) ;; *) fail 'Installed L2TP package would be dropped' ;; esac
+                case " $* " in *' ppp-mod-pptp '*) fail 'Unexpected optional VPN package' ;; esac
+            fi
             if [ "$plan" = 1 ]; then
                 record plan; case "$SCENARIO" in plan-error|stock-plan-error) fail 'unsatisfied dependency' ;; esac
             else

@@ -513,8 +513,8 @@ return view.extend({
 		};
 
 		o = s.taboption('main', form.ListValue, 'crypto_policy', _('Cryptography policy'),
-			_('Compatibility accepts responsibility for unverified protocols, weak cryptography and certificate bypass for all configurations. It permits automatic connections without individual warnings and stays enabled after restart or power loss. Review requires approval for each unverified configuration. Strict ignores all approvals.'));
-		o.value('review', _('Review each unverified configuration (default)'));
+			_('Compatibility accepts responsibility for unverified protocols, weak cryptography and certificate bypass for all configurations. It permits automatic connections without individual warnings and stays enabled after restart or power loss. Review honors existing approvals. Strict ignores all approvals.'));
+		o.value('review', _('Keep existing approvals (default)'));
 		o.value('strict', _('Strict: reviewed cryptography only'));
 		o.value('compatibility', _('I accept the risks: allow all configurations permanently'));
 		o.default = 'review';

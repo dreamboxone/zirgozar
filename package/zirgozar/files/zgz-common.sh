@@ -65,7 +65,7 @@ legacy_allowed() (
 )
 legacy_require() {
 	legacy_allowed "$1" && return 0
-	say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	say_message 'The router rejected this configuration under its cryptography settings.'
 	return 2
 }
 legacy_approve() (

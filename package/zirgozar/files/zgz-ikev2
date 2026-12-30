@@ -34,7 +34,7 @@ require_consent() (
 	payload="$(cat "$NODE")" || fail 'The IKEv2 account could not be read.'
 	if ! legacy_allowed "$payload"; then
 		[ "$MODE" != test ] || echo -2
-		fail 'Security consent required. Open Configs and approve this exact legacy configuration.'
+		fail 'The router rejected this configuration under its cryptography settings.'
 	fi
 )
 
