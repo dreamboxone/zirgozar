@@ -34,7 +34,7 @@ ZGZ_CONFIG_JSON="${ZGZ_CONFIG_JSON:-/var/etc/zirgozar.json}"
 ZGZ_BRIDGE_JSON="${ZGZ_BRIDGE_JSON:-/var/etc/zirgozar-bridge.json}"
 ZGZ_VERSION_FILE="$ZGZ_ETC/version"
 
-# Legacy transport consent; use the parent's store even in isolated workers.
+# Read approvals from earlier releases, including in isolated workers.
 ZGZ_LEGACY_ETC="${ZGZ_LEGACY_ETC:-$ZGZ_ETC/legacy-consent}"
 ZGZ_LEGACY_RUN="${ZGZ_LEGACY_RUN:-$ZGZ_RUN/legacy-consent}"
 export ZGZ_LEGACY_ETC ZGZ_LEGACY_RUN
@@ -68,21 +68,6 @@ legacy_require() {
 	say_message 'The router rejected this configuration under its cryptography settings.'
 	return 2
 }
-legacy_approve() (
-	umask 077
-	local reason digest dir
-	[ "$(crypto_policy)" != strict ] || return 1
-	reason="$(legacy_reason "$1")" || return 1
-	[ -n "$reason" ] || return 1
-	digest="$(legacy_digest "$reason" "$1")"
-	[ "$digest" = "$2" ] && [ -n "$digest" ] || return 1
-	case "$3" in
-		1) dir="$ZGZ_LEGACY_ETC" ;;
-		0) dir="$ZGZ_LEGACY_RUN" ;;
-		*) return 1 ;;
-	esac
-	mkdir -p "$dir" && chmod 700 "$dir" && : > "$dir/$digest"
-)
 legacy_row_allowed() {
 	legacy_allowed "$(printf '%s' "$1" | cut -f6-)"
 }

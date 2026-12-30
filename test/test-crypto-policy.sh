@@ -26,10 +26,10 @@ done
 payload='{"protocol":"vmess","settings":{}}'
 reason="$(legacy_reason "$payload")"
 digest="$(legacy_digest "$reason" "$payload")"
-legacy_approve "$payload" "$digest" 1 && legacy_allowed "$payload" && ok 'explicit individual approval works' || bad 'individual approval failed'
+rig_seed_legacy_digest "$digest" 1 && legacy_allowed "$payload" && ok 'explicit individual approval works' || bad 'individual approval failed'
 rig_set crypto_policy strict
 if legacy_allowed "$payload"; then bad 'strict honored an old approval'; else ok 'strict ignores remembered approvals'; fi
-if legacy_approve "$payload" "$digest" 1; then bad 'strict accepted a new exception'; else ok 'strict rejects new exceptions'; fi
+if command -v legacy_approve >/dev/null 2>&1; then bad 'an approval writer is still available'; else ok 'the backend no longer writes approvals'; fi
 legacy_allowed "$wg" && ok 'strict still permits WireGuard' || bad 'strict blocked WireGuard'
 printf '%s\n' "$payload" > "$ZGZ_BEST"
 printf 'protocol=balancing\n' > "$ZGZ_BEST_META"
@@ -63,7 +63,7 @@ original='{"type":"aether","id":"fixture","protocol":"masque","endpoint":"192.0.
 printf '%s\n' "$original" > "$ZGZ_ETC/bridge.json"
 printf '%s\n' '{"protocol":"socks","settings":{"address":"127.0.0.1","port":24923},"streamSettings":{"network":"tcp"}}' > "$ZGZ_BEST"
 if crypto_selected_allowed; then bad 'unapproved Aether scan accepted'; else ok 'unapproved Aether scan denied'; fi
-legacy_approve "$original" "$(legacy_digest "$(legacy_reason "$original")" "$original")" 1 || exit 1
+rig_seed_legacy_digest "$(legacy_digest "$(legacy_reason "$original")" "$original")" 1 || exit 1
 crypto_selected_allowed && ok 'approved original with generated scan adapter accepted' || bad 'approved scan blocked'
 derived='{"type":"aether","id":"fixture","protocol":"masque","endpoint":"","psiphon":"off"}'
 if legacy_allowed "$derived"; then bad 'derived scan payload inherited approval'; else ok 'scan derivative is not granted persistent consent'; fi

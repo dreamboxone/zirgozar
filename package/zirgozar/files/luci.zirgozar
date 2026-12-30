@@ -892,37 +892,6 @@ method_action() {
 
 	case "$name" in
 
-		legacy_status|legacy_approve)
-			local kind ref digest remember row payload reason
-			kind="${arg%%|*}"; ref="${arg#*|}"
-			if [ "$name" = legacy_approve ]; then
-				digest="${ref#*|}"; ref="${ref%%|*}"; remember="${digest#*|}"; digest="${digest%%|*}"
-				case "$remember" in 0|1) ;; *) fail "Invalid approval."; return ;; esac
-			fi
-			case "$ref" in ''|*[!A-Za-z0-9_]*) fail "unknown node"; return ;; esac
-			case "$kind" in
-				tag) row="$("$NODES" record "$ref" 2>/dev/null)" ;;
-				section) row="$(node_records "$ref" 1 2>/dev/null | head -1)" ;;
-				*) fail "unknown node"; return ;;
-			esac
-			[ -n "$row" ] || { fail "unknown node"; return; }
-			payload="$(printf '%s' "$row" | cut -f6-)"
-			reason="$(legacy_reason "$payload")" || { fail "Could not check the configuration."; return; }
-			if [ "$name" = legacy_approve ]; then
-				[ "$(crypto_policy)" != strict ] || { fail "Strict policy does not allow compatibility approvals."; return; }
-				legacy_approve "$payload" "$digest" "$remember" || { fail "The configuration changed. Review it again."; return; }
-			fi
-			json_init; json_add_boolean "ok" 1
-			json_add_string "reason" "$reason"
-			json_add_string "policy" "$(crypto_policy)"
-			json_add_string "digest" "$(legacy_digest "$reason" "$payload")"
-			if legacy_allowed "$payload"; then json_add_boolean "allowed" 1; else json_add_boolean "allowed" 0; fi
-			json_dump; return
-			;;
-		legacy_revoke)
-			rm -rf "$ZGZ_LEGACY_ETC" "$ZGZ_LEGACY_RUN" || { fail "Could not save settings."; return; }
-			if [ "$(cfg_bool enabled 0)" = 1 ]; then detach /etc/init.d/zirgozar restart; fi
-			;;
 		led_outage)
 			case "$arg" in 0|1) ;; *) fail 'Could not save settings.'; return ;; esac
 			save_immediate_check_option "led_outage_enabled=$arg" || { fail 'Could not save settings.'; return; }
