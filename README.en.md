@@ -191,7 +191,7 @@ Download the matching ZIP from [Releases](https://github.com/dreamboxone/zirgoza
 sh install.sh
 ```
 
-The installer checks the exact firmware/ABI and authenticates packages before installing. Internet access on the router is not needed. An existing Xray installation is retained. Other independent cores are installed separately if required.
+The installer checks the exact firmware/ABI and authenticates packages before installing. Internet access on the router is not needed. The offline Xray package installs its executable at `/usr/libexec/zirgozar/offline-xray/xray`. An existing system Xray is retained for other applications. Other independent cores are installed separately if required.
 
 ### 3. Manual installation through LuCI
 

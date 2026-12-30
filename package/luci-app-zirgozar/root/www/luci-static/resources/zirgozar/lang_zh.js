@@ -992,7 +992,6 @@ return baseclass.extend({ strings: {
 	"%s removed.": "%s已删除.",
 	"Check for new versions": "检查新版本",
 	"Checking the latest version. It will be shown in a moment.": "检查最新版本。 将在一瞬间显示 。",
-	"(installed by another package — left alone)": "(由另一套包安装——单独保留)",
 	"Xray carries the traffic. sing-box is only needed for nodes that speak what Xray does not — it is then run as a local helper for that one node, and everything else works exactly as before.": "Xray载运流量. sing-box仅需要说出Xray所不讲的节点——然后作为当地帮助者运行,其他一切都和以前一样工作.",
 	"Traffic history": "流量记录",
 	"Forget all recorded traffic": "忘记所有记录的流量",

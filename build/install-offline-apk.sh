@@ -89,7 +89,7 @@ project="$variant/project"
 native="$project/zirgozar-native-$version.apk"
 sstp="$project/sstp-client-1.0.22-r3.apk"
 [ -e "$sstp" ] || [ -L "$sstp" ] || sstp=''
-set -- "$project"/xray-core-*.apk
+set -- "$project"/zirgozar-xray-*.apk
 [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one Xray APK'
 xray=$1
 work=$(mktemp -d /tmp/zgz-offline.XXXXXX)
@@ -128,9 +128,9 @@ check_meta() {
 check_meta "$main" zirgozar noarch "$version"
 check_meta "$native" zirgozar-native "$arch" "$version"
 [ -z "$sstp" ] || check_meta "$sstp" sstp-client "$arch" 1.0.22-r3
-xversion=${xray##*/}; xversion=${xversion#xray-core-}; xversion=${xversion%.apk}
+xversion=${xray##*/}; xversion=${xversion#zirgozar-xray-}; xversion=${xversion%.apk}
 valid "$xversion" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid Xray version'
-check_meta "$xray" xray-core "$arch" "$xversion"
+check_meta "$xray" zirgozar-xray "$arch" "$xversion"
 installed_version() {
     installed=$(apk --no-network list --installed "$1") || return 1
     printf '%s\n' "$installed" | awk -v prefix="$1-" 'index($1,prefix)==1 { print substr($1,length(prefix)+1) }'
@@ -179,22 +179,21 @@ if [ "$mode" = deps ]; then
     done
 else
     set -- "$@" add "$main" "$native" ${sstp:+"$sstp"}
-    # Never overwrite a separately managed executable. The native package is
-    # needed only if no working standard Xray is already available.
-    configured=$(uci -q get zirgozar.config.core_xray 2>/dev/null || true)
-    case "$configured" in */xray-patterniha|xray-patterniha) configured='' ;; esac
-    core_dir=$(uci -q get zirgozar.config.core_dir 2>/dev/null || true)
-    keep_xray=0
-    for path in "$configured" "${core_dir:-/usr/libexec/zirgozar}/xray" /usr/libexec/zirgozar/xray /usr/bin/xray /usr/local/bin/xray; do
-        if [ -f "$path" ] && [ -x "$path" ]; then keep_xray=1; fi
-    done
-    if [ "$keep_xray" = 1 ]; then
-        printf 'Existing Xray retained.\n'
-    else
-        not_downgrade xray-core "$xversion"
-        set -- "$@" "$xray"
-    fi
 fi
+private_xray=/usr/libexec/zirgozar/offline-xray/xray
+# Only another version of the private package can satisfy this installation.
+# A system xray-core package can stay installed alongside it.
+current_xray=$(installed_version zirgozar-xray) || fail 'Cannot inspect private Xray version'
+if [ -n "$current_xray" ]; then
+    comparison=$(apk version -t "$current_xray" "$xversion") || fail 'Cannot compare Xray versions'
+else
+    comparison='<'
+fi
+case "$comparison" in
+    '<'|'=') set -- "$@" "$xray" ;;
+    '>') [ -x "$private_xray" ] || fail 'Newer private Xray executable missing' ;;
+    *) fail 'Invalid Xray version comparison' ;;
+esac
 # Keep the optional transport packages that earlier releases installed.
 for dep in iptables-mod-tproxy iptables-mod-conntrack-extra ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-md5 strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv wireguard-tools kmod-wireguard; do
     if apk --no-network info -e "$dep" >/dev/null 2>&1; then set -- "$@" "$dep"; fi
@@ -206,6 +205,7 @@ apk "$@" --simulate || fail 'Offline dependency resolution failed'
 sh "$base/install-key.sh" --file "$base/zirgozar.pem" || fail 'Cannot register project key'
 apk "$@" || fail 'Native offline transaction failed'
 apk --no-network info -e zirgozar-native >/dev/null || fail 'Missing native helper package'
+[ -x "$private_xray" ] || fail 'Private Xray executable missing'
 if [ -n "$sstp" ]; then
     apk --no-network info -e sstp-client >/dev/null || fail 'Missing SSTP package'
     sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
@@ -215,6 +215,8 @@ if [ "$mode" = deps ]; then
 else
     [ "$(cat /etc/zirgozar/version)" = "$version" ] || fail 'Installed application version mismatch'
     [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] || fail 'Missing executable helper'
-    [ "$keep_xray" = 1 ] || [ -x /usr/bin/xray ] || [ -x /usr/libexec/zirgozar/xray ] || fail 'Xray executable missing'
+    if [ "$(uci -q get zirgozar.config.enabled 2>/dev/null || true)" = 1 ]; then
+        /etc/init.d/zirgozar restart || fail 'Could not restart Zirgozar with its private Xray'
+    fi
     printf 'Offline installation completed: %s\n' "$version"
 fi

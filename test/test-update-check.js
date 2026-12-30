@@ -315,7 +315,7 @@ async function test() {
     const protectedCore={name:'sing-box',installed:true,ours:false,arch_ok:true,version:'1.0'};
     const unsupportedCore={name:'aether',arch_ok:false};
     health.render(data({},[protectedCore,unsupportedCore]));
-    assert.match(health.row('core:sing-box').textContent,/installed by another package/);
+    assert.doesNotMatch(health.row('core:sing-box').textContent,/installed by another package/);
     assert.equal(health.button('core:sing-box','trash'),undefined);
     assert.match(health.row('core:aether').textContent,/no build for this router/);
     assert.equal(actions(health.row('core:aether')).length,0);

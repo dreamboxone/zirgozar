@@ -47,11 +47,11 @@ def package_spec(args):
     if args.sstp:
         specs.append(('sstp-client', '1.0.22-r3', arch, args.sstp))
     if args.xray:
-        pattern = r'xray-core-(\d+\.\d+\.\d+-r\d+)\.apk' if args.manager == 'apk' else r'xray-core_(\d+\.\d+\.\d+-r\d+)_' + re.escape(arch) + r'\.ipk'
+        pattern = r'zirgozar-xray-(\d+\.\d+\.\d+-r\d+)\.apk' if args.manager == 'apk' else r'zirgozar-xray_(\d+\.\d+\.\d+-r\d+)_' + re.escape(arch) + r'\.ipk'
         match = re.fullmatch(pattern, args.xray.name)
         if not match:
             raise ValueError('Invalid Xray package filename')
-        specs.append(('xray-core', match[1], arch, args.xray))
+        specs.append(('zirgozar-xray', match[1], arch, args.xray))
     result = {}
     for name, ver, pkgarch, path in specs:
         checked_file(path)

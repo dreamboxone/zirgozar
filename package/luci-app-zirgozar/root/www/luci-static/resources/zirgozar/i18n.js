@@ -1150,8 +1150,6 @@ var FA = {
 	'Check for new versions': 'بررسی نسخه‌های جدید',
 	'Checking the latest version. It will be shown in a moment.':
 		'آخرین نسخه در حال بررسی است و تا لحظاتی دیگر نمایش داده می‌شود.',
-	'(installed by another package — left alone)':
-		'(توسط پکیج دیگری نصب شده — دست‌نخورده مانده)',
 	'Xray carries the traffic. sing-box is only needed for nodes that speak what Xray does not — it is then run as a local helper for that one node, and everything else works exactly as before.':
 		'اولویت با هسته ایکس‌ری است. سینگ‌باکس فقط برای کانفیگ‌هایی لازم است که ایکس‌ری پشتیبانی نمی‌کند و در کنار آن اجرا می‌شود.',
 

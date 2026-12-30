@@ -415,10 +415,8 @@ zgz_version() {
 
 # Which engine to run.
 #
-# A router that already has a core - the xray-core package, which another program
-# and other front-ends pull in - should use it rather than a second copy of
-# the same thing sitting in flash. So try what is installed first and fall
-# back to the copy this package carries.
+# Try Zirgozar's managed Xray paths first. The system Xray paths are fallback
+# candidates on installations without Zirgozar's dedicated offline package.
 #
 # The choice is made by asking, not by comparing version numbers: with a
 # configuration to hand, each candidate is offered it and the first that
@@ -427,11 +425,21 @@ zgz_version() {
 # then fail at the only moment that matters.
 # The ordinary pool contains only the official Xray binaries.
 xray_paths() {
-	local dir
+	local dir offline
 	dir="$(core_dir)"
+	offline="$(offline_xray_path)"
 	[ "$dir" = "$ZGZ_OWN_DIR" ] || printf '%s\n' "$dir/xray"
-	printf '%s\n' "$ZGZ_OWN_DIR/xray" /usr/bin/xray /usr/local/bin/xray
+	printf '%s\n' "$ZGZ_OWN_DIR/xray"
+	if [ -x "$offline" ]; then
+		printf '%s\n' "$offline"
+	else
+		printf '%s\n' /usr/bin/xray /usr/local/bin/xray
+	fi
 	return 0
+}
+
+offline_xray_path() {
+	printf '%s/offline-xray/xray\n' "$ZGZ_OWN_DIR"
 }
 
 # Check availability without launching a core.
@@ -488,7 +496,11 @@ xray_preferred() {
 		return
 	fi
 	path="$(cfg core_xray '')"
-	case "$path" in */xray-patterniha|xray-patterniha) path='' ;; esac
+	case "$path" in
+		*/xray-patterniha|xray-patterniha) path='' ;;
+		/usr/bin/xray|/usr/local/bin/xray)
+			if [ -x "$(offline_xray_path)" ]; then path=''; fi ;;
+	esac
 	printf '%s\n' "$path"
 }
 
@@ -1698,7 +1710,7 @@ download_checked() {
 # be able to mean it, even when the machine it runs on has somebody else's
 # copy. `${VAR-default}` rather than `${VAR:-default}`, so that an empty value
 # is honoured as an answer instead of read as no answer.
-ZGZ_GEO_SEARCH="${ZGZ_GEO_SEARCH-/usr/share/xray /usr/local/share/xray /usr/share/v2ray /usr/share/zirgozar/offline-xray}"
+ZGZ_GEO_SEARCH="${ZGZ_GEO_SEARCH-/usr/share/zirgozar/xray /usr/share/xray /usr/local/share/xray /usr/share/v2ray /usr/share/zirgozar/offline-xray}"
 
 geo_dir() {
 	_d="$(cfg geo_dir "$ZGZ_ETC/geo")"

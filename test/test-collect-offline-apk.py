@@ -30,7 +30,7 @@ class CollectOfflineAPK(unittest.TestCase):
                                        target='x86/64', arch='x86_64', kernel='6.12.112-1-' + 'a' * 32,
                                        output=self.work / 'variant', mirror=None)
         for name, file in (('main', 'main.apk'), ('native', 'native.apk'), ('sstp', 'sstp.apk'),
-                           ('xray', 'xray-core-26.12.22-r1.apk'), ('official_key', 'official.pem'),
+                           ('xray', 'zirgozar-xray-26.12.22-r1.apk'), ('official_key', 'official.pem'),
                            ('public_key', 'project.pem'), ('key', 'private.pem')):
             path = self.work / file
             path.write_bytes(b'fixture')
@@ -63,7 +63,7 @@ class CollectOfflineAPK(unittest.TestCase):
         for bad in ('', 'https://other.invalid/file.apk', first + '?x=1',
                     self.urls[self.paths[0]] + '/%2e%2e/pkg.apk',
                     self.urls[self.paths[0]] + '/openvpn-openssl-1.apk',
-                    self.urls[self.paths[0]] + '/xray-core-1.apk'):
+                    self.urls[self.paths[0]] + '/zirgozar-xray-1.apk'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 MOD['selected_packages'](bad, self.urls)
 
@@ -120,12 +120,12 @@ class CollectOfflineAPK(unittest.TestCase):
                 return '\n'.join(result) + '\n'
             if 'add' in cmd and '--initdb' in cmd and cmd[-1].startswith('kernel='):
                 self.assertEqual(len(list(args.output.parent.glob('.offline-apk-*/variant/openwrt/**/kernel-*.apk'))), 1)
-            if 'add' in cmd and 'xray-core=26.12.22-r1' in cmd:
+            if 'add' in cmd and 'zirgozar-xray=26.12.22-r1' in cmd:
                 self.assertEqual(list(args.output.parent.glob('.offline-apk-*/variant/openwrt/**/kernel-*.apk')), [])
             if 'list' in cmd:
                 versions = {'kernel': '6.12.112~' + args.kernel.rsplit('-', 1)[1] + '-r1', 'zirgozar': args.version,
                             'zirgozar-native': args.version, 'sstp-client': '1.0.22-r3',
-                            'xray-core': '26.12.22-r1'}
+                            'zirgozar-xray': '26.12.22-r1'}
                 return f'{cmd[-1]}-{versions[cmd[-1]] if not mismatch else "wrong"} installed\n'
             return None
 
@@ -161,7 +161,7 @@ class CollectOfflineAPK(unittest.TestCase):
                 collect(args)
                 self.assertEqual(shared_url in downloads, stale)
                 self.assertEqual(sum('add' in cmd and '--no-network' in cmd
-                                     and 'xray-core=26.12.22-r1' in cmd for cmd in calls), 2)
+                                     and 'zirgozar-xray=26.12.22-r1' in cmd for cmd in calls), 2)
             if repeated:
                 first = args.output
                 args.output = self.work / 'second-variant'
@@ -178,7 +178,7 @@ class CollectOfflineAPK(unittest.TestCase):
                 self.assertEqual((self.work / shared_package).read_bytes(), b'downloaded')
         self.assertEqual([path.name for path in args.output.rglob('*.apk')], [shared_package])
         self.assertEqual(len(list((args.output / 'openwrt').rglob('packages.adb'))), 8)
-        audit = next(c for c in calls if 'xray-core=26.12.22-r1' in c)
+        audit = next(c for c in calls if 'zirgozar-xray=26.12.22-r1' in c)
         self.assertIn('--no-network', audit)
         self.assertIn('--no-scripts', audit)
         self.assertIn('zirgozar-native=5.10.4-r2', audit)

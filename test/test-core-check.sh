@@ -35,6 +35,20 @@ check "$(xray_executable official)" "$RIG/core/accepted" 'official availability 
 rig_set core_engine xray
 rig_set core_xray '/opt/xray-custom'
 check "$(xray_preferred)" '/opt/xray-custom' 'an unrelated custom Xray path is preserved'
+packaged=$(offline_xray_path)
+mkdir -p "$(dirname "$packaged")"
+cp "$RIG/core/accepted" "$packaged"
+rig_set core_xray '/usr/bin/xray'
+check "$(xray_preferred)" '' 'the old system path yields to the private offline core'
+check "$(xray_executable official)" "$packaged" 'the private offline core is available'
+if xray_paths | grep -Eq '^/usr/(local/)?bin/xray$'; then
+	bad 'the installed offline core can fall back to a shared binary'
+else
+	ok 'the installed offline core excludes shared binaries from Auto'
+fi
+rig_set core_xray '/opt/xray-custom'
+check "$(xray_preferred)" '/opt/xray-custom' 'the offline core preserves a custom path'
+rm -f "$packaged"
 rig_set core_xray ''
 xray_preferred() { :; }
 xray_by_version() { printf '%s\n' "$CHECK_CORES"; }

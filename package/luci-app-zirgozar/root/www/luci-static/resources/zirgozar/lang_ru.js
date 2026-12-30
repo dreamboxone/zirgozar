@@ -992,7 +992,6 @@ return baseclass.extend({ strings: {
 	"%s removed.": "%s удаляется.",
 	"Check for new versions": "Проверить новые версии",
 	"Checking the latest version. It will be shown in a moment.": "Проверка последней версии. Она будет показана через минуту.",
-	"(installed by another package — left alone)": "(установлено другим пакетом — оставлено в покое)",
 	"Xray carries the traffic. sing-box is only needed for nodes that speak what Xray does not — it is then run as a local helper for that one node, and everything else works exactly as before.": "Xray переносит трафик. sing-box нужен только для узлов, которые говорят то, что Xray не делает — он затем запускается в качестве локального помощника для этого одного узла, и все остальное работает точно так же, как и раньше.",
 	"Traffic history": "История трафика",
 	"Forget all recorded traffic": "Забудьте весь зарегистрированный трафик",

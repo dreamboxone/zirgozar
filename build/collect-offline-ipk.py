@@ -152,7 +152,7 @@ def stage_index(args, feed, url, directory):
 
 
 def collect_package(archive, urls, variant, mirror, cache=None):
-    if re.fullmatch(r'(?:kernel|zirgozar(?:-native)?|sstp-client|xray-core|sing-box|hysteria\d*|haproxy|openvpn-.*)', archive.name):
+    if re.fullmatch(r'(?:kernel|zirgozar(?:-native|-xray)?|sstp-client|xray-core|sing-box|hysteria\d*|haproxy|openvpn-.*)', archive.name):
         raise ValueError(f'Unexpected core or firmware package: {archive.name}')
     dest = variant / 'openwrt' / archive.feed / archive.filename
     if not dest.exists():

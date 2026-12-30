@@ -61,7 +61,7 @@ def selected_packages(text, urls):
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.+~-]*\.apk', name):
             raise ValueError(f'Invalid package filename: {name}')
         if LEGACY['BUILDER']['is_core_archive'](name) or re.match(
-                r'^(?:xray-core|sing-box|hysteria|zirgozar|sstp-client)-[0-9]', name):
+                r'^(?:xray-core|zirgozar-xray|sing-box|hysteria|zirgozar|sstp-client)-[0-9]', name):
             raise ValueError(f'Unexpected separately managed package: {name}')
         result[(feed, name)] = url
     if not result:
@@ -174,7 +174,7 @@ def collect(args):
         run(*offline, 'add', '--no-scripts', '--initdb', 'kernel=' + kernel)
         kernel_archives[0].unlink()
         project_versions = {'zirgozar-native': args.version,
-                            'xray-core': args.xray.name.removeprefix('xray-core-').removesuffix('.apk')}
+                            'zirgozar-xray': args.xray.name.removeprefix('zirgozar-xray-').removesuffix('.apk')}
         if args.sstp:
             project_versions['sstp-client'] = '1.0.22-r3'
         run(*offline, 'add', '--no-scripts', args.main,

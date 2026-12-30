@@ -56,7 +56,14 @@ case "$1" in
             install)
                 case "$2" in
                     */dnsmasq_*) rm -f "$STATE.removed" ;;
-                    *) [ -z "${FAIL_INSTALL:-}" ] || exit 1; touch "$STATE" ;;
+                    *)
+                        [ -z "${FAIL_INSTALL:-}" ] || exit 1
+                        touch "$STATE"
+                        for archive do
+                            case "$archive" in */zirgozar-xray_*.ipk)
+                                mkdir -p "$(dirname "$XRAY")"; touch "$XRAY"; chmod +x "$XRAY" ;;
+                            esac
+                        done ;;
                 esac ;;
             *) exit 1 ;;
         esac ;;
@@ -76,9 +83,10 @@ class OfflineIPK(unittest.TestCase):
         self.official = self.variant / 'openwrt/base'
         self.calls = self.root / 'calls'
         self.state = self.root / 'installed'
+        self.private_xray = self.root / 'usr/libexec/zirgozar/offline-xray/xray'
         self.env = dict(os.environ, PATH=f'{self.root}/bin:' + os.environ['PATH'],
                         CALLS=str(self.calls), STATE=str(self.state),
-                        MOCK_BIN=str(self.root / 'bin'))
+                        MOCK_BIN=str(self.root / 'bin'), XRAY=str(self.private_xray))
         self.release = self.root / 'etc/openwrt_release'
         self.put(self.release, f"DISTRIB_RELEASE='24.10.6'\nDISTRIB_TARGET='x86/64'\nDISTRIB_ARCH='{ARCH}'\n")
         self.put(self.root / 'etc/zirgozar/version', VERSION + '\n')
@@ -106,12 +114,12 @@ case "$1" in -F) echo 993e47c0a35d38ee ;; -V) for last do :; done; grep -Fxq val
         self.main = self.bundle / f'luci-app-zirgozar-{VERSION}.ipk'
         self.native = self.project / f'zirgozar-native_{VERSION}_{ARCH}.ipk'
         self.sstp = self.project / f'sstp-client_1.0.22-r3_{ARCH}.ipk'
-        self.xray = self.project / f'xray-core_26.11.9-r1_{ARCH}.ipk'
+        self.xray = self.project / f'zirgozar-xray_26.11.9-r1_{ARCH}.ipk'
         self.dependency = self.official / f'dnsmasq-full_2.93-r1_{ARCH}.ipk'
         self.index(self.project, [(self.main, 'zirgozar', VERSION, 'all'),
                                   (self.native, 'zirgozar-native', VERSION, ARCH),
                                   (self.sstp, 'sstp-client', '1.0.22-r3', ARCH),
-                                  (self.xray, 'xray-core', '26.11.9-r1', ARCH)])
+                                  (self.xray, 'zirgozar-xray', '26.11.9-r1', ARCH)])
         self.index(self.official, [(self.dependency, 'dnsmasq-full', '2.93-r1', ARCH)])
         script = (ROOT / 'build/install-offline-ipk.sh').read_text()
         script = re.sub(r'/rom/etc/|(?<!/rom)/etc/|/usr/libexec/|/usr/bin/xray|/usr/local/bin/xray|(?<!plan-root)/usr/lib/opkg/status|/tmp/zgz-dnsmasq-rollback',
@@ -151,7 +159,7 @@ case "$1" in -F) echo 993e47c0a35d38ee ;; -V) for last do :; done; grep -Fxq val
         self.assertEqual(len(calls), 1)
         self.assertIn('--noaction', calls[0])
         self.assertIn(str(self.main), calls[0])
-        self.assertNotIn(str(self.xray), calls[0])
+        self.assertIn(str(self.xray), calls[0])
         self.assertFalse(Path(str(self.calls) + '.key').exists())
         calls = self.execute()
         self.assertEqual(len(calls), 2)
@@ -160,13 +168,16 @@ case "$1" in -F) echo 993e47c0a35d38ee ;; -V) for last do :; done; grep -Fxq val
         self.assertTrue(self.state.exists())
 
     def test_dependencies_only_and_xray_selection(self):
-        (self.root / 'usr/bin/xray').unlink()
+        system_xray = self.root / 'usr/bin/xray'
+        self.put(system_xray, 'system executable\n', True)
         calls = self.execute('--plan')
         self.assertIn(str(self.xray), calls[0])
         calls = self.execute('--dependencies-only')
         self.assertIn(str(self.main), calls[0])
         self.assertNotIn(str(self.main), calls[1])
-        self.assertNotIn(str(self.xray), calls[1])
+        self.assertIn(str(self.xray), calls[1])
+        self.assertTrue(os.access(self.private_xray, os.X_OK))
+        self.assertEqual(system_xray.read_text(), 'system executable\n')
 
     def test_reject_tampering(self):
         self.put(self.dependency, 'bad digest')

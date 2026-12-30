@@ -161,7 +161,7 @@ def collect(args, plan):
     main, native = application_inputs(m, a, args.version, args.artifact)
     if not re.fullmatch(r'v\d+\.\d+\.\d+', args.xray_version):
         raise ValueError('Expected exact Xray release')
-    xray = args.xray / (f'xray-core-{args.xray_version.removeprefix("v")}-r1.apk' if m == 'apk' else f'xray-core_{args.xray_version.removeprefix("v")}-r1_{a}.ipk')
+    xray = args.xray / (f'zirgozar-xray-{args.xray_version.removeprefix("v")}-r1.apk' if m == 'apk' else f'zirgozar-xray_{args.xray_version.removeprefix("v")}-r1_{a}.ipk')
     ZIP['checked_file'](xray)
     cmd = ['python3', HERE / f'collect-offline-{m}.py', '--main',main,'--native',native,'--xray',xray,
            '--version',args.version,'--release',r,'--target',t,'--arch',a,'--kernel',k,'--output',args.output]

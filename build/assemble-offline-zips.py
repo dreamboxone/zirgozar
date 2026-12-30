@@ -118,7 +118,7 @@ def variant_files(source, manager, variant, arch, version):
     if not exact <= names:
         raise ValueError(f'Missing exact project dependencies: {variant}')
     xray = {n for n in names if re.fullmatch(
-        rf'project/xray-core[-_][A-Za-z0-9_.+~-]+\.{manager}', n)}
+        rf'project/zirgozar-xray[-_][A-Za-z0-9_.+~-]+\.{manager}', n)}
     if len(xray) != 1:
         raise ValueError(f'Missing or ambiguous Xray: {variant}')
     allowed = required | exact | xray | {legacy_sstp}
@@ -133,7 +133,7 @@ def variant_files(source, manager, variant, arch, version):
         if path.name not in index_names and not re.fullmatch(
                 rf'[A-Za-z0-9_.+~-]+\.{manager}', path.name):
             raise ValueError(f'Unexpected official member: {name}')
-        if re.fullmatch(r'(?:kernel|xray-core|sing-box|hysteria|haproxy|openvpn-(?:openssl|mbedtls|wolfssl))[-_][0-9].*\.(?:apk|ipk)', path.name):
+        if re.fullmatch(r'(?:kernel|xray-core|zirgozar-xray|sing-box|hysteria|haproxy|openvpn-(?:openssl|mbedtls|wolfssl))[-_][0-9].*\.(?:apk|ipk)', path.name):
             raise ValueError(f'Unexpected additional core: {name}')
         official.setdefault(path.parent, set()).add(path.name)
     index = {'packages.adb'} if manager == 'apk' else {'Packages.gz', 'Packages.sig'}

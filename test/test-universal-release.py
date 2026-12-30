@@ -140,7 +140,7 @@ class Release(unittest.TestCase):
             if path==ROOT/'build/sstp-release.json':return json.dumps(pin)
             return original(path,*args,**kw)
         xray=self.root/'xray'
-        self.put(xray/'xray-core-26.12.22-r1.apk');self.put(xray/f'xray-core_26.12.22-r1_{A}.ipk')
+        self.put(xray/'zirgozar-xray-26.12.22-r1.apk');self.put(xray/f'zirgozar-xray_26.12.22-r1_{A}.ipk')
         with patch.object(Path,'read_text',read_text),patch.object(U,'run') as run:
             for m,r,k in [('apk','25.12.7',0),('ipk','24.10.6',1)]:
                 row=self.plan['packages'][k]['existing_collector_variants'][0]
@@ -172,7 +172,7 @@ class Release(unittest.TestCase):
                 path=variants/row['identity'];project=path/'project';official=path/'openwrt/base'
                 index=['packages.adb'] if m=='apk' else ['Packages.gz','Packages.sig']
                 for name in index:self.put(project/name);self.put(official/name)
-                for name,v in [('zirgozar-native',V),('sstp-client','1.0.22-r3'),('xray-core','26.12.22-r1')]:
+                for name,v in [('zirgozar-native',V),('sstp-client','1.0.22-r3'),('zirgozar-xray','26.12.22-r1')]:
                     self.put(project/(f'{name}-{v}.apk' if m=='apk' else f'{name}_{v}_{A}.ipk'))
                 self.put(official/f'libc-1-r1.{m}')
             U.group_zip(self.plan,m,A,variants,main,out,V)
@@ -202,9 +202,9 @@ class Release(unittest.TestCase):
             self.assertEqual({p.name for p in (out/f'openwrt-{family}'/A).iterdir()}, {p.name for p in (out/f'openwrt-{release}'/A).iterdir()})
         self.assertEqual((out/'release-tag.txt').read_text(),'v'+V+'\n')
         with self.assertRaises(ValueError):U.stage_feed(self.plan,artifacts,out,V)
-        self.put(artifacts/f'universal-online-25.12.7-{A}'/'xray-core.apk')
+        self.put(artifacts/f'universal-online-25.12.7-{A}'/'zirgozar-xray.apk')
         with self.assertRaisesRegex(ValueError,'Unexpected signed'):U.stage_feed(self.plan,artifacts,self.root/'bad',V)
-        (artifacts/f'universal-online-25.12.7-{A}'/'xray-core.apk').unlink()
+        (artifacts/f'universal-online-25.12.7-{A}'/'zirgozar-xray.apk').unlink()
         (artifacts/'extra').mkdir()
         with self.assertRaises(ValueError):U.stage_feed(self.plan,artifacts,self.root/'bad',V)
 

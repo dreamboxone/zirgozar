@@ -36,7 +36,7 @@ case "$cmd" in
     add)
         if [ "$simulate" = 1 ]; then [ -z "${FAIL_PLAN:-}" ] || exit 1;
         else
-            for arg do case "$arg" in */xray-core-*.apk) mkdir -p "$(dirname "$XRAY")"; touch "$XRAY"; chmod +x "$XRAY" ;; esac; done
+            for arg do case "$arg" in */zirgozar-xray-*.apk) mkdir -p "$(dirname "$XRAY")"; touch "$XRAY"; chmod +x "$XRAY" ;; esac; done
         fi ;;
 esac
 exit 0
@@ -52,7 +52,8 @@ class Offline(unittest.TestCase):
         self.variant = self.bundle / 'variants' / f'25.12.6-x86-64-{ARCH}-{KERNEL}'
         self.project = self.variant / 'project'
         self.calls = self.root / 'calls'
-        self.env = dict(os.environ, PATH=f'{self.root}/bin:' + os.environ['PATH'], CALLS=str(self.calls), XRAY=str(self.root / "usr/bin/xray"))
+        self.private_xray = self.root / 'usr/libexec/zirgozar/offline-xray/xray'
+        self.env = dict(os.environ, PATH=f'{self.root}/bin:' + os.environ['PATH'], CALLS=str(self.calls), XRAY=str(self.private_xray))
         self.put(self.root / 'etc/openwrt_release', f"DISTRIB_RELEASE='25.12.6'\nDISTRIB_TARGET='x86/64'\nDISTRIB_ARCH='{ARCH}'\n")
         self.put(self.root / 'etc/zirgozar/version', VERSION + '\n')
         for path in ('usr/libexec/zirgozar/hev-socks5-tproxy', 'usr/libexec/zirgozar/zgz-amnezia'):
@@ -70,7 +71,7 @@ class Offline(unittest.TestCase):
         self.put(self.main, f'zirgozar {VERSION} noarch')
         self.put(self.project / f'zirgozar-native-{VERSION}.apk', f'zirgozar-native {VERSION} {ARCH}')
         self.put(self.project / 'sstp-client-1.0.22-r3.apk', f'sstp-client 1.0.22-r3 {ARCH}')
-        self.put(self.project / 'xray-core-26.11.9-r1.apk', f'xray-core 26.11.9-r1 {ARCH}')
+        self.put(self.project / 'zirgozar-xray-26.11.9-r1.apk', f'zirgozar-xray 26.11.9-r1 {ARCH}')
         self.put(self.project / 'packages.adb', 'fixture')
         for feed in ['targets/x86/64/packages', f'targets/x86/64/kmods/{KERNEL}',
                      *[f'packages/{ARCH}/{x}' for x in ('base', 'luci', 'packages', 'routing', 'telephony', 'video')]]:
@@ -106,7 +107,7 @@ class Offline(unittest.TestCase):
         self.assertFalse(Path(str(self.calls) + '.key').exists())
         for arg in ('--no-network', '--repositories-file', '/dev/null', str(self.main)):
             self.assertIn(arg, adds[0])
-        self.assertTrue(any(x.endswith('/xray-core-26.11.9-r1.apk') for x in adds[0]))
+        self.assertTrue(any(x.endswith('/zirgozar-xray-26.11.9-r1.apk') for x in adds[0]))
         _, adds = self.execute()
         self.assertEqual(len(adds), 2)
         self.assertIn('--simulate', adds[0])
@@ -114,15 +115,16 @@ class Offline(unittest.TestCase):
         self.assertTrue(Path(str(self.calls) + '.key').exists())
 
     def test_dependencies_only_and_existing_xray(self):
+        system_xray = self.root / 'usr/bin/xray'
+        self.put(system_xray, 'system executable\n', True)
         _, adds = self.execute('--dependencies-only')
         for cmd in adds:
             self.assertIn('libc', cmd)
             self.assertNotIn('ignored', cmd)
             self.assertNotIn(str(self.main), cmd)
-            self.assertFalse(any('xray-core' in x for x in cmd))
-        self.put(self.root / 'usr/bin/xray', '#!/bin/sh\n', True)
-        _, adds = self.execute('--plan')
-        self.assertFalse(any('xray-core' in x for x in adds[0]))
+            self.assertTrue(any('zirgozar-xray' in x for x in cmd))
+        self.assertTrue(os.access(self.private_xray, os.X_OK))
+        self.assertEqual(system_xray.read_text(), 'system executable\n')
 
     def test_no_mutation_on_failure(self):
         _, adds = self.execute('--plan', FAIL_PLAN='1', ok=False)
