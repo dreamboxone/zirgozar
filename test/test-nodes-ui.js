@@ -7,8 +7,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../package/luci-app-zirgozar/root/www/luci-static/resources/view/zirgozar/nodes.js'), 'utf8');
 const { capture } = require('./luci-helpers.cjs');
-const consentHelpers = source.slice(source.indexOf('function legacyConsent('), source.indexOf('function pill('));
-assert.ok(consentHelpers.includes('function legacyApprovalButton('));
 const render = source.slice(source.indexOf('var nodeSnapshot'), source.indexOf('\nreturn view.extend('));
 for (const language of ['en', 'fa']) {
 	const count = { textContent: '28' };
@@ -56,7 +54,7 @@ console.log('Nodes: separate source tabs, shared membership, persistent selectio
 const buttons = [], buttonElements = [], copyCalls = [];
 let copiedLink = '';
 const listBox = { firstChild: null, appendChild(child) { this.child = child; }, setAttribute() {} };
-const drawPopulated = new Function('document', 'E', '_', 'listTestCell', 'address', 'pill', 'callAction', 'pui', 'nodelink', consentHelpers + render + '\nselectedSource = "all"; return renderNodes;')(
+const drawPopulated = new Function('document', 'E', '_', 'listTestCell', 'address', 'pill', 'callAction', 'pui', 'nodelink', render + '\nselectedSource = "all"; return renderNodes;')(
 	{ getElementById: id => id === 'pwp-nodelist' ? listBox : null },
 	(tag, attrs, children) => { const e = { tag, attrs, children }; if (tag === 'button') { buttons.push(children); buttonElements.push(e); } return e; },
 	text => text, () => 'Test', text => text, text => text,
@@ -65,7 +63,7 @@ const drawPopulated = new Function('document', 'E', '_', 'listTestCell', 'addres
 	{ recordLink: () => assert.fail('original share link should be preferred') }
 );
 drawPopulated(data);
-assert.equal(buttons.filter(t => t === 'Security approval').length, 3);
+assert.ok(!buttons.includes('Security approval'));
 assert.equal(buttons.filter(t => t === 'Edit').length, 3);
 assert.equal(buttons.filter(t => t === 'Copy').length, 3);
 assert.equal(buttons.filter(t => t === 'Delete').length, 3);
@@ -116,18 +114,21 @@ const actionBox = {
 };
 const mockSection = {};
 const manualCalls = [];
-new Function('s','form','pui','ui','E','_','nodeAct','uci',consentHelpers + manualActions)(
+new Function('s','form','pui','ui','E','_','nodeAct','uci',manualActions)(
 	mockSection, { GridSection: { prototype: { renderRowActions: () => ({ querySelector: () => actionBox }) } } },
 	{ icon: name => ({icon: name}) }, { createHandlerFn: (_, fn) => fn },
-	(tag, attrs, children) => ({ tag, attrs, children }), s => s, (...args) => manualCalls.push(args), { get: () => 'manual-a' }
+	(tag, attrs, children) => ({ tag, attrs, children }), s => s,
+	(...args) => { manualCalls.push(args); return Promise.resolve(); }, { get: () => 'manual-a' }
 );
 mockSection.renderRowActions('manual-a');
 
 const manualUse = actionBox.children.find(child => child.children === 'Use');
 assert.ok(manualUse, 'saved node offers Use');
 assert.equal(manualUse.attrs.disabled, undefined, 'saved node remains eligible for retry');
+manualUse.attrs.click({ currentTarget: manualUse });
+assert.deepEqual(manualCalls.shift(), [manualUse, 'use_node', 'manual-a', false]);
 
-assert.ok(actionBox.children.some(child => child.children === 'Security approval'));
+assert.ok(!actionBox.children.some(child => child.children === 'Security approval'));
 const manualCopy = actionBox.children.find(child => child.attrs?.['aria-label'] === 'Copy');
 assert.deepEqual(manualCopy.children, {icon: 'copy'});
 manualCopy.attrs.click({ currentTarget: manualCopy });

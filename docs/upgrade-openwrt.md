@@ -13,21 +13,23 @@ architecture.
    upgrade.
 2. Leave the existing Zirgozar package installed. Follow the
    [standard installation instructions](../README.en.md#-2-installation)
-   to upgrade in place. The installer selects the right package and performs
-   prerequisite checks. If an older updater asks for a separate
-   `luci-app-zirgozar` package, use the installer instead. The current
-   `zirgozar` package includes LuCI.
+   to upgrade in place. The installer selects the right package and installs
+   missing prerequisites from the router's OpenWrt repositories.
+   Use the SSH installer for the first upgrade from a release whose built-in
+   updater cannot read the architecture packages. For example, the updater
+   shipped in `5.10.2-r4` expects a standalone package named after the router
+   architecture. The `5.10.5` release uses a different layout, which causes
+   the older updater to report a missing package even on supported hardware.
+   The current `zirgozar` package includes LuCI.
 3. Check that the version in LuCI matches the release you installed. Verify
    your saved subscriptions, routing settings, server peers and client access
    settings before reconnecting. The upgrade removes the old bundled
    Patterniha subscription only if its settings and nodes are untouched.
    Customized subscriptions are kept.
 
-For manual installation, follow the
-[release verification guide](security/verification.md) and use a signed
-package from the matching release. If DNS changes are required, use the
-installer's dependency preparation so the router keeps its DNS and DHCP
-configuration.
+For installation from a downloaded architecture ZIP, use `sh install.sh --bundle`.
+The installer authenticates the local package and uses the same OpenWrt
+dependency resolver and DNS preparation as the online installer.
 
 ## If the upgrade stops
 

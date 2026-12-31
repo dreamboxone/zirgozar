@@ -22,7 +22,7 @@ class ProjectRepository(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.a = argparse.Namespace(manager='apk', mode='offline', version='5.10.4-r2', arch='x86_64',
             main=self.file('main.apk'), native=self.file('native.apk'), sstp=self.file('sstp.apk'),
-            xray=self.file('xray-core-26.11.9-r1.apk'), key=self.file('private'), public_key=self.file('public'),
+            xray=self.file('zirgozar-xray-26.11.9-r1.apk'), key=self.file('private'), public_key=self.file('public'),
             output=self.root / 'out', apk='apk', usign='usign', ipkg_index='index')
         self.calls = []
 
@@ -54,7 +54,7 @@ class ProjectRepository(unittest.TestCase):
 
     def test_apk_modes(self):
         self.build()
-        self.assertEqual({p.name for p in self.a.output.iterdir()}, {'packages.adb', 'zirgozar-native-5.10.4-r2.apk', 'sstp-client-1.0.22-r3.apk', 'xray-core-26.11.9-r1.apk'})
+        self.assertEqual({p.name for p in self.a.output.iterdir()}, {'packages.adb', 'zirgozar-native-5.10.4-r2.apk', 'sstp-client-1.0.22-r3.apk', 'zirgozar-xray-26.11.9-r1.apk'})
         self.a.mode, self.a.xray, self.a.output = 'online', None, self.root / 'online'
         self.build()
         self.assertIn('zirgozar-5.10.4-r2.apk', {p.name for p in self.a.output.iterdir()})
@@ -62,7 +62,7 @@ class ProjectRepository(unittest.TestCase):
 
     def test_ipk_modes(self):
         self.a.manager = 'ipk'
-        self.a.xray = self.file('xray-core_26.11.9-r1_x86_64.ipk')
+        self.a.xray = self.file('zirgozar-xray_26.11.9-r1_x86_64.ipk')
         self.build()
         index = gzip.decompress((self.a.output / 'Packages.gz').read_bytes()).decode()
         self.assertIn('Filename: ./luci-app-zirgozar-5.10.4-r2.ipk', index)

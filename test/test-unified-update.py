@@ -366,7 +366,8 @@ apk() {
 with tempfile.TemporaryDirectory(prefix='zgz-universal-update-') as directory:
     base = Path(directory)
     for manager in ('apk', 'opkg'):
-        for scenario in ('success', 'component-latest', 'failure', 'stale', 'missing-helper', 'wrong-asset', 'wrong-tag', 'downgrade'):
+        for scenario in ('success', 'component-latest', 'portable', 'portable-checksums', 'failure', 'stale',
+                         'missing-helper', 'wrong-asset', 'wrong-tag', 'downgrade'):
             work = base / f'{manager}-{scenario}'
             work.mkdir()
             run = work / 'run'
@@ -375,12 +376,15 @@ with tempfile.TemporaryDirectory(prefix='zgz-universal-update-') as directory:
             etc.mkdir()
             lib = work / 'lib'
             lib.mkdir()
-            (etc / 'version').write_text('5.10.6-r1\n' if scenario == 'downgrade' else '5.10.4-r2\n')
+            (etc / 'version').write_text('5.10.6-r1\n' if scenario == 'downgrade' else '5.10.2-r4\n')
             (etc / 'settings').write_text('preserve\n')
             ext = 'apk' if manager == 'apk' else 'ipk'
             asset = f'luci-app-zirgozar-5.10.5-r1.{ext}'
             if scenario == 'wrong-asset':
                 asset = 'unrelated-' + asset
+            assets = [asset]
+            if scenario.startswith('portable'):
+                assets.append('PORTABLE-SHA256SUMS')
             releases = [
                 {'tag_name': 'v-sstp-1.0.22-r3-matrix3', 'draft': False, 'prerelease': False},
                 {'tag_name': 'v5.10.6-r1', 'draft': False, 'prerelease': True},
@@ -389,7 +393,8 @@ with tempfile.TemporaryDirectory(prefix='zgz-universal-update-') as directory:
             (work / 'releases.json').write_text(json.dumps(releases))
             (work / 'release.json').write_text(json.dumps({
                 'tag_name': 'v-sstp-1.0.22-r3-matrix3' if scenario == 'wrong-tag' else 'v5.10.5-r1',
-                'assets': [{'browser_download_url': 'https://github.com/test/repo/releases/download/v5.10.5-r1/' + asset}],
+                'assets': [{'browser_download_url': 'https://github.com/test/repo/releases/download/v5.10.5-r1/' + name}
+                           for name in assets],
             }))
             if scenario != 'missing-helper':
                 helper = lib / 'zgz-install-online'
@@ -405,7 +410,7 @@ printf '%s\\n' "$*" > "$WORK/helper-call"
 log() { :; }
 warn() { :; }
 log_line() { :; }
-openwrt_arch() { echo x86_64; }
+openwrt_arch() { echo aarch64_cortex-a53; }
 latest_tag() {
     if [ "$SCENARIO" = component-latest ]; then echo v-sstp-1.0.22-r3-matrix3; else echo v5.10.5-r1; fi
 }
@@ -417,7 +422,9 @@ public_release_curl() {
     done
     printf '%s\\n' "$url" >> "$WORK/release-requests"
     case "$url" in
-        */SHA256SUMS) return 1 ;;
+        */SHA256SUMS)
+            [ "$SCENARIO" = portable-checksums ] || return 1
+            printf 'stub  %s\\nstub  PORTABLE-SHA256SUMS\\n' "$ASSET" ;;
         */releases?per_page=10) cp "$WORK/releases.json" "$destination" ;;
         */releases/tags/v5.10.5-r1) cp "$WORK/release.json" "$destination" ;;
         *) return 1 ;;
@@ -460,12 +467,13 @@ JSONFILTER
                        ZGZ_ETC=str(etc), ZGZ_VERSION_FILE=str(etc / 'version'),
                        ZGZ_LIB=str(lib), ASSET=asset, SCENARIO=scenario)
             result = subprocess.run(['sh', str(script)], env=env, capture_output=True, text=True, timeout=30)
-            assert (result.returncode == 0) == (scenario in ('success', 'component-latest')), (manager, scenario, result.stdout, result.stderr)
+            success = ('success', 'component-latest', 'portable', 'portable-checksums')
+            assert (result.returncode == 0) == (scenario in success), (manager, scenario, result.stdout, result.stderr)
             assert not (work / 'legacy-called').exists(), (manager, scenario)
-            assert (work / 'helper-call').exists() == (scenario in ('success', 'component-latest', 'failure', 'stale')), (manager, scenario)
+            assert (work / 'helper-call').exists() == (scenario in (*success, 'failure', 'stale')), (manager, scenario)
             assert not (run / 'self-update-phase').exists(), (manager, scenario)
             assert (etc / 'settings').read_text() == 'preserve\n'
-            if scenario in ('success', 'component-latest'):
+            if scenario in success:
                 assert (run / 'result').read_text() == 'ok 5.10.5-r1\n'
             if scenario == 'component-latest':
                 requests = (work / 'release-requests').read_text().splitlines()

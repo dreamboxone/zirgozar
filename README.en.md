@@ -146,62 +146,28 @@ du -sh /usr/libexec/zirgozar /etc/zirgozar /www/luci-static/resources/zirgozar
 
 ## 📦 2. Install
 
-Choose the package format used by your firmware. The main package contains both the Zirgozar service and its LuCI interface; its internal package name remains `zirgozar`. No separate LuCI package is required.
+### 1. Online installation or upgrade
 
-| OpenWrt package manager | Main package |
-|---|---|
-| `apk` (25.12 family) | `luci-app-zirgozar-<version>.apk` |
-| `opkg` (24.10 family and compatible supported releases) | `luci-app-zirgozar-<version>.ipk` |
-
-The main file is architecture-independent. Native helpers and system dependencies must match the router. For offline installation, choose the `packages_apk_<architecture>.zip` or `packages_ipk_<architecture>.zip` group that contains your exact firmware, target, architecture and kernel ABI. Check the release's available variants; an architecture name alone does not establish compatibility. Never install kernel packages for another firmware.
-
-Packages in this build target selected routers on OpenWrt **25.12.7 (APK)** and **24.10.6 (IPK)**. For Google Wifi AC-1304 (`ipq40xx/chromium`), use its dedicated `packages_apk_arm_cortex-a7_neon-vfpv4_google_wifi.zip` or `packages_ipk_arm_cortex-a7_neon-vfpv4_google_wifi.zip`.
-
-### 1. Online installation or upgrade (SSH)
-
-**OpenWrt 25 (APK) — one-command installation or upgrade**
-
-Run the following command as `root` over SSH. If the official Zirgozar public key is missing, the installer downloads, verifies and registers it before installation. An existing valid key is reused.
+Run this command as `root` on OpenWrt routers using `apk` or `opkg`.
 
 ```sh
 wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
 ```
 
-**OpenWrt 24 (IPK) — installation or upgrade**
+The installer selects the signed application package for your architecture and installs its dependencies from the router's configured OpenWrt repositories. Keep the existing application and configuration when upgrading. If an older in-app updater cannot use the new release layout, run the SSH command once. [Upgrade guidance](docs/upgrade-openwrt.md)
 
-On a fresh installation, register the official key first if it is not already trusted, then run the installer.
+### 2. Install from an architecture ZIP
 
-```sh
-wget -4 -O /tmp/zirgozar-install-key.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install-key.sh && sh /tmp/zirgozar-install-key.sh
-```
+Download `packages_apk_<architecture>.zip` or `packages_ipk_<architecture>.zip` from [Releases](https://github.com/dreamboxone/zirgozar/releases). Google Wifi with APK uses the same `packages_apk_arm_cortex-a7_neon-vfpv4.zip` as other routers of that architecture. Run `cat /etc/openwrt_release` to check your architecture.
 
-```sh
-wget -4 -O /tmp/zirgozar-install.sh https://raw.githubusercontent.com/dreamboxone/zirgozar/master/install.sh && sh /tmp/zirgozar-install.sh
-```
-
-The installer uses the [signed project feed](https://dreamboxone.github.io/zirgozar/) and the firmware's native repositories. It installs the application and its package dependencies, not independent cores. Do not disable signature verification or use `--allow-untrusted`.
-
-Keep the existing installation and configuration when upgrading. Users migrating from older release layouts should use this method once before using the in-app updater. See [upgrade guidance](docs/upgrade-openwrt.md).
-
-### 2. Full offline installation
-
-Download the matching ZIP from [Releases](https://github.com/dreamboxone/zirgozar/releases). It includes the main package, local signed dependency repositories, Xray and the installer. Extract it on a computer and transfer the extracted directory intact to the router (for example via SCP). Use a path without spaces and check free RAM/storage first. In SSH as root, change to that directory and run:
+Extract the ZIP, copy its contents to the router, and run this command from the extracted directory.
 
 ```sh
-sh install.sh
+sh install.sh --bundle
 ```
 
-The installer checks the exact firmware/ABI and authenticates packages before installing. Internet access on the router is not needed. An existing Xray installation is retained. Other independent cores are installed separately if required.
+The application package includes LuCI and the native helpers needed to get started. The installer downloads system dependencies, including matching kernel modules, from the router's OpenWrt repositories. Install proxy cores such as Xray or sing-box separately from the Application Update page.
 
-### 3. Manual installation through LuCI
-
-Extract and transfer the matching ZIP as above. From its directory run:
-
-```sh
-sh install.sh --dependencies-only
-```
-
-Then use **System → Software → Upload Package…** to install the matching `luci-app-zirgozar` main file from the same ZIP. The dependency-only operation prepares the trusted key and dependencies without installing the application or Xray. On IPK, use only the main file authenticated by the signed repository in that ZIP. Refresh LuCI with **Ctrl+F5**.
 
 ### Installation checks
 

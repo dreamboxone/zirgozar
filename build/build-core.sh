@@ -19,7 +19,7 @@
 set -e
 
 TARGET="${1:-armv7}"
-SINGBOX_VERSION="${SINGBOX_VERSION:-v1.14.8}"
+SINGBOX_VERSION="${SINGBOX_VERSION:-v1.14.12}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 XRAY_VERSION="$(sh "$ROOT/build/xray-version.sh")"

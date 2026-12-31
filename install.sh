@@ -65,8 +65,8 @@ fetch_asset() {
 }
 
 # Universal packages use the exact-release signed project feed for the two
-# native prerequisites. All other dependencies come from native OpenWrt feeds.
-# Neither an offline ZIP nor a proxy engine is downloaded by this path.
+# native prerequisites on historical releases. The architecture packages
+# resolve system dependencies through the router's native OpenWrt feeds.
 valid_version() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$'; }
 
 # Select only stable application tags, never component releases or drafts.
@@ -116,19 +116,26 @@ online_key() {
 # Bootstrap only the pinned public APK key. Never replace an unexpected
 # existing key or import a key before verifying its exact digest.
 online_apk_key() (
-    key=/etc/apk/keys/zirgozar.pem
-    hash=5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 # gitleaks:allow -- public key digest
+    online_register_key /etc/apk/keys/zirgozar.pem 5da71a56564279056d6ebe70f6faae3629eb206185ab35efa7d11aafc6ecd4e5 zirgozar.pem
+)
+
+online_register_key() (
+    key=$1; hash=$2; name=$3
     if [ -e "$key" ] || [ -L "$key" ]; then
         online_key "$key" "$hash"
         exit 0
     fi
-    case "$DISTRIB_RELEASE" in 25.*) ;; *) die 'Register the trusted Zirgozar signing key first (install-key.sh).' ;; esac
     umask 077
-    mkdir -p /etc/apk/keys
-    pending=$(mktemp /etc/apk/keys/.zirgozar-key.XXXXXX) || die 'Cannot prepare project key.'
+    mkdir -p "${key%/*}"
+    pending=$(mktemp "${key%/*}/.zirgozar-key.XXXXXX") || die 'Cannot prepare project key.'
     trap 'rm -f "$pending"' EXIT
     trap 'exit 1' HUP INT TERM
-    fetch "$pending" 'https://dreamboxone.github.io/zirgozar/zirgozar.pem' || die 'Project public key download failed.'
+    if [ -n "$bundle" ]; then
+        [ -f "$bundle/$name" ] && [ ! -L "$bundle/$name" ] || die 'Project public key is missing from this ZIP.'
+        cp "$bundle/$name" "$pending" || die 'Cannot copy project key.'
+    else
+        fetch "$pending" "https://dreamboxone.github.io/zirgozar/$name" || die 'Project public key download failed.'
+    fi
     online_key "$pending" "$hash"
     chmod 0644 "$pending"
     # Same-directory hard link publishes atomically without overwriting a key.
@@ -145,6 +152,12 @@ online_apk_metadata() {
     [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  name: //p')" = "$2" ] &&
         [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  version: //p')" = "$3" ] &&
         [ "$(printf '%s\n' "$online_meta" | sed -n 's/^  arch: //p')" = "$4" ] || die 'APK package identity mismatch.'
+}
+
+online_opkg_check() {
+    online_key /etc/opkg/keys/993e47c0a35d38ee 3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0
+    grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || die 'Enable OPKG signature checking first.'
+    if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then die 'Unsafe OPKG configuration.'; fi
 }
 
 online_ipk_fetch() {
@@ -246,9 +259,7 @@ install_universal() {
         online_apk_metadata "$native" zirgozar-native "$version" "$DISTRIB_ARCH"
         online_apk_metadata "$sstp" sstp-client 1.0.22-r3 "$DISTRIB_ARCH"
     else
-        online_key /etc/opkg/keys/993e47c0a35d38ee 3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0
-        grep -Eq '^option[[:space:]]+check_signature([[:space:]]+1)?[[:space:]]*$' /etc/opkg.conf || die 'Enable OPKG signature checking first.'
-        if grep -Eq '^option[[:space:]]+(check_signature[[:space:]]+0|no_check_certificate|force_signature)' /etc/opkg.conf; then die 'Unsafe OPKG configuration.'; fi
+        online_opkg_check
         native="$work/zirgozar-native_${version}_${DISTRIB_ARCH}.ipk"
         sstp="$work/sstp-client_1.0.22-r3_${DISTRIB_ARCH}.ipk"
         fetch "$work/Packages.gz" "$online_feed/Packages.gz" || die 'Signed project feed unavailable for this firmware.'
@@ -282,6 +293,64 @@ install_universal() {
         [ "$(online_installed zirgozar-native)" = "$version" ] && [ "$(online_installed sstp-client)" = 1.0.22-r3 ] || die 'Installed package version mismatch.'
     sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || die 'Installed SSTP policy verification failed.'
     [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] || die 'Native helper missing.'
+}
+
+install_portable() {
+    online_no_downgrade zirgozar "$version"
+    if [ "$manager" = apk ]; then
+        package="zirgozar-portable-$version.$DISTRIB_ARCH.apk"
+        online_apk_key || die 'Project signing key setup failed.'
+        mkdir "$work/project-keys"
+        cp /etc/apk/keys/zirgozar.pem "$work/project-keys/zirgozar.pem"
+        portable_asset "$work/$package" "$package" || die 'Cannot read the application package.'
+        apk --keys-dir "$work/project-keys" verify "$work/$package" || die 'Project package signature rejected.'
+        online_apk_metadata "$work/$package" zirgozar "$version" "$DISTRIB_ARCH"
+        # Preserve optional transport packages already installed by an older
+        # Zirgozar release, even if they were only implicit APK dependencies.
+        set -- "$work/$package"
+        for dep in iptables-mod-tproxy iptables-mod-conntrack-extra ppp xl2tpd ppp-mod-pppol2tp kmod-l2tp kmod-pppol2tp ppp-mod-pptp kmod-mppe libopenssl-legacy strongswan-default strongswan-swanctl strongswan-mod-openssl strongswan-mod-eap-identity strongswan-mod-eap-md5 strongswan-mod-eap-mschapv2 strongswan-mod-md4 strongswan-mod-md5 kmod-xfrm-interface kmod-crypto-gcm kmod-crypto-seqiv wireguard-tools kmod-wireguard; do
+            if apk --no-network info -e "$dep" >/dev/null 2>&1; then set -- "$@" "$dep"; fi
+        done
+        pkg_network apk update || die 'Could not refresh the native repositories.'
+        pkg_network apk add --simulate --upgrade "$@" || die 'Native dependency resolution failed.'
+        pkg_network apk add --upgrade "$@" || die 'Native installation failed.'
+    else
+        package="zirgozar-portable_${version}_${DISTRIB_ARCH}.ipk"
+        online_register_key /etc/opkg/keys/993e47c0a35d38ee 3fe78a04cab32718175e46488c3386151483a1256b48ed9a3c93b7a3d4df3bc0 zirgozar-usign.pub
+        online_opkg_check
+        portable_asset "$work/PORTABLE-SHA256SUMS" PORTABLE-SHA256SUMS || die 'Application checksums unavailable.'
+        portable_asset "$work/PORTABLE-SHA256SUMS.sig" PORTABLE-SHA256SUMS.sig || die 'Application signature unavailable.'
+        usign -V -p /etc/opkg/keys/993e47c0a35d38ee -m "$work/PORTABLE-SHA256SUMS" -x "$work/PORTABLE-SHA256SUMS.sig" || die 'Application signature rejected.'
+        digest=$(awk -v file="$package" '$2 == file { print $1; n++ } END { if (n != 1) exit 1 }' "$work/PORTABLE-SHA256SUMS") ||
+            die 'Signed package unavailable for this architecture.'
+        printf '%s\n' "$digest" | grep -Eq '^[0-9a-f]{64}$' || die 'Invalid signed package checksum.'
+        portable_asset "$work/$package" "$package" || die 'Cannot read the application package.'
+        printf '%s  %s\n' "$digest" "$work/$package" | sha256sum -c - || die 'Application checksum mismatch.'
+        pkg_network opkg update || die 'Could not refresh the native repositories.'
+        dns_backup=''
+        online_dns_prepare
+        if ! pkg_network opkg --noaction install "$work/$package"; then
+            [ -z "$dns_backup" ] || online_dns_restore
+            die 'Native dependency resolution failed.'
+        fi
+        pkg_network opkg install "$work/$package" || die 'Native installation failed.'
+    fi
+    [ "$(online_installed zirgozar)" = "$version" ] && [ "$(cat /etc/zirgozar/version)" = "$version" ] ||
+        die 'Installed package version mismatch.'
+    [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] ||
+        die 'Native helper missing.'
+    if [ "${ZGZ_DEFER_RESTART:-0}" != 1 ] && command -v uci >/dev/null 2>&1 &&
+        [ "$(uci -q get zirgozar.config.enabled || true)" = 1 ]; then
+        /etc/init.d/zirgozar restart || die 'Package installed, but restarting Zirgozar failed.'
+    fi
+}
+
+portable_asset() {
+    if [ -z "$bundle" ]; then
+        fetch_asset "$1" "$2"
+    else
+        [ -f "$bundle/$2" ] && [ ! -L "$bundle/$2" ] && cp "$bundle/$2" "$1"
+    fi
 }
 
 # The architecture-only package is a signed bootstrap for fresh installs and
@@ -353,10 +422,14 @@ install_complete_ipk() {
 }
 
 requested=''
+bundle=''
 case "$#" in
     0) : ;;
-    2) [ "$1" = --version ] && valid_version "$2" || die 'Usage: install.sh [--version VERSION]'; requested=$2 ;;
-    *) die 'Usage: install.sh [--version VERSION]' ;;
+    1) [ "$1" = --bundle ] || die 'Usage: install.sh [--version VERSION | --bundle]'
+       case "$0" in */*) bundle_dir=${0%/*} ;; *) bundle_dir=. ;; esac
+       bundle=$(CDPATH='' cd -- "$bundle_dir" && pwd -P) || die 'Cannot locate the extracted ZIP.' ;;
+    2) [ "$1" = --version ] && valid_version "$2" || die 'Usage: install.sh [--version VERSION | --bundle]'; requested=$2 ;;
+    *) die 'Usage: install.sh [--version VERSION | --bundle]' ;;
 esac
 [ "$(id -u)" -eq 0 ] || die 'Run this script as root on the router.'
 [ -r /etc/openwrt_release ] || die 'Only OpenWrt firmware is supported.'
@@ -382,6 +455,22 @@ work=$(mktemp -d /tmp/zirgozar-install.XXXXXX)
 ZGZ_FEED_STATE="$work/mirror"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
+if [ -n "$bundle" ]; then
+    case "$manager" in
+        apk) set -- "$bundle"/zirgozar-portable-*."$DISTRIB_ARCH".apk ;;
+        opkg) set -- "$bundle"/zirgozar-portable_*_"$DISTRIB_ARCH".ipk ;;
+    esac
+    [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || die 'This ZIP does not contain one package for the router architecture and package manager.'
+    version=${1##*/}
+    case "$manager" in
+        apk) version=${version#zirgozar-portable-}; version=${version%."$DISTRIB_ARCH".apk} ;;
+        opkg) version=${version#zirgozar-portable_}; version=${version%_"$DISTRIB_ARCH".ipk} ;;
+    esac
+    valid_version "$version" || die 'Invalid version in the bundled package name.'
+    install_portable
+    printf 'Zirgozar %s installed. Open Services > Zirgozar in LuCI and refresh with Ctrl+F5.\n' "$version"
+    exit 0
+fi
 release_api=https://api.github.com/repos/dreamboxone/zirgozar/releases
 if [ -n "$requested" ]; then
     fetch "$work/release.json" "$release_api/tags/v$requested"
@@ -400,6 +489,12 @@ case "$tag" in v[0-9]*) ;; *) die 'Cannot determine the latest release.' ;; esac
 version=${tag#v}
 valid_version "$version" || die 'Invalid release version.'
 [ -z "$requested" ] || [ "$requested" = "$version" ] || die 'Release version mismatch.'
+portable_url=$(jsonfilter -i "$work/release.json" -e '@.assets[@.name="PORTABLE-SHA256SUMS"].url' || true)
+if [ -n "$portable_url" ]; then
+    install_portable
+    printf 'Zirgozar %s installed. Open Services > Zirgozar in LuCI and refresh with Ctrl+F5.\n' "$version"
+    exit 0
+fi
 if [ "$manager" = apk ]; then extension=apk; else extension=ipk; fi
 package="luci-app-zirgozar-$version.$extension"
 # A historical APK release may have a separate UI asset with the same name.

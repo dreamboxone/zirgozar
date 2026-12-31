@@ -68,7 +68,7 @@ pptp_plugin() {
 
 
 check() {
-	legacy_allowed "$(cat "$NODE")" || fail "Security consent required. Open Configs and approve this exact legacy configuration."
+	legacy_allowed "$(cat "$NODE")" || fail "The router rejected this configuration under its cryptography settings."
 	command -v pppd >/dev/null 2>&1 || fail "$NAME needs PPP. Install dependencies under Router requirements."
 	if [ "$TYPE" = pptp ]; then
 		pptp_plugin >/dev/null || fail 'PPTP needs the PPTP plugin for PPP. Install dependencies under Router requirements.'

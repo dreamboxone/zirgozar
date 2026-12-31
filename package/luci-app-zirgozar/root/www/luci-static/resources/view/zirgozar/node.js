@@ -83,7 +83,7 @@ var OC_FLAVORS = [ [ 'anyconnect', 'Cisco AnyConnect / ocserv' ], [ 'gp', 'Globa
 var PPP_PORT = { l2tp: '1701', pptp: '1723', sstp: '443', ikev2: '500' };
 var AETHER_FIELDS = 'protocol scan ip transport outer inner noize dns exit_loc fragment fragment_size fragment_delay ech ech_dns ech_domain api_address api_ech api_ech_dns fingerprint sni psiphon psiphon_mode region tor tor_bridges tor_relays bridges cdn_ips cdn_sni cdn_sets psiphon_bundled psiphon_servers'.split(' ');
 var AETHER_EXTRA = 'api_host api_sni exit_loc_secs stats stats_secs quick_reconnect h2_peer handshake_via nat64 opener quic_v2 data_check validate_secs startup_secs reconnect_secs tls_verify ech_config tls_ciphers tls13_ciphers tls_groups tls_key_shares disable_grease enable_grease_sigalgs tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation keepalive profile_retry tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway route_block route_direct routes perf log_level route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs tcp_connect_secs reprovision'.split(' ');
-AETHER_FIELDS = AETHER_FIELDS.concat(AETHER_EXTRA);
+AETHER_FIELDS = AETHER_FIELDS.concat(AETHER_EXTRA, ['psiphon_tactics']);
 
 /* Vwarp's disguises for the first packets, lightest first. */
 var NOIZE = [ 'minimal', 'light', 'medium', 'heavy', 'stealth', 'gfw', 'firewall' ];
@@ -1354,8 +1354,9 @@ return view.extend({
 				transport: [ 'h2', 'h3' ], scan: [ 'balanced', 'turbo', 'thorough', 'verified', 'stealth', 'ironclad' ],
 				ip: [ 'v4', 'v6', 'both' ], tor: [ 'off', 'only', 'chain', 'reverse' ],
 				psiphon: [ 'off', 'only', 'chain', 'reverse' ], psiphon_mode: [ 'auto', 'cdn', 'direct' ],
+				psiphon_tactics: [ '', 'on', 'off' ],
 				noize: [ '', 'off', 'light', 'firewall', 'balanced', 'gfw', 'aggressive' ],
-				fingerprint: [ '', 'chrome', 'semi-python', 'firefox', 'go' ],
+				fingerprint: [ '', 'chrome', 'semi-python', 'firefox', 'go', 'chrome-shuffle', 'semi-python-shuffle', 'firefox-shuffle', 'go-shuffle' ],
 				fragment: [ '', '0', '1' ], ech: [ '', '0', '1' ], psiphon_bundled: [ '', '0', '1' ],
 				api_ech: [ '', '0', '1' ],
 				tor_bridges: [ 'auto', 'first', 'never', 'own' ], tor_relays: [ 'auto', 'only', 'off' ]
@@ -1373,7 +1374,7 @@ return view.extend({
 				fragment: _('TLS fragmentation'), fragment_size: _('Fragment size'), fragment_delay: _('Fragment delay'),
 				ech: 'ECH', ech_dns: _('ECH resolver'), ech_domain: _('ECH domain'), fingerprint: _('Fingerprint'), sni: 'MASQUE SNI',
 				api_address: _('WARP account API address'), api_ech: _('WARP account ECH'), api_ech_dns: _('WARP account ECH resolver'),
-				psiphon_mode: _('Psiphon connection mode'), region: _('Exit country'), tor_bridges: _('Tor bridges'),
+				psiphon_mode: _('Psiphon connection mode'), psiphon_tactics: _('Fetch Psiphon tactics'), region: _('Exit country'), tor_bridges: _('Tor bridges'),
 				tor_relays: _('Tor relay source'), bridges: _('Tor bridge lines'), psiphon_bundled: _('Psiphon bundled servers'),
 				cdn_ips: _('CDN addresses'), cdn_sni: _('CDN server names'), cdn_sets: _('CDN sets'),
 				psiphon_servers: _('Psiphon server list file') };
@@ -2110,7 +2111,7 @@ return view.extend({
 
 			o = field(form.TextValue, 'xdrive_settings', _('XDRIVE settings (JSON)'),
 				_('Set service, remoteFolder and secrets here. Optional xmux and template settings are preserved, including hrefPath. For HTTP/3, select TLS and set ALPN to h3 only. Requires Xray 26.10.22 or newer.') + ' ' +
-				_('S3 requires Xray 26.10.29 or newer: set service to s3, secrets to [AccessKeyID, SecretAccessKey, optional SessionToken], and s3 to {endpoint, region, bucket, pathStyle}. Google Drive slot mode requires compatible cores on both ends.') + ' ' + _('For Google Drive, use Xray 26.11.9 or newer with the same version on both client and server.'));
+				_('S3: use a bucket endpoint at the top level and s3 {prefix, region} with Xray 26.12.31 or newer. Legacy S3 settings remain supported. Set secrets to [AccessKeyID, SecretAccessKey, optional SessionToken].') + ' ' + _('For Google Drive, use Xray 26.11.9 or newer with the same version on both client and server.'));
 			o.rows = 10; o.monospace = true; o.rmempty = false;
 			o.placeholder = '{"service":"google-drive","remoteFolder":"folder-id","secrets":["ClientID","ClientSecret","RefreshToken"]}';
 			o.validate = function(section_id, value) { return nodelink.validateXdrive(value); };
@@ -2141,7 +2142,7 @@ return view.extend({
 			[ 'auto', 'packet-up', 'stream-up', 'stream-one' ].forEach(function(v) { o.value(v); });
 			onType(o, [ 'xhttp' ]);
 			o = field(form.TextValue, 'extra', _('XHTTP Extra'),
-				_('An XHttpObject in JSON format, used for sharing.'));
+				_('XHTTP settings in JSON, including h2Params for HTTP/2 on supporting Xray versions. These settings are kept in shared links.'));
 			o.rows = 4;
 			o.monospace = true;
 			onType(o, [ 'xhttp' ]);

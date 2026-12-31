@@ -46,7 +46,7 @@ class Assemble(unittest.TestCase):
             for name in index:
                 self.put(directory / 'project' / name)
                 self.put(directory / 'openwrt' / 'base' / name)
-            for name, version in (('zirgozar-native', VERSION), ('sstp-client', '1.0.22-r3'), ('xray-core', '26.11.9-r1')):
+            for name, version in (('zirgozar-native', VERSION), ('sstp-client', '1.0.22-r3'), ('zirgozar-xray', '26.11.9-r1')):
                 filename = f'{name}-{version}.apk' if manager == 'apk' else f'{name}_{version}_x86_64.ipk'
                 self.put(directory / 'project' / filename)
             self.put(directory / 'openwrt/base' / f'libc-1-r1.{manager}')
@@ -200,7 +200,7 @@ compact=1
 
     def test_reject_incomplete_and_bad_files(self):
         variant = next((self.source / 'variants/apk').iterdir())
-        for path in (variant / 'project/packages.adb', variant / 'project/xray-core-26.11.9-r1.apk', variant / f'project/zirgozar-native-{VERSION}.apk',
+        for path in (variant / 'project/packages.adb', variant / 'project/zirgozar-xray-26.11.9-r1.apk', variant / f'project/zirgozar-native-{VERSION}.apk',
                      variant / 'openwrt/base/packages.adb', variant / 'openwrt/base/libc-1-r1.apk',
                      self.source / 'common/apk/install.sh'):
             content = path.read_bytes()

@@ -142,7 +142,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(len(by_ref), len(runtime))
         self.assertEqual(sum(ref.startswith("runtime:core:") for ref in by_ref), 10)
         self.assertEqual(by_ref["runtime:core:aether"]["externalReferences"],
-                         [{"type": "vcs", "url": "https://github.com/CluvexStudio/Aether"}])
+                         [{"type": "vcs", "url": "https://github.com/patterniha/Aether"}])
         self.assertIn("runtime:openwrt:openvpn-openssl", by_ref)
         self.assertIn("runtime:openwrt:haproxy", by_ref)
         self.assertIn("runtime:openwrt:strongswan-swanctl", by_ref)

@@ -89,20 +89,20 @@ esac
         return result
 
     def inspect_ipk(self, arch, binary='xray'):
-        name = f'xray-core_26.11.9-r1_{arch}.ipk'
-        self.assertEqual({p.name for p in self.output.iterdir()}, {name, 'xray-core-26.11.9-r1.apk'})
+        name = f'zirgozar-xray_26.11.9-r1_{arch}.ipk'
+        self.assertEqual({p.name for p in self.output.iterdir()}, {name, 'zirgozar-xray-26.11.9-r1.apk'})
         with tarfile.open(self.output / name) as package:
             with tarfile.open(fileobj=io.BytesIO(package.extractfile('./control.tar.gz').read())) as control:
                 text = control.extractfile('./control').read().decode()
                 self.assertIn(f'Architecture: {arch}\n', text)
-                self.assertIn('Package: xray-core\n', text)
+                self.assertIn('Package: zirgozar-xray\n', text)
                 self.assertIn('Version: 26.11.9-r1\n', text)
             with tarfile.open(fileobj=io.BytesIO(package.extractfile('./data.tar.gz').read())) as data:
-                member = './usr/bin/xray'
+                member = './usr/libexec/zirgozar/offline-xray/xray'
                 self.assertEqual(data.extractfile(member).read(), binary.encode())
                 self.assertEqual(data.getmember(member).mode, 0o755)
                 for name in ('geoip.dat', 'geosite.dat', 'LICENSE', 'README.md', 'SOURCE'):
-                    self.assertGreater(data.getmember('./usr/share/zirgozar/offline-xray/' + name).size, 0)
+                    self.assertGreater(data.getmember('./usr/share/zirgozar/xray/' + name).size, 0)
         self.assertFalse((self.work / 'outside').exists())
 
     def test_build_both_formats(self):

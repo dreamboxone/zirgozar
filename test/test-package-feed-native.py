@@ -179,7 +179,7 @@ def exercise_apk_collection_isolation(args, work):
                    (*shared, 'kernel', f'zirgozar-native={version}', 'sstp-client=1.0.22-r3'))
     native = package(project, 'zirgozar-native', version, arch, project_key, ('libc',))
     sstp = package(project, 'sstp-client', '1.0.22-r3', arch, project_key, ('libc',))
-    xray = package(project, 'xray-core', '1.0.0-r1', arch, project_key, ('libc',))
+    xray = package(project, 'zirgozar-xray', '1.0.0-r1', arch, project_key, ('libc',))
     official_key = keys / 'official.key'
     official_pub = keys / 'official.pem'
     common = work / 'common'
@@ -219,8 +219,13 @@ def exercise_apk_collection_isolation(args, work):
                 collect(settings)
             for path in common_packages:
                 assert (settings.output / 'openwrt' / feeds[2] / path.name).read_bytes() == path.read_bytes()
-            assert (settings.output / 'openwrt' / feeds[0] /
-                    ('kernel-6.12.112~' + suffix * 32 + '-r1.apk')).is_file()
+            kernel_name = 'kernel-6.12.112~' + suffix * 32 + '-r1.apk'
+            assert (settings.mirror / feeds[0] / kernel_name).is_file()
+            assert not (settings.output / 'openwrt' / feeds[0] / kernel_name).exists()
+            assert (settings.output / 'openwrt' / feeds[0] / 'packages.adb').is_file()
+            assert (settings.output / 'project' / xray.name).is_file()
+            assert (settings.output / 'project/packages.adb').is_file()
+            assert not (settings.output / 'project' / main.name).exists()
         assert {p.name for p in cwd.iterdir()} == {p.name for p in common_packages}
     finally:
         os.chdir(old_cwd)

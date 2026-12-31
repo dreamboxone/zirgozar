@@ -93,7 +93,8 @@ valid "$version" '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Invalid application
 project="$variant/project"
 native="$project/zirgozar-native_${version}_${arch}.ipk"
 sstp="$project/sstp-client_1.0.22-r3_${arch}.ipk"
-set -- "$project"/xray-core_*.ipk
+[ -e "$sstp" ] || [ -L "$sstp" ] || sstp=''
+set -- "$project"/zirgozar-xray_*.ipk
 [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'Expected exactly one Xray IPK'
 xray=$1
 work=$(mktemp -d /tmp/zgz-offline-ipk.XXXXXX)
@@ -187,16 +188,16 @@ verify_package() {
         project:zirgozar) [ "$archive" = "$main" ] && [ "$ver" = "$version" ] && [ "$package_arch" = all ] || fail 'Application metadata mismatch' ;;
         project:zirgozar-native) [ "$archive" = "$native" ] && [ "$ver" = "$version" ] && [ "$package_arch" = "$arch" ] || fail 'Native helper metadata mismatch' ;;
         project:sstp-client) [ "$archive" = "$sstp" ] && [ "$ver" = 1.0.22-r3 ] && [ "$package_arch" = "$arch" ] || fail 'SSTP metadata mismatch' ;;
-        project:xray-core) [ "$archive" = "$xray" ] && [ "$package_arch" = "$arch" ] || fail 'Xray metadata mismatch' ;;
+        project:zirgozar-xray) [ "$archive" = "$xray" ] && [ "$package_arch" = "$arch" ] || fail 'Xray metadata mismatch' ;;
         project:*) fail "Unexpected project package: $name" ;;
-        official:kernel|official:zirgozar|official:zirgozar-native|official:sstp-client|official:xray-core|official:sing-box|official:openvpn-*) fail "Unexpected official package: $name" ;;
+        official:kernel|official:zirgozar|official:zirgozar-native|official:sstp-client|official:xray-core|official:zirgozar-xray|official:sing-box|official:openvpn-*) fail "Unexpected official package: $name" ;;
     esac
     printf '%s|%s|%s\n' "$name" "$ver" "$archive" >> "$work/packages"
 }
 printf '%s\n' 'Verifying signed project and official package indexes...'
 verify_index "$project" project
-prepare_records "$main" "$native" "$sstp" "$xray"
-for archive in "$main" "$native" "$sstp" "$xray"; do verify_package "$archive" project; done
+prepare_records "$main" "$native" ${sstp:+"$sstp"} "$xray"
+for archive in "$main" "$native" ${sstp:+"$sstp"} "$xray"; do verify_package "$archive" project; done
 # Every IPK must match its own official feed, not an arbitrary index from
 # another firmware. Reject symlinks and select only this firmware variant.
 [ -d "$variant/openwrt" ] || fail 'Missing official repositories'
@@ -226,9 +227,11 @@ not_downgrade() {
 }
 not_downgrade zirgozar "$version"
 not_downgrade zirgozar-native "$version"
-not_downgrade sstp-client 1.0.22-r3
-if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
-    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+if [ -n "$sstp" ]; then
+    not_downgrade sstp-client 1.0.22-r3
+    if [ "$(installed_version sstp-client)" = 1.0.22-r3 ]; then
+        sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'Installed SSTP policy differs'
+    fi
 fi
 stock=$(installed_version dnsmasq)
 full=$(installed_version dnsmasq-full)
@@ -243,20 +246,12 @@ if [ -n "$stock" ] && [ -z "$full" ]; then
         printf 'DNS recovery will use authenticated stock dnsmasq %s instead of %s if needed.\n' "$rollback_version" "$stock"
     fi
 fi
-configured=$(uci -q get zirgozar.config.core_xray 2>/dev/null || true)
-case "$configured" in */xray-patterniha|xray-patterniha) configured='' ;; esac
-core_dir=$(uci -q get zirgozar.config.core_dir 2>/dev/null || true)
-keep_xray=0
-for path in "$configured" "${core_dir:-/usr/libexec/zirgozar}/xray" /usr/libexec/zirgozar/xray /usr/bin/xray /usr/local/bin/xray; do
-    if [ -f "$path" ] && [ -x "$path" ]; then keep_xray=1; fi
-done
 printf '%s\n' 'Checking installed package versions...'
 set --
 while IFS='|' read -r name ver archive; do
     case "$name" in
         dnsmasq) continue ;;
         zirgozar) [ "$mode" != deps ] || continue ;;
-        xray-core) [ "$mode" != deps ] && [ "$keep_xray" = 0 ] || continue; not_downgrade "$name" "$ver" ;;
     esac
     current=$(installed_version "$name")
     if [ -n "$current" ] && opkg compare-versions "$current" ">=" "$ver"; then
@@ -333,13 +328,18 @@ if [ -n "$backup" ]; then
     if ! /etc/init.d/dnsmasq restart; then restore_dns; fail 'DNS replacement failed'; fi
 fi
 [ "$(installed_version zirgozar-native)" = "$version" ] || fail 'Native helper version mismatch'
-[ "$(installed_version sstp-client)" = 1.0.22-r3 ] || fail 'SSTP version mismatch'
-sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+[ -x /usr/libexec/zirgozar/offline-xray/xray ] || fail 'Private Xray executable missing'
+if [ -n "$sstp" ]; then
+    [ "$(installed_version sstp-client)" = 1.0.22-r3 ] || fail 'SSTP version mismatch'
+    sstpc --version 2>/dev/null | grep -Fxq 'Zirgozar TLS policy: 1' || fail 'SSTP policy verification failed'
+fi
 if [ "$mode" = deps ]; then
     printf 'Dependencies installed. Upload %s in LuCI.\n' "${main##*/}"
 else
     [ "$(installed_version zirgozar)" = "$version" ] && [ "$(cat /etc/zirgozar/version)" = "$version" ] || fail 'Installed application version mismatch'
     [ -x /usr/libexec/zirgozar/hev-socks5-tproxy ] && [ -x /usr/libexec/zirgozar/zgz-amnezia ] || fail 'Missing executable helper'
-    [ "$keep_xray" = 1 ] || [ -x /usr/bin/xray ] || [ -x /usr/libexec/zirgozar/xray ] || fail 'Xray executable missing'
+    if [ "$(uci -q get zirgozar.config.enabled 2>/dev/null || true)" = 1 ]; then
+        /etc/init.d/zirgozar restart || fail 'Could not restart Zirgozar with its private Xray'
+    fi
     printf 'Offline installation completed: %s\n' "$version"
 fi

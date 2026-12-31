@@ -166,7 +166,7 @@ xray_live_core_compatible() {
 }
 
 start_service() {
-	local prepared=0
+	local prepared=0 memlimit
 	if [ -n "${prepared_config:-}" ]; then
 		prepared=1
 	fi
@@ -472,6 +472,9 @@ start_service() {
 			procd_set_param env XRAY_LOCATION_ASSET="$_geo" ZGZ_CONFIG_SUM="$_sum"
 		else
 			procd_set_param env ZGZ_CONFIG_SUM="$_sum"
+		fi
+		if [ -z "$forwarder" ] && memlimit="$(core_memory_limit routing)" && [ -n "$memlimit" ]; then
+			procd_append_param env GOMEMLIMIT="$memlimit"
 		fi
 		# A router's default of 1024 open files is not many when every device on
 		# the network has its connections held open by one process.

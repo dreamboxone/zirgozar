@@ -34,7 +34,7 @@ ZGZ_CONFIG_JSON="${ZGZ_CONFIG_JSON:-/var/etc/zirgozar.json}"
 ZGZ_BRIDGE_JSON="${ZGZ_BRIDGE_JSON:-/var/etc/zirgozar-bridge.json}"
 ZGZ_VERSION_FILE="$ZGZ_ETC/version"
 
-# Legacy transport consent; use the parent's store even in isolated workers.
+# Read approvals from earlier releases, including in isolated workers.
 ZGZ_LEGACY_ETC="${ZGZ_LEGACY_ETC:-$ZGZ_ETC/legacy-consent}"
 ZGZ_LEGACY_RUN="${ZGZ_LEGACY_RUN:-$ZGZ_RUN/legacy-consent}"
 export ZGZ_LEGACY_ETC ZGZ_LEGACY_RUN
@@ -65,24 +65,9 @@ legacy_allowed() (
 )
 legacy_require() {
 	legacy_allowed "$1" && return 0
-	say_message 'Security consent required. Open Configs and approve this exact legacy configuration.'
+	say_message 'The router rejected this configuration under its cryptography settings.'
 	return 2
 }
-legacy_approve() (
-	umask 077
-	local reason digest dir
-	[ "$(crypto_policy)" != strict ] || return 1
-	reason="$(legacy_reason "$1")" || return 1
-	[ -n "$reason" ] || return 1
-	digest="$(legacy_digest "$reason" "$1")"
-	[ "$digest" = "$2" ] && [ -n "$digest" ] || return 1
-	case "$3" in
-		1) dir="$ZGZ_LEGACY_ETC" ;;
-		0) dir="$ZGZ_LEGACY_RUN" ;;
-		*) return 1 ;;
-	esac
-	mkdir -p "$dir" && chmod 700 "$dir" && : > "$dir/$digest"
-)
 legacy_row_allowed() {
 	legacy_allowed "$(printf '%s' "$1" | cut -f6-)"
 }
@@ -383,6 +368,28 @@ probe_parallel_limit() {
 	printf '%s\n' "$limit"
 }
 
+# Give the routing core and WireGuard server separate soft Go runtime budgets
+# on small routers. MemTotal keeps the targets stable across restarts.
+core_memory_limit() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
+	local divisor minimum maximum
+	case "$1" in
+		routing) divisor=6; minimum=32; maximum=64 ;;
+		server) divisor=8; minimum=24; maximum=48 ;;
+		*) return 1 ;;
+	esac
+	awk -v divisor="$divisor" -v minimum="$minimum" -v maximum="$maximum" '
+		$1 == "MemTotal:" && $2 ~ /^[0-9]+$/ && $2 > 0 && $2 <= 524288 {
+			mib = int($2 / 1024 / divisor)
+			if (mib < minimum) mib = minimum
+			if (mib > maximum) mib = maximum
+			printf "%dMiB\n", mib
+			exit
+		}
+	' "${2:-/proc/meminfo}" 2>/dev/null
+}
+
 cfg_bool() {
 	case "$(cfg "$1" "$2")" in
 		1|on|true|yes|enabled) echo 1 ;;
@@ -430,10 +437,8 @@ zgz_version() {
 
 # Which engine to run.
 #
-# A router that already has a core - the xray-core package, which another program
-# and other front-ends pull in - should use it rather than a second copy of
-# the same thing sitting in flash. So try what is installed first and fall
-# back to the copy this package carries.
+# Try Zirgozar's managed Xray paths first. The system Xray paths are fallback
+# candidates on installations without Zirgozar's dedicated offline package.
 #
 # The choice is made by asking, not by comparing version numbers: with a
 # configuration to hand, each candidate is offered it and the first that
@@ -442,11 +447,23 @@ zgz_version() {
 # then fail at the only moment that matters.
 # The ordinary pool contains only the official Xray binaries.
 xray_paths() {
-	local dir
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
+	local dir offline
 	dir="$(core_dir)"
+	offline="$(offline_xray_path)"
 	[ "$dir" = "$ZGZ_OWN_DIR" ] || printf '%s\n' "$dir/xray"
-	printf '%s\n' "$ZGZ_OWN_DIR/xray" /usr/bin/xray /usr/local/bin/xray
+	printf '%s\n' "$ZGZ_OWN_DIR/xray"
+	if [ -x "$offline" ]; then
+		printf '%s\n' "$offline"
+	else
+		printf '%s\n' /usr/bin/xray /usr/local/bin/xray
+	fi
 	return 0
+}
+
+offline_xray_path() {
+	printf '%s/offline-xray/xray\n' "$ZGZ_OWN_DIR"
 }
 
 # Check availability without launching a core.
@@ -503,7 +520,11 @@ xray_preferred() {
 		return
 	fi
 	path="$(cfg core_xray '')"
-	case "$path" in */xray-patterniha|xray-patterniha) path='' ;; esac
+	case "$path" in
+		*/xray-patterniha|xray-patterniha) path='' ;;
+		/usr/bin/xray|/usr/local/bin/xray)
+			if [ -x "$(offline_xray_path)" ]; then path=''; fi ;;
+	esac
 	printf '%s\n' "$path"
 }
 
@@ -593,13 +614,28 @@ xray_flatten_config() {
 	[ "$rc" = 3 ]
 }
 
+
+xray_xdrive_for() (
+	config="$1"
+	program="$2"
+	[ -s "$config" ] || return 0
+	grep -qE '"network"[[:space:]]*:[[:space:]]*"xdrive"' "$config" || return 0
+	xray_pattern_version_ok "$program" 26.12.31 || return 0
+	temp="$(mktemp "$config.xdrive.XXXXXX")" || return 1
+	trap 'rm -f "$temp"' EXIT
+	LC_ALL=C awk -v XDRIVE_SCHEMA=1 -f "$ZGZ_LIB/zgz-parse" "$config" > "$temp" || return 1
+	[ -s "$temp" ] || return 1
+	mv -f "$temp" "$config"
+)
+
 xray_config_for() {
 	local config="$1" program="$2" mode=""
 	if [ -n "$program" ] && grep -qE '"mux"[[:space:]]*:' "$config" &&
 		core_version_cached "$program" | awk -F. 'NR == 1 { ok = $1 > 26 || ($1 == 26 && ($2 > 11 || ($2 == 11 && $3+0 >= 30))) } END { exit !ok }'; then
 		mode=modern
 	fi
-	xray_flatten_config "$config" "$mode"
+	xray_flatten_config "$config" "$mode" || return 1
+	xray_xdrive_for "$config" "$program"
 }
 
 xray_pattern_minimum() (
@@ -701,17 +737,29 @@ find_xray() {
 		[ -x "$_x" ] || continue
 		[ "$_x_hysteria" = 0 ] || xray_pattern_version_ok "$_x" 26.12.22 || continue
 		if [ -n "$_cfg" ]; then
+			_xtest="$_cfg"
+			if grep -qE '"network"[[:space:]]*:[[:space:]]*"xdrive"' "$_cfg"; then
+				_xtest="$(mktemp "$_cfg.candidate.XXXXXX")" || return 1
+				if ! cp "$_cfg" "$_xtest" || ! xray_xdrive_for "$_xtest" "$_x"; then
+					rm -f "$_xtest"
+					continue
+				fi
+			fi
 			if [ -n "$_geo" ]; then
-				_xok=0; XRAY_LOCATION_ASSET="$_geo" "$_x" run -test -config "$_cfg" >"$_xerr" 2>&1 || _xok=$?
+				_xok=0; XRAY_LOCATION_ASSET="$_geo" "$_x" run -test -config "$_xtest" >"$_xerr" 2>&1 || _xok=$?
 			else
-				_xok=0; "$_x" run -test -config "$_cfg" >"$_xerr" 2>&1 || _xok=$?
+				_xok=0; "$_x" run -test -config "$_xtest" >"$_xerr" 2>&1 || _xok=$?
 			fi
 			if [ "$_xok" != 0 ]; then
+				[ "$_xtest" = "$_cfg" ] || rm -f "$_xtest"
 				if [ "$_xlog" != /dev/null ]; then
 					printf '%s:\n' "$_x" >> "$_xlog"
 					cat "$_xerr" >> "$_xlog"
 				fi
 				continue
+			fi
+			if [ "$_xtest" != "$_cfg" ]; then
+				mv -f "$_xtest" "$_cfg" || return 1
 			fi
 			xray_config_for "$_cfg" "$_x" || return 1
 		else
@@ -761,6 +809,7 @@ core_engine() {
 wanted_engine() {
 	if [ "$(bridge_type)" = xray-profile ]; then echo xray; return 0; fi
 	if sb15_required "$ZGZ_BEST"; then echo singbox; return 0; fi
+	if sb_lx_masque_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	if sb_tls_pin_required "$ZGZ_BEST"; then echo singbox; return 0; fi
 	_we="$(core_engine)"
 	if bridge_is_aether && [ -z "$(aether_via)" ] &&
@@ -1013,6 +1062,10 @@ sb_tls_pin_required() {
 		grep -Eq '"certificate_(public_key_)?sha256"[[:space:]]*:[[:space:]]*(\[[[:space:]]*)?"[^"]'
 }
 
+sb_lx_masque_required() {
+	grep -Eq '"type"[[:space:]]*:[[:space:]]*"masque-client"' "$1" 2>/dev/null
+}
+
 sb15_available() {
 	[ -x "$1" ] || return 1
 	core_version_cached "$1" | awk -F'[.-]' '
@@ -1023,13 +1076,18 @@ sb15_available() {
 }
 
 sbconfig() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
+	local _sb_path="${ZGZ_SINGBOX_PROGRAM:-$(engine_singbox_path)}"
 	_sb_level="$(cfg loglevel warning)"
 	_sb_pin=""
-	sb_certpin "$(engine_singbox_path)" && _sb_pin=1
+	sb_certpin "$_sb_path" && _sb_pin=1
+	_sb_masque=""
+	sb_new_masque "$_sb_path" && _sb_masque=1
 	_sb_lx=""
-	sb_is_lx "$(engine_singbox_path)" && _sb_lx=1
+	sb_is_lx "$_sb_path" && _sb_lx=1
 	_sb_lxlegacy=""
-	case "$(core_version_cached "$(engine_singbox_path)")" in 1.15.0-lx.1-rc.1) _sb_lxlegacy=1 ;; esac
+	case "$(core_version_cached "$_sb_path")" in 1.15.0-lx.1-rc.1) _sb_lxlegacy=1 ;; esac
 	# Keep saved LX preferences, but never pass them to an official sing-box.
 	# A protocol that requires LX is still checked by the engine selection
 	# and configuration validation paths.
@@ -1038,13 +1096,14 @@ sbconfig() {
 		_sb_options="$(sb_lx_config)" || return 1
 	fi
 	_sb_official15=""
-	sb15_available "$(engine_singbox_path)" && _sb_official15=1
+	sb15_available "$_sb_path" && _sb_official15=1
 	[ "$(cfg_bool log_node 1)" = "1" ] || _sb_level=none
 	ucode "$ZGZ_LIB/zgz-sbconfig" \
 		geoview="$(geoview_path)" geodir="$(geo_dir 2>/dev/null)" \
 		rsdir="$ZGZ_RUN/rs" irrsdir="$ZGZ_ETC/iran-rules" api="$(cfg api_port 10853)" \
 		bridge="$ZGZ_ETC/bridge.json" bridgeport="$(cfg bridge_port 10808)" etc="$ZGZ_ETC" hopping="$(cfg hysteria_hop_interval '')" \
-		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_pin" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$(engine_singbox_path)")" lx="$_sb_options" "$@"
+		optimisticdns="$(cfg_bool sb_optimistic_dns 0)" \
+		mark="$ZGZ_OUT_MARK" level="$_sb_level" certpin="$_sb_pin" newmasque="$_sb_masque" sbofficial="$_sb_official15" lxcore="$_sb_lx" lxlegacy="$_sb_lxlegacy" lxversion="$(core_version_cached "$_sb_path")" lx="$_sb_options" "$@"
 }
 
 warm_iran_rules() {
@@ -1054,10 +1113,22 @@ warm_iran_rules() {
 	return 0
 }
 
-# Does this sing-box pin a server's certificate by its hash - 1.15 on?
+# LX backported certificate pinning to its 1.14 line in lx.65.
 sb_certpin() {
 	[ -n "$1" ] && [ -x "$1" ] || return 1
-	core_version_cached "$1" | awk -F. '{ exit !(($1 + 0) > 1 || (($1 + 0) == 1 && ($2 + 0) >= 15)) }'
+	core_version_cached "$1" | awk -F. '
+		{ sub(/^v/, "", $1)
+		  supported = ($1 + 0 > 1 || ($1 == 1 && $2 + 0 >= 15) ||
+		                ($1 == 1 && $2 == 14 && $3 ~ /^[0-9]+-lx$/ && $3 + 0 >= 12 && $4 + 0 >= 65)) }
+		END { exit !supported }'
+}
+
+# The MASQUE endpoint schema changed on LX 1.15 independently of TLS pinning.
+sb_new_masque() {
+	sb_is_lx "$1" || return 1
+	core_version_cached "$1" | awk -F. '
+		{ sub(/^v/, "", $1); supported = ($1 + 0 > 1 || ($1 == 1 && $2 + 0 >= 15)) }
+		END { exit !supported }'
 }
 
 # The core a measurement is taken with: the one the settings run the tunnel
@@ -1073,9 +1144,9 @@ sb_certpin() {
 #                   rewritten in sing-box's words
 test_core() {
 	_tc_cfg="$1"
-	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg" || sb_tls_pin_required "$_tc_cfg"; } &&
-	   _tc_sb="$(engine_singbox_path)" && [ -x "$_tc_sb" ]; then
-		if sbconfig mode=test level=none < "$_tc_cfg" > "$_tc_cfg.sb" 2>/dev/null &&
+	_tc_sb="$(engine_singbox_path "$_tc_cfg")"
+	if { [ "${TEST_ENGINE:-$(core_engine)}" = "singbox" ] || sb15_required "$_tc_cfg" || sb_tls_pin_required "$_tc_cfg" || sb_lx_masque_required "$_tc_cfg"; } && [ -x "$_tc_sb" ]; then
+		if ZGZ_SINGBOX_PROGRAM="$_tc_sb" sbconfig mode=test level=none < "$_tc_cfg" > "$_tc_cfg.sb" 2>/dev/null &&
 		   "$_tc_sb" check -c "$_tc_cfg.sb" >/dev/null 2>&1; then
 			mv -f "$_tc_cfg.sb" "$_tc_cfg"
 			echo "singbox $_tc_sb"
@@ -1084,6 +1155,7 @@ test_core() {
 		rm -f "$_tc_cfg.sb"
 	fi
 	sb15_required "$_tc_cfg" && return 1
+	sb_lx_masque_required "$_tc_cfg" && return 1
 	_tc_x="$(find_xray "$_tc_cfg")" || return 1
 	echo "xray $_tc_x"
 	return 0
@@ -1105,6 +1177,10 @@ core_config() {
 		fi
 		if sb_tls_pin_required "$ZGZ_BEST"; then
 			echo "The configured certificate pin requires sing-box" >&2
+			return 1
+		fi
+		if sb_lx_masque_required "$ZGZ_BEST"; then
+			echo 'This MASQUE endpoint requires sing-box-lx 1.15 or newer' >&2
 			return 1
 		fi
 		"$ZGZ_LIB/zgz-mkconfig" "$@"
@@ -1142,14 +1218,16 @@ core_accepts() {
 # sing-box-lx for AmneziaWG and naive, which only it has, and otherwise the
 # official one, or sing-box-lx when that is the only one there is.
 engine_singbox_path() {
+	if sb_lx_masque_required "${1:-$ZGZ_BEST}"; then singbox_lx_path; return 0; fi
 	case "$(cfg core_engine xray)" in
 		singbox-lx) singbox_lx_path ;;
 		singbox|sing-box) singbox_path ;;
 		*)
 			if grep -qE '"type"[ 	]*:[ 	]*"(amneziawg|naive)"' "$ZGZ_ETC/bridge.json" 2>/dev/null; then
 				singbox_lx_path
-			elif [ "$(bridge_type)" = hysteria2 ] && grep -q '"pin"[[:space:]]*:' "$ZGZ_ETC/bridge.json" &&
-			     ! sb_certpin "$(singbox_path)" && sb_certpin "$(singbox_lx_path)"; then
+			elif ! sb_certpin "$(singbox_path)" && sb_certpin "$(singbox_lx_path)" &&
+			     { sb_tls_pin_required "${1:-$ZGZ_BEST}" ||
+			       { [ "$(bridge_type)" = hysteria2 ] && grep -q '"pin"[[:space:]]*:' "$ZGZ_ETC/bridge.json"; }; }; then
 				singbox_lx_path
 			elif [ -x "$(singbox_path)" ] || [ ! -x "$(singbox_lx_path)" ]; then
 				singbox_path
@@ -1713,7 +1791,7 @@ download_checked() {
 # be able to mean it, even when the machine it runs on has somebody else's
 # copy. `${VAR-default}` rather than `${VAR:-default}`, so that an empty value
 # is honoured as an answer instead of read as no answer.
-ZGZ_GEO_SEARCH="${ZGZ_GEO_SEARCH-/usr/share/xray /usr/local/share/xray /usr/share/v2ray /usr/share/zirgozar/offline-xray}"
+ZGZ_GEO_SEARCH="${ZGZ_GEO_SEARCH-/usr/share/zirgozar/xray /usr/share/xray /usr/local/share/xray /usr/share/v2ray /usr/share/zirgozar/offline-xray}"
 
 geo_dir() {
 	_d="$(cfg geo_dir "$ZGZ_ETC/geo")"
@@ -2713,7 +2791,7 @@ public_release_curl() (
 		case "$_release_repo" in
 			XTLS/Xray-core|patterniha/Xray-core|SagerNet/sing-box|\
 			Leadaxe/sing-box-lx|snowie2000/geoview|bepass-org/warp-plus|\
-			voidr3aper-anon/Vwarp|CluvexStudio/Aether|MetaCubeX/mihomo|\
+			voidr3aper-anon/Vwarp|CluvexStudio/Aether|patterniha/Aether|MetaCubeX/mihomo|\
 			shadowsocks/shadowsocks-rust|dreamboxone/zirgozar) ;;
 			*)
 				curl -q "$@"

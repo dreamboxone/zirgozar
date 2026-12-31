@@ -1523,7 +1523,7 @@ function do_aether(body,   label, query, p, proto, scan, ip, transport, outer, i
 	m = split("api_host api_sni exit_loc_secs stats stats_secs quick_reconnect h2_peer handshake_via nat64 opener quic_v2 data_check validate_secs startup_secs reconnect_secs tls_verify ech_config tls_ciphers tls13_ciphers tls_groups tls_key_shares disable_grease enable_grease_sigalgs tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation keepalive profile_retry tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway route_block route_direct routes perf log_level route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs tcp_connect_secs reprovision", extra, " ")
 	for (i = 1; i <= m; i++) keys[n + i] = extra[i]
 	n += m
-	keys[++n] = "fm"; keys[++n] = "dialMode"; keys[++n] = "tut"
+	keys[++n] = "psiphon_tactics"; keys[++n] = "fm"; keys[++n] = "dialMode"; keys[++n] = "tut"
 	for (i = 1; i <= n; i++) {
 		k = keys[i]; v = qs(query, k, k == "fm")
 		if (v != "") payload = payload ",\"" k "\":\"" jesc(v) "\""
@@ -2250,6 +2250,7 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 		}
 	}
 	if (sock != "{}") ss = jset(ss, "sockopt", sock)
+	if (net ~ /^(xhttp|splithttp)$/) ss = decorate_xhttp_download(ss, sock)
 	if (ss != "{}") p = jset(p, "streamSettings", ss)
 
 	if (ENVIRON["MUX"] != "" && jraw(p, "mux") == "" && jraw(jraw(p, "settings"), "multiplex") == "" &&
@@ -2257,6 +2258,99 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 	    p !~ /"flow":[ \t]*"[^"]+"/ && net !~ /^(xhttp|splithttp|xdrive)$/)
 		p = jset(p, "mux", ENVIRON["MUX"])
 	return xdrive_mux(p)
+}
+
+# XHTTP opens a separate socket for downloadSettings. Copy the routing
+# defaults without replacing a download-specific setting.
+function decorate_xhttp_download(ss, parent,   key, xhttp, extra, updated) {
+	key = jraw(ss, "xhttpSettings") ~ /^[ \t]*\{/ ? "xhttpSettings" : "splithttpSettings"
+	xhttp = jraw(ss, key)
+	if (xhttp == "") return ss
+	updated = decorate_download_socket(xhttp, parent)
+	extra = jraw(xhttp, "extra")
+	if (extra ~ /^[ \t]*\{/) {
+		extra = decorate_download_socket(extra, parent)
+		if (extra != jraw(xhttp, "extra")) updated = jset(updated, "extra", extra)
+	}
+	return updated == xhttp ? ss : jset(ss, key, updated)
+}
+
+function decorate_download_socket(container, parent,   download, sock, before, value, i, keys, key) {
+	download = jraw(container, "downloadSettings")
+	if (download !~ /^[ \t]*\{/) return container
+	before = jraw(download, "sockopt")
+	sock = before == "" || before == "null" ? "{}" : before
+	if (sock !~ /^[ \t]*\{/) return container
+	split("mark dialerProxy interface domainStrategy", keys, " ")
+	for (i = 1; i <= 4; i++) {
+		key = keys[i]
+		# DNS and interface defaults apply to a direct download socket.
+		if (i > 2 && jstr(sock, "dialerProxy") != "") continue
+		value = jraw(parent, key)
+		if (value != "" && jraw(sock, key) == "") sock = jset(sock, key, value)
+	}
+	if (sock == before || sock == "{}") return container
+	return jset(container, "downloadSettings", jset(download, "sockopt", sock))
+}
+
+
+function xdrive_s3_modern(p,   ss, cfg, s3, ep, bucket, prefix, style, scheme, rest, host) {
+	ss = jraw(p, "streamSettings")
+	if (jstr(ss, "network") != "xdrive") return p
+	cfg = jraw(ss, "xdriveSettings")
+	if (jstr(cfg, "service") != "s3") return p
+	s3 = jraw(cfg, "s3")
+	if (jraw(s3, "endpoint") == "" && jraw(s3, "bucket") == "" && jraw(s3, "pathStyle") == "") return p
+	if (jraw(cfg, "endpoint") != "" || jraw(s3, "prefix") != "") return ""
+	ep = jstr(s3, "endpoint")
+	bucket = jstr(s3, "bucket")
+	prefix = jraw(cfg, "remoteFolder")
+	style = jraw(s3, "pathStyle")
+	if (ep !~ /^https?:\/\/[^\/?#]+/ || ep ~ /[?#[:cntrl:]\\]/) return ""
+	if (bucket == "" || bucket == "." || bucket == ".." || bucket ~ /[\/\\[:cntrl:]]/) return ""
+	if (prefix !~ /^"/ || jstr(cfg, "remoteFolder") == "") return ""
+	if (jraw(s3, "endpoint") ~ /\\([nrtbf]|u00[01][[:xdigit:]]|u007[fF])/ ||
+	    jraw(s3, "bucket") ~ /\\([nrtbf]|u00[01][[:xdigit:]]|u007[fF])/) return ""
+	scheme = substr(ep, 1, index(ep, "://") + 2)
+	rest = substr(ep, length(scheme) + 1)
+	match(rest, /^[^\/?#]+/)
+	host = substr(rest, 1, RLENGTH)
+	if (host ~ /[@[:space:]]/) return ""
+	if (style == "false") {
+		if (bucket !~ /^[a-z0-9.-]+$/ || bucket ~ /(^\.|\.$|\.\.)/ ||
+		    host ~ /^\[/ || host ~ /^[0-9.]+(:[0-9]+)?$/) return ""
+		ep = scheme bucket "." rest
+	} else if (style == "" || style == "null" || style == "true") {
+		sub(/\/$/, "", ep)
+		ep = ep "/" urlencode(bucket)
+	} else return ""
+	s3 = jdrop(jdrop(jdrop(s3, "endpoint"), "bucket"), "pathStyle")
+	s3 = jset(s3, "prefix", prefix)
+	cfg = jdrop(cfg, "remoteFolder")
+	cfg = jset(cfg, "endpoint", "\"" jesc(ep) "\"")
+	cfg = jset(cfg, "s3", s3)
+	return jset(p, "streamSettings", jset(ss, "xdriveSettings", cfg))
+}
+
+function xdrive_modern_config(doc,   keys, k, arr, n, i, p, out, changed) {
+	split("inbounds outbounds", keys, " ")
+	for (k = 1; k <= 2; k++) {
+		n = jsplit(jraw(doc, keys[k]), arr)
+		out = "["
+		changed = 0
+		for (i = 1; i <= n; i++) {
+			p = xdrive_s3_modern(arr[i])
+			if (p == "") {
+				print "Invalid legacy XDRIVE S3 configuration." > "/dev/stderr"
+				return 1
+			}
+			if (p != arr[i]) changed = 1
+			out = out (i > 1 ? "," : "") p
+		}
+		if (changed) doc = jset(doc, keys[k], out "]")
+	}
+	printf "%s", doc
+	return 0
 }
 
 function xdrive_mux(p) {
@@ -2832,7 +2926,12 @@ function from_aether_command(doc,   args, opts, count, i, key, val, query, endpo
 		if (key ~ /^--no-(quick-reconnect|quic-v2|data-check|profile-retry)$/) {
 			ek = substr(key, 6); gsub(/-/, "_", ek); extras[ek] = "0"; continue
 		}
-		if (key ~ /^--(api-address|api-host|api-sni|exit-loc|exit-loc-secs|stats-secs|h2-peer|validate-secs|startup-secs|reconnect-secs|tls13-ciphers|tls-groups|tls-key-shares|tls-sigalgs|tls-cert-compression|tls-alps|tls-trust-anchors|tls-server-padding|keepalive|tor-relay-ports|tor-bridge-file|psiphon-config|team|access-id|access-secret|access-token|route-block|route-direct|routes|perf|log-level|fragment-size|fragment-delay|dns|ech-dns|ech-domain|noize)$/) {
+		if (key == "--psiphon-tactics") {
+			if (++i > count || args[i] !~ /^(-1|0|1)$/ || "psiphon_tactics" in extras) return
+			extras["psiphon_tactics"] = args[i] == "1" ? "on" : (args[i] == "0" ? "off" : "auto")
+			continue
+		}
+		if (key ~ /^--(api-address|api-host|api-sni|exit-loc|exit-loc-secs|stats-secs|h2-peer|handshake-via|nat64|opener|validate-secs|startup-secs|reconnect-secs|tls13-ciphers|tls-groups|tls-key-shares|tls-sigalgs|tls-cert-compression|tls-alps|tls-trust-anchors|tls-server-padding|keepalive|tor-relay-ports|tor-bridge-file|psiphon-config|team|access-id|access-secret|access-token|route-block|route-direct|routes|perf|log-level|fragment-size|fragment-delay|dns|ech-dns|ech-domain|noize)$/) {
 			if (++i > count || args[i] == "") return
 			ek = substr(key, 3); gsub(/-/, "_", ek)
 			if (ek in extras) return
@@ -2846,7 +2945,7 @@ function from_aether_command(doc,   args, opts, count, i, key, val, query, endpo
 	}
 	if (opts["--protocol"] == "") opts["--protocol"] = "masque"
 	if (opts["--protocol"] !~ /^(wg|masque|gool|gool-classic|mim)$/) return
-	if (opts["--masque-sni"] != "" && opts["--masque-sni"] !~ /^[A-Za-z0-9.-]+$/) return
+	if (opts["--masque-sni"] != "" && opts["--masque-sni"] !~ /^[A-Za-z0-9.-]+(,[A-Za-z0-9.-]+)*$/) return
 	# Only the generated local SOCKS plumbing may be replaced automatically.
 	if (opts["--bind"] !~ /^127\.0\.0\.1:[0-9]+$/) return
 	split(opts["--bind"], inlets, ":"); port = inlets[2] + 0
@@ -2886,6 +2985,7 @@ function from_aether_command(doc,   args, opts, count, i, key, val, query, endpo
 	}
 	if (opts["--tls-ciphers"] != "") extras["tls_ciphers"] = opts["--tls-ciphers"]
 	if (opts["disable-grease"]) extras["disable_grease"] = "1"
+	if (!("disable_extension_permutation" in extras)) extras["disable_extension_permutation"] = "0"
 	endpoint = opts["--peer"]
 	query = "?protocol=" (opts["--protocol"] != "" ? opts["--protocol"] : "masque") "&scan=" (opts["--scan"] != "" ? opts["--scan"] : "balanced") "&ip=" (opts["--ip"] != "" ? opts["--ip"] : "v4") "&transport=" (opts["transport"] != "" ? opts["transport"] : "h3")
 	if (opts["--masque-sni"] != "") query = query "&sni=" opts["--masque-sni"]
@@ -2962,6 +3062,7 @@ BEGIN {
 # that one job rather than duplicating it in shell against a `base64` binary
 # that may not be installed.
 DECODE { blob = blob $0; next }
+XDRIVE_SCHEMA { xdoc = xdoc $0 "\n"; next }
 XCONFIG { xdoc = xdoc $0 "\n"; next }
 STORED_OUTBOUND { xdoc = xdoc $0 "\n"; next }
 
@@ -3103,6 +3204,7 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 
 END {
 	if (LEGACY_CHECK) { reason = legacy_reason(legacy_doc); if (reason != "") print reason; exit 0 }
+	if (XDRIVE_SCHEMA) exit(xdrive_modern_config(xdoc))
 	if (XCONFIG) exit(xray_config(xdoc, XCONFIG == "modern"))
 	else if (STORED_OUTBOUND) exit(stored_outbound(xdoc))
 	else if (WARPCONF) warp_conf(wdoc)
@@ -3804,7 +3906,8 @@ function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,sta
 		}
 		if (k == "auth" && v ~ /^(none|md4|md5)$/) return defaults ? "" : "OpenVPN requests an insecure authentication digest."
 		if (k == "tls-version-min" && v !~ /^1\.[23]$/) return defaults ? "" : "OpenVPN permits an obsolete TLS version."
-		if (k ~ /^(tls-cipher|tls-ciphersuites|compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
+		if ((k ~ /^(tls-cipher|tls-ciphersuites)$/ && (nw != 2 || !ovpn_tls_ciphers(k, v))) ||
+		    k ~ /^(compat-mode|providers|allow-deprecated-insecure-static-crypto|ncp-disable)$/ ||
 		    (k == "tls-cert-profile" && v !~ /^(preferred|suiteb)$/))
 			return defaults ? "" : "OpenVPN requests custom or legacy cryptographic settings."
 		if ((k == "compress" && v != "" && v != "stub" && v != "stub-v2") ||
@@ -3820,4 +3923,17 @@ function ovpn_policy(profile, defaults,   lines,n,i,l,w,nw,k,v,parts,c,j,tls,sta
 	if (!cert) out = out "tls-cert-profile preferred\n"
 	if (!compression) out = out "allow-compression no\n"
 	return out
+}
+
+# Exact suites are safe to recognize. OpenSSL cipher expressions can instead
+# alter the security level or expand to suites outside the expected set.
+function ovpn_tls_ciphers(option, value,   suites,n,i,pattern) {
+	if (option == "tls-ciphersuites")
+		pattern = "^tls_(aes_128_gcm_sha256|aes_256_gcm_sha384|chacha20_poly1305_sha256)$"
+	else
+		pattern = "^ecdhe-(ecdsa|rsa)-(aes128-gcm-sha256|aes256-gcm-sha384|chacha20-poly1305)$"
+	n = split(value, suites, ":")
+	for (i = 1; i <= n; i++)
+		if (suites[i] !~ pattern) return 0
+	return n > 0
 }

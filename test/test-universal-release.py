@@ -102,6 +102,56 @@ class Release(unittest.TestCase):
                 self.assertFalse((self.root/'bad').exists())
         with self.assertRaises(ValueError):U.main_names('../bad')
 
+    def test_portable_assets_cover_every_requested_architecture(self):
+        arches = [A, 'aarch64_generic']
+        artifacts = self.root / 'artifacts'
+        expected = set()
+        for arch in arches:
+            artifact = self.artifact(arch)
+            for name in U.portable_names(V, arch):
+                self.put(artifact / 'portable' / name)
+                expected.add(name)
+        out = self.root / 'portable'
+        U.stage_portable(artifacts, out, V, arches)
+        self.assertEqual({path.name for path in out.iterdir()}, expected)
+        for name in U.main_names(V) | {g['name'] for g in self.plan['packages']}:
+            self.put(out / name)
+        for name in ('PORTABLE-SHA256SUMS', 'PORTABLE-SHA256SUMS.sig'):
+            self.put(out / name)
+        U.verify_release(self.plan, out, V, arches)
+        (out / sorted(expected)[0]).unlink()
+        with self.assertRaises(ValueError):
+            U.verify_release(self.plan, out, V, arches)
+        with self.assertRaises(ValueError):
+            U.portable_names(V, '../bad')
+
+    def test_architecture_zips_include_only_matching_application_and_trust_files(self):
+        arches = [A, 'aarch64_generic']
+        release = self.root / 'release'
+        for arch in arches:
+            for name in U.portable_names(V, arch):
+                self.put(release / name, name.encode())
+        for name in U.main_names(V) | {'PORTABLE-SHA256SUMS.sig'}:
+            self.put(release / name)
+        sums = release / 'PORTABLE-SHA256SUMS'
+        def write_sums():
+            sums.write_text(''.join(f'{U.digest(path)}  {path.name}\n'
+                                    for path in sorted(release.glob('zirgozar-portable*'))))
+        write_sums()
+        bundles = self.root / 'bundles'
+        U.stage_architecture_zips(release, bundles, V, arches)
+        for archive in bundles.iterdir():
+            archive.rename(release / archive.name)
+        U.verify_portable_release(release, V, arches)
+        self.assertEqual(len(list(release.glob('packages_*.zip'))), 4)
+        package = release / sorted(U.portable_names(V, A))[0]
+        package.write_bytes(b'changed after assembly')
+        with self.assertRaisesRegex(ValueError, 'signed checksum list'):
+            U.verify_portable_release(release, V, arches)
+        write_sums()
+        with self.assertRaisesRegex(ValueError, 'Bundled file differs'):
+            U.verify_portable_release(release, V, arches)
+
     def test_verified_sstp_inputs_and_collectors(self):
         artifact=self.artifact(A);sstp=self.root/'sstp';sstp.mkdir()
         for r in U.matrices(self.plan)['online']['include']:
@@ -117,7 +167,7 @@ class Release(unittest.TestCase):
             if path==ROOT/'build/sstp-release.json':return json.dumps(pin)
             return original(path,*args,**kw)
         xray=self.root/'xray'
-        self.put(xray/'xray-core-26.12.22-r1.apk');self.put(xray/f'xray-core_26.12.22-r1_{A}.ipk')
+        self.put(xray/'zirgozar-xray-26.12.22-r1.apk');self.put(xray/f'zirgozar-xray_26.12.22-r1_{A}.ipk')
         with patch.object(Path,'read_text',read_text),patch.object(U,'run') as run:
             for m,r,k in [('apk','25.12.7',0),('ipk','24.10.6',1)]:
                 row=self.plan['packages'][k]['existing_collector_variants'][0]
@@ -149,7 +199,7 @@ class Release(unittest.TestCase):
                 path=variants/row['identity'];project=path/'project';official=path/'openwrt/base'
                 index=['packages.adb'] if m=='apk' else ['Packages.gz','Packages.sig']
                 for name in index:self.put(project/name);self.put(official/name)
-                for name,v in [('zirgozar-native',V),('sstp-client','1.0.22-r3'),('xray-core','26.12.22-r1')]:
+                for name,v in [('zirgozar-native',V),('sstp-client','1.0.22-r3'),('zirgozar-xray','26.12.22-r1')]:
                     self.put(project/(f'{name}-{v}.apk' if m=='apk' else f'{name}_{v}_{A}.ipk'))
                 self.put(official/f'libc-1-r1.{m}')
             U.group_zip(self.plan,m,A,variants,main,out,V)
@@ -179,9 +229,9 @@ class Release(unittest.TestCase):
             self.assertEqual({p.name for p in (out/f'openwrt-{family}'/A).iterdir()}, {p.name for p in (out/f'openwrt-{release}'/A).iterdir()})
         self.assertEqual((out/'release-tag.txt').read_text(),'v'+V+'\n')
         with self.assertRaises(ValueError):U.stage_feed(self.plan,artifacts,out,V)
-        self.put(artifacts/f'universal-online-25.12.7-{A}'/'xray-core.apk')
+        self.put(artifacts/f'universal-online-25.12.7-{A}'/'zirgozar-xray.apk')
         with self.assertRaisesRegex(ValueError,'Unexpected signed'):U.stage_feed(self.plan,artifacts,self.root/'bad',V)
-        (artifacts/f'universal-online-25.12.7-{A}'/'xray-core.apk').unlink()
+        (artifacts/f'universal-online-25.12.7-{A}'/'zirgozar-xray.apk').unlink()
         (artifacts/'extra').mkdir()
         with self.assertRaises(ValueError):U.stage_feed(self.plan,artifacts,self.root/'bad',V)
 
@@ -189,6 +239,7 @@ class Release(unittest.TestCase):
         import sys
         common=['--version',V,'--manager','apk','--artifact','native','--sstp','sstp','--output','out','--apk','apk','--apk-key','apk.key','--ipk-key','ipk.key','--usign','usign','--ipkg-index','index']
         cases=[('plan',[], 'matrices'),('stage-main',['--artifacts','inputs','--output','out','--version',V],'stage_main'),
+            ('stage-portable',['--artifacts','inputs','--output','out','--version',V],'stage_portable'),
             ('collect',common+['--identity','fixture','--xray','xray','--xray-version','v26.12.22','--solver-root','solver'],'collect'),
             ('online',common+['--release','25.12.7','--arch',A],'online'),
             ('zip',['--manager','apk','--group',A,'--version',V,'--variants','variants','--main','main','--output','out'],'group_zip'),

@@ -282,9 +282,14 @@ rig_set crypto_policy review
 rpc_error=''
 fail() { rpc_error="$*"; }
 rpc_action=pick rpc_arg=legacy method_action </dev/null
-check "$rpc_error" 'Security consent required. Open Configs and approve this exact legacy configuration.' 'RPC rejects unapproved legacy record'
+check "$rpc_error" 'The router rejected this configuration under its cryptography settings.' 'RPC rejects unapproved legacy record'
 check "$(cfg node '')" manual 'refused legacy selection preserves the configured node'
 check "$(wc -l < "$RIG/detached" | tr -d ' ')" 4 'refused legacy selection queues no reload'
+for retired_action in legacy_status legacy_approve legacy_revoke; do
+	rpc_error=''
+	rpc_action="$retired_action" rpc_arg='' method_action </dev/null
+	check "$rpc_error" 'unknown action' "RPC rejects retired $retired_action action"
+done
 # Missing nested RPC fields must not reuse values from the original request.
 rpc_error=''
 rpc_action=amnezia_captcha rpc_arg='{}' method_action </dev/null

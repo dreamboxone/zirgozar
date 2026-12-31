@@ -91,6 +91,19 @@ rig_set() {
 
 rig_clear() { printf 'crypto_policy=compatibility\n' > "$RIG/uci.conf"; }
 
+# Seed previously saved state inside the isolated test router.
+rig_seed_legacy_digest() (
+	case "$1" in ''|*[!0-9a-f]*) return 1 ;; esac
+	[ "${#1}" = 64 ] || return 1
+	case "$2" in
+		1) dir="$RIG/etc/legacy-consent" ;;
+		0) dir="$RIG/run/legacy-consent" ;;
+		*) return 1 ;;
+	esac
+	umask 077
+	mkdir -p "$dir" && : > "$dir/$1"
+)
+
 PASS=0
 FAIL=0
 

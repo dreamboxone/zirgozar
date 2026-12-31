@@ -365,6 +365,16 @@ case "$TOR:$PSIPHON" in
 esac
 case "$TOR" in ''|off) : ;; chain) set -- "$@" --tor --tor-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --tor-reverse --tor-bind "$CARRIER_BIND" ;; only) set -- "$@" --tor-only ;; *) fail 'Invalid Aether Tor mode.' ;; esac
 case "$PSIPHON" in ''|off) : ;; chain) set -- "$@" --psiphon --psiphon-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --psiphon-reverse --psiphon-bind "$CARRIER_BIND" ;; only) set -- "$@" --psiphon-only ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
+if [ "$HANDSHAKE_PSIPHON" = 1 ] || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; then
+	case "$(get psiphon_tactics)" in
+		''|auto) ;;
+		on|off)
+			printf '%s\n' "$HELP" | grep -Fq -- '--psiphon-tactics' || fail 'The installed Aether does not support Psiphon tactics.'
+			TACTICS=0; [ "$(get psiphon_tactics)" != on ] || TACTICS=1
+			set -- "$@" --psiphon-tactics "$TACTICS" ;;
+		*) fail 'Invalid Aether Psiphon tactics setting.' ;;
+	esac
+fi
 if [ "$TOR" = reverse ] || [ "$PSIPHON" = reverse ]; then
 	case "$PROTO:$TRANSPORT" in masque:h2|wg-over-masque:h2|mim:h2) : ;; *) fail 'Tor/Psiphon reverse mode requires MASQUE over HTTP/2.' ;; esac
 fi
@@ -429,6 +439,12 @@ done
 # Switches and environment tuning are allowlisted; no shell text is evaluated.
 for KEY in stats tls_verify disable_grease enable_grease_sigalgs enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation gateway; do
 	VALUE="$(get "$KEY")"
+	if [ "$KEY" = disable_extension_permutation ] && [ -z "$VALUE" ]; then
+		case "$(get fingerprint)" in
+			*-shuffle) ;;
+			*) if printf '%s\n' "$HELP" | grep -Fq -- '--disable-extension-permutation'; then VALUE=1; fi ;;
+		esac
+	fi
 	case "$VALUE" in
 		''|0) : ;;
 		1)
@@ -461,7 +477,8 @@ for KEY in route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs ma
 	export "$ENV_KEY=$VALUE"
 done
 # Match the cipher lists and GREASE choice of the shared Aether profiles.
-case "$(get fingerprint)" in
+FINGERPRINT="$(get fingerprint)"
+case "${FINGERPRINT%-shuffle}" in
 	''|chrome) CIPHERS='' ;;
 	semi-python) CIPHERS='ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256' ;;
 	firefox) CIPHERS='ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA' ;;

@@ -54,7 +54,7 @@ def check_ipk(main, native, arch, version):
         assert 'Package: zirgozar\n' in metadata
         assert 'Architecture: all\n' in metadata
         assert f'zirgozar-native (= {version})' in metadata
-        assert 'sstp-client (= 1.0.22-r3)' in metadata
+        assert 'sstp-client' not in metadata
         assert 'iptables-mod-tproxy' in metadata
         assert 'iptables-mod-conntrack-extra' in metadata
         dependencies = next(line for line in metadata.splitlines()
@@ -157,9 +157,9 @@ def check_project_repository(apk, work, keys, key, arch, main, native, version):
     payload = directory / 'payload'
     payload.mkdir()
     sstp = directory / 'sstp-client-1.0.22-r3.apk'
-    xray = directory / 'xray-core-26.11.9-r1.apk'
+    xray = directory / 'zirgozar-xray-26.11.9-r1.apk'
     for name, ver, path in (('sstp-client', '1.0.22-r3', sstp),
-                            ('xray-core', '26.11.9-r1', xray)):
+                            ('zirgozar-xray', '26.11.9-r1', xray)):
         run(apk, 'mkpkg', '--info', 'name:' + name, '--info', 'version:' + ver,
             '--info', 'arch:' + arch, '--files', payload, '--sign-key', key,
             '--output', path)
@@ -184,11 +184,11 @@ def check_project_repository(apk, work, keys, key, arch, main, native, version):
         run(*opts, 'update')
         downloaded = directory / ('downloads-' + mode)
         downloaded.mkdir()
-        names = ['zirgozar-native', 'sstp-client', 'zirgozar' if mode == 'online' else 'xray-core']
+        names = ['zirgozar-native', 'sstp-client', 'zirgozar' if mode == 'online' else 'zirgozar-xray']
         run(*opts, 'fetch', '--output', downloaded, *names)
         assert {p.name: p.read_bytes() for p in downloaded.iterdir()} == {
             p.name: p.read_bytes() for p in repository.glob('*.apk')}
-        assert any(p.name.startswith('xray-core-') for p in repository.glob('*.apk')) == (mode == 'offline')
+        assert any(p.name.startswith('zirgozar-xray-') for p in repository.glob('*.apk')) == (mode == 'offline')
     print(f'PASS: authenticated online and offline APK repositories ({arch})')
 
 
@@ -219,9 +219,9 @@ def check_ipk_repository(sdk, work, arch, main, native, version):
     key, public = directory / 'private', directory / 'public'
     run(usign, '-G', '-p', public, '-s', key)
     sstp = directory / f'sstp-client_1.0.22-r3_{arch}.ipk'
-    xray = directory / f'xray-core_26.11.9-r1_{arch}.ipk'
+    xray = directory / f'zirgozar-xray_26.11.9-r1_{arch}.ipk'
     fixture_ipk(sstp, 'sstp-client', '1.0.22-r3', arch)
-    fixture_ipk(xray, 'xray-core', '26.11.9-r1', arch)
+    fixture_ipk(xray, 'zirgozar-xray', '26.11.9-r1', arch)
     for mode in ('online', 'offline'):
         repository = directory / mode
         cmd = [sys.executable, ROOT / 'build/build-project-repository.py',
@@ -237,7 +237,7 @@ def check_ipk_repository(sdk, work, arch, main, native, version):
         filename = f'luci-app-zirgozar-{version}.ipk' if mode == 'offline' else f'zirgozar_{version}_all.ipk'
         signed = (repository / 'Packages').read_text()
         assert any(line in signed.splitlines() for line in ('Filename: ' + filename, 'Filename: ./' + filename))
-        assert ('Package: xray-core' in signed) == (mode == 'offline')
+        assert ('Package: zirgozar-xray' in signed) == (mode == 'offline')
         assert (repository / filename).exists() == (mode == 'online')
     print(f'PASS: authenticated online and offline IPK indexes ({arch})')
 

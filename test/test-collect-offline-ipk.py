@@ -71,7 +71,7 @@ class Collector(unittest.TestCase):
         for field, filename in (('main', 'luci-app-zirgozar-5.10.4-r2.ipk'),
                                 ('native', 'zirgozar-native_5.10.4-r2_x86_64.ipk'),
                                 ('sstp', 'sstp-client_1.0.22-r3_24.10.6_x86_64.ipk'),
-                                ('xray', 'xray-core_26.12.22-r1_x86_64.ipk'),
+                                ('xray', 'zirgozar-xray_26.12.22-r1_x86_64.ipk'),
                                 ('public_key', 'public'), ('key', 'secret')):
             path = self.work / filename
             path.write_bytes(b'project')
@@ -156,7 +156,7 @@ class Collector(unittest.TestCase):
         with self.assertRaises(ValueError):
             MOD['collect_package'](archive, urls, variant, self.args.mirror)
         self.assertFalse(dest.with_suffix('.part').exists())
-        for name in ('kernel', 'xray-core', 'openvpn-openssl'):
+        for name in ('kernel', 'zirgozar-xray', 'openvpn-openssl'):
             bad = MOD['Archive'](archive.feed, archive.filename, name, archive.version, archive.checksum)
             with self.assertRaises(ValueError):
                 MOD['collect_package'](bad, urls, variant, self.args.mirror)

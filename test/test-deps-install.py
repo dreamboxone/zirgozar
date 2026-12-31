@@ -28,7 +28,8 @@ assert 'coreutils-stat' in release_deps
 assert {p.removeprefix('+') for p in native_deps} == set(release_deps)
 required = re.search(r'^REQUIRED_PACKAGES="([^"]+)"', source.read_text(), re.M).group(1).split()
 assert set(required) == set(release_deps)
-assert {"xl2tpd", "ppp-mod-pppol2tp", "kmod-l2tp", "kmod-pppol2tp", "ppp-mod-pptp", "strongswan-swanctl", "strongswan-mod-eap-mschapv2", "kmod-xfrm-interface", "kmod-wireguard", "wireguard-tools", "kmod-nft-tproxy", "conntrack", "coreutils-stat", "xz", "ucode-mod-socket", "kmod-tun", "libopenssl-legacy"} <= set(required)
+assert {"kmod-nft-tproxy", "conntrack", "coreutils-stat", "xz", "ucode-mod-socket", "kmod-tun"} <= set(required)
+assert not {"xl2tpd", "ppp-mod-pptp", "strongswan-swanctl", "wireguard-tools", "libopenssl-legacy"} & set(required)
 print('Native package metadata and runtime requirements match')
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -284,11 +285,17 @@ assert 'fetch_asset "$work/$package" "$package"' in installer_source
 assert 'fetch_asset "$main" "$package"' in installer_source
 key_function = re.search(r'^online_apk_key\(\) \([\s\S]*?^\)', installer_source, re.M).group()
 verify_key = re.search(r'^online_key\(\) \{[\s\S]*?^\}', installer_source, re.M).group()
-assert 'https://dreamboxone.github.io/zirgozar/zirgozar.pem' in key_function
-assert key_function.index('online_key "$pending" "$hash"') < key_function.index('ln "$pending" "$key"')
+register_function = re.search(
+    r'^online_register_key\(\) \([\s\S]*?^\)',
+    installer_source, re.M
+).group()
+assert 'online_register_key /etc/apk/keys/zirgozar.pem ' in key_function
+assert ' zirgozar.pem' in key_function
+assert 'https://dreamboxone.github.io/zirgozar/$name' in register_function
+assert register_function.index('online_key "$pending" "$hash"') < register_function.index('ln "$pending" "$key"')
 assert 'sha256sum -c -' in verify_key
 assert '[ ! -L "$1" ]' in verify_key
-assert installer_source.count("online_apk_key || die 'Project signing key setup failed.'") == 2
+assert installer_source.count("online_apk_key || die 'Project signing key setup failed.'") == 3
 
 # Exercise the real key bootstrap with an isolated keyring and local fixture.
 with tempfile.TemporaryDirectory() as tmp:
@@ -296,8 +303,10 @@ with tempfile.TemporaryDirectory() as tmp:
     public = project_root / 'build/keys/zirgozar.pem'
     local_key = root / 'keys/zirgozar.pem'
     script = ('set -eu\n' + die_function + '\n' + verify_key + '\n' +
+              register_function + '\n' +
               key_function.replace('/etc/apk/keys', str(root / 'keys')) + '\n' + r'''
 DISTRIB_RELEASE="$FIRMWARE"
+bundle=""
 fetch() {
     [ "$2" = https://dreamboxone.github.io/zirgozar/zirgozar.pem ]
     printf 'fetch\n' >> "$TEST_ROOT/calls"
@@ -310,7 +319,7 @@ fetch() {
 online_apk_key
 ''')
     for scenario in ('fresh', 'existing', 'invalid-download', 'unavailable',
-                     'invalid-existing', 'symlink', 'wrong-firmware'):
+                     'invalid-existing', 'symlink', 'alternate-firmware'):
         local_key.unlink(missing_ok=True)
         (root / 'calls').unlink(missing_ok=True)
         local_key.parent.mkdir(exist_ok=True)
@@ -322,12 +331,12 @@ online_apk_key
             local_key.symlink_to(public)
         result = subprocess.run(['sh', '-ec', script], capture_output=True, text=True,
                                 env=dict(os.environ, TEST_ROOT=tmp, PUBLIC_KEY=str(public),
-                                         FIRMWARE='24.10.8' if scenario == 'wrong-firmware' else '25.12.7',
+                                         FIRMWARE='24.10.8' if scenario == 'alternate-firmware' else '25.12.7',
                                          SCENARIO=scenario))
-        assert (result.returncode == 0) == (scenario in ('fresh', 'existing')), (scenario, result.stderr)
-        assert (root / 'calls').exists() == (scenario in ('fresh', 'invalid-download', 'unavailable'))
+        assert (result.returncode == 0) == (scenario in ('fresh', 'existing', 'alternate-firmware')), (scenario, result.stderr)
+        assert (root / 'calls').exists() == (scenario in ('fresh', 'alternate-firmware', 'invalid-download', 'unavailable'))
         assert not list(local_key.parent.glob('.zirgozar-key.*'))
-        if scenario in ('fresh', 'existing'):
+        if scenario in ('fresh', 'existing', 'alternate-firmware'):
             assert local_key.read_bytes() == public.read_bytes()
         elif scenario == 'invalid-existing':
             assert local_key.read_text() == 'unexpected'
@@ -337,7 +346,7 @@ online_apk_key
             assert not local_key.exists()
         if scenario == 'fresh':
             assert local_key.stat().st_mode & 0o777 == 0o644
-print('APK key bootstrap: fresh, existing, invalid, unavailable and wrong firmware passed')
+print('APK key bootstrap: fresh, existing, invalid, unavailable and alternate firmware passed')
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)

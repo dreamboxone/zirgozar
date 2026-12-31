@@ -68,38 +68,6 @@ jobs:
           set -eu
           git fetch --no-tags origin master:refs/remotes/origin/master
           python3 .release-policy/.github/scripts/verify-release-tag.py "$RELEASE_TAG" "$GITHUB_SHA" .release-policy/docs/security/release-signers
-      - name: Require complete universal release inventory
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          python3 - <<'PYTHON'
-          import runpy
-          planner = runpy.run_path('build/offline-zip-plan.py')
-          assembler = runpy.run_path('build/assemble-offline-zips.py')
-          assembler['inventory'](planner['plan']())
-          PYTHON
-      - name: Verify pinned SSTP compatibility
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        run: |
-          set -euo pipefail
-          pin=$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' build/sstp-release.json)
-          baseline=$(jq -er '.build_inputs_commit | select(test("^[0-9a-f]{40}$"))' build/sstp-release.json)
-          git merge-base --is-ancestor "$pin" "$baseline"
-          git merge-base --is-ancestor "$baseline" HEAD
-          git diff --exit-code "$baseline" HEAD -- \
-            build/patches/sstp-client \
-            build/prepare-sstp.py \
-            build/build-sstp.sh \
-            build/build-sstp-targets.py \
-            build/collect-sstp.py \
-            build/archive-sstp-source.sh \
-            build/fetch-sstp-sdk.py \
-            build/verify-sdk.py \
-            build/sstp-sdk-lock.json \
-            build/sstp-sdk-targets.json \
-            build/ci-architectures.json \
-            build/ci-install-apt.sh \
-            build/keys/zirgozar.pem \
-            build/keys/openwrt-build-signing.asc
       - name: Test CI scope selection
         run: python3 test/test-ci-scope.py
       - name: Test offline artifact layouts
@@ -140,9 +108,8 @@ jobs:
     uses: ./.github/workflows/fuzz.yml
   coverage:
     needs: scope
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     with:
-      skip_runtime: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'reuse' }}
+      skip_runtime: ${{ needs.scope.outputs.mode == 'docs' || needs.scope.outputs.mode == 'reuse' || needs.scope.outputs.tag_test_run != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/coverage.yml
@@ -357,8 +324,8 @@ jobs:
           cmake --install "$tools/ucode-build"
           echo "$tools/ucode/bin" >> "$GITHUB_PATH"
           curl -fsSL --retry 3 -o "$tools/sing-box.tar.gz" \
-            https://github.com/SagerNet/sing-box/releases/download/v1.14.8/sing-box-1.14.8-linux-amd64.tar.gz
-          tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.8-linux-amd64/sing-box
+            https://github.com/SagerNet/sing-box/releases/download/v1.14.12/sing-box-1.14.12-linux-amd64.tar.gz
+          tar -xzf "$tools/sing-box.tar.gz" -C "$tools" --strip-components=1 sing-box-1.14.12-linux-amd64/sing-box
           "$tools/sing-box" version
 
       - name: Compile shipped ucode and inventory AWK diagnostics
@@ -876,15 +843,14 @@ jobs:
     name: build (${{ matrix.name }}, ${{ matrix.openwrt_arch }})
     needs: [scope, test, security, parser-fuzzing, coverage, codeql, apk-sdk]
     # Avoid expensive packages while an applicable source, coverage or
-    # analysis check is still running or has failed. Tags retain their
-    # existing deterministic release tests and intentionally skip these
-    # non-tag reusable jobs.
+      # analysis check is still running or has failed. Tags require coverage
+      # from the current run or the verified PR run for the same source tree.
     if: >-
       ${{ !cancelled() && needs.scope.result == 'success' &&
       needs.test.result == 'success' && needs.security.result == 'success' &&
       needs.apk-sdk.result == 'success' &&
       (needs.parser-fuzzing.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.parser-fuzzing.result == 'skipped')) &&
-      (needs.coverage.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.coverage.result == 'skipped')) &&
+      needs.coverage.result == 'success' &&
       (needs.codeql.result == 'success' || (startsWith(github.ref, 'refs/tags/') && needs.codeql.result == 'skipped')) &&
       (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'ui' || needs.scope.outputs.mode == 'integration') }}
     runs-on: ubuntu-24.04
@@ -1027,6 +993,14 @@ jobs:
             cp sdk-transfer/main/luci-app-zirgozar-"$PKGVER".{apk,ipk} dist/
           fi
           sudo -E ZGZ_SPLIT_PACKAGES=1 ZGZ_SPLIT_PART="$part" ZGZ_APK_SIGN_KEY="$key" sh ./build/build-apk.sh "${{ matrix.openwrt_arch }}" "$APK_BIN"
+          if [ "$RELEASE_BUILD" = true ]; then
+            arch='${{ matrix.openwrt_arch }}'
+            sudo -E ZGZ_APK_SIGN_KEY="$key" sh build/build-apk.sh "$arch" "$APK_BIN"
+            portable="zirgozar-$PKGVER.apk"
+            "$APK_BIN" --keys-dir "$keys" verify "dist/$portable"
+            mkdir -p dist/portable
+            mv "dist/$portable" "dist/portable/zirgozar-portable-$PKGVER.$arch.apk"
+          fi
           cp "$keys/zirgozar.pem" dist/zirgozar-build.pem
           echo "ZGZ_APK_KEYS_DIR=$keys" >> "$GITHUB_ENV"
 
@@ -1038,6 +1012,13 @@ jobs:
           part=both
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then part=native; fi
           sudo -E ZGZ_SPLIT_PACKAGES=1 ZGZ_SPLIT_PART="$part" sh ./build/build-ipk.sh "${{ matrix.openwrt_arch }}"
+          if [ "$part" = native ]; then
+            . build/packages.inc.sh
+            arch='${{ matrix.openwrt_arch }}'
+            sudo -E sh build/build-ipk.sh "$arch"
+            mkdir -p dist/portable
+            mv "dist/zirgozar_${PKGVER}_${arch}.ipk" "dist/portable/zirgozar-portable_${PKGVER}_${arch}.ipk"
+          fi
 
       - name: Verify the packages
         run: |
@@ -1174,6 +1155,7 @@ jobs:
             dist/zirgozar-build.pem
             dist/dependencies/${{ matrix.openwrt_arch }}/*.apk
             dist/dependencies/${{ matrix.openwrt_arch }}/*.ipk
+              dist/portable/*
 
   softfloat:
     needs: [scope, test, security]
@@ -1226,17 +1208,13 @@ jobs:
           PYTHON
 
   universal-bundles:
-    needs: [scope, build, test]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.scope.result == 'success' && needs.build.result == 'success' && needs.test.result == 'success' }}
+    needs: [scope, build]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.scope.result == 'success' && needs.build.result == 'success' }}
     permissions:
       contents: read
-      attestations: read
       actions: read
     uses: ./.github/workflows/universal-bundles.yml
-    with:
-      xray_version: ${{ needs.test.outputs.xray_version }}
     secrets:
-      ZGZ_RELEASE_APK_KEY: ${{ secrets.ZGZ_RELEASE_APK_KEY }}
       ZGZ_FEED_USIGN_KEY: ${{ secrets.ZGZ_FEED_USIGN_KEY }}
 
   windows-extraction:
@@ -1252,9 +1230,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: universal-zip-*
+          name: architecture-zips
           path: release
-          merge-multiple: true
       - name: Extract APK and IPK ZIPs with Windows PowerShell
         shell: powershell
         run: ./test/test-windows-package-zips.ps1 -ArchiveDirectory release
@@ -1284,15 +1261,18 @@ jobs:
           path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: universal-zip-*
+          name: universal-portable
           path: release
-          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: architecture-zips
+          path: release
       - name: Require exact universal public release layout
         run: |
           set -euo pipefail
           . build/packages.inc.sh
           test "$GITHUB_REF_NAME" = "v$PKGVER"
-          python3 build/universal-release.py verify --directory release --version "$PKGVER"
+          python3 build/universal-release.py verify-portable --directory release --version "$PKGVER"
           mkdir evidence
           (cd release && sha256sum -- * > ../evidence/SHA256SUMS)
       - name: Attest final release assets
@@ -1350,88 +1330,18 @@ jobs:
           assert d['isDraft'] and {a['name'] for a in d['assets']}=={p.name for p in Path('release').iterdir()}
           PYTHON
 
-  prepare-feed:
-    needs: [draft-release, universal-bundles]
-    if: ${{ !cancelled() && needs.draft-release.result == 'success' && needs.universal-bundles.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      attestations: write
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: universal-signed-feed
-          path: site
-      - name: Verify feed version before deployment
-        run: test "$(cat site/release-tag.txt)" = "$GITHUB_REF_NAME"
-      - name: Record exact signed-feed file inventory
-        run: |
-          set -euo pipefail
-          mkdir feed-evidence
-          (cd site && find . -type f -print0 | sort -z | xargs -0 sha256sum --) > feed-evidence/SHA256SUMS
-          test -s feed-evidence/SHA256SUMS
-      - name: Attest the feed inventory for authenticated redeployment
-        id: feed-provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
-        with:
-          subject-path: feed-evidence/SHA256SUMS
-      - name: Retain signed feed evidence
-        env:
-          BUNDLE_PATH: ${{ steps.feed-provenance.outputs.bundle-path }}
-        run: |
-          test -s "$BUNDLE_PATH"
-          jq -ce . "$BUNDLE_PATH" > feed-evidence/release-provenance.intoto.jsonl
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: universal-feed-evidence
-          path: feed-evidence/
-          if-no-files-found: error
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
-        with:
-          path: site/
-
-  deploy-feed:
-    needs: [draft-release, prepare-feed]
-    if: ${{ !cancelled() && needs.draft-release.result == 'success' && needs.prepare-feed.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy exact signed online feed
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
-
   release:
-    needs: [scope, build, package-feed, softfloat, universal-bundles, draft-release, deploy-feed]
+    needs: [scope, build, package-feed, softfloat, universal-bundles, draft-release]
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
       needs.scope.result == 'success' && needs.scope.outputs.mode == 'full' &&
       needs.build.result == 'success' && needs.package-feed.result == 'success' &&
       needs.softfloat.result == 'success' && needs.universal-bundles.result == 'success' &&
-      needs.draft-release.result == 'success' && needs.deploy-feed.result == 'success' }}
+      needs.draft-release.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Require matching public online feed before publication
-        run: |
-          set -euo pipefail
-          url="https://dreamboxone.github.io/zirgozar/release-tag.txt?tag=$GITHUB_REF_NAME"
-          for attempt in $(seq 1 12); do
-            actual=$(curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 "$url" || true)
-            if [ "$actual" = "$GITHUB_REF_NAME" ]; then exit 0; fi
-            sleep 10
-          done
-          echo 'The expected signed feed is not public; release remains a draft.' >&2
-          exit 1
       - name: Publish only the already verified draft
         env:
           GH_TOKEN: ${{ github.token }}

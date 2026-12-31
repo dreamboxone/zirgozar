@@ -266,7 +266,8 @@ async function settingsForm() {
     await view.renderForm([data[0], data[1], { nodes }, { xray: true, xray_patterniha: false, singbox: true, singbox_lx: false }], { bottom: '' });
     const s = h.section('config'), socks = h.section('socks'), shunt = h.section('shunt_rules');
     assert.deepEqual(s.tabs, ['main','shunt','dns','log','maintain']);
-    assert.equal(field(s, 'crypto_policy').default, 'review');
+    assert.equal(s.fields.has('crypto_policy'), false);
+    assert.equal(s.fields.has('_legacy_revoke'), false);
     assert.equal(field(s, 'node_socks_bind_local').default, '1');
     assert.ok(field(s, 'node').keylist.includes('current')); assert.ok(field(s, 'node').keylist.includes(initial.config.node));
     assert.ok(field(s, 'node').keylist.some(key => key.includes('#abcd1234')));
@@ -279,10 +280,6 @@ async function settingsForm() {
     validate(shunt, 'source', 'first', ['', '192.0.2.0/24','geoip:ir'], ['invalid']);
     validate(shunt, 'port', 'first', ['', '80,443','1000-2000'], ['80,','abc']);
     field(shunt, 'node').current = 'current'; validate(shunt, 'preproxy', 'first', ['','another'], ['current']);
-    await field(s, '_legacy_revoke').onclick(); assert.equal(h.requests.filter(req => req[1] === 'legacy_revoke').length, 0);
-    h.setConfirm(true); await field(s, '_legacy_revoke').onclick();
-    assert.deepEqual(h.requests.at(-1), ['action','legacy_revoke','']); assert.equal(h.notifications.at(-1).level, 'info');
-    h.setResult({ error: 'Rejected' }); await field(s, '_legacy_revoke').onclick(); assert.equal(h.notifications.at(-1).level, 'error');
 }
 async function listAndSubscriptions() {
     // LuCI installs String.format; provide its HTML escaping conversion in
@@ -338,9 +335,12 @@ async function exerciseLists() {
     await h.polls[0]();
     assert.deepEqual(labels(), ['Slow','Untested']);
     const use = find(list, n => n.tag === 'button' && text(n) === 'Use');
-    h.setResult({ allowed:true });
+    h.setResult({ error:'Rejected by the router' });
+    const requestCount = h.requests.length;
     await use.attrs.click({ currentTarget:use });
-    assert.deepEqual(h.requests.slice(-2), [['action','legacy_status','tag|slow'],['action','pick','slow']]);
+    assert.deepEqual(h.requests.slice(requestCount), [['action','pick','slow']]);
+    assert.equal(h.notices.at(-1).message, 'Rejected by the router');
+    assert.equal(use.disabled, false);
     h.setResult({ error:'Rejected' });
     const copy = find(list, n => n.tag === 'button' && text(n) === 'Copy');
     await copy.attrs.click({ currentTarget:copy });

@@ -627,9 +627,6 @@ function render(d, early) {
 			var coreBusy = checking(d, key);
 			var checkFailed = cres.indexOf(c.name + ' check-error ') === 0;
 			var value = [ coreVersion(c, !coreBusy && !checkFailed && (checkedCores[key] || checkedCores['all-cores'])) ];
-			if (c.installed && !c.ours)
-				value.push(E('span', { 'style': 'font-size:12px;color:var(--muted)' },
-					_('(installed by another package — left alone)')));
 
 			var actions = [];
 			if (c.arch_ok) {

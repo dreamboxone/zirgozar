@@ -5,8 +5,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.10.5
-PKG_RELEASE:=4
+PKG_VERSION:=5.10.10
+PKG_RELEASE:=3
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
 PKG_LICENSE:=AGPL-3.0-or-later
@@ -23,7 +23,7 @@ define Package/zirgozar
   CATEGORY:=Network
   TITLE:=Transparent proxy client built on Xray
   URL:=https://github.com/dreamboxone/zirgozar
-  DEPENDS:=+dnsmasq-full +jshn +libubox +curl +ca-bundle +nftables +kmod-nft-tproxy +kmod-nft-socket +kmod-nft-fib +ip-full +unzip +ucode +ucode-mod-fs +luci-base +rpcd-mod-iwinfo +conntrack +coreutils-stat +ppp +xl2tpd +ppp-mod-pppol2tp +kmod-l2tp +kmod-pppol2tp +ppp-mod-pptp +kmod-mppe +libopenssl-legacy +strongswan-default +strongswan-swanctl +strongswan-mod-openssl +strongswan-mod-eap-identity +strongswan-mod-eap-mschapv2 +strongswan-mod-md4 +strongswan-mod-eap-md5 +kmod-xfrm-interface +kmod-crypto-gcm +kmod-crypto-seqiv +ucode-mod-socket +wireguard-tools +kmod-wireguard +kmod-tun +xz
+  DEPENDS:=+dnsmasq-full +jshn +libubox +curl +ca-bundle +nftables +kmod-nft-tproxy +kmod-nft-socket +kmod-nft-fib +ip-full +unzip +ucode +ucode-mod-fs +luci-base +rpcd-mod-iwinfo +conntrack +coreutils-stat +ucode-mod-socket +kmod-tun +xz
 endef
 
 define Package/zirgozar/description
@@ -314,7 +314,7 @@ bounded 15 /usr/libexec/zgz-router schedule sync >/dev/null 2>&1 || true
 # The package manager's remove step took it down for the upgrade; the setting
 # says whether it comes back.
 /usr/libexec/zgz-rules ks apply >/dev/null 2>&1
-/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
+ZGZ_DEPS_ONLY=1 /usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
 rm -f /tmp/luci-indexcache* 2>/dev/null
 rm -rf /tmp/luci-modulecache 2>/dev/null
 # Static LuCI assets and caches do not require restarting the web server.

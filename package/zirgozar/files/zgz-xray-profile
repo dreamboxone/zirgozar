@@ -56,5 +56,11 @@ for (let outbound in config.outbounds) {
 	outbound.streamSettings ??= {};
 	outbound.streamSettings.sockopt ??= {};
 	outbound.streamSettings.sockopt.mark = mark;
+	let xhttp = outbound.streamSettings.xhttpSettings ?? outbound.streamSettings.splithttpSettings;
+	for (let download in [xhttp?.downloadSettings, xhttp?.extra?.downloadSettings]) {
+		if (type(download) != 'object') continue;
+		download.sockopt ??= {};
+		download.sockopt.mark = mark;
+	}
 }
 printf('%J\n', config);

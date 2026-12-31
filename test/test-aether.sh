@@ -290,11 +290,11 @@ rig_set a1.link "$(node "$RIG_SRC/test/test-aether-v240.js" link)"
 "$ZGZ_LIB/zgz-aether" run
 node "$RIG_SRC/test/test-aether-v240.js" argv "$ZGZ_RUN/aether-argv" "$ZGZ_RUN/aether-env" || bad 'Aether 2.4 options lost between link and command'
 ok 'Aether 2.4 TLS, transport, tuning and account options reach the core'
-echo '--opener --nat64 --handshake-via --insecure' >> "$ZGZ_RUN/aether-help"
-rig_set a1.link 'aether://?protocol=wg-over-masque&transport=h3&opener=stun&nat64=NL%2CGB&handshake_via=DE&sni=one.example%2Ctwo.example&insecure=1'
+echo '--opener --nat64 --handshake-via --insecure --psiphon-tactics --disable-extension-permutation' >> "$ZGZ_RUN/aether-help"
+rig_set a1.link 'aether://?protocol=wg-over-masque&transport=h3&opener=stun&nat64=NL%2CGB&handshake_via=DE&sni=one.example%2Ctwo.example&insecure=1&psiphon_tactics=on'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 "$ZGZ_LIB/zgz-aether" run
-for arg in --opener stun --nat64 NL,GB --handshake-via DE --masque-sni one.example,two.example; do
+for arg in --opener stun --nat64 NL,GB --handshake-via DE --masque-sni one.example,two.example --psiphon-tactics --disable-extension-permutation; do
  grep -Fxq -- "$arg" "$ZGZ_RUN/aether-argv" || bad "missing Aether 2.5 argument $arg"
 done
 if grep -Fxq -- '--insecure' "$ZGZ_RUN/aether-argv"; then bad 'link disabled certificate verification'; fi
@@ -308,6 +308,15 @@ if grep -Fxq 'AETHER_TLS_VERIFY=1' "$ZGZ_RUN/aether-env" &&
  ok 'Aether enforces secure TLS defaults'
 else
  bad 'Inherited environment weakened Aether TLS'
+fi
+
+rig_set a1.link 'aether://?protocol=masque&transport=h2&fingerprint=chrome-shuffle'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" run
+if grep -Fxq -- '--disable-extension-permutation' "$ZGZ_RUN/aether-argv"; then
+ bad 'PattNG shuffle profile unexpectedly keeps the TLS extension order'
+else
+ ok 'PattNG shuffle profile overrides the default TLS extension order'
 fi
 
 # Explicit verification bypass must fail before core execution,

@@ -26,10 +26,9 @@ printf '## فارسی\n\n'
 cat "$notes/$base.fa.md"
 cat <<'EOF'
 
-بستهٔ اصلی را بر اساس مدیر بسته انتخاب کنید: `.apk` برای OpenWrt 25.12
-و `.ipk` برای OpenWrt 24.10 و 23.05. برای بستهٔ وابستگی‌های آفلاین،
-معماری روتر (`DISTRIB_ARCH` در `/etc/openwrt_release`) و سازگاری فریمور
-و کرنل را بررسی کنید.
+بستهٔ اصلی را با معماری روتر و مدیر بسته انتخاب کنید. پسوند `.apk` برای
+`apk` و پسوند `.ipk` برای `opkg` است. در نصب آفلاین، ZIP مناسب
+معماری و مدیر بستهٔ روتر را انتخاب کنید.
 
 [راهنمای فارسی](https://github.com/dreamboxone/zirgozar/blob/master/README.md)
 
@@ -39,10 +38,10 @@ EOF
 cat "$notes/$base.en.md"
 cat <<'EOF'
 
-Select the application package by package manager: `.apk` for OpenWrt
-25.12 and `.ipk` for OpenWrt 24.10 and 23.05. For the offline dependency
-archive, check the router architecture (`DISTRIB_ARCH` in
-`/etc/openwrt_release`) and the supported firmware and kernel.
+Select the application package for the router architecture and package
+manager. Use `.apk` with `apk` or `.ipk` with `opkg`. For an offline
+installation, choose the ZIP that matches the router architecture and
+package manager.
 
 [English guide](https://github.com/dreamboxone/zirgozar/blob/master/README.en.md)
 EOF

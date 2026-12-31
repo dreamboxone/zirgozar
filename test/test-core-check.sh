@@ -4,6 +4,34 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
+printf 'MemTotal: 372284 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" 60MiB 'a 363 MiB router gets a 60 MiB routing runtime target'
+check "$(core_memory_limit server "$RIG/meminfo")" 45MiB 'a 363 MiB router gets a separate 45 MiB WireGuard runtime target'
+printf 'MemTotal: 524288 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" 64MiB 'routing memory budget has an upper bound on small devices'
+check "$(core_memory_limit server "$RIG/meminfo")" 48MiB 'WireGuard memory budget has an upper bound on small devices'
+printf 'MemTotal: 131072 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" 32MiB 'routing memory budget keeps its minimum'
+check "$(core_memory_limit server "$RIG/meminfo")" 24MiB 'WireGuard memory budget keeps its minimum'
+printf 'MemTotal: 1048576 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" '' 'larger routers use the core default'
+printf 'MemTotal: unknown kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit server "$RIG/meminfo")" '' 'an unavailable RAM total leaves the core default'
+(
+	core_version_cached() { printf '%s\n' "${1##*/}"; }
+	for version in 1.14.12-lx.64 1.14.12 1.14.12-lx.65 1.15.0-lx.1-rc.18 1.15.0-beta.7; do
+		touch "$RIG/core/$version"; chmod +x "$RIG/core/$version"
+	done
+	for version in 1.14.12-lx.65 1.15.0-lx.1-rc.18 1.15.0-beta.7; do
+		sb_certpin "$RIG/core/$version" || exit 1
+	done
+	for version in 1.14.12-lx.64 1.14.12; do
+		if sb_certpin "$RIG/core/$version"; then exit 1; fi
+	done
+	sb_new_masque "$RIG/core/1.15.0-lx.1-rc.18" &&
+		! sb_new_masque "$RIG/core/1.14.12-lx.65" &&
+		! sb_new_masque "$RIG/core/1.15.0-beta.7"
+) && ok 'certificate pinning and the LX MASQUE schema are detected independently' || bad 'sing-box capability detection regressed'
 mkdir -p "$RIG/geo"
 export EXPECTED_GEO="$RIG/geo"
 cat > "$RIG/core/rejected" <<'EOF'
@@ -35,6 +63,20 @@ check "$(xray_executable official)" "$RIG/core/accepted" 'official availability 
 rig_set core_engine xray
 rig_set core_xray '/opt/xray-custom'
 check "$(xray_preferred)" '/opt/xray-custom' 'an unrelated custom Xray path is preserved'
+packaged=$(offline_xray_path)
+mkdir -p "$(dirname "$packaged")"
+cp "$RIG/core/accepted" "$packaged"
+rig_set core_xray '/usr/bin/xray'
+check "$(xray_preferred)" '' 'the old system path yields to the private offline core'
+check "$(xray_executable official)" "$packaged" 'the private offline core is available'
+if xray_paths | grep -Eq '^/usr/(local/)?bin/xray$'; then
+	bad 'the installed offline core can fall back to a shared binary'
+else
+	ok 'the installed offline core excludes shared binaries from Auto'
+fi
+rig_set core_xray '/opt/xray-custom'
+check "$(xray_preferred)" '/opt/xray-custom' 'the offline core preserves a custom path'
+rm -f "$packaged"
 rig_set core_xray ''
 xray_preferred() { :; }
 xray_by_version() { printf '%s\n' "$CHECK_CORES"; }

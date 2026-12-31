@@ -97,11 +97,11 @@ from pathlib import Path
 archive, payload, binary = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 with zipfile.ZipFile(archive) as source:
     for name, destination, mode in (
-        (binary, 'usr/bin/xray', 0o755),
-        ('geoip.dat', 'usr/share/zirgozar/offline-xray/geoip.dat', 0o644),
-        ('geosite.dat', 'usr/share/zirgozar/offline-xray/geosite.dat', 0o644),
-        ('LICENSE', 'usr/share/zirgozar/offline-xray/LICENSE', 0o644),
-        ('README.md', 'usr/share/zirgozar/offline-xray/README.md', 0o644),
+        (binary, 'usr/libexec/zirgozar/offline-xray/xray', 0o755),
+        ('geoip.dat', 'usr/share/zirgozar/xray/geoip.dat', 0o644),
+        ('geosite.dat', 'usr/share/zirgozar/xray/geosite.dat', 0o644),
+        ('LICENSE', 'usr/share/zirgozar/xray/LICENSE', 0o644),
+        ('README.md', 'usr/share/zirgozar/xray/README.md', 0o644),
     ):
         members = [entry for entry in source.infolist() if entry.filename == name]
         if len(members) != 1:
@@ -118,7 +118,7 @@ with zipfile.ZipFile(archive) as source:
 PY
 # Check the actual embedded Go build settings, not merely the archive name.
 # In particular, never silently substitute the hard-float MIPS32 binary.
-go version -m "$payload/usr/bin/xray" > "$work/go-build-info"
+go version -m "$payload/usr/libexec/zirgozar/offline-xray/xray" > "$work/go-build-info"
 for setting in GOOS=linux CGO_ENABLED=0 "GOARCH=$goarch"; do
     grep -Eq "^[[:space:]]+build[[:space:]]+$setting$" "$work/go-build-info" || fail "Unexpected Go setting: $setting"
 done
@@ -128,7 +128,7 @@ case "$asset" in
         grep -Eq "^[[:space:]]+build[[:space:]]+GOARM=$level(,.*)?$" "$work/go-build-info" || fail 'Unexpected ARM build level' ;;
 esac
 # The MPL source location remains available alongside the upstream license.
-printf '%s\n%s\n' "$url" "https://github.com/XTLS/Xray-core/tree/$tag" > "$payload/usr/share/zirgozar/offline-xray/SOURCE"
+printf '%s\n%s\n' "$url" "https://github.com/XTLS/Xray-core/tree/$tag" > "$payload/usr/share/zirgozar/xray/SOURCE"
 # Publish both formats from the same verified payload. IPKs are authenticated
 # by the signed repository index; APKs also carry a native package signature.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}" LC_ALL=C
@@ -142,7 +142,7 @@ archive() {
 }
 size=$(find "$payload" -type f -printf '%s\n' | awk '{n+=$1} END {printf "%.0f\n", n}')
 cat > "$work/control/control" <<EOF
-Package: xray-core
+Package: zirgozar-xray
 Version: $version
 Architecture: $arch
 Installed-Size: $size
@@ -154,13 +154,13 @@ EOF
 printf '2.0\n' > "$work/asm/debian-binary"
 archive -C "$payload" -cf "$work/asm/data.tar.gz" .
 archive -C "$work/control" -cf "$work/asm/control.tar.gz" .
-archive -C "$work/asm" -cf "$work/out/xray-core_${version}_${arch}.ipk" ./debian-binary ./data.tar.gz ./control.tar.gz
+archive -C "$work/asm" -cf "$work/out/zirgozar-xray_${version}_${arch}.ipk" ./debian-binary ./data.tar.gz ./control.tar.gz
 openssl pkey -in "$key" -pubout -out "$work/keys/zirgozar.pem"
-"$apk" mkpkg --info name:xray-core --info "version:$version" --info "arch:$arch" \
-    --info license:MPL-2.0 --info origin:xray-core --info url:https://github.com/XTLS/Xray-core \
+"$apk" mkpkg --info name:zirgozar-xray --info "version:$version" --info "arch:$arch" \
+    --info license:MPL-2.0 --info origin:zirgozar-xray --info url:https://github.com/XTLS/Xray-core \
     --info 'description:Official Xray core and routing data for offline installation' \
-    --files "$payload" --sign-key "$key" --output "$work/out/xray-core-$version.apk"
-"$apk" --keys-dir "$work/keys" verify "$work/out/xray-core-$version.apk"
+    --files "$payload" --sign-key "$key" --output "$work/out/zirgozar-xray-$version.apk"
+"$apk" --keys-dir "$work/keys" verify "$work/out/zirgozar-xray-$version.apk"
 [ ! -e "$output" ] && [ ! -L "$output" ] || fail 'Output appeared during build'
 mv "$work/out" "$output"
 printf 'Built verified Xray packages: %s (%s)\n' "$version" "$arch"
