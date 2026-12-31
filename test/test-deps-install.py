@@ -285,8 +285,14 @@ assert 'fetch_asset "$work/$package" "$package"' in installer_source
 assert 'fetch_asset "$main" "$package"' in installer_source
 key_function = re.search(r'^online_apk_key\(\) \([\s\S]*?^\)', installer_source, re.M).group()
 verify_key = re.search(r'^online_key\(\) \{[\s\S]*?^\}', installer_source, re.M).group()
-assert 'https://dreamboxone.github.io/zirgozar/zirgozar.pem' in key_function
-assert key_function.index('online_key "$pending" "$hash"') < key_function.index('ln "$pending" "$key"')
+register_function = re.search(
+    r'^online_register_key\(\) \([\s\S]*?^\)',
+    installer_source, re.M
+).group()
+assert 'online_register_key /etc/apk/keys/zirgozar.pem ' in key_function
+assert ' zirgozar.pem' in key_function
+assert 'https://dreamboxone.github.io/zirgozar/$name' in register_function
+assert register_function.index('online_key "$pending" "$hash"') < register_function.index('ln "$pending" "$key"')
 assert 'sha256sum -c -' in verify_key
 assert '[ ! -L "$1" ]' in verify_key
 assert installer_source.count("online_apk_key || die 'Project signing key setup failed.'") == 3
@@ -297,8 +303,10 @@ with tempfile.TemporaryDirectory() as tmp:
     public = project_root / 'build/keys/zirgozar.pem'
     local_key = root / 'keys/zirgozar.pem'
     script = ('set -eu\n' + die_function + '\n' + verify_key + '\n' +
+              register_function + '\n' +
               key_function.replace('/etc/apk/keys', str(root / 'keys')) + '\n' + r'''
 DISTRIB_RELEASE="$FIRMWARE"
+bundle=""
 fetch() {
     [ "$2" = https://dreamboxone.github.io/zirgozar/zirgozar.pem ]
     printf 'fetch\n' >> "$TEST_ROOT/calls"

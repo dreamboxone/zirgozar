@@ -371,6 +371,8 @@ probe_parallel_limit() {
 # Give the routing core and WireGuard server separate soft Go runtime budgets
 # on small routers. MemTotal keeps the targets stable across restarts.
 core_memory_limit() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
 	local divisor minimum maximum
 	case "$1" in
 		routing) divisor=6; minimum=32; maximum=64 ;;
@@ -445,6 +447,8 @@ zgz_version() {
 # then fail at the only moment that matters.
 # The ordinary pool contains only the official Xray binaries.
 xray_paths() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
 	local dir offline
 	dir="$(core_dir)"
 	offline="$(offline_xray_path)"
@@ -1045,6 +1049,8 @@ sb15_available() {
 }
 
 sbconfig() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
 	local _sb_path="${ZGZ_SINGBOX_PROGRAM:-$(engine_singbox_path)}"
 	_sb_level="$(cfg loglevel warning)"
 	_sb_pin=""

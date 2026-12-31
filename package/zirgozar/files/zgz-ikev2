@@ -151,6 +151,8 @@ established() {
 }
 
 wait_session_loss() {
+	# BusyBox ash supports local variables.
+	# shellcheck disable=SC3043
 	local missing_sa=0
 	# Rekeying or a stalled VICI query can temporarily hide the CHILD_SA.
 	while ip -4 addr show dev "$DEV" 2>/dev/null | grep -q 'inet '; do
