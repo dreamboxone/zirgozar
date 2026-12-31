@@ -1477,7 +1477,7 @@ return view.extend({
 						var value = f.aether_psiphon_tactics;
 						return ({ '1': 'on', '0': 'off', on: 'on', off: 'off' })[value] || 'auto';
 					};
-					x.write = function(section, value) { f.aether_psiphon_tactics = value == 'auto' ? '' : value; };
+					x.write = function() { var value = arguments[1]; f.aether_psiphon_tactics = value == 'auto' ? '' : value; };
 					x.description = _('Auto follows Psiphon settings. Enabled and Disabled override the connection mode and custom Psiphon configuration.');
 				}
 				if (/^(access_secret|access_token|ech_config)$/.test(k)) x.password = true;
@@ -1525,7 +1525,8 @@ return view.extend({
 							x.value(code, countryNames ? '%s (%s)'.format(countryNames.of(code), code) : code);
 						});
 						x.description = _('Requests a Psiphon exit country. Empty selects automatically. You can enter another uppercase two-letter country code; availability depends on Psiphon servers.');
-						x.validate = function(section, value) {
+						x.validate = function() {
+							var value = arguments[1];
 							return !value || value == 'auto' || /^[A-Z]{2}$/.test(value) || _('Use one uppercase two-letter country code, such as DE.');
 						};
 					}
