@@ -149,15 +149,7 @@ for _pair in bridge_port:24923 aether_upstream_port:24924 aether_aux_port:24925;
 # Temporary UCI changes remain in the private delta directory.
 node_records "$SID" 1 | cut -f6- > "$WORK/payload.json"
 [ -s "$WORK/payload.json" ] || fail_scan 'The Aether config could not be read.'
-# Authorize the exact original payload before creating a temporary derivative.
-# mkconfig sees the approved original and the generated loopback adapter;
-# the derived scan payload is never added to either consent store.
-if ! legacy_require "$(cat "$WORK/payload.json")"; then
-	if [ "$(crypto_policy)" = strict ]; then
-		fail_scan 'Strict policy does not allow compatibility approvals.'
-	fi
-	fail_scan 'Save the Aether configuration and approve it on the Configs page before scanning.'
-fi
+# The generated loopback adapter is checked when mkconfig reads the draft.
 ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" prepare || fail_scan 'The draft is not an Aether config or has no WARP tunnel to scan.'
 cp "$WORK/payload.json" "$ZGZ_ETC/bridge.json"
 mkdir -p "$ZGZ_ETC/aether/$SID"

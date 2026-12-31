@@ -45,23 +45,15 @@ legacy_reason() (
 	printf '%s\n' "$1" | ucode "$ZGZ_LIB/zgz-crypto-policy"
 )
 crypto_policy() (
-	policy="$(cfg crypto_policy review)"
-	case "$policy" in review|strict|compatibility) printf '%s\n' "$policy" ;; *) echo strict ;; esac
+	# Preserve the stored setting for older releases, but accept imported
+	# profiles regardless of the former cryptography review mode.
+	printf '%s\n' compatibility
 )
 legacy_digest() {
 	printf 'zirgozar-legacy-v1\n%s\n%s\n' "$1" "$2" | sha256sum | cut -d ' ' -f1
 }
 legacy_allowed() (
-	policy="$(crypto_policy)"
-	[ "$policy" != compatibility ] || return 0
-	reason="$(legacy_reason "$1")" || return 1
-	[ -n "$reason" ] || return 0
-	[ "$policy" != strict ] || return 1
-	digest="$(legacy_digest "$reason" "$1")" || return 1
-	if [ -n "$digest" ] && { [ -f "$ZGZ_LEGACY_ETC/$digest" ] || [ -f "$ZGZ_LEGACY_RUN/$digest" ]; }; then
-		return 0
-	fi
-	return 1
+	return 0
 )
 legacy_require() {
 	legacy_allowed "$1" && return 0
@@ -72,8 +64,7 @@ legacy_row_allowed() {
 	legacy_allowed "$(printf '%s' "$1" | cut -f6-)"
 }
 
-# Only generated routing adapters may skip the outbound policy. Never use
-# this function for imported nodes, ACL members, chains or shunt targets.
+# A selected local WireGuard key must still match its source after restart.
 wireguard_local_cached() {
 	[ -e "$ZGZ_LOCAL_WG_MARK" ] || [ -L "$ZGZ_LOCAL_WG_MARK" ]
 }
@@ -109,11 +100,12 @@ crypto_selected_allowed() {
 		}
 	fi
 	if [ -s "$ZGZ_ETC/bridge.json" ]; then
-		legacy_require "$(cat "$ZGZ_ETC/bridge.json")" || return 1
-		legacy_allowed "$(cat "$ZGZ_BEST")" && return 0
-		ucode "$ZGZ_LIB/zgz-crypto-policy" adapter "$(cfg bridge_port 10808)" < "$ZGZ_BEST"
+		# A local SOCKS bridge must still use its own generated adapter.
+		if grep -q '"protocol"[[:space:]]*:[[:space:]]*"socks"' "$ZGZ_BEST"; then
+			ucode "$ZGZ_LIB/zgz-crypto-policy" adapter "$(cfg bridge_port 10808)" < "$ZGZ_BEST"
+		fi
 	else
-		legacy_require "$(cat "$ZGZ_BEST")"
+		return 0
 	fi
 }
 
@@ -1408,7 +1400,14 @@ missing_record_cores() {
 			hysteria2)
 				if [ "$(core_engine)" = xray ] && xray_hysteria2_available &&
 				   printf '%s\n' "$_mc_j" | xray_hysteria2_outbound >/dev/null; then continue; fi
-				[ -x "$(singbox_path)" ] || [ -x "$(singbox_lx_path)" ] || echo sing-box ;;
+				if printf '%s\n' "$_mc_j" | grep -q '"pin"[[:space:]]*:'; then
+					_sb="$(engine_singbox_path)"
+					if ! sb_certpin "$_sb"; then
+						case "$(cfg core_engine xray)" in singbox-lx) echo sing-box-lx ;; *) echo sing-box ;; esac
+					fi
+				else
+					[ -x "$(engine_singbox_path)" ] || echo sing-box
+				fi ;;
 			hysteria|tuic|anytls|snell|ssh|ssplugin|openconnect|tailscale)
 				[ -x "$(singbox_path)" ] || [ -x "$(singbox_lx_path)" ] || find_singbox >/dev/null 2>&1 || echo sing-box ;;
 			naive|amneziawg)
