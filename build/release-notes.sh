@@ -28,7 +28,7 @@ cat <<'EOF'
 
 بستهٔ اصلی را با معماری روتر و مدیر بسته انتخاب کنید. پسوند `.apk` برای
 `apk` و پسوند `.ipk` برای `opkg` است. در نصب آفلاین، ZIP مناسب
-معماری و کرنل نصب‌شدهٔ روتر را انتخاب کنید.
+معماری و مدیر بستهٔ روتر را انتخاب کنید.
 
 [راهنمای فارسی](https://github.com/dreamboxone/zirgozar/blob/master/README.md)
 
@@ -41,7 +41,7 @@ cat <<'EOF'
 Select the application package for the router architecture and package
 manager. Use `.apk` with `apk` or `.ipk` with `opkg`. For an offline
 installation, choose the ZIP that matches the router architecture and
-installed kernel.
+package manager.
 
 [English guide](https://github.com/dreamboxone/zirgozar/blob/master/README.en.md)
 EOF
