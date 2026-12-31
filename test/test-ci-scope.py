@@ -30,45 +30,25 @@ class ScopeTests(unittest.TestCase):
     def test_release_checks_explicit_tag_dependencies(self):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
         release = workflow.split("\n  release:\n", 1)[1].split("\n    steps:", 1)[0]
-        self.assertIn("needs: [scope, build, package-feed, softfloat, universal-bundles, draft-release, deploy-feed]", release)
+        self.assertIn("needs: [scope, build, package-feed, softfloat, universal-bundles, draft-release]", release)
         self.assertIn("!cancelled() && startsWith(github.ref, 'refs/tags/v')", release)
-        for job in ("scope", "build", "package-feed", "softfloat", "universal-bundles", "draft-release", "deploy-feed"):
+        for job in ("scope", "build", "package-feed", "softfloat", "universal-bundles", "draft-release"):
             self.assertIn(f"needs.{job}.result == 'success'", release)
         self.assertIn("needs.scope.outputs.mode == 'full'", release)
         publisher = (source.parents[1] / ".github/goreleaser.yml").read_text()
         self.assertNotIn("replace_existing_artifacts: true", publisher)
 
 
-    def test_universal_release_transfers_only_required_solver_inputs(self):
+    def test_application_bundles_transfer_only_architecture_packages(self):
         workflow = (source.parents[1] / ".github/workflows/universal-bundles.yml").read_text()
-        plan = workflow.split("\n  plan:\n", 1)[1].split("\n  main:\n", 1)[0]
-        xray = workflow.split("\n  xray:\n", 1)[1].split("\n  collect:\n", 1)[0]
-        collect = workflow.split("\n  collect:\n", 1)[1].split("\n  zip:\n", 1)[0]
-        self.assertNotIn("universal-shared-inputs", workflow)
-        self.assertIn("name: universal-apk-runtime\n          path: shared/apk-runtime.tar.gz", plan)
-        self.assertIn("name: universal-ipk-runtime", plan)
-        self.assertIn("            shared/ipk-runtime.tar.gz\n            shared/opkg-rootfs.tar.gz\n            shared/ipk/ipkg-make-index.sh", plan)
-        self.assertIn("name: universal-sstp-inputs", plan)
-        self.assertIn("            shared/sstp/SHA256SUMS\n            shared/sstp/*.apk\n            shared/sstp/*.ipk", plan)
-        self.assertIn("gh attestation verify shared/sstp/SHA256SUMS", plan)
-        self.assertIn("independent_sstp_assets", plan)
-        self.assertIn("name: universal-apk-runtime\n          path: shared", xray)
-        self.assertNotIn("universal-ipk-runtime", xray)
-        self.assertNotIn("universal-sstp-inputs", xray)
-        for manager in ("apk", "ipk"):
-            self.assertIn("if: ${{ matrix.manager == '" + manager + "' }}\n        with:\n          name: universal-" + manager + "-runtime\n          path: shared", collect)
-        self.assertIn("name: universal-sstp-inputs\n          path: shared/sstp", collect)
-        extract = collect.split('case "$MANAGER" in', 1)[1].split("esac", 1)[0]
-        apk, ipk = extract.split("ipk)", 1)
-        self.assertIn("tar -xzf shared/apk-runtime.tar.gz", apk)
-        self.assertNotIn("ipk-runtime.tar.gz", apk)
-        self.assertNotIn("opkg-rootfs.tar.gz", apk)
-        self.assertIn("tar -xzf shared/ipk-runtime.tar.gz", ipk)
-        self.assertIn("sudo tar -xzf shared/opkg-rootfs.tar.gz", ipk)
-        self.assertNotIn("apk-runtime.tar.gz", ipk)
-        self.assertIn("993e47c0a35d38ee", ipk)
-        self.assertIn("build/universal-release.py collect", collect)
-        self.assertIn("build/universal-release.py online", collect)
+        self.assertIn("pattern: zirgozar-packages-*", workflow)
+        self.assertIn("name: architecture-zips", workflow)
+        self.assertIn("stage-architecture-zips --portable portable", workflow)
+        self.assertIn('test "$("$usign" -F -p build/keys/zirgozar-usign.pub)" = 993e47c0a35d38ee', workflow)
+        for obsolete in ("universal-xray", "universal-sstp-inputs", "opkg-rootfs.tar.gz",
+                         "build/universal-release.py collect", "build/universal-release.py stage-feed"):
+            self.assertNotIn(obsolete, workflow)
+
 
     def test_application_release_excludes_sstp(self):
         workflow = (source.parents[1] / ".github/workflows/release.yml").read_text()
@@ -82,10 +62,10 @@ class ScopeTests(unittest.TestCase):
             self.assertNotIn(forbidden, workflow)
 
         self.assertNotIn("cp build/sstp-release.json release/", workflow)
-        self.assertIn("build/universal-release.py verify --directory release", workflow)
+        self.assertIn("build/universal-release.py verify-portable --directory release", workflow)
         self.assertIn("--verify-tag --draft", workflow)
         self.assertIn("--draft=false --latest", workflow)
-        self.assertIn("Verify pinned SSTP compatibility", workflow)
+        self.assertNotIn("Verify pinned SSTP compatibility", workflow)
 
     def test_independent_sstp_workflow(self):
         root = source.parents[1]
@@ -107,7 +87,7 @@ class ScopeTests(unittest.TestCase):
         migration = (root / ".github/workflows/migrate-sstp-dependencies.yml").read_text()
         self.assertIn("branches: [master]", migration)
         self.assertIn("build/sstp-dependency-store.py migrate", migration)
-        for name in ("universal-bundles.yml", "complete-apk.yml", "publish-package-feed.yml"):
+        for name in ("complete-apk.yml", "publish-package-feed.yml"):
             workflow = (root / ".github/workflows" / name).read_text()
             self.assertIn("build/sstp-dependency-store.py fetch", workflow)
         app = (root / ".github/workflows/release.yml").read_text()

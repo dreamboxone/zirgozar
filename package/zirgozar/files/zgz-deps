@@ -660,7 +660,7 @@ case "${1:-check}" in
 		for delay in 8 25 60; do
 			sleep "$delay"
 			if ZGZ_DEPS_BACKGROUND=1 "$0" install "${2:-}"; then
-				if [ -z "${2:-}" ]; then
+				if [ -z "${2:-}" ] && [ "${ZGZ_DEPS_ONLY:-0}" != 1 ]; then
 					prepare_cores "$(sed -n 's/^protocol=//p' "$ZGZ_BEST_META" 2>/dev/null | tail -1)"
 				fi
 				exit 0

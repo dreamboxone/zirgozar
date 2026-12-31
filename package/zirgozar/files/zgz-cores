@@ -1597,7 +1597,7 @@ self_install_universal() {
     mkdir -p "$SELF_DIR" || { self_fail "Could not prepare update."; return 1; }
     cp "$ZGZ_LIB/zgz-install-online" "$SELF_DIR/install.sh" || { self_fail "Could not prepare update."; return 1; }
     echo preparing > "$ZGZ_RUN/self-update-phase"
-    sh "$SELF_DIR/install.sh" --version "$version" > "$SELF_DIR/log" 2>&1 || rc=$?
+    ZGZ_DEFER_RESTART=1 sh "$SELF_DIR/install.sh" --version "$version" > "$SELF_DIR/log" 2>&1 || rc=$?
     if [ "$rc" != 0 ]; then
         self_log_failure "native package installation" "$rc"
         self_fail "Could not install the requested release."
@@ -1687,6 +1687,13 @@ $_b/$_n"
 		rm -f "$ZGZ_RUN/self-update-phase"
 		log "update: $_have is already the latest release - nothing to do"
 		return 0
+	fi
+
+	if [ -x "$ZGZ_LIB/zgz-install-online" ] &&
+	   printf '%s\n' "$_new" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' &&
+	   printf '%s\n' "$_urls" | grep -Fxq "https://github.com/$SELF_REPO/releases/download/$_tag/PORTABLE-SHA256SUMS"; then
+		self_install_universal "$_new"
+		return $?
 	fi
 
 	if [ "$_pm" = "apk" ]; then

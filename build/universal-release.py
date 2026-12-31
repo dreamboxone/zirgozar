@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Zirgozar contributors
 """Orchestrate the universal release without changing the native trust model."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,6 +14,7 @@ from urllib.request import Request, urlopen
 import os
 import sys
 import tempfile
+from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -97,6 +99,50 @@ def stage_portable(artifacts, output, version, arches):
         directory = artifacts / f'zirgozar-packages-{arch}' / 'portable'
         for name in sorted(portable_names(version, arch)):
             shutil.copyfile(ZIP['checked_file'](directory / name), output / name)
+
+
+def portable_bundles(directory, version, arches):
+    for arch in sorted(arches):
+        for package in sorted(portable_names(version, arch)):
+            manager = package.rsplit('.', 1)[1]
+            key = 'zirgozar.pem' if manager == 'apk' else 'zirgozar-usign.pub'
+            files = {'install.sh': ROOT / 'install.sh', key: HERE / 'keys' / key,
+                     package: directory / package}
+            if manager == 'ipk':
+                files.update({name: directory / name for name in
+                              ('PORTABLE-SHA256SUMS', 'PORTABLE-SHA256SUMS.sig')})
+            yield f'packages_{manager}_{arch}.zip', files
+
+
+def stage_architecture_zips(portable, output, version, arches):
+    output.mkdir()
+    for name, files in portable_bundles(portable, version, arches):
+        ZIP['write_zip'](output / name, [(member, ZIP['checked_file'](path))
+                                         for member, path in files.items()])
+
+
+def verify_portable_release(directory, version, arches):
+    bundles = dict(portable_bundles(directory, version, arches))
+    expected = main_names(version) | set(bundles) | {'PORTABLE-SHA256SUMS', 'PORTABLE-SHA256SUMS.sig'}
+    packages = {name for arch in arches for name in portable_names(version, arch)}
+    expected.update(packages)
+    if {p.name for p in directory.iterdir()} != expected:
+        raise ValueError('Public release must contain one ZIP and package for each architecture and package manager')
+    for name in expected:
+        ZIP['checked_file'](directory / name)
+    sums = (directory / 'PORTABLE-SHA256SUMS').read_text(encoding='ascii').splitlines()
+    wanted = {f'{digest(directory / name)}  {name}' for name in packages}
+    if len(sums) != len(wanted) or set(sums) != wanted:
+        raise ValueError('Architecture packages do not match the signed checksum list')
+    for name, files in bundles.items():
+        with ZipFile(directory / name) as archive:
+            if sorted(archive.namelist()) != sorted(files):
+                raise ValueError(f'Unexpected ZIP members: {name}')
+            for member, path in files.items():
+                with archive.open(member) as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() != digest(path):
+                        raise ValueError(f'Bundled file differs from its release input: {name}/{member}')
+    print(f'Validated {len(bundles)} architecture ZIPs and their matching release packages')
 
 
 def stage_main(artifacts, output, version, arches):
@@ -295,6 +341,13 @@ def cli():
         for name in ('artifacts', 'output'):
             a.add_argument('--' + name, type=Path, required=True)
         a.add_argument('--version', required=True)
+    a = sub.add_parser('stage-architecture-zips')
+    for name in ('portable', 'output'):
+        a.add_argument('--' + name, type=Path, required=True)
+    a.add_argument('--version', required=True)
+    a = sub.add_parser('verify-portable')
+    a.add_argument('--directory', type=Path, required=True)
+    a.add_argument('--version', required=True)
     for command in ('collect','online'):
         a=sub.add_parser(command)
         a.add_argument('--manager',choices=('apk','ipk'),required=True)
@@ -318,8 +371,14 @@ def cli():
     a=sub.add_parser('verify')
     a.add_argument('--directory',type=Path,required=True);a.add_argument('--version',required=True)
     args=p.parse_args()
-    if args.command in ('stage-main', 'stage-portable', 'verify'):
+    if args.command in ('stage-main', 'stage-portable', 'verify', 'stage-architecture-zips', 'verify-portable'):
         arches = runpy.run_path(str(HERE/'ci-scope.py'))['release_architectures'](ROOT)
+        if args.command == 'stage-architecture-zips':
+            stage_architecture_zips(args.portable, args.output, args.version, arches)
+            return
+        if args.command == 'verify-portable':
+            verify_portable_release(args.directory, args.version, arches)
+            return
         if args.command != 'verify':
             stage = stage_main if args.command == 'stage-main' else stage_portable
             stage(args.artifacts, args.output, args.version, arches)

@@ -36,7 +36,7 @@ wget)
         */assets/1) record fetch:application; source="$FIXTURE/assets/$APP" ;;
         */assets/2) record fetch:checksums; source="$FIXTURE/assets/PORTABLE-SHA256SUMS" ;;
         */assets/3) record fetch:signature; source="$FIXTURE/assets/PORTABLE-SHA256SUMS.sig" ;;
-        https://dreamboxone.github.io/zirgozar/zirgozar.pem) record fetch:key; [ "$SCENARIO" != key-download-error ] || fail 'key unavailable'; source="$FIXTURE/assets/zirgozar.pem" ;;
+        https://dreamboxone.github.io/zirgozar/zirgozar.pem|https://dreamboxone.github.io/zirgozar/zirgozar-usign.pub) record fetch:key; [ "$SCENARIO" != key-download-error ] || fail 'key unavailable'; source="$FIXTURE/assets/${url##*/}" ;;
         https://dreamboxone.github.io/zirgozar/openwrt-*) record "fetch:${url##*/}"; source="$FIXTURE/assets/${url##*/}" ;;
         *) fail 'Unexpected download URL' ;;
     esac
@@ -120,7 +120,7 @@ esac
 
 
 class Online(unittest.TestCase):
-    def run_case(self, manager, scenario, ok=False, portable=False):
+    def run_case(self, manager, scenario, ok=False, portable=False, bundle=False):
         with tempfile.TemporaryDirectory(prefix='zgz-online-test-') as name:
             root = Path(name)
             binpath = root/'bin'
@@ -173,6 +173,7 @@ class Online(unittest.TestCase):
                 (helpers/helper).chmod(0o755)
             assets = root/'assets'
             assets.mkdir()
+            shutil.copyfile(keyfile, assets/keyfile.name)
             if manager == 'apk':
                 shutil.copyfile(keyfile, assets/'zirgozar.pem')
                 if scenario == 'bad-downloaded-key':
@@ -202,14 +203,17 @@ class Online(unittest.TestCase):
             source = (ROOT/'install.sh').read_text()
             # Never operate on host keys, configuration, executable paths, or services.
             source = source.replace('/etc/',str(root)+'/etc/').replace('/usr/libexec/',str(root)+'/usr/libexec/').replace('/tmp/zirgozar-dnsmasq-backup',str(root)+'/dnsmasq-backup')
-            script = root/'install.sh'
+            script = (assets if bundle else root)/'install.sh'
             script.write_text(source)
             trace = root/'trace'
             trace.touch()
             env = dict(os.environ,PATH=str(binpath),FIXTURE=name,SCENARIO=scenario,MANAGER=manager,ARCH=ARCH,VERSION=VERSION,APP=app,
                        PORTABLE='1' if portable else '0')
-            result = subprocess.run(['/bin/sh',str(script),'--version',VERSION],env=env,text=True,capture_output=True,timeout=30)
+            args = ['install.sh', '--bundle'] if bundle else [str(script), '--version', VERSION]
+            result = subprocess.run(['/bin/sh', *args], cwd=script.parent, env=env, text=True, capture_output=True, timeout=30)
             calls=trace.read_text().splitlines()
+            if bundle:
+                self.assertFalse(any(c.startswith(('release:', 'fetch:')) for c in calls), calls)
             if portable:
                 self.assertFalse(any(c in ('fetch:Packages.gz', 'fetch:Packages.sig') or 'sstp' in c for c in calls))
             self.assertEqual(result.returncode == 0,ok,(manager,scenario,result.stdout,result.stderr,calls))
@@ -232,14 +236,15 @@ class Online(unittest.TestCase):
                 self.assertNotIn('install',calls)
             if not ok and scenario in ('missing-key','bad-key','bad-signature','bad-bytes','wrong-version','wrong-arch','downgrade','bad-downloaded-key','key-download-error','symlink-key'):
                 self.assertNotIn('refresh',calls)
-            if scenario in ('bad-key','symlink-key') or (manager == 'opkg' and scenario == 'missing-key'):
+            if scenario in ('bad-key','symlink-key') or (manager == 'opkg' and scenario == 'missing-key' and not portable):
                 self.assertFalse(any(c.startswith('fetch:') for c in calls))
-            if manager == 'apk':
-                if scenario == 'missing-key':
+            if scenario == 'missing-key' and ok:
+                self.assertEqual(key.read_bytes(),keyfile.read_bytes())
+                self.assertEqual(key.stat().st_mode & 0o777, 0o644)
+                if not bundle:
                     self.assertLess(calls.index('fetch:key'),calls.index('fetch:application'))
-                    self.assertEqual(key.read_bytes(),keyfile.read_bytes())
-                    self.assertEqual(key.stat().st_mode & 0o777, 0o644)
-                elif scenario in ('bad-downloaded-key','key-download-error'):
+            if manager == 'apk':
+                if scenario in ('bad-downloaded-key','key-download-error'):
                     self.assertFalse(key.exists())
                     self.assertNotIn('fetch:application',calls)
                 elif scenario == 'bad-key':
@@ -247,7 +252,7 @@ class Online(unittest.TestCase):
 
                 elif scenario == 'symlink-key':
                     self.assertTrue(key.is_symlink())
-                else:
+                elif scenario != 'missing-key':
                     self.assertNotIn('fetch:key',calls)
             if scenario == 'plan-error': self.assertIn('plan',calls)
             return calls
@@ -256,8 +261,18 @@ class Online(unittest.TestCase):
         for manager in ('apk', 'opkg'):
             with self.subTest(manager=manager):
                 self.run_case(manager, 'portable', ok=True, portable=True)
+                self.run_case(manager, 'upgrade', ok=True, portable=True)
+                self.run_case(manager, 'plan-error', portable=True)
                 self.run_case(manager, 'bad-signature', portable=True)
                 self.run_case(manager, 'bad-bytes', portable=True)
+
+    def test_architecture_bundles_share_native_install_and_verify_signatures(self):
+        for manager in ('apk', 'opkg'):
+            with self.subTest(manager=manager):
+                self.run_case(manager, 'missing-key', ok=True, portable=True, bundle=True)
+                self.run_case(manager, 'bad-signature', portable=True, bundle=True)
+                self.run_case(manager, 'bad-bytes', portable=True, bundle=True)
+        self.run_case('opkg', 'missing-key', ok=True, portable=True)
 
     def test_success(self):
         for manager in ('apk','opkg'):

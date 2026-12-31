@@ -10,8 +10,8 @@
 # VERSION follows the Solar Hijri date: 1405/08/26 becomes 5.8.26.
 # RELEASE starts at 1 each day and increases for further releases that day.
 # The main zirgozar package always includes the complete LuCI interface.
-VERSION=5.10.9
-RELEASE=5
+VERSION=5.10.10
+RELEASE=1
 PKGVER="$VERSION-r$RELEASE"
 LICENSE="AGPL-3.0-or-later"
 URL="https://github.com/dreamboxone/zirgozar"
@@ -279,7 +279,7 @@ postinst_step 15 /etc/init.d/zirgozar-killswitch enable
 postinst_step 15 /usr/libexec/zgz-rules ks apply
 EOF
 	if [ "${ZGZ_SPLIT_PACKAGES:-0}" != 1 ]; then
-		printf '%s\n' '/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &' >> "$work/zirgozar.postinst"
+		printf '%s\n' 'ZGZ_DEPS_ONLY=1 /usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &' >> "$work/zirgozar.postinst"
 	fi
 	printf 'exit 0\n' >> "$work/zirgozar.postinst"
 

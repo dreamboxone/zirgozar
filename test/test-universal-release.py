@@ -125,6 +125,33 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError):
             U.portable_names(V, '../bad')
 
+    def test_architecture_zips_include_only_matching_application_and_trust_files(self):
+        arches = [A, 'aarch64_generic']
+        release = self.root / 'release'
+        for arch in arches:
+            for name in U.portable_names(V, arch):
+                self.put(release / name, name.encode())
+        for name in U.main_names(V) | {'PORTABLE-SHA256SUMS.sig'}:
+            self.put(release / name)
+        sums = release / 'PORTABLE-SHA256SUMS'
+        def write_sums():
+            sums.write_text(''.join(f'{U.digest(path)}  {path.name}\n'
+                                    for path in sorted(release.glob('zirgozar-portable*'))))
+        write_sums()
+        bundles = self.root / 'bundles'
+        U.stage_architecture_zips(release, bundles, V, arches)
+        for archive in bundles.iterdir():
+            archive.rename(release / archive.name)
+        U.verify_portable_release(release, V, arches)
+        self.assertEqual(len(list(release.glob('packages_*.zip'))), 4)
+        package = release / sorted(U.portable_names(V, A))[0]
+        package.write_bytes(b'changed after assembly')
+        with self.assertRaisesRegex(ValueError, 'signed checksum list'):
+            U.verify_portable_release(release, V, arches)
+        write_sums()
+        with self.assertRaisesRegex(ValueError, 'Bundled file differs'):
+            U.verify_portable_release(release, V, arches)
+
     def test_verified_sstp_inputs_and_collectors(self):
         artifact=self.artifact(A);sstp=self.root/'sstp';sstp.mkdir()
         for r in U.matrices(self.plan)['online']['include']:

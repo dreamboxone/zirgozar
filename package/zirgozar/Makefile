@@ -5,8 +5,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zirgozar
-PKG_VERSION:=5.10.9
-PKG_RELEASE:=5
+PKG_VERSION:=5.10.10
+PKG_RELEASE:=1
 
 PKG_MAINTAINER:=routekernel <https://t.me/routekernel1>
 PKG_LICENSE:=AGPL-3.0-or-later
@@ -314,7 +314,7 @@ bounded 15 /usr/libexec/zgz-router schedule sync >/dev/null 2>&1 || true
 # The package manager's remove step took it down for the upgrade; the setting
 # says whether it comes back.
 /usr/libexec/zgz-rules ks apply >/dev/null 2>&1
-/usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
+ZGZ_DEPS_ONLY=1 /usr/libexec/zgz-deps auto </dev/null >/dev/null 2>&1 &
 rm -f /tmp/luci-indexcache* 2>/dev/null
 rm -rf /tmp/luci-modulecache 2>/dev/null
 # Static LuCI assets and caches do not require restarting the web server.

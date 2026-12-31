@@ -57,44 +57,29 @@ class CompleteCI(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rows(directory, '5.10.3-r1')
 
-    def test_candidate_workflow_requires_inputs_and_verifies_matrix(self):
+    def test_candidate_workflow_signs_and_verifies_architecture_bundles(self):
         text = (ROOT / '.github/workflows/universal-bundles.yml').read_text()
-        plan = text.split('\n  plan:\n',1)[1].split('\n  main:\n',1)[0]
-        self.assertIn('gh attestation verify', plan)
-        self.assertIn('verify-release-tag.py', plan)
-        self.assertIn('build/universal-release.py plan', plan)
-        self.assertIn('independent_sstp_assets', plan)
-        self.assertIn('shared/ipk-runtime.tar.gz --tools ipk', plan)
-        self.assertIn('tar -xzf shared/ipk-runtime.tar.gz -C "$work/ipk-runtime"', plan)
-        self.assertIn('"$work/ipk-runtime/bin/usign" -V', plan)
-        self.assertIn('tar -xzf shared/ipk-runtime.tar.gz -C shared/ipk', text)
-        self.assertNotIn('cp -L "$work/ipk-sdk/staging_dir/host/bin/usign"', plan)
-        feed = (ROOT / '.github/workflows/package-feed.yml').read_text()
-        self.assertIn('"$sdk/ipk-runtime.tar.gz" --tools ipk', feed)
-        self.assertIn('host="$sdk/ipk-runtime/bin"', feed)
-        self.assertIn('needs: [plan, main, xray]', text)
-        self.assertIn('build/universal-release.py collect', text)
-        self.assertIn('build/universal-release.py online', text)
-        self.assertIn('build/universal-release.py zip', text)
-        self.assertIn('build/universal-release.py stage-feed', text)
-        self.assertNotIn('gh release create', text)
-        self.assertNotIn('contents: write', text)
-        self.assertNotIn('continue-on-error', text)
+        self.assertIn('verify-release-tag.py', text)
+        self.assertIn('"$work/ipk-runtime.tar.gz" --tools ipk', text)
+        self.assertIn('"$usign" -V -m portable/PORTABLE-SHA256SUMS', text)
+        for command in ('stage-main', 'stage-portable', 'stage-architecture-zips'):
+            self.assertIn('build/universal-release.py ' + command, text)
+        for obsolete in ('universal-release.py collect', 'build-offline-xray.sh', 'universal-release.py stage-feed',
+                         'gh release create', 'contents: write', 'continue-on-error'):
+            self.assertNotIn(obsolete, text)
         release = (ROOT / '.github/workflows/release.yml').read_text()
         self.assertIn('uses: ./.github/workflows/universal-bundles.yml', release)
-        self.assertIn("needs.universal-bundles.result == 'success'", release)
-        self.assertIn('pattern: universal-zip-*', release)
-        self.assertNotIn('pattern: zirgozar-complete-carrier-*', release)
+        self.assertIn('name: architecture-zips', release)
+        self.assertIn("needs.windows-extraction.result == 'success'", release)
+        self.assertIn('universal-release.py verify-portable', release)
         self.assertLess(release.index('Require exact universal public release layout'), release.index('Attest final release assets'))
         self.assertLess(release.index('Attest final release assets'), release.index('Upload verified assets as a draft only'))
-        self.assertLess(release.index('Upload verified assets as a draft only'), release.index('Deploy exact signed online feed'))
-        self.assertLess(release.index('Deploy exact signed online feed'), release.index('Publish only the already verified draft'))
-        self.assertIn("needs.deploy-feed.result == 'success'", release)
+        self.assertLess(release.index('Upload verified assets as a draft only'), release.index('Publish only the already verified draft'))
         manual = (ROOT / '.github/workflows/publish-package-feed.yml').read_text()
-        self.assertIn('name universal-feed-evidence',manual)
-        self.assertIn('cmp evidence/SHA256SUMS evidence/actual',manual)
-        self.assertIn('zirgozar-package-feed-publication',manual)
-        self.assertIn('zirgozar-package-feed-publication',release)
+        self.assertIn('name universal-feed-evidence', manual)
+        self.assertIn('cmp evidence/SHA256SUMS evidence/actual', manual)
+        self.assertIn('zirgozar-package-feed-publication', manual)
+        self.assertIn('zirgozar-package-feed-publication', release)
 
 
 if __name__ == '__main__':
