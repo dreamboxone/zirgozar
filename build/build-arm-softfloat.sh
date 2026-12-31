@@ -75,6 +75,8 @@ else
 	export CXX_armv7_unknown_linux_musleabi="$compiler-g++"
 	export AR_armv7_unknown_linux_musleabi="$compiler-ar"
 	sysroot=${compiler%/bin/*}
+	# OpenWrt GCC adds STAGING_DIR/usr/include. Keep host libc headers out.
+	export STAGING_DIR="$sysroot"
 	export BINDGEN_EXTRA_CLANG_ARGS_armv7_unknown_linux_musleabi="--target=$target --sysroot=$sysroot -isystem$sysroot/include"
 	export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg libc_unstable_musl_v1_2_3"
 	export CMAKE_TOOLCHAIN_FILE_armv7_unknown_linux_musleabi="$work/arm.cmake"

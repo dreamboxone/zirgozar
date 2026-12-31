@@ -83,7 +83,9 @@ var OC_FLAVORS = [ [ 'anyconnect', 'Cisco AnyConnect / ocserv' ], [ 'gp', 'Globa
 var PPP_PORT = { l2tp: '1701', pptp: '1723', sstp: '443', ikev2: '500' };
 var AETHER_FIELDS = 'protocol scan ip transport outer inner noize dns exit_loc fragment fragment_size fragment_delay ech ech_dns ech_domain api_address api_ech api_ech_dns fingerprint sni psiphon psiphon_mode region tor tor_bridges tor_relays bridges cdn_ips cdn_sni cdn_sets psiphon_bundled psiphon_servers'.split(' ');
 var AETHER_EXTRA = 'api_host api_sni exit_loc_secs stats stats_secs quick_reconnect h2_peer handshake_via nat64 opener quic_v2 data_check validate_secs startup_secs reconnect_secs tls_verify ech_config tls_ciphers tls13_ciphers tls_groups tls_key_shares disable_grease enable_grease_sigalgs tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation keepalive profile_retry tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway route_block route_direct routes perf log_level route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs tcp_connect_secs reprovision'.split(' ');
-AETHER_FIELDS = AETHER_FIELDS.concat(AETHER_EXTRA, ['psiphon_tactics']);
+AETHER_FIELDS = AETHER_FIELDS.concat(AETHER_EXTRA, [
+	'psiphon_tactics', 'psiphon_ready_secs', 'tor_direct_secs', 'tor_stall_secs', 'tor_bridge_secs', 'tor_country', 'tor_log'
+]);
 
 /* Vwarp's disguises for the first packets, lightest first. */
 var NOIZE = [ 'minimal', 'light', 'medium', 'heavy', 'stealth', 'gfw', 'firewall' ];
@@ -1006,10 +1008,11 @@ return view.extend({
 				unresolved.length ? callNodeOrigins(unresolved.map(function(n) { return n.tag; }).join(' ')).catch(function() { return {}; }) : Promise.resolve({origins:{}}),
 				pui.loadInfo('subnodes', callSubNodes, pui.infoRevision()).catch(function() { return {}; }),
 				pui.loadInfo('balancingnodes', callBalancingNodes, pui.infoRevision()).catch(function() { return {}; }),
-				sid && /^aether:\/\//i.test(link) ? callAction('aether_psiphon_regions', sid).catch(function() { return {}; }) : {}
+				sid && /^aether:\/\//i.test(link) ? callAction('aether_psiphon_regions', sid).catch(function() { return {}; }) : {},
+				callAction('aether_capabilities', '').catch(function() { return {}; })
 			]).then(function(results) {
 				data.push(Object.assign(profileOrigins, results[0].origins || {}), results[1].nodes || [], results[2].nodes || [],
-					results[3].regions || []);
+					results[3].regions || [], (results[4] || {}).capabilities || []);
 				return data;
 			});
 		});
@@ -1351,20 +1354,21 @@ return view.extend({
 
 			var aetherChoices = {
 				protocol: [ 'wg', 'masque', 'gool', 'mim', 'wg-over-masque' ],
-				transport: [ 'h2', 'h3' ], scan: [ 'balanced', 'turbo', 'thorough', 'verified', 'stealth', 'ironclad' ],
+				transport: [ 'h2', 'h3' ], scan: [ 'balanced', 'turbo', 'thorough', 'verified', 'ironclad' ],
 				ip: [ 'v4', 'v6', 'both' ], tor: [ 'off', 'only', 'chain', 'reverse' ],
 				psiphon: [ 'off', 'only', 'chain', 'reverse' ], psiphon_mode: [ 'auto', 'cdn', 'direct' ],
-				psiphon_tactics: [ '', 'on', 'off' ],
+				psiphon_tactics: [ 'auto', 'on', 'off' ],
 				noize: [ '', 'off', 'light', 'firewall', 'balanced', 'gfw', 'aggressive' ],
 				fingerprint: [ '', 'chrome', 'semi-python', 'firefox', 'go', 'chrome-shuffle', 'semi-python-shuffle', 'firefox-shuffle', 'go-shuffle' ],
 				fragment: [ '', '0', '1' ], ech: [ '', '0', '1' ], psiphon_bundled: [ '', '0', '1' ],
 				api_ech: [ '', '0', '1' ],
 				tor_bridges: [ 'auto', 'first', 'never', 'own' ], tor_relays: [ 'auto', 'only', 'off' ]
 			};
-			'stats quick_reconnect quic_v2 data_check tls_verify disable_grease enable_grease_sigalgs enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation profile_retry gateway route_sniff reprovision'.split(' ').forEach(function(k) { aetherChoices[k] = [ '', '0', '1' ]; });
+			'stats quick_reconnect quic_v2 data_check disable_grease enable_grease_sigalgs enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation profile_retry gateway route_sniff reprovision'.split(' ').forEach(function(k) { aetherChoices[k] = [ '', '0', '1' ]; });
 			aetherChoices.opener = [ '', 'auto', 'stun', 'quic-v2', 'off' ];
 			aetherChoices.perf = [ '', 'low', 'medium', 'high' ];
 			aetherChoices.log_level = [ '', 'error', 'warn', 'info', 'debug', 'trace' ];
+			aetherChoices.tor_log = [ '', 'info', 'debug', 'trace' ];
 			aetherChoices.tor_relay_ports = [ '', 'web', 'any' ];
 			aetherChoices.tls_alps = [ '', 'new', 'old' ];
 			var aetherTitles = { protocol: _('Aether protocol'), transport: _('MASQUE transport'),
@@ -1384,7 +1388,10 @@ return view.extend({
 				handshake_via: _('HTTP/3 handshake via'), nat64: _('Gool NAT64'), opener: _('HTTP/3 opener'),
 				quick_reconnect: _('Reuse last working gateway'), h2_peer: _('HTTP/2 endpoint'), quic_v2: _('QUIC v2 opener'),
 				data_check: _('Validate tunnel traffic'), validate_secs: _('Validation timeout'), startup_secs: _('Startup timeout'),
-				reconnect_secs: _('Reconnect delay'), tls_verify: _('Verify MASQUE certificate'), ech_config: _('Custom ECH key'),
+				psiphon_ready_secs: _('Psiphon startup timeout'), tor_direct_secs: _('Tor direct connection timeout'),
+				tor_stall_secs: _('Tor bridge inactivity timeout'), tor_bridge_secs: _('Tor bridge connection timeout'),
+				tor_country: _('Tor bridge request country'), tor_log: _('Tor log level'),
+				reconnect_secs: _('Reconnect delay'), ech_config: _('Custom ECH key'),
 				keepalive: _('WireGuard keepalive'), profile_retry: _('Retry obfuscation profiles'),
 				tor_relay_ports: _('Tor relay ports'), tor_bridge_file: _('Tor bridge file'), psiphon_config: _('Psiphon configuration file'),
 				team: _('Zero Trust team'), access_id: _('Service token client ID'), access_secret: _('Service token secret'),
@@ -1411,11 +1418,77 @@ return view.extend({
 			o.depends('_proto', 'aether');
 			o.cfgvalue = function() { return AETHER_FIELDS.some(function(k) { return aetherBasic.indexOf(k) < 0 && f['aether_' + k]; }) ? '1' : '0'; };
 			o.write = function() {};
+			var aetherCaps = data[7] || [];
+			var aetherHas = function(cap) { return aetherCaps.indexOf(cap) >= 0; };
+			var aetherOptional = {
+				handshake_via: '--handshake-via', psiphon_tactics: '--psiphon-tactics',
+				psiphon_ready_secs: 'AETHER_PSIPHON_READY_SECS',
+				tor_direct_secs: 'AETHER_TOR_DIRECT_SECS', tor_stall_secs: 'AETHER_TOR_STALL_SECS',
+				tor_bridge_secs: 'AETHER_TOR_BRIDGE_SECS', tor_country: 'AETHER_TOR_COUNTRY', tor_log: 'AETHER_TOR_LOG',
+				enable_grease_sigalgs: '--enable-grease-sigalgs',
+				nat64: '--nat64', opener: '--opener', quic_v2: '--no-quic-v2',
+				h2_peer: '--h2-peer', startup_secs: '--startup-secs',
+				disable_extension_permutation: '--disable-extension-permutation'
+			};
+			('api_host api_sni exit_loc_secs stats stats_secs validate_secs reconnect_secs tls_ciphers tls13_ciphers ' +
+			 'tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding ' +
+			 'disable_grease enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket keepalive ' +
+			 'tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token gateway ' +
+			 'route_block route_direct routes perf log_level').split(' ').forEach(function(k) {
+				aetherOptional[k] = '--' + k.replace(/_/g, '-');
+			});
+			('route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs masque_h2_keepalive_secs ' +
+			 'masque_h2_keepalive_timeout_secs ironclad_port max_clients half_close_secs tcp_keepalive_secs ' +
+			 'tcp_connect_secs reprovision').split(' ').forEach(function(k) {
+				aetherOptional[k] = 'AETHER_' + k.toUpperCase();
+			});
+			Object.assign(aetherOptional, {
+				quick_reconnect: '--no-quick-reconnect', data_check: '--no-data-check', profile_retry: '--no-profile-retry',
+				psiphon_mode: '--psiphon-mode', psiphon_servers: '--psiphon-server-entries',
+				cdn_ips: '--psiphon-cdn-ips', cdn_sni: '--psiphon-cdn-sni', cdn_sets: '--psiphon-cdn-sets',
+				fragment_size: '--fragment-size', fragment_delay: '--fragment-delay', ech_config: '--ech'
+			});
+			var masqueProtocol = /^(masque|mim|wg-over-masque)$/;
+			var helperMode = /^(only|chain|reverse)$/;
+			var warpMode = /^(?!only$).*$/;
+			var handshakeMode = /^(?!only$|reverse$).*$/;
+			var helperCountry = /^[A-Za-z]{2}$/;
+			function aetherFormValue(option, section, key) {
+				var input = (option.map.lookupOption('_aether_' + key, section) || [])[0];
+				return input ? input.formvalue(section) : f['aether_' + key];
+			}
 			AETHER_FIELDS.concat([ 'endpoint' ]).forEach(function(k) {
+				if (k == 'tls_verify' || (aetherOptional[k] && !aetherHas(aetherOptional[k])) ||
+				    (k == 'enable_grease_sigalgs' && aetherHas('grease-sigalgs-default'))) return;
 				var values = aetherChoices[k];
 				var x = field(values ? form.ListValue : form.Value, 'aether_' + k, aetherTitles[k] || ('Aether ' + k));
+				x.retain = true;
+				if (k == 'scan') {
+					var scanCfg = x.cfgvalue;
+					x.cfgvalue = function(section) {
+						var value = scanCfg.call(this, section);
+						return /^(stealth|proven|quiet)$/.test(value) ? 'verified' : value;
+					};
+					if (aetherHas('h3-gateway-list'))
+						x.description = _('For personal WARP over HTTP/3, Aether scans a fixed list of gateways and ports for the selected IP family.');
+				}
+				if (k == 'psiphon_tactics') {
+					x.cfgvalue = function() {
+						var value = f.aether_psiphon_tactics;
+						return ({ '1': 'on', '0': 'off', on: 'on', off: 'off' })[value] || 'auto';
+					};
+					x.write = function(section, value) { f.aether_psiphon_tactics = value == 'auto' ? '' : value; };
+					x.description = _('Auto follows Psiphon settings. Enabled and Disabled override the connection mode and custom Psiphon configuration.');
+				}
 				if (/^(access_secret|access_token|ech_config)$/.test(k)) x.password = true;
 				if (/(_secs|_ms)$/.test(k) || k == 'keepalive' || k == 'max_clients') x.datatype = 'uinteger';
+				if (/^(psiphon_ready_secs|tor_(direct|stall|bridge)_secs)$/.test(k)) x.datatype = 'min(1)';
+				if (k == 'tor_country') {
+					x.placeholder = 'IR';
+					x.validate = function(section, value) {
+						return !value || helperCountry.test(value) || _('Use one uppercase two-letter country code, such as DE.');
+					};
+				}
 				if (k == 'ironclad_port') x.datatype = 'port';
 				if (k == 'tls_server_padding') x.datatype = 'range(0,65535)';
 				if (k == 'tor_relays') x.value('80', '80');
@@ -1462,8 +1535,40 @@ return view.extend({
 				if (k == 'api_ech') x.description = _('Used only to create WARP keys; it does not enable ECH on the tunnel.');
 				if (k == 'api_ech_dns') x.placeholder = 'udp://8.8.8.8';
 				if (k == 'api_address') x.placeholder = _('Auto');
-				if (k == 'handshake_via') x.placeholder = 'DE / socks5://127.0.0.1:1080 / http://127.0.0.1:8080';
-				if (k == 'nat64') x.placeholder = 'auto / NL,GB / 64:ff9b::/96 / off';
+				if (k == 'handshake_via') {
+					x.placeholder = 'DE / socks5://[::1]:1080 / http://127.0.0.1:8080';
+					x.description = aetherHas('handshake-ipv6')
+						? _('Use a country code or a proxy for the HTTP/3 handshake. A proxy URL requires a direct Aether entry.')
+						: _('This core uses IPv4 for Handshake via. IPv6 requires Aether 2.5.2 or newer.');
+					x.validate = function(section, value) {
+						if (!value) return true;
+						var match = /^(socks5|socks5h|socks|http):\/\/([^\s]+)$/.exec(value);
+						var endpoint = match && match[2].replace(/\/+$/, '').replace(/^.*@/, '');
+						var addr = endpoint && /^(?:\[[0-9a-f:.]+\]|[a-z0-9_.-]+|[0-9a-f:.]*:[0-9a-f:.]+):(\d+)$/i.exec(endpoint);
+						if (!helperCountry.test(value) && !(addr && +addr[1] > 0 && +addr[1] <= 65535))
+							return _('Enter a two-letter country code or a SOCKS5 or HTTP proxy with a port.');
+						var protocol = aetherFormValue(this, section, 'protocol');
+						var transport = aetherFormValue(this, section, 'transport');
+						if ((protocol && !masqueProtocol.test(protocol)) || (transport && transport != 'h3'))
+							return _('Handshake via requires MASQUE over HTTP/3.');
+						if (!handshakeMode.test(aetherFormValue(this, section, 'tor') || '') ||
+						    !handshakeMode.test(aetherFormValue(this, section, 'psiphon') || ''))
+							return _('Handshake via is unavailable with standalone or reverse Tor or Psiphon.');
+						if (!aetherHas('handshake-ipv6') && aetherFormValue(this, section, 'ip') == 'v6')
+							return _('IPv6 Handshake via requires Aether 2.5.2 or newer.');
+						var entry = (this.map.lookupOption('aether_exit_node', section) || [])[0];
+						var tag = entry && entry.formvalue(section);
+						return !match || !tag || tag == '_direct'
+							|| _('A Handshake via proxy cannot be combined with an Aether upstream.');
+					};
+				}
+				if (k == 'nat64') {
+					x.placeholder = 'auto / NL,GB / 64:ff9b::/96 / off';
+					x.validate = function(section, value) {
+						return !value || aetherFormValue(this, section, 'protocol') == 'wg-over-masque'
+							|| _('NAT64 requires WireGuard over MASQUE.');
+					};
+				}
 				if (k == 'sni') {
 					x.description = _('Aether 2.5 accepts auto or comma-separated server names.');
 					x.placeholder = 'chatgpt.com';
@@ -1474,11 +1579,40 @@ return view.extend({
 				}
 				if (k == 'api_host' || k == 'api_sni') x.placeholder = 'api.devices.cloudflare.com';
 				if (k == 'outer' || k == 'endpoint') x.description = _('Leave empty to scan automatically. A fixed endpoint disables automatic endpoint selection.');
-				if (aetherBasic.indexOf(k) >= 0) x.depends('_proto', 'aether');
-				else x.depends({ '_proto': 'aether', '_aether_advanced': '1' });
+				var deps = { '_proto': 'aether' };
+				if (aetherBasic.indexOf(k) < 0) deps._aether_advanced = '1';
+				if (/^(transport|sni|handshake_via|opener|quic_v2|h2_peer|startup_secs|masque_h2_keepalive.*)$/.test(k))
+					Object.assign(deps, { _aether_protocol: masqueProtocol, _aether_tor: warpMode, _aether_psiphon: warpMode });
+				if (k == 'handshake_via')
+					Object.assign(deps, { _aether_transport: 'h3', _aether_tor: handshakeMode, _aether_psiphon: handshakeMode });
+				if (k == 'opener' || k == 'quic_v2') deps._aether_transport = 'h3';
+				if (k == 'quic_v2' && aetherHas('--opener')) deps._aether_opener = /^(auto)?$/;
+				if (/^(h2_peer|masque_h2_keepalive.*)$/.test(k)) deps._aether_transport = 'h2';
+				if (k == 'nat64') Object.assign(deps, { _aether_protocol: 'wg-over-masque', _aether_tor: warpMode, _aether_psiphon: warpMode });
+				if (/^(tor_bridges|tor_relays|bridges|tor_relay_ports|tor_bridge_file|tor_direct_secs|tor_stall_secs|tor_bridge_secs|tor_country|tor_log)$/.test(k))
+					deps._aether_tor = helperMode;
+				if (k == 'bridges') deps._aether_tor_bridges = 'own';
+				if (/^(scan|ip|noize|endpoint|outer|inner)$/.test(k))
+					Object.assign(deps, { _aether_tor: warpMode, _aether_psiphon: warpMode });
+				if (k == 'region') deps._aether_psiphon = helperMode;
+				if (k == 'stats_secs') deps._aether_stats = '1';
+				if (k == 'ironclad_port') deps._aether_scan = 'ironclad';
+				if (k == 'api_ech_dns') deps._aether_api_ech = /^(1)?$/;
+				if (k == 'fragment_size' || k == 'fragment_delay') deps._aether_fragment = '1';
+				if (/^(access_id|access_secret|access_token|gateway)$/.test(k)) deps._aether_team = /.+/;
+				if (/^(psiphon_mode|psiphon_tactics|psiphon_ready_secs|psiphon_config|psiphon_bundled|psiphon_servers|cdn_ips|cdn_sni|cdn_sets)$/.test(k)) {
+					x.depends(Object.assign({}, deps, { _aether_handshake_via: helperCountry, _aether_protocol: masqueProtocol,
+						_aether_transport: 'h3', _aether_tor: handshakeMode, _aether_psiphon: handshakeMode }));
+					deps._aether_psiphon = helperMode;
+				}
+				// Keep saved values accessible so they can be cleared in an incompatible mode.
+				if ((k == 'handshake_via' || k == 'nat64') && f['aether_' + k])
+					x.depends({ '_proto': 'aether', '_aether_advanced': '1' });
+				x.depends(deps);
 				if (values) values.forEach(function(v) {
 					var label = v || _('Auto');
 					if (v == '0' || v == '1') label = v == '1' ? _('On') : _('Off');
+					if (k == 'psiphon_tactics') label = { auto: _('Auto'), on: _('Enabled'), off: _('Disabled') }[v];
 					if (k == 'protocol') label = { wg: 'WireGuard', masque: 'MASQUE', gool: 'WARP in WARP (classic Gool)', mim: 'MASQUE in MASQUE', 'wg-over-masque': 'WireGuard over MASQUE (new Gool)' }[v];
 					x.value(v, label);
 				});
@@ -1517,7 +1651,7 @@ return view.extend({
 			o.datatype = 'range(1,2147483647)';
 			o.depends('_proto', 'aether');
 			o = s.option(form.Button, '_aether_endpoint_scan', _('Endpoint scan'));
-			o.depends('_proto', 'aether');
+			o.depends({ '_proto': 'aether', '_aether_tor': warpMode, '_aether_psiphon': warpMode });
 			o.inputtitle = _('Scan endpoints');
 			o.onclick = function() {
 				return m.parse().then(function() {

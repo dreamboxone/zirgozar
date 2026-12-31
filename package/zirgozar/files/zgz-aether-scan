@@ -177,6 +177,9 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
 		_reason="$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" diagnostic stopped)"
 		fail_scan "$_reason"
 	fi
+	if grep -Fq 'IPv6 scan needs native IPv6 connectivity' "$DIR/aether.log"; then
+		fail_scan "$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$DIR" diagnostic)"
+	fi
 	# Verify HTTPS through WARP itself; URL Test still checks the full exit chain.
 	if scan_verify_candidate; then
 		mv -f "$DIR/result.new" "$DIR/result.json"

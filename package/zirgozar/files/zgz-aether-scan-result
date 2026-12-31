@@ -75,6 +75,8 @@ for (let line in split(log, '\n')) {
 	lineNumber++;
 	if (match(line, /tls pin: (the gateway's key .* is none of the keys|no peer certificate|failed to compute SPKI)/))
 		failure = 'tls_failed';
+	if (match(line, /host has no IPv6 route; IPv6 scan needs native IPv6 connectivity/))
+		failure = 'ipv6_unavailable';
 	if (match(line, /api: registration:|registering the gool wireguard identity/))
 		failure = 'registration_failed';
 	if (match(line, /(psiphon|tor) did not come up in time|\[handoff\] .* came to nothing/))
@@ -133,6 +135,8 @@ if (ARGV[1] == 'diagnostic') {
 
 	if (failure == 'tls_failed')
 		print('Aether certificate pin verification failed during the test.');
+	else if (failure == 'ipv6_unavailable')
+		print('Aether needs native IPv6 connectivity for this IPv6-only scan.');
 	else if (failure == 'registration_failed')
 		print('Aether account registration did not complete.');
 	else if (failure == 'carrier_failed')

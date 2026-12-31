@@ -50,6 +50,7 @@ try {
   ["tls pin: the gateway's key abc is none of the keys aether pins\n",'tls_failed'],
   ['api: registration: upstream did not answer\n','registration_failed'],
   ['psiphon did not come up in time\n','carrier_failed'],
+  ['host has no IPv6 route; IPv6 scan needs native IPv6 connectivity\n','ipv6_unavailable'],
   ['exit location IR rejected\n','country_failed']
  ]) {
   run(named+log);
