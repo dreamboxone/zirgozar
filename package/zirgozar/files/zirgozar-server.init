@@ -25,7 +25,7 @@ server_failure() {
 }
 
 start_service() {
-	local core
+	local core memlimit
 	umask 077
 	if [ -f /etc/config/zirgozar_server ]; then
 		chmod 0600 /etc/config/zirgozar_server || return 1
@@ -57,6 +57,9 @@ start_service() {
 	mv -f "$SCONF.new" "$SCONF" || return 1
 	procd_open_instance wireguard
 	procd_set_param command "$core" run -c "$SCONF"
+	if memlimit="$(core_memory_limit server)" && [ -n "$memlimit" ]; then
+		procd_set_param env GOMEMLIMIT="$memlimit"
+	fi
 	procd_set_param limits nofile="65535 65535"
 	procd_set_param respawn 3600 5 0
 	procd_set_param stdout 1

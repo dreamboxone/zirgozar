@@ -368,6 +368,26 @@ probe_parallel_limit() {
 	printf '%s\n' "$limit"
 }
 
+# Give the routing core and WireGuard server separate soft Go runtime budgets
+# on small routers. MemTotal keeps the targets stable across restarts.
+core_memory_limit() {
+	local divisor minimum maximum
+	case "$1" in
+		routing) divisor=6; minimum=32; maximum=64 ;;
+		server) divisor=8; minimum=24; maximum=48 ;;
+		*) return 1 ;;
+	esac
+	awk -v divisor="$divisor" -v minimum="$minimum" -v maximum="$maximum" '
+		$1 == "MemTotal:" && $2 ~ /^[0-9]+$/ && $2 > 0 && $2 <= 524288 {
+			mib = int($2 / 1024 / divisor)
+			if (mib < minimum) mib = minimum
+			if (mib > maximum) mib = maximum
+			printf "%dMiB\n", mib
+			exit
+		}
+	' "${2:-/proc/meminfo}" 2>/dev/null
+}
+
 cfg_bool() {
 	case "$(cfg "$1" "$2")" in
 		1|on|true|yes|enabled) echo 1 ;;

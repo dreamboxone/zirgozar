@@ -16,8 +16,11 @@ architecture.
    to upgrade in place. The installer selects the right package and installs
    missing prerequisites from the router's OpenWrt repositories.
    Use the SSH installer for the first upgrade from a release whose built-in
-   updater cannot read the architecture packages. The current `zirgozar`
-   package includes LuCI.
+   updater cannot read the architecture packages. For example, the updater
+   shipped in `5.10.2-r4` expects a standalone package named after the router
+   architecture. The `5.10.5` release uses a different layout, which causes
+   the older updater to report a missing package even on supported hardware.
+   The current `zirgozar` package includes LuCI.
 3. Check that the version in LuCI matches the release you installed. Verify
    your saved subscriptions, routing settings, server peers and client access
    settings before reconnecting. The upgrade removes the old bundled

@@ -1650,7 +1650,8 @@ install_self() {
 		if [ -n "$_sumtxt" ]; then
 			_urls="$_b/SHA256SUMS"
 			for _n in "zirgozar-$_v.$_arch.apk" "luci-app-zirgozar-$_v.apk" \
-			          "zirgozar_${_v}_$_arch.ipk" "luci-app-zirgozar_${_v}_all.ipk"; do
+			          "zirgozar_${_v}_$_arch.ipk" "luci-app-zirgozar_${_v}_all.ipk" \
+			          "luci-app-zirgozar-$_v.ipk" PORTABLE-SHA256SUMS; do
 				if printf '%s\n' "$_sumtxt" | awk -v n="$_n" '$2 == n || $2 == "*" n { f = 1 } END { exit !f }'; then
 					_urls="$_urls
 $_b/$_n"

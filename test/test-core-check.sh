@@ -4,6 +4,19 @@
 . "$(dirname "$0")/rig.sh"
 rig_setup
 . "$ZGZ_LIB/zgz-common.sh"
+printf 'MemTotal: 372284 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" 60MiB 'a 363 MiB router gets a 60 MiB routing runtime target'
+check "$(core_memory_limit server "$RIG/meminfo")" 45MiB 'a 363 MiB router gets a separate 45 MiB WireGuard runtime target'
+printf 'MemTotal: 524288 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" 64MiB 'routing memory budget has an upper bound on small devices'
+check "$(core_memory_limit server "$RIG/meminfo")" 48MiB 'WireGuard memory budget has an upper bound on small devices'
+printf 'MemTotal: 131072 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" 32MiB 'routing memory budget keeps its minimum'
+check "$(core_memory_limit server "$RIG/meminfo")" 24MiB 'WireGuard memory budget keeps its minimum'
+printf 'MemTotal: 1048576 kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit routing "$RIG/meminfo")" '' 'larger routers use the core default'
+printf 'MemTotal: unknown kB\n' > "$RIG/meminfo"
+check "$(core_memory_limit server "$RIG/meminfo")" '' 'an unavailable RAM total leaves the core default'
 (
 	core_version_cached() { printf '%s\n' "${1##*/}"; }
 	for version in 1.14.12-lx.64 1.14.12 1.14.12-lx.65 1.15.0-lx.1-rc.18 1.15.0-beta.7; do
