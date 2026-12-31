@@ -46,7 +46,17 @@ const s3 = { service:'s3', remoteFolder:'xdrive/session', secrets:['access-key',
 const s3Variants = [s3,
 	{...s3, secrets:[...s3.secrets,'session-token'], s3:{...s3.s3,pathStyle:false}},
 	{...s3, remoteFolder:'xdrive/', s3:{endpoint:'http://127.0.0.1:9000/storage',bucket:'tunnel'}}];
-for (const settings of [drive, template, ...s3Variants, {service:'local', remoteFolder:'/tmp/xdrive-test'}])
+const modernS3 = [
+	{service:'s3', endpoint:'https://storage.example.com/tunnel',
+		secrets:['access-key','secret-key'],
+		s3:{prefix:'xdrive/session',region:'us-east-1'}},
+	{service:'s3', endpoint:'https://tunnel.storage.example.com',
+		secrets:['access-key','secret-key','session-token'],
+		s3:{prefix:'xdrive/'}},
+	{service:'s3', endpoint:'http://127.0.0.1:9000/storage/tunnel',
+		secrets:['access-key','secret-key']}
+];
+for (const settings of [drive, template, ...s3Variants, ...modernS3, {service:'local', remoteFolder:'/tmp/xdrive-test'}])
 	assert.equal(links.validateXdrive(JSON.stringify(settings)), true);
 for (const settings of [
 	{...s3,s3:null}, {...s3,secrets:['access']}, {...s3,secrets:['access','']},
@@ -78,10 +88,20 @@ for (const protocol of ['vless']) {
 	assert.deepEqual(JSON.parse(api.parseLink(api.buildLink(parsed, protocol)).xdrive_settings), drive);
 	inputs.push(link);
 }
-for (const settings of s3Variants) {
+for (const settings of [...s3Variants, ...modernS3]) {
 	const link=api.buildLink({proto:'vless',address:'example.com',port:'443',uuid:id,type:'xdrive',security:'none',encryption,xdrive_settings:JSON.stringify(settings)},'s3');
 	assert.deepEqual(JSON.parse(api.parseLink(link).xdrive_settings),settings);
 }
+for (const settings of [
+	{...modernS3[0], endpoint:'https://user:pass@storage.example.com/tunnel'},
+	{...modernS3[0], endpoint:'https://storage.example.com/tunnel?query=1'},
+	{...modernS3[0], endpoint:'https://storage.example.com/tunnel#fragment'},
+	{...modernS3[0], endpoint:'https://storage.example.com/a/../b'},
+	{...modernS3[0], endpoint:'https://storage.example.com/a/%2Fb'},
+	{...modernS3[0], s3:{prefix:'a/../b'}},
+	{...modernS3[0], s3:{prefix:42}},
+	{...modernS3[0], s3:{...modernS3[0].s3,bucket:'legacy'}}
+]) assert.notEqual(links.validateXdrive(JSON.stringify(settings)), true);
 console.log('XDRIVE forms: S3 validation, nested settings, XMUX, two-step templates and client share links passed');
 
 if (process.platform === 'win32') {
@@ -99,10 +119,19 @@ function command(binary,args,input) {
 	assert.equal(result.status,0,result.stderr || result.stdout);
 	return result.stdout;
 }
+function adaptXdrive(config) {
+	return JSON.parse(command('awk',
+		['-v','XDRIVE_SCHEMA=1','-f',parser],
+		JSON.stringify(config)));
+}
+const coreVersion = core ? command(core,['version']).match(/^Xray (\d+)\.(\d+)\.(\d+)/) : null;
+const modernCore = coreVersion &&
+	(+coreVersion[1]*10000 + +coreVersion[2]*100 + +coreVersion[3] >= 261231);
+
 function checkCore(config,name) {
 	if (!core) return;
 	const file = path.join(work,name+'.json');
-	fs.writeFileSync(file,JSON.stringify(config));
+	fs.writeFileSync(file,JSON.stringify(modernCore ? adaptXdrive(config) : config));
 	command(core,['run','-test','-config',file]);
 }
 function parse(input,decorate=false) {
@@ -190,7 +219,32 @@ try {
 		const outbound=parse(link)[0];
 		assert.deepEqual(outbound.streamSettings.xdriveSettings,settings);
 		assert.deepEqual(parse(JSON.stringify({outbounds:[{...native,streamSettings:{...native.streamSettings,xdriveSettings:settings}}]}))[0].streamSettings.xdriveSettings,settings);
+		const modern = adaptXdrive({outbounds:[outbound]}).outbounds[0].streamSettings.xdriveSettings;
+		assert.equal(modern.endpoint, [
+			'https://storage.example.com/tunnel',
+			'https://tunnel.storage.example.com',
+			'http://127.0.0.1:9000/storage/tunnel'
+		][index]);
+		assert.equal(modern.s3.prefix, settings.remoteFolder);
+		assert.equal(modern.remoteFolder, undefined);
+		assert.equal(modern.s3.bucket, undefined);
+		assert.equal(modern.s3.endpoint, undefined);
+		assert.equal(modern.s3.pathStyle, undefined);
+		assert.deepEqual(modern.secrets, settings.secrets);
+		assert.deepEqual(outbound.streamSettings.xdriveSettings, settings);
+		assert.deepEqual(adaptXdrive({outbounds:[{...outbound,streamSettings:{...outbound.streamSettings,xdriveSettings:modern}}]}).outbounds[0].streamSettings.xdriveSettings, modern);
 		checkCore({outbounds:[outbound]},'s3-client-'+index);
+	}
+	for (const [index, settings] of modernS3.entries()) {
+		const link=api.buildLink({
+			proto:'vless',address:'unused.invalid',port:'443',uuid:id,
+			type:'xdrive',security:'none',encryption,
+			xdrive_settings:JSON.stringify(settings)
+		},'s3-modern');
+		const outbound=parse(link)[0];
+		assert.deepEqual(outbound.streamSettings.xdriveSettings,settings);
+		assert.deepEqual(adaptXdrive({outbounds:[outbound]}).outbounds[0].streamSettings.xdriveSettings,settings);
+		if (modernCore) checkCore({outbounds:[outbound]},'s3-modern-'+index);
 	}
 	console.log('XDRIVE backend: link/JSON imports, global Mux exclusion and TLS fingerprints passed');
 	if (core) console.log('Generated XDRIVE client configurations accepted by '+command(core,['version']).split('\n')[0]);

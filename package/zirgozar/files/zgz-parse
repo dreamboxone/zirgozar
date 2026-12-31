@@ -2293,6 +2293,66 @@ function decorate_download_socket(container, parent,   download, sock, before, v
 	return jset(container, "downloadSettings", jset(download, "sockopt", sock))
 }
 
+
+function xdrive_s3_modern(p,   ss, cfg, s3, ep, bucket, prefix, style, scheme, rest, host) {
+	ss = jraw(p, "streamSettings")
+	if (jstr(ss, "network") != "xdrive") return p
+	cfg = jraw(ss, "xdriveSettings")
+	if (jstr(cfg, "service") != "s3") return p
+	s3 = jraw(cfg, "s3")
+	if (jraw(s3, "endpoint") == "" && jraw(s3, "bucket") == "" && jraw(s3, "pathStyle") == "") return p
+	if (jraw(cfg, "endpoint") != "" || jraw(s3, "prefix") != "") return ""
+	ep = jstr(s3, "endpoint")
+	bucket = jstr(s3, "bucket")
+	prefix = jraw(cfg, "remoteFolder")
+	style = jraw(s3, "pathStyle")
+	if (ep !~ /^https?:\/\/[^\/?#]+/ || ep ~ /[?#[:cntrl:]\\]/) return ""
+	if (bucket == "" || bucket == "." || bucket == ".." || bucket ~ /[\/\\[:cntrl:]]/) return ""
+	if (prefix !~ /^"/ || jstr(cfg, "remoteFolder") == "") return ""
+	if (jraw(s3, "endpoint") ~ /\\([nrtbf]|u00[01][[:xdigit:]]|u007[fF])/ ||
+	    jraw(s3, "bucket") ~ /\\([nrtbf]|u00[01][[:xdigit:]]|u007[fF])/) return ""
+	scheme = substr(ep, 1, index(ep, "://") + 2)
+	rest = substr(ep, length(scheme) + 1)
+	match(rest, /^[^\/?#]+/)
+	host = substr(rest, 1, RLENGTH)
+	if (host ~ /[@[:space:]]/) return ""
+	if (style == "false") {
+		if (bucket !~ /^[a-z0-9.-]+$/ || bucket ~ /(^\.|\.$|\.\.)/ ||
+		    host ~ /^\[/ || host ~ /^[0-9.]+(:[0-9]+)?$/) return ""
+		ep = scheme bucket "." rest
+	} else if (style == "" || style == "null" || style == "true") {
+		sub(/\/$/, "", ep)
+		ep = ep "/" urlencode(bucket)
+	} else return ""
+	s3 = jdrop(jdrop(jdrop(s3, "endpoint"), "bucket"), "pathStyle")
+	s3 = jset(s3, "prefix", prefix)
+	cfg = jdrop(cfg, "remoteFolder")
+	cfg = jset(cfg, "endpoint", "\"" jesc(ep) "\"")
+	cfg = jset(cfg, "s3", s3)
+	return jset(p, "streamSettings", jset(ss, "xdriveSettings", cfg))
+}
+
+function xdrive_modern_config(doc,   keys, k, arr, n, i, p, out, changed) {
+	split("inbounds outbounds", keys, " ")
+	for (k = 1; k <= 2; k++) {
+		n = jsplit(jraw(doc, keys[k]), arr)
+		out = "["
+		changed = 0
+		for (i = 1; i <= n; i++) {
+			p = xdrive_s3_modern(arr[i])
+			if (p == "") {
+				print "Invalid legacy XDRIVE S3 configuration." > "/dev/stderr"
+				return 1
+			}
+			if (p != arr[i]) changed = 1
+			out = out (i > 1 ? "," : "") p
+		}
+		if (changed) doc = jset(doc, keys[k], out "]")
+	}
+	printf "%s", doc
+	return 0
+}
+
 function xdrive_mux(p) {
 	# XDRIVE requires VLESS Mux even when the global Mux setting is off.
 	p = xray_multiplex(p)
@@ -3002,6 +3062,7 @@ BEGIN {
 # that one job rather than duplicating it in shell against a `base64` binary
 # that may not be installed.
 DECODE { blob = blob $0; next }
+XDRIVE_SCHEMA { xdoc = xdoc $0 "\n"; next }
 XCONFIG { xdoc = xdoc $0 "\n"; next }
 STORED_OUTBOUND { xdoc = xdoc $0 "\n"; next }
 
@@ -3143,6 +3204,7 @@ WARPWG { wdoc = wdoc $0 "\n"; next }
 
 END {
 	if (LEGACY_CHECK) { reason = legacy_reason(legacy_doc); if (reason != "") print reason; exit 0 }
+	if (XDRIVE_SCHEMA) exit(xdrive_modern_config(xdoc))
 	if (XCONFIG) exit(xray_config(xdoc, XCONFIG == "modern"))
 	else if (STORED_OUTBOUND) exit(stored_outbound(xdoc))
 	else if (WARPCONF) warp_conf(wdoc)

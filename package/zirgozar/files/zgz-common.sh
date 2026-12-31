@@ -614,13 +614,28 @@ xray_flatten_config() {
 	[ "$rc" = 3 ]
 }
 
+
+xray_xdrive_for() (
+	config="$1"
+	program="$2"
+	[ -s "$config" ] || return 0
+	grep -qE '"network"[[:space:]]*:[[:space:]]*"xdrive"' "$config" || return 0
+	xray_pattern_version_ok "$program" 26.12.31 || return 0
+	temp="$(mktemp "$config.xdrive.XXXXXX")" || return 1
+	trap 'rm -f "$temp"' EXIT
+	LC_ALL=C awk -v XDRIVE_SCHEMA=1 -f "$ZGZ_LIB/zgz-parse" "$config" > "$temp" || return 1
+	[ -s "$temp" ] || return 1
+	mv -f "$temp" "$config"
+)
+
 xray_config_for() {
 	local config="$1" program="$2" mode=""
 	if [ -n "$program" ] && grep -qE '"mux"[[:space:]]*:' "$config" &&
 		core_version_cached "$program" | awk -F. 'NR == 1 { ok = $1 > 26 || ($1 == 26 && ($2 > 11 || ($2 == 11 && $3+0 >= 30))) } END { exit !ok }'; then
 		mode=modern
 	fi
-	xray_flatten_config "$config" "$mode"
+	xray_flatten_config "$config" "$mode" || return 1
+	xray_xdrive_for "$config" "$program"
 }
 
 xray_pattern_minimum() (
@@ -722,17 +737,29 @@ find_xray() {
 		[ -x "$_x" ] || continue
 		[ "$_x_hysteria" = 0 ] || xray_pattern_version_ok "$_x" 26.12.22 || continue
 		if [ -n "$_cfg" ]; then
+			_xtest="$_cfg"
+			if grep -qE '"network"[[:space:]]*:[[:space:]]*"xdrive"' "$_cfg"; then
+				_xtest="$(mktemp "$_cfg.candidate.XXXXXX")" || return 1
+				if ! cp "$_cfg" "$_xtest" || ! xray_xdrive_for "$_xtest" "$_x"; then
+					rm -f "$_xtest"
+					continue
+				fi
+			fi
 			if [ -n "$_geo" ]; then
-				_xok=0; XRAY_LOCATION_ASSET="$_geo" "$_x" run -test -config "$_cfg" >"$_xerr" 2>&1 || _xok=$?
+				_xok=0; XRAY_LOCATION_ASSET="$_geo" "$_x" run -test -config "$_xtest" >"$_xerr" 2>&1 || _xok=$?
 			else
-				_xok=0; "$_x" run -test -config "$_cfg" >"$_xerr" 2>&1 || _xok=$?
+				_xok=0; "$_x" run -test -config "$_xtest" >"$_xerr" 2>&1 || _xok=$?
 			fi
 			if [ "$_xok" != 0 ]; then
+				[ "$_xtest" = "$_cfg" ] || rm -f "$_xtest"
 				if [ "$_xlog" != /dev/null ]; then
 					printf '%s:\n' "$_x" >> "$_xlog"
 					cat "$_xerr" >> "$_xlog"
 				fi
 				continue
+			fi
+			if [ "$_xtest" != "$_cfg" ]; then
+				mv -f "$_xtest" "$_cfg" || return 1
 			fi
 			xray_config_for "$_cfg" "$_x" || return 1
 		else
