@@ -296,7 +296,7 @@ function validateXdrive(value) {
 			return _('Do not mix legacy and modern S3 settings.');
 		var endpointText = modern ? config.endpoint : s3.endpoint;
 		try { endpoint = new URL(endpointText); }
-		catch (e) { return _('S3 endpoint must be an HTTP or HTTPS URL without credentials, query or fragment.'); }
+		catch { return _('S3 endpoint must be an HTTP or HTTPS URL without credentials, query or fragment.'); }
 		if (typeof endpointText !== 'string' ||
 			!/^https?:\/\//.test(endpointText) ||
 			!/^https?:$/.test(endpoint.protocol) ||
@@ -308,7 +308,7 @@ function validateXdrive(value) {
 			var rawPath = endpointText.replace(/^https?:\/\/[^/]+/, '');
 			var bucketPath;
 			try { bucketPath = decodeURIComponent(rawPath); }
-			catch (e) { return _('Invalid S3 bucket path.'); }
+			catch { return _('Invalid S3 bucket path.'); }
 			bucketPath = bucketPath.replace(/^\//, '').replace(/\/$/, '');
 			if (/%2f/i.test(rawPath) ||
 				/[\\\x00-\x1f\x7f]/.test(bucketPath) ||
