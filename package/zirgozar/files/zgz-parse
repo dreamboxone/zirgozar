@@ -2250,6 +2250,7 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 		}
 	}
 	if (sock != "{}") ss = jset(ss, "sockopt", sock)
+	if (net ~ /^(xhttp|splithttp)$/) ss = decorate_xhttp_download(ss, sock)
 	if (ss != "{}") p = jset(p, "streamSettings", ss)
 
 	if (ENVIRON["MUX"] != "" && jraw(p, "mux") == "" && jraw(jraw(p, "settings"), "multiplex") == "" &&
@@ -2257,6 +2258,39 @@ function decorate(p, hp,   proto, ss, sock, net, fm, tcp, udp, first, d, wgs, bt
 	    p !~ /"flow":[ \t]*"[^"]+"/ && net !~ /^(xhttp|splithttp|xdrive)$/)
 		p = jset(p, "mux", ENVIRON["MUX"])
 	return xdrive_mux(p)
+}
+
+# XHTTP opens a separate socket for downloadSettings. Copy the routing
+# defaults without replacing a download-specific setting.
+function decorate_xhttp_download(ss, parent,   key, xhttp, extra, updated) {
+	key = jraw(ss, "xhttpSettings") ~ /^[ \t]*\{/ ? "xhttpSettings" : "splithttpSettings"
+	xhttp = jraw(ss, key)
+	if (xhttp == "") return ss
+	updated = decorate_download_socket(xhttp, parent)
+	extra = jraw(xhttp, "extra")
+	if (extra ~ /^[ \t]*\{/) {
+		extra = decorate_download_socket(extra, parent)
+		if (extra != jraw(xhttp, "extra")) updated = jset(updated, "extra", extra)
+	}
+	return updated == xhttp ? ss : jset(ss, key, updated)
+}
+
+function decorate_download_socket(container, parent,   download, sock, before, value, i, keys, key) {
+	download = jraw(container, "downloadSettings")
+	if (download !~ /^[ \t]*\{/) return container
+	before = jraw(download, "sockopt")
+	sock = before == "" || before == "null" ? "{}" : before
+	if (sock !~ /^[ \t]*\{/) return container
+	split("mark dialerProxy interface domainStrategy", keys, " ")
+	for (i = 1; i <= 4; i++) {
+		key = keys[i]
+		# DNS and interface defaults apply to a direct download socket.
+		if (i > 2 && jstr(sock, "dialerProxy") != "") continue
+		value = jraw(parent, key)
+		if (value != "" && jraw(sock, key) == "") sock = jset(sock, key, value)
+	}
+	if (sock == before || sock == "{}") return container
+	return jset(container, "downloadSettings", jset(download, "sockopt", sock))
 }
 
 function xdrive_mux(p) {

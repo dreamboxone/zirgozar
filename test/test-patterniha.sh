@@ -148,6 +148,44 @@ PY
 fi
 
 if command -v ucode >/dev/null 2>&1; then
+ if python3 - "$ZGZ_LIB" <<'PY'
+import json, os, subprocess, sys
+
+lib = sys.argv[1]
+env = {**os.environ, 'SOMARK': '255', 'IFACE': 'wan', 'DOMSTRAT': 'UseIP'}
+
+def decorate(stream, **overrides):
+    outbound = {'protocol': 'vless', 'streamSettings': stream}
+    result = subprocess.check_output(['awk', '-v', 'DECORATE=1', '-f', lib + '/zgz-parse'],
+                                     input=json.dumps(outbound) + '\n', text=True, env={**env, **overrides})
+    return json.loads(result)['streamSettings']
+
+download = {'address': 'dl.example.com', 'sockopt': {'tcpFastOpen': True}}
+stream = {'network': 'xhttp', 'xhttpSettings': {'extra': {'downloadSettings': download}}}
+def download_sock(stream):
+    return stream['xhttpSettings']['extra']['downloadSettings']['sockopt']
+
+assert download_sock(decorate(stream)) == {'tcpFastOpen': True, 'interface': 'wan', 'domainStrategy': 'UseIP', 'mark': 255}
+assert download_sock(decorate(stream, DIALER='upstream')) == {'tcpFastOpen': True, 'dialerProxy': 'upstream', 'mark': 255}
+download['sockopt']['dialerProxy'] = 'download-only'
+assert download_sock(decorate(stream, DIALER='upstream')) == {'tcpFastOpen': True, 'dialerProxy': 'download-only', 'mark': 255}
+assert decorate({'network': 'xhttp', 'xhttpSettings': {'path': '/'}})['xhttpSettings'] == {'path': '/'}
+
+alias = {'network': 'splithttp', 'splithttpSettings': {'downloadSettings': {'address': 'dl.example.com'}}}
+assert decorate(alias)['splithttpSettings']['downloadSettings']['sockopt']['mark'] == 255
+for original in (stream, alias):
+    record = {'config': {'outbounds': [{'protocol': 'vless', 'streamSettings': original}]}}
+    result = subprocess.check_output(['ucode', lib + '/zgz-xray-profile', 'prepare', '10808', '255'],
+                                     input=json.dumps(record), text=True)
+    changed = json.loads(result)['outbounds'][0]['streamSettings']
+    assert changed['sockopt'] == {'mark': 255}
+    if original is stream:
+        assert download_sock(changed) == {**download['sockopt'], 'mark': 255}
+    else:
+        assert changed['splithttpSettings']['downloadSettings']['sockopt'] == {'mark': 255}
+PY
+ then ok 'XHTTP download sockets inherit routing defaults in normal and imported profiles'
+ else bad 'XHTTP download socket routing differs from the expected configuration'; fi
  if printf '%s\n' '{"tag":"only","protocol":"freedom","settings":{"domainStrategy":"UseIPv4"}}' |
     PROFILE_ID=outbound ucode "$ZGZ_LIB/zgz-xray-profile" record | cut -f6- |
     ucode "$ZGZ_LIB/zgz-xray-profile" prepare 10808 255 | grep -q 'UseIPv4'; then
