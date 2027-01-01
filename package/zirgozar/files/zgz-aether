@@ -18,6 +18,22 @@ fail() { say_message "$1"; printf '%s\n' "$1" >&2; exit 1; }
 
 BIN="$(aether_path)"
 
+aether_has() {
+	printf '%s\n' "$HELP" | grep -Eq -- "(^|[[:space:],])$1([[:space:],]|$)"
+}
+
+aether_at_least() {
+	if [ "${CORE_VERSION+x}" != x ]; then
+		CORE_VERSION="$(bounded 5 "$BIN" --version 2>/dev/null)" || CORE_VERSION=''
+	fi
+	printf '%s\n' "$CORE_VERSION" | awk -v patch="$1" '
+		$1 == "aether" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ {
+			split($2, v, ".")
+			ok = (v[1] > 2 || (v[1] == 2 && (v[2] > 5 || (v[2] == 5 && v[3]+0 >= patch))))
+		}
+		END { exit !ok }'
+}
+
 aether_session_key() {
 	local via
 	via="$(aether_via)" || via=''
@@ -97,6 +113,19 @@ check_test_cancel() {
 }
 
 case "$MODE" in version|--version) "$BIN" --version; exit $? ;; esac
+if [ "$MODE" = capabilities ]; then
+	[ -x "$BIN" ] || exit 0
+	HELP="$(bounded 5 "$BIN" --help 2>/dev/null)" || exit 0
+	printf '%s\n' "$HELP" | awk '
+		$1 ~ /^(--[a-z][a-z0-9-]*|AETHER_[A-Z0-9_]+),?$/ {
+			sub(/,$/, "", $1)
+			if (!seen[$1]++) print $1
+		}'
+	if aether_at_least 2; then echo handshake-ipv6; fi
+	if aether_at_least 3; then echo h3-gateway-list; fi
+	if aether_at_least 4; then echo grease-sigalgs-default; fi
+	exit 0
+fi
 if [ "$MODE" = cancel-test ]; then
 	SID="${2:-}"
 	case "$SID" in ''|*[!A-Za-z0-9_]*) exit 1 ;; esac
@@ -188,8 +217,8 @@ if [ "$MODE" = test ]; then
 	TEST_STATE="$ZGZ_ETC/aether/$ID"
 	mkdir -p "$TEST_STATE"
 	NODE="$ZGZ_ETC/bridge.json"
-	case "$(get psiphon)" in
-		only|chain|reverse)
+	case "$(get psiphon):$(get handshake_via)" in
+		only:*|chain:*|reverse:*|*:[a-zA-Z][a-zA-Z])
 			for _state_path in "$REAL_STATE/$ID"/* "$REAL_STATE/$ID"/.[!.]* "$REAL_STATE/$ID"/..?*; do
 				[ -e "$_state_path" ] || [ -L "$_state_path" ] || continue
 				[ "${_state_path##*/}" != identity.toml-psiphon ] || continue
@@ -235,6 +264,7 @@ if [ "$MODE" = test ]; then
 	while [ "$(date +%s)" -lt "$DEADLINE" ]; do
 		sleep 2
 		check_test_cancel
+		if [ "$FINISH" = startup_failed ] && grep -Fq 'IPv6 scan needs native IPv6 connectivity' "$WORK/aether.log"; then break; fi
 		if [ "$FINISH" = startup_failed ] && grep -Eq "$READY" "$WORK/aether.log"; then
 			test_stage request
 			FINISH=request_failed
@@ -257,7 +287,7 @@ if [ "$MODE" = test ]; then
 		done
 	elif [ "$FINISH" = startup_failed ]; then
 		_reason="$(ucode "$ZGZ_LIB/zgz-aether-scan-result" "$WORK" failure 2>/dev/null || true)"
-		case "$_reason" in tls_failed|registration_failed|carrier_failed|country_failed) FINISH="$_reason" ;; esac
+		case "$_reason" in tls_failed|registration_failed|carrier_failed|country_failed|ipv6_unavailable) FINISH="$_reason" ;; esac
 	fi
 	echo "$MS"
 	exit 0
@@ -307,11 +337,6 @@ export AETHER_ECH_DNS="${AETHER_ECH_DNS:-$ECH_DOH}"
 API_FLAG=--enroll-address
 if printf '%s\n' "$HELP" | grep -q -- '--api-address'; then API_FLAG=--api-address; fi
 set -- "$BIN" --config "$STATE/identity.toml" --bind "127.0.0.1:$PORT" --mark "${ZGZ_OUT_MARK:-255}"
-case "$(get quick_reconnect)" in
-	0) set -- "$@" --no-quick-reconnect ;;
-	''|1) set -- "$@" --quick-reconnect ;;
-	*) fail 'Invalid Aether quick reconnect setting.' ;;
-esac
 PROTO="$(get protocol)"
 case "$PROTO" in
 	wg|masque|mim) set -- "$@" --protocol "$PROTO" ;;
@@ -320,13 +345,32 @@ case "$PROTO" in
 	*) fail 'Unsupported Aether protocol.' ;;
 esac
 SCAN="$(get scan)"; IP="$(get ip)"; TRANSPORT="$(get transport)"
-case "$SCAN" in turbo|balanced|thorough|verified|stealth|ironclad) : ;; *) fail 'Invalid Aether scan mode.' ;; esac
+case "$SCAN" in stealth|proven|quiet) SCAN=verified ;; turbo|balanced|thorough|verified|ironclad) : ;; *) fail 'Invalid Aether scan mode.' ;; esac
 case "$IP" in v4|v6|both) : ;; *) fail 'Invalid Aether IP version.' ;; esac
 case "$TRANSPORT" in h2|h3) set -- "$@" "--$TRANSPORT" ;; *) fail 'Invalid Aether transport.' ;; esac
 set -- "$@" --scan "$SCAN" --ip "$IP"
+QUICK="$(get quick_reconnect)"
+case "$QUICK" in ''|0|1) : ;; *) fail 'Invalid Aether quick reconnect setting.' ;; esac
+# Aether can reuse a cached MASQUE peer before checking the scan family.
+# Keep the cache intact and scan afresh if any cached peer has the wrong family.
+case "$PROTO:$IP:$QUICK" in
+	masque:v[46]:|masque:v[46]:1|wg-over-masque:v[46]:|wg-over-masque:v[46]:1)
+		CACHE="$STATE/identity-masque-lastconn.toml"
+		[ -z "$TEAM" ] || CACHE="$STATE/identity-team-$TEAM-lastconn.toml"
+		if [ -r "$CACHE" ] && awk -F '"' -v family="$IP" '
+			/^(peer|recent)[[:space:]]*=/ {
+				for (i = 2; i <= NF; i += 2)
+					if ($i != "" && (($i ~ /^\[/) != (family == "v6"))) mismatch = 1
+			}
+			END { exit !mismatch }
+		' "$CACHE"; then QUICK=0; fi ;;
+esac
+if [ "$QUICK" = 0 ]; then set -- "$@" --no-quick-reconnect
+else set -- "$@" --quick-reconnect; fi
 OUTER="$(get outer)"; INNER="$(get inner)"; ENDPOINT="$(get endpoint)"
 case "$PROTO" in
 	wg-over-masque)
+		OUTER="${OUTER:-$ENDPOINT}"
 		[ -z "$OUTER" ] || set -- "$@" --peer "$OUTER"
 		[ -z "$INNER" ] || set -- "$@" --gool-peer "$INNER" ;;
 	gool|mim)
@@ -340,8 +384,16 @@ if [ -n "$VIA" ]; then
 	chain_outbound "$VIA" >/dev/null 2>&1 || fail 'The selected Aether exit-node is missing or unsupported.'
 fi
 TOR="$(get tor)"; PSIPHON="$(get psiphon)"
+HANDSHAKE="$(get handshake_via)"
 HANDSHAKE_PSIPHON=0
-case "$(get handshake_via)" in [a-zA-Z][a-zA-Z]) HANDSHAKE_PSIPHON=1 ;; esac
+case "$HANDSHAKE" in [a-zA-Z][a-zA-Z]) HANDSHAKE_PSIPHON=1 ;; esac
+if [ -n "$HANDSHAKE" ]; then
+	aether_has --handshake-via || fail 'The installed Aether does not support Handshake via.'
+	case "$PROTO:$TRANSPORT" in masque:h3|mim:h3|wg-over-masque:h3) : ;; *) fail 'Handshake via requires MASQUE over HTTP/3.' ;; esac
+	case "$TOR:$PSIPHON" in only:*|reverse:*|*:only|*:reverse) fail 'Handshake via is unavailable with standalone or reverse Tor or Psiphon.' ;; esac
+	if [ "$IP" = v6 ] && ! aether_at_least 2; then fail 'IPv6 Handshake via requires Aether 2.5.2 or newer.'; fi
+	printf '%s\n' "$HANDSHAKE" | grep -Eq '^([A-Za-z]{2}|(socks5|socks5h|socks|http)://[^[:space:]]+)$' || fail 'Invalid handshake proxy or country.'
+fi
 # Straight out, the way Aether is meant to run: its own sockets carry the
 # core's mark and the firewall lets them past. Sent through the core instead,
 # a QUIC tunnel is relayed packet by packet through a SOCKS port, at a
@@ -352,8 +404,12 @@ case "$API_ADDRESS" in ''|[0-9]*.*.*.*|\[*) UPNAME='' ;; *) UPNAME=1 ;; esac
 if [ -z "$API_ADDRESS" ] && { [ -n "$(get api_host)" ] || [ -n "$(get api_sni)" ]; }; then UPNAME=1; fi
 if [ -z "$VIA" ] && { [ -n "$(aether_entry_setting fm)" ] || [ -n "$(aether_entry_setting dialMode)" ] || [ -n "$(aether_entry_timeout)" ]; }; then UPNAME=1; fi
 if [ -n "$VIA" ] || [ -n "$UPNAME" ] || { [ -n "$TOR" ] && [ "$TOR" != off ]; } || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; then
+	if [ -n "$HANDSHAKE" ]; then
+		[ "$HANDSHAKE_PSIPHON" = 1 ] || fail 'A Handshake via proxy cannot be combined with an Aether upstream.'
+	fi
 	set -- "$@" --upstream "socks5://127.0.0.1:$UPORT"
 fi
+if [ "$HANDSHAKE_PSIPHON" = 1 ]; then set -- "$@" --handshake-via "$HANDSHAKE"; fi
 CARRIER_BIND="127.0.0.1:$AUXPORT"
 case "$TOR:$PSIPHON" in
 	:*|off:*|*:|*:off) : ;;
@@ -367,10 +423,10 @@ case "$TOR" in ''|off) : ;; chain) set -- "$@" --tor --tor-bind "127.0.0.1:$PORT
 case "$PSIPHON" in ''|off) : ;; chain) set -- "$@" --psiphon --psiphon-bind "127.0.0.1:$PORT" --bind "127.0.0.1:$AUXPORT" ;; reverse) set -- "$@" --psiphon-reverse --psiphon-bind "$CARRIER_BIND" ;; only) set -- "$@" --psiphon-only ;; *) fail 'Invalid Aether Psiphon mode.' ;; esac
 if [ "$HANDSHAKE_PSIPHON" = 1 ] || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; }; then
 	case "$(get psiphon_tactics)" in
-		''|auto) ;;
-		on|off)
-			printf '%s\n' "$HELP" | grep -Fq -- '--psiphon-tactics' || fail 'The installed Aether does not support Psiphon tactics.'
-			TACTICS=0; [ "$(get psiphon_tactics)" != on ] || TACTICS=1
+		''|auto|-1) ;;
+		on|off|1|0)
+			aether_has --psiphon-tactics || fail 'The installed Aether does not support Psiphon tactics.'
+			case "$(get psiphon_tactics)" in on|1) TACTICS=1 ;; *) TACTICS=0 ;; esac
 			set -- "$@" --psiphon-tactics "$TACTICS" ;;
 		*) fail 'Invalid Aether Psiphon tactics setting.' ;;
 	esac
@@ -392,7 +448,7 @@ if [ "$(uci -q get "zirgozar.$ID.aether_insecure" 2>/dev/null || true)" = 1 ]; t
 	fail 'Insecure Aether connections are not permitted. Enable certificate verification.'
 fi
 
-for KEY in handshake_via nat64 opener dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noize region psiphon_mode cdn_ips cdn_sni cdn_sets api_host api_sni exit_loc_secs stats_secs h2_peer validate_secs startup_secs reconnect_secs tls_ciphers tls13_ciphers tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding keepalive tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token route_block route_direct routes perf log_level; do
+for KEY in nat64 opener dns exit_loc fragment_size fragment_delay ech_dns ech_domain sni noize region psiphon_mode cdn_ips cdn_sni cdn_sets api_host api_sni exit_loc_secs stats_secs h2_peer validate_secs startup_secs reconnect_secs tls_ciphers tls13_ciphers tls_groups tls_key_shares tls_sigalgs tls_cert_compression tls_alps tls_trust_anchors tls_server_padding keepalive tor_relay_ports tor_bridge_file psiphon_config team access_id access_secret access_token route_block route_direct routes perf log_level; do
 	VALUE="$(get "$KEY")"
 	if [ -z "$VALUE" ] && [ "$TOR" != only ] && [ "$PSIPHON" != only ]; then
 		case "$KEY:$PROTO" in sni:masque|sni:mim|sni:wg-over-masque) VALUE=chatgpt.com ;; esac
@@ -407,12 +463,11 @@ for KEY in handshake_via nat64 opener dns exit_loc fragment_size fragment_delay 
 	esac
 	case "$KEY" in
 		# New transport options are checked before reaching the core.
-		handshake_via)
-			case "$PROTO:$TRANSPORT:$IP" in masque:h3:v4|mim:h3:v4|wg-over-masque:h3:v4|masque:h3:both|mim:h3:both|wg-over-masque:h3:both) : ;; *) fail 'Handshake via requires HTTP/3 with IPv4.' ;; esac
-			printf '%s\n' "$VALUE" | grep -Eq '^([A-Za-z]{2}|(socks5|http)://[^[:space:]]+)$' || fail 'Invalid handshake proxy or country.' ;;
 		nat64)
 			[ "$PROTO" = wg-over-masque ] || fail 'NAT64 requires WireGuard over MASQUE.'
-			printf '%s\n' "$VALUE" | grep -Eq '^(auto|off|(NL|GB|FI|US)(,(NL|GB|FI|US))*|[0-9a-fA-F:]+/96(,[0-9a-fA-F:]+/96)*)$' || fail 'Invalid Gool NAT64 selection.' ;;
+			PREFIX='(\[[0-9a-f:.]*:[0-9a-f:.]+\]|[0-9a-f:.]*:[0-9a-f:.]+)(/96)?'
+			NAT64_ITEM="(NL|GB|FI|US|$PREFIX)"
+			printf '%s\n' "$VALUE" | grep -Eiq "^[[:blank:]]*(auto|off|$NAT64_ITEM([[:blank:]]*,[[:blank:]]*$NAT64_ITEM)*)[[:blank:]]*$" || fail 'Invalid Gool NAT64 selection.' ;;
 		opener)
 			case "$VALUE" in auto|stun|quic-v2|off) : ;; *) fail 'Invalid HTTP/3 opener.' ;; esac ;;
 		*_secs|keepalive|tls_server_padding)
@@ -439,6 +494,7 @@ done
 # Switches and environment tuning are allowlisted; no shell text is evaluated.
 for KEY in stats tls_verify disable_grease enable_grease_sigalgs enable_ech_grease disable_ocsp_stapling disable_sct disable_session_ticket disable_extension_permutation gateway; do
 	VALUE="$(get "$KEY")"
+	if [ "$KEY" = enable_grease_sigalgs ] && [ -n "$VALUE" ] && aether_at_least 4; then continue; fi
 	if [ "$KEY" = disable_extension_permutation ] && [ -z "$VALUE" ]; then
 		case "$(get fingerprint)" in
 			*-shuffle) ;;
@@ -474,6 +530,24 @@ for KEY in route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_secs ma
 	case "$KEY:$VALUE" in route_sniff:0|route_sniff:1|reprovision:0|reprovision:1) : ;;
 		route_sniff:*|reprovision:*) fail "Invalid Aether switch: $KEY." ;; esac
 	ENV_KEY="AETHER_$(printf '%s' "$KEY" | tr 'a-z' 'A-Z')"
+	aether_has "$ENV_KEY" || continue
+	export "$ENV_KEY=$VALUE"
+done
+# Apply helper tuning only when the corresponding helper runs.
+for KEY in psiphon_ready_secs tor_direct_secs tor_stall_secs tor_bridge_secs tor_country tor_log; do
+	VALUE="$(get "$KEY")"; [ -n "$VALUE" ] || continue
+	case "$KEY" in
+		psiphon_*) [ "$HANDSHAKE_PSIPHON" = 1 ] || { [ -n "$PSIPHON" ] && [ "$PSIPHON" != off ]; } || continue ;;
+		tor_*) case "$TOR" in ''|off) continue ;; esac ;;
+	esac
+	case "$KEY" in
+		tor_country) case "$VALUE" in [a-zA-Z][a-zA-Z]) : ;; *) fail 'Invalid Tor bridge request country.' ;; esac ;;
+		tor_log) case "$VALUE" in info|debug|trace) : ;; *) fail 'Invalid Tor log level.' ;; esac ;;
+		*) case "$VALUE" in *[!0-9]*) fail "Invalid Aether timeout: $KEY." ;; esac
+		   [ "$VALUE" -gt 0 ] 2>/dev/null || fail "Invalid Aether timeout: $KEY." ;;
+	esac
+	ENV_KEY="AETHER_$(printf '%s' "$KEY" | tr 'a-z' 'A-Z')"
+	aether_has "$ENV_KEY" || fail "The installed Aether does not support $ENV_KEY."
 	export "$ENV_KEY=$VALUE"
 done
 # Match the cipher lists and GREASE choice of the shared Aether profiles.
@@ -485,7 +559,16 @@ case "${FINGERPRINT%-shuffle}" in
 	go) CIPHERS='ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA' ;;
 	*) fail 'Invalid Aether TLS fingerprint.' ;;
 esac
-[ -z "$CIPHERS" ] || set -- "$@" --tls-ciphers "$CIPHERS" --disable-grease
+if [ -n "$CIPHERS" ]; then
+	if [ -z "$(get tls_ciphers)" ]; then
+		aether_has --tls-ciphers || fail 'The installed Aether does not support custom TLS cipher suites.'
+		set -- "$@" --tls-ciphers "$CIPHERS"
+	fi
+	if [ -z "$(get disable_grease)" ]; then
+		aether_has --disable-grease || fail 'The installed Aether does not support TLS GREASE control.'
+		set -- "$@" --disable-grease
+	fi
+fi
 case "$(get fragment)" in
 	1) printf '%s\n' "$HELP" | grep -q -- '--fragment' || fail 'This Aether build does not support TLS fragmentation.'; set -- "$@" --fragment ;;
 	''|0)
@@ -562,6 +645,11 @@ if [ -n "$REGISTER" ]; then
 	esac
 fi
 [ "$MODE" != prepare ] || exit 0
+# Registration needs Zirgozar's bootstrap upstream. A separate handshake
+# proxy belongs to the tunnel invocation, where the core permits it.
+if [ -n "$HANDSHAKE" ] && [ "$HANDSHAKE_PSIPHON" = 0 ]; then
+	set -- "$@" --handshake-via "$HANDSHAKE"
+fi
 [ "$(get ech)" != 1 ] || set -- "$@" --ech auto
 [ -z "$(get ech_config)" ] || set -- "$@" --ech "$(get ech_config)"
 [ -z "$API_ADDRESS" ] || set -- "$@" "$API_FLAG" "$API_ADDRESS"

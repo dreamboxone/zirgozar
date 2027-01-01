@@ -10,25 +10,34 @@ import re
 import runpy
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent
 VERIFIER = runpy.run_path(str(ROOT / "verify-sdk.py"))
 
 
 def fetch(url, destination):
-    subprocess.run([
-        "curl", "-q", "-fsSL",
-        "--proto", "=https",
-        "--proto-redir", "=https",
-        "--tlsv1.2",
-        "--retry", "4",
-        "--retry-all-errors",
-        "--connect-timeout", "20",
-        "--max-time", "300",
-        "--retry-max-time", "420",
-        "-o", str(destination),
-        url,
-    ], check=True, timeout=600)
+    for attempt in range(4):
+        result = subprocess.run([
+            "curl", "-q", "-fsSL",
+            "--proto", "=https",
+            "--proto-redir", "=https",
+            "--tlsv1.2",
+            "--http1.1",
+            "--continue-at", "-",
+            "--connect-timeout", "20",
+            "--max-time", "180",
+            "-o", str(destination),
+            url,
+        ], check=False, timeout=240)
+        if result.returncode == 0:
+            return
+        if result.returncode in (22, 33) and destination.exists():
+            # A range-unaware mirror may reject resumption or return HTTP 416.
+            destination.unlink(missing_ok=True)
+        if attempt < 3:
+            time.sleep(5)
+    raise subprocess.CalledProcessError(result.returncode, result.args)
 
 
 def select_sdk(manifest, release, target):

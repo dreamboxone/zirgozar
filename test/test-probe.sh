@@ -150,7 +150,7 @@ else
 	bad "the unusable candidate was written down"
 fi
 
-echo "== a candidate awaiting approval stays available"
+echo "== obsolete review policy does not bypass core validation"
 (
 rm -f "$WORK/approval.port"
 python3 - "$WORK/approval.port" > "$WORK/approval-server.log" 2>&1 <<'PY' &
@@ -186,10 +186,10 @@ rm -f "$RIG/run/ranked.tsv" "$RIG/etc/best.meta"
 NO_PROXY='' no_proxy='' sh "$RIG/lib/zgz-probe" select > "$WORK/approval.log" 2>&1 || exit 1
 [ "$(sed -n 's/^tag=//p' "$RIG/etc/best.meta")" = f0 ] &&
 	[ -s "$RIG/run/ranked.tsv" ] &&
-	! grep -qx approval "$RIG/run/rejected" &&
+	grep -qx approval "$RIG/run/rejected" &&
 	! cut -f2 "$RIG/run/ranked.tsv" | grep -qx approval
-) && ok 'the allowed route won without rejecting or ranking the candidate awaiting approval' ||
-	bad "approval scenario failed ($(tail -2 "$WORK/approval.log" | tr '\n' ' '))"
+) && ok 'the valid route won and the invalid candidate was rejected despite the obsolete review setting' ||
+	bad "legacy review compatibility scenario failed ($(tail -2 "$WORK/approval.log" | tr '\n' ' '))"
 rig_set crypto_policy compatibility
 rig_set test_url 'https://www.gstatic.com/generate_204'
 

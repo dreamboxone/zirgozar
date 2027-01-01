@@ -427,11 +427,34 @@ class SstpHelperTests(unittest.TestCase):
 
     def test_sdk_fetch_invocation(self):
         path = self.root / "download"
-        with patch.object(FETCH.subprocess, "run") as run:
+        with patch.object(FETCH.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
             FETCH.fetch("https://example.invalid/sdk", path)
         command = run.call_args.args[0]
         self.assertIn("--proto-redir", command)
+        self.assertIn("--continue-at", command)
         self.assertEqual(command[-1], "https://example.invalid/sdk")
+
+    def test_sdk_fetch_resumes_then_restarts_on_unsupported_range(self):
+        path = self.root / "download"
+        sizes = []
+
+        def fake_run(command, **_):
+            sizes.append(path.stat().st_size if path.exists() else 0)
+            if len(sizes) == 1:
+                path.write_bytes(b"partial")
+                code = 28
+            elif len(sizes) == 2:
+                code = 33
+            else:
+                path.write_bytes(b"complete")
+                code = 0
+            return subprocess.CompletedProcess(command, code)
+
+        with patch.object(FETCH.subprocess, "run", side_effect=fake_run), \
+             patch.object(FETCH.time, "sleep"):
+            FETCH.fetch("https://example.invalid/sdk", path)
+        self.assertEqual(sizes, [0, 7, 0])
+        self.assertEqual(path.read_bytes(), b"complete")
 
     def test_prepare_rejects_warning_fallback(self):
         recipe = self.root / "recipe"

@@ -25,6 +25,7 @@ const envKeys = 'route_sniff route_sniff_ms wg_endpoint_cooldown_secs wg_stale_s
 const flag = key => '--' + key.replaceAll('_', '-');
 if (process.argv[2] === 'help') {
  console.log('--gool-peer --upstream --masque-sni --tor-only --psiphon-only ' + Object.keys(values).map(flag).join(' ') + ' ' + Object.values(negatives).map(x => '--' + x).join(' '));
+ console.log(envKeys.map(key => 'AETHER_' + key.toUpperCase()).join(' '));
 } else if (process.argv[2] === 'link') {
  console.log('aether://?' + Object.entries(values).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
 } else {

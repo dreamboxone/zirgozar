@@ -75,19 +75,26 @@ console.log('All Aether 2.4 advanced fields survive form import and export');
 const form = { Value: Symbol('editable'), ListValue: Symbol('fixed'), Flag: Symbol('flag') };
 const options = {};
 function field(type, name, label) {
-	const option = { type, label, choices: [], depends(...args) { this.dependency = args; },
+	const option = { type, label, choices: [], cfgvalue() { return ''; },
+		dependencies: [], depends(...args) { this.dependencies.push(args); },
 		value(key, title) { this.choices.push([key, title]); } };
 	options[name] = option;
 	return option;
 }
 const editor = source.slice(source.indexOf('var aetherChoices ='), source.indexOf("o = s.option(form.ListValue, 'aether_exit_node'"));
-new Function('form', 's', 'field', '_', 'AETHER_FIELDS', 'i18n', 'f', 'data', 'var o;\n' + editor)(
-	form, { option: field }, field, value => value, api.AETHER_FIELDS, { get: () => 'en' }, { aether_sni: 'my.example' }, []);
+function renderOptions(capabilities, fields) {
+	new Function('form', 's', 'field', '_', 'AETHER_FIELDS', 'i18n', 'f', 'data', 'var o;\n' + editor)(
+		form, { option: field }, field, value => value, api.AETHER_FIELDS, { get: () => 'en' },
+		fields, [null, null, null, null, null, null, [], capabilities]);
+	return { ...options };
+}
+renderOptions([], { aether_sni: 'my.example' });
 const sni = options.aether_sni;
 assert.equal(sni.label, 'MASQUE SNI');
 assert.equal(sni.type, form.Value, 'suggestions leave the field editable');
 assert.equal(sni.placeholder, 'chatgpt.com');
-assert.deepEqual(sni.dependency, ['_proto', 'aether']);
+assert.match('masque', sni.dependencies[0][0]._aether_protocol);
+assert.doesNotMatch('wg', sni.dependencies[0][0]._aether_protocol);
 assert.equal(options._aether_advanced.cfgvalue(), '0', 'a saved SNI does not open advanced options');
 assert.deepEqual(sni.choices.map(([host]) => host), [
 	'chatgpt.com', 'www.chatgpt.com', 'chat.openai.com', 'ws.chatgpt.com',
@@ -104,7 +111,7 @@ assert.deepEqual([
 ], ['masque', 'h2', 'balanced', 'v4', 'chatgpt.com', 'chain', '', '']);
 const saved = api.parseLink('aether://?protocol=masque&psiphon=off&region=NL');
 assert.match(api.buildLink(saved, ''), /[?&]psiphon=off&region=NL/);
-assert.deepEqual(options.aether_region.dependency, ['_proto', 'aether']);
+assert.equal(options.aether_region.dependencies[0][0]._proto, 'aether');
 console.log('MASQUE SNI is editable in basic Aether options and shows the Zirgozar default');
 const modern = api.parseLink('aether://?protocol=wg-over-masque&handshake_via=DE&opener=stun&nat64=NL%2CGB&sni=one.example%2Ctwo.example');
 const roundTrip = api.parseLink(api.buildLink(modern, 'Modern'));
@@ -140,3 +147,31 @@ api.readAetherCountries(countryMap('auto','auto',false), 'fixture', draft);
 assert.match(api.buildLink(draft, ''), /[?&]exit_loc=SE/);
 assert.doesNotMatch(api.buildLink(draft, ''), /[?&]region=/);
 console.log('Unsaved active country widgets replace stale values without clearing hidden country policy');
+
+const oldCaps = ['--handshake-via', '--enable-grease-sigalgs'];
+const fields254 = { aether_scan: 'stealth', aether_handshake_via: 'DE', aether_enable_grease_sigalgs: '1', aether_psiphon_tactics: '1' };
+const oldForm = renderOptions(oldCaps, fields254);
+assert.ok(oldForm.aether_enable_grease_sigalgs);
+const map = { lookupOption: key => key == '_aether_ip' ? [ { formvalue: () => 'v6' } ] : [] };
+assert.notEqual(oldForm.aether_handshake_via.validate.call({ map }, 'test', 'DE'), true);
+delete options.aether_enable_grease_sigalgs;
+const newForm = renderOptions(oldCaps.concat(['handshake-ipv6', 'grease-sigalgs-default',
+	'h3-gateway-list', '--psiphon-tactics', 'AETHER_PSIPHON_READY_SECS']), fields254);
+assert.equal(newForm.aether_enable_grease_sigalgs, undefined);
+assert.equal(fields254.aether_enable_grease_sigalgs, '1');
+assert.ok(!newForm.aether_scan.choices.some(([key]) => key === 'stealth'));
+assert.equal(newForm.aether_handshake_via.validate.call({ map }, 'test', 'socks5://[::1]:1080'), true);
+assert.notEqual(newForm.aether_handshake_via.validate.call({ map }, 'test', 'http://example.test:0'), true);
+const h2Map = { lookupOption: key => key == '_aether_transport' ? [{ formvalue: () => 'h2' }] : [] };
+assert.equal(newForm.aether_handshake_via.validate.call({ map: h2Map }, 'test', 'DE'), 'Handshake via requires MASQUE over HTTP/3.');
+assert.equal(newForm.aether_handshake_via.validate.call({ map: h2Map }, 'test', ''), true);
+assert.ok(newForm.aether_handshake_via.dependencies.some(([deps]) => !deps._aether_transport));
+assert.deepEqual(newForm.aether_psiphon_tactics.choices.map(([key]) => key), ['auto', 'on', 'off']);
+assert.equal(newForm.aether_psiphon_tactics.cfgvalue(), 'on');
+assert.match(newForm.aether_scan.description, /fixed list/);
+for (const family of ['v4', 'v6', 'both']) {
+	const link = 'aether://?protocol=masque&transport=h3&ip=' + family +
+		'&handshake_via=socks5%3A%2F%2F%5B%3A%3A1%5D%3A1080&psiphon_ready_secs=90';
+	const node = api.parseLink(link);
+	assert.deepEqual(api.parseLink(api.buildLink(node, node.name)), node);
+}

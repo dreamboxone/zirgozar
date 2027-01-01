@@ -16,11 +16,12 @@ jobs:
       - run: |
           python3 test/test-package-feed.py
           python3 test/test-package-feed-index.py
+          python3 test/test-fetch-pinned-archive.py
           python3 -m py_compile test/test-package-feed-native.py
 
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,17 +39,8 @@ jobs:
           fetch_archive() {
             local url="$1" digest="$2" filename="$3"
             local file="$RUNNER_TEMP/feed-downloads/$filename"
-            # Cache contents are not a trust anchor. Verify every archive
-            # against the pinned digest, including on an exact cache hit.
-            if [ ! -f "$file" ] || [ -L "$file" ] ||
-               ! printf '%s  %s\n' "$digest" "$file" | sha256sum --check; then
-              rm -f -- "$file" "$file.part"
-              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-                --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 \
-                "$url" -o "$file.part"
-              printf '%s  %s\n' "$digest" "$file.part" | sha256sum --check
-              mv -- "$file.part" "$file"
-            fi
+            # The cache is reauthenticated on every use.
+            sh "$GITHUB_WORKSPACE/build/fetch-pinned-archive.sh" "$url" "$digest" "$file"
           }
           fetch_sdk() {
             local url="$1" digest="$2" name="$3"

@@ -14,7 +14,7 @@ cat > "$WORK/aether" <<'CORE'
 #!/bin/sh
 case "$1" in
  --help) if [ -s "$ZGZ_RUN/aether-help" ]; then cat "$ZGZ_RUN/aether-help"; else printf '%s\n' '--gool-peer --upstream --h2 --tor-only --psiphon-only --masque-sni --tls-ciphers --disable-grease'; fi; exit 0 ;;
- --version) echo 'aether 2.3.0'; exit 0 ;;
+ --version) printf 'aether %s\n' "$(cat "$ZGZ_RUN/aether-version" 2>/dev/null || echo 2.3.0)"; exit 0 ;;
 esac
 for arg in "$@"; do
 	case "$arg" in --no-fragment|--psiphon-no-bundled) echo "unsupported option: $arg" >&2; exit 1 ;; esac
@@ -291,15 +291,105 @@ rig_set a1.link "$(node "$RIG_SRC/test/test-aether-v240.js" link)"
 node "$RIG_SRC/test/test-aether-v240.js" argv "$ZGZ_RUN/aether-argv" "$ZGZ_RUN/aether-env" || bad 'Aether 2.4 options lost between link and command'
 ok 'Aether 2.4 TLS, transport, tuning and account options reach the core'
 echo '--opener --nat64 --handshake-via --insecure --psiphon-tactics --disable-extension-permutation' >> "$ZGZ_RUN/aether-help"
-rig_set a1.link 'aether://?protocol=wg-over-masque&transport=h3&opener=stun&nat64=NL%2CGB&handshake_via=DE&sni=one.example%2Ctwo.example&insecure=1&psiphon_tactics=on'
+rig_set a1.link 'aether://?protocol=wg-over-masque&transport=h3&opener=stun&nat64=NL%2C64%3Aff9b%3A%3A%2F96&handshake_via=DE&sni=one.example%2Ctwo.example&insecure=1&psiphon_tactics=on'
 "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 "$ZGZ_LIB/zgz-aether" run
-for arg in --opener stun --nat64 NL,GB --handshake-via DE --masque-sni one.example,two.example --psiphon-tactics --disable-extension-permutation; do
+for arg in --opener stun --nat64 NL,64:ff9b::/96 --handshake-via DE --masque-sni one.example,two.example --psiphon-tactics --disable-extension-permutation; do
  grep -Fxq -- "$arg" "$ZGZ_RUN/aether-argv" || bad "missing Aether 2.5 argument $arg"
 done
 if grep -Fxq -- '--insecure' "$ZGZ_RUN/aether-argv"; then bad 'link disabled certificate verification'; fi
 ok 'Aether 2.5 options reach the core without trusting insecure links'
 
+# 2.5.2 adds IPv6 handoff. A copied IPv4 cache must not mask that change.
+printf '%s\n' '--enable-grease-sigalgs' 'AETHER_PSIPHON_READY_SECS how long to wait' >> "$ZGZ_RUN/aether-help"
+rig_set a1.link 'aether://?protocol=masque&transport=h3&scan=stealth&ip=v6&handshake_via=DE&enable_grease_sigalgs=1&psiphon_ready_secs=90'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+echo 2.5.0 > "$ZGZ_RUN/aether-version"
+if "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1; then bad '2.5.0 accepted v6 handoff'; fi
+mkdir -p "$ZGZ_ETC/aether/a1"
+printf '%s\n' 'peer = "162.159.198.1:8095"' > "$ZGZ_ETC/aether/a1/identity-masque-lastconn.toml"
+for VERSION in 2.5.2 2.5.4; do
+ echo "$VERSION" > "$ZGZ_RUN/aether-version"
+ "$ZGZ_LIB/zgz-aether" run || bad "IPv6 handoff refused on Aether $VERSION"
+ for ARG in --handshake-via DE v6 verified --no-quick-reconnect; do
+  grep -Fxq -- "$ARG" "$ZGZ_RUN/aether-argv" || bad "IPv6 handoff omitted $ARG on $VERSION"
+ done
+ grep -Fxq 'AETHER_PSIPHON_READY_SECS=90' "$ZGZ_RUN/aether-env" || bad 'handoff timeout not forwarded'
+ if [ "$VERSION" = 2.5.4 ]; then
+  if grep -Fxq -- '--enable-grease-sigalgs' "$ZGZ_RUN/aether-argv"; then bad 'obsolete GREASE setting forwarded'; fi
+ else
+  grep -Fxq -- '--enable-grease-sigalgs' "$ZGZ_RUN/aether-argv" || bad 'legacy GREASE setting dropped'
+ fi
+done
+ok 'IPv6 handoff uses the selected scan family and GREASE follows core capabilities'
+for TACTICS in auto on off; do
+ rig_set a1.link "aether://?protocol=masque&transport=h3&ip=both&handshake_via=DE&psiphon_tactics=$TACTICS"
+ "$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+ "$ZGZ_LIB/zgz-aether" run || bad "Psiphon tactics $TACTICS failed"
+ case "$TACTICS" in
+  auto) if grep -Fxq -- '--psiphon-tactics' "$ZGZ_RUN/aether-argv"; then bad 'Auto overrides Psiphon tactics'; fi ;;
+  on|off)
+   WANT=0; [ "$TACTICS" != on ] || WANT=1
+   check "$(awk '/^--psiphon-tactics$/ { getline; print; exit }' "$ZGZ_RUN/aether-argv")" "$WANT" "Psiphon tactics $TACTICS" ;;
+ esac
+done
+rig_set a1.aether_exit_node n1
+"$ZGZ_LIB/zgz-aether" run || bad 'country handoff cannot use an Aether exit node'
+for ARG in --handshake-via DE --upstream socks5://127.0.0.1:10809; do
+ grep -Fxq -- "$ARG" "$ZGZ_RUN/aether-argv" || bad "country handoff with an exit node omitted $ARG"
+done
+ok 'country handoff uses the selected exit node through the SOCKS5 upstream'
+rig_set a1.link 'aether://?protocol=masque&transport=h3&ip=both&handshake_via=socks5%3A%2F%2F%5B%3A%3A1%5D%3A1080'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+rig_set a1.aether_exit_node n1
+if "$ZGZ_LIB/zgz-aether" check >/dev/null 2>&1; then bad 'URL handoff accepted with an exit node'; fi
+rig_set a1.aether_exit_node _direct
+# Force the real lifecycle through the registration branch for a new identity.
+rig_set a2.link 'aether://?protocol=masque&transport=h3&ip=both&handshake_via=socks5%3A%2F%2F%5B%3A%3A1%5D%3A1080'
+"$ZGZ_LIB/zgz-probe" use a2 >/dev/null 2>&1
+rm -f "$ZGZ_RUN/aether-calls"
+"$ZGZ_LIB/zgz-aether" prepare || bad 'handshake proxy config cannot provision its account'
+grep -Fxq -- '--register' "$ZGZ_RUN/aether-calls" || bad 'registration did not run'
+if grep -Fxq -- '--handshake-via' "$ZGZ_RUN/aether-calls"; then bad 'registration inherited the separate handshake proxy'; fi
+"$ZGZ_LIB/zgz-aether" run || bad 'dual-stack proxy handoff failed'
+grep -Fxq 'socks5://[::1]:1080' "$ZGZ_RUN/aether-argv" || bad 'IPv6 proxy URL was lost'
+ok 'proxy handoff is applied after registration, on direct entry only'
+
+node -e '
+ const d = require(process.argv[1]);
+ const bind = d.aetherCommand.match(/--bind (\S+)/)[1];
+ d.aetherCommand = "aether --bind " + bind + " --gool --dual --stealth --h3" +
+    " --peer [2606:4700:103::1]:8095 --gool-peer 162.159.192.1:2408 --handshake-via DE --psiphon-tactics 0";
+ process.stdout.write(JSON.stringify(d));
+' "$PROFILE" > "$WORK/dual-command.json"
+LC_ALL=C awk -f "$ZGZ_LIB/zgz-parse" < "$WORK/dual-command.json" | cut -f6- > "$WORK/dual-record.json"
+node -e '
+ const assert = require("node:assert/strict");
+ const d = require(process.argv[1]);
+ assert.equal(d.protocol, "wg-over-masque");
+ assert.equal(d.ip, "both");
+ assert.equal(d.scan, "verified");
+ assert.equal(d.outer, "[2606:4700:103::1]:8095");
+ assert.equal(d.inner, "162.159.192.1:2408");
+ assert.equal(d.handshake_via, "DE");
+ assert.equal(d.psiphon_tactics, "off");
+' "$WORK/dual-record.json" || bad 'dual-stack Aether command import lost tunnel settings'
+ok 'JSON command preserves the IPv6 outer peer, inner peer and handoff options'
+
+for KEY in AETHER_TOR_DIRECT_SECS AETHER_TOR_STALL_SECS AETHER_TOR_BRIDGE_SECS AETHER_TOR_COUNTRY AETHER_TOR_LOG; do
+ printf '%s\n' "$KEY" >> "$ZGZ_RUN/aether-help"
+done
+rig_set a1.link 'aether://?protocol=masque&transport=h2&tor=only&tor_direct_secs=45&tor_stall_secs=70&tor_bridge_secs=180&tor_country=IR&tor_log=debug'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
+"$ZGZ_LIB/zgz-aether" run || bad 'Tor helper settings prevented startup'
+for ASSIGNMENT in AETHER_TOR_DIRECT_SECS=45 AETHER_TOR_STALL_SECS=70 AETHER_TOR_BRIDGE_SECS=180 AETHER_TOR_COUNTRY=IR AETHER_TOR_LOG=debug; do
+ grep -Fxq "$ASSIGNMENT" "$ZGZ_RUN/aether-env" || bad "missing Tor setting $ASSIGNMENT"
+done
+ok 'Tor helper receives the configured timeouts, bridge country and log level'
+
+rig_set node a1
+rig_set a1.link 'aether://?protocol=wg-over-masque&transport=h3&handshake_via=DE'
+"$ZGZ_LIB/zgz-probe" use a1 >/dev/null 2>&1
 # Inherited environment settings must not weaken TLS verification.
 AETHER_TLS_VERIFY=0 AETHER_INSECURE=1 "$ZGZ_LIB/zgz-aether" run
 if grep -Fxq 'AETHER_TLS_VERIFY=1' "$ZGZ_RUN/aether-env" &&
