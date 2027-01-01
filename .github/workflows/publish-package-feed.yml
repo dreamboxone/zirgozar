@@ -118,10 +118,7 @@ jobs:
           cd "$RUNNER_TEMP/feed-sdks"
           fetch_sdk() {
             local url="$1" digest="$2" name="$3"
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-              --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 \
-              "$url" -o "$name.tar.zst"
-            printf '%s  %s\n' "$digest" "$name.tar.zst" | sha256sum --check
+            sh "$GITHUB_WORKSPACE/build/fetch-pinned-archive.sh" "$url" "$digest" "$name.tar.zst"
             mkdir "$name"
             tar --zstd -xf "$name.tar.zst" -C "$name" --strip-components=1
             rm "$name.tar.zst"
