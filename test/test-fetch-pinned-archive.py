@@ -55,6 +55,42 @@ printf 'fghij' >> "$output"
             subprocess.run(command, env=env, check=True)
             self.assertEqual(archive.read_bytes(), b"abcdefghij")
 
+    def test_slow_primary_falls_back_to_pinned_mirror(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            tools = work / "bin"
+            tools.mkdir()
+            curl = tools / "curl"
+            curl.write_text("""#!/bin/sh
+for argument do
+    case "$argument" in https://*) source=$argument ;; esac
+done
+printf '%s\n' "$source" >> "$TEST_SOURCES"
+case "$source" in
+    https://downloads.openwrt.org/*) exit 28 ;;
+esac
+while [ "$#" -gt 0 ]; do
+    case "$1" in -o) output=$2; shift 2 ;; *) shift ;; esac
+done
+printf 'complete' > "$output"
+""")
+            curl.chmod(0o755)
+            sleep = tools / "sleep"
+            sleep.write_text("#!/bin/sh\nexit 0\n")
+            sleep.chmod(0o755)
+            env = dict(os.environ, PATH=str(tools) + ":" + os.environ["PATH"],
+                       TEST_SOURCES=str(work / "sources"))
+            archive = work / "sdk.tar.zst"
+            digest = hashlib.sha256(b"complete").hexdigest()
+            subprocess.run(["sh", str(SCRIPT),
+                            "https://downloads.openwrt.org/releases/example/sdk.tar.zst",
+                            digest, str(archive)], env=env, check=True)
+            sources = (work / "sources").read_text().splitlines()
+            self.assertEqual(sources[:4], [sources[0]] * 4)
+            self.assertEqual(sources[4],
+                             "https://mirror.math.princeton.edu/pub/openwrt/releases/example/sdk.tar.zst")
+            self.assertEqual(archive.read_bytes(), b"complete")
+
 
 if __name__ == "__main__":
     unittest.main()
