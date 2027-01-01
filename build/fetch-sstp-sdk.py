@@ -17,7 +17,12 @@ VERIFIER = runpy.run_path(str(ROOT / "verify-sdk.py"))
 
 
 def fetch(url, destination):
-    for attempt in range(4):
+    alternate = None
+    prefix = "https://downloads.openwrt.org/releases/"
+    if url.startswith(prefix):
+        alternate = "https://mirror.math.princeton.edu/pub/openwrt/releases/" + url[len(prefix):]
+    for attempt in range(12):
+        source = alternate if alternate and attempt >= 4 else url
         result = subprocess.run([
             "curl", "-q", "-fsSL",
             "--proto", "=https",
@@ -28,14 +33,14 @@ def fetch(url, destination):
             "--connect-timeout", "20",
             "--max-time", "180",
             "-o", str(destination),
-            url,
+            source,
         ], check=False, timeout=240)
         if result.returncode == 0:
             return
         if result.returncode in (22, 33) and destination.exists():
             # A range-unaware mirror may reject resumption or return HTTP 416.
             destination.unlink(missing_ok=True)
-        if attempt < 3:
+        if attempt < 11:
             time.sleep(5)
     raise subprocess.CalledProcessError(result.returncode, result.args)
 

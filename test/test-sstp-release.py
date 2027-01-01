@@ -456,6 +456,26 @@ class SstpHelperTests(unittest.TestCase):
         self.assertEqual(sizes, [0, 7, 0])
         self.assertEqual(path.read_bytes(), b"complete")
 
+    def test_sdk_fetch_uses_mirror_after_slow_primary(self):
+        path = self.root / "download"
+        sources = []
+
+        def fake_run(command, **_):
+            sources.append(command[-1])
+            if len(sources) == 5:
+                path.write_bytes(b"complete")
+                code = 0
+            else:
+                code = 28
+            return subprocess.CompletedProcess(command, code)
+
+        with patch.object(FETCH.subprocess, "run", side_effect=fake_run), \
+             patch.object(FETCH.time, "sleep"):
+            FETCH.fetch("https://downloads.openwrt.org/releases/example/sdk.tar.zst", path)
+        self.assertEqual(sources[:4], [sources[0]] * 4)
+        self.assertEqual(sources[4],
+                         "https://mirror.math.princeton.edu/pub/openwrt/releases/example/sdk.tar.zst")
+
     def test_prepare_rejects_warning_fallback(self):
         recipe = self.root / "recipe"
         proto = recipe / "files/lib/netifd/proto/sstp.sh"
